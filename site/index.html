@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Baked in Chelsea · Marina Malek</title>
+<meta name="description" content="Layer cakes by Marina Malek, baked by hand in Kuala Lumpur.">
+<meta name="theme-color" content="#FAF7F0">
+<meta name="color-scheme" content="light">
+<meta name="apple-mobile-web-app-title" content="Baked in Chelsea">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+
+<link rel="canonical" href="https://bakedinchelsea.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://bakedinchelsea.com/">
+<meta property="og:site_name" content="Baked in Chelsea">
+<meta property="og:title" content="Baked in Chelsea">
+<meta property="og:description" content="Layer cakes by Marina Malek, baked by hand in Kuala Lumpur.">
+<meta property="og:image" content="https://bakedinchelsea.com/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Baked in Chelsea by Marina Malek: a chocolate cherry layer cake beside the wordmark">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://bakedinchelsea.com/assets/og.jpg">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Bakery",
+  "name": "Baked in Chelsea",
+  "founder": { "@type": "Person", "name": "Marina Malek" },
+  "address": { "@type": "PostalAddress", "addressLocality": "Kuala Lumpur", "addressCountry": "MY" },
+  "url": "https://bakedinchelsea.com/",
+  "image": "https://bakedinchelsea.com/assets/og.jpg",
+  "sameAs": ["https://www.instagram.com/bakedinchelsea", "https://www.threads.com/@marinamalek"]
+}
+</script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500&family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:ital,opsz,wght,SOFT@0,9..144,400..800,100;1,9..144,400..800,100&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<a class="announce" id="announce" href="#popups" hidden>Next pop-up</a>
+
+<header class="nav">
+  <a class="nav__brand" href="#top" aria-label="Baked in Chelsea, home">
+    <span class="nav__mark" data-ill="slice" aria-hidden="true"></span>
+    <span class="nav__name">Baked in Chelsea</span>
+  </a>
+  <nav aria-label="Main">
+    <ul class="nav__links">
+      <li><a href="#popups">Pop-ups</a></li>
+      <li><a href="#cakes">Cakes</a></li>
+      <li><a href="#story">Story</a></li>
+      <li><a class="nav__cta" href="https://www.instagram.com/bakedinchelsea" target="_blank" rel="noopener">Instagram ↗</a></li>
+    </ul>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="hero" id="top" aria-labelledby="hero-title">
+  <div class="hero__copy">
+    <p class="label">Marina Malek · Kuala Lumpur</p>
+    <h1 id="hero-title" class="display">Layer cakes, baked by <em>hand</em>.</h1>
+    <div class="actions">
+      <a class="btn btn--ink" href="#popups">Next pop-up</a>
+      <a class="btn" href="https://www.instagram.com/bakedinchelsea" target="_blank" rel="noopener">Instagram ↗</a>
+    </div>
+  </div>
+  <div class="hero__art">
+    <div class="panel panel--berry hero__panel">
+      <svg class="panel__lines" viewBox="0 0 400 400" preserveAspectRatio="none" aria-hidden="true"><path d="M-10 80 C80 40 120 140 210 110 S330 20 410 70 M-10 230 C60 190 140 280 220 240 S340 170 410 220 M-10 350 C90 320 150 390 240 360 S350 300 410 340" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="10" stroke-linecap="round"/></svg>
+      <div class="hero__stand" data-ill="stand"></div>
+      <button class="hero__mascot mascot-btn" type="button" data-ill="mascot" data-pose="wave" aria-label="Say hi to the mascot"></button>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="popups" aria-labelledby="popups-title">
+  <header class="section__head">
+    <p class="label"><span class="num">01</span></p>
+    <h2 id="popups-title" class="h2">Pop-ups</h2>
+  </header>
+
+  <div id="event-slot">
+    <p class="muted">New dates are shared on <a href="https://www.instagram.com/bakedinchelsea">Instagram</a>.</p>
+  </div>
+
+  <div class="past" id="past" hidden>
+    <h3 class="label">Past</h3>
+    <ul class="past__list" id="past-list"></ul>
+  </div>
+</section>
+
+<section class="section" id="cakes" aria-labelledby="cakes-title">
+  <header class="section__head">
+    <p class="label"><span class="num">02</span></p>
+    <h2 id="cakes-title" class="h2">Cakes</h2>
+  </header>
+  <ul class="gallery" id="gallery"></ul>
+</section>
+
+<section class="story" id="story" aria-labelledby="story-title">
+  <div class="story__inner">
+    <header class="story__head">
+      <p class="label"><span class="num">03</span></p>
+      <h2 id="story-title" class="h2">The story</h2>
+      <p class="story__dek">A kitchen floor, a street in Chelsea, and home again.</p>
+    </header>
+
+    <div class="story__body" id="story-body">
+      <svg class="story__thread" viewBox="0 0 40 1000" preserveAspectRatio="none" aria-hidden="true">
+        <path class="story__thread-base" d="M20 0 C34 60 6 120 20 180 S34 300 20 360 S6 480 20 540 S34 660 20 720 S6 840 20 900 S30 960 20 1000" pathLength="1"/>
+        <path class="story__thread-ink" id="thread" d="M20 0 C34 60 6 120 20 180 S34 300 20 360 S6 480 20 540 S34 660 20 720 S6 840 20 900 S30 960 20 1000" pathLength="1"/>
+      </svg>
+
+      <article class="chapter" aria-labelledby="ch1">
+        <span class="chapter__mark" aria-hidden="true"></span>
+        <div class="chapter__text">
+          <p class="hand chapter__note">age seven</p>
+          <h3 class="chapter__title" id="ch1">A wooden spoon</h3>
+          <p class="chapter__lead">It began on a kitchen floor. Marina was about seven, beating butter and sugar by hand while her mum baked. It took ages, and she couldn’t wait to be asked again.</p>
+          <p class="hand chapter__aside">pink, to her, still means strawberry shortcake and raspberry trifle</p>
+        </div>
+        <figure class="chapter__art" data-scene="spoon"><figcaption class="hand">butter + sugar, the slow way</figcaption></figure>
+      </article>
+
+      <article class="chapter" aria-labelledby="ch2">
+        <span class="chapter__mark" aria-hidden="true"></span>
+        <div class="chapter__text">
+          <p class="hand chapter__note">London</p>
+          <h3 class="chapter__title" id="ch2">Chelsea</h3>
+          <p>Years later, studying in the UK, she baked for friends from her home in Chelsea. When the cakes needed a name, the neighbourhood gave it to her.</p>
+        </div>
+        <figure class="chapter__art" data-scene="townhouse"><figcaption class="hand">where the name comes from</figcaption></figure>
+      </article>
+
+      <article class="chapter" aria-labelledby="ch3">
+        <span class="chapter__mark" aria-hidden="true"></span>
+        <div class="chapter__text">
+          <p class="hand chapter__note">back in KL</p>
+          <h3 class="chapter__title" id="ch3">A few hundred boxes</h3>
+          <p>Home in Kuala Lumpur, she shared her baking on Instagram, and people began asking to order. One day she took the leap and ordered a few hundred custom cake boxes. Baked in Chelsea was open.</p>
+        </div>
+        <figure class="chapter__art" data-scene="boxes"><figcaption class="hand">the leap</figcaption></figure>
+      </article>
+
+      <article class="chapter" aria-labelledby="ch4">
+        <span class="chapter__mark" aria-hidden="true"></span>
+        <div class="chapter__text">
+          <p class="hand chapter__note">less is more</p>
+          <h3 class="chapter__title" id="ch4">Simple, on purpose</h3>
+          <p>A few ingredients, each one you can taste. Rustic layers, left bare, then dressed with fresh fruit or flowers. Some call them naked cakes.</p>
+          <blockquote class="chapter__quote">
+            <p>“Less is more when it comes to my style of baking cakes.”</p>
+            <span class="chapter__squiggle" data-ill="squiggle" aria-hidden="true"></span>
+          </blockquote>
+          <p class="hand chapter__aside">her well-thumbed favourite: Nigella’s <cite>How To Be A Domestic Goddess</cite></p>
+        </div>
+        <figure class="chapter__art" data-scene="naked"><figcaption class="hand">rustic, then dressed up</figcaption></figure>
+      </article>
+
+      <article class="chapter" aria-labelledby="ch5">
+        <span class="chapter__mark" aria-hidden="true"></span>
+        <div class="chapter__text">
+          <p class="hand chapter__note">her go-to</p>
+          <h3 class="chapter__title" id="ch5">The Chelsea</h3>
+          <p>Her own favourite is The Chelsea: dark chocolate and fresh strawberries, with nothing else in the way.</p>
+        </div>
+        <figure class="chapter__art" data-scene="chelsea"><figcaption class="hand">two things, done well</figcaption></figure>
+      </article>
+
+      <article class="chapter chapter--now" aria-labelledby="ch6">
+        <span class="chapter__mark" aria-hidden="true"></span>
+        <div class="chapter__text">
+          <p class="hand chapter__note">2026</p>
+          <h3 class="chapter__title" id="ch6">Back again</h3>
+          <p>After a long pause, Baked in Chelsea is back, now by the slice, at pop-ups in KL.</p>
+          <p><a class="chapter__link" href="#popups">See the next pop-up</a></p>
+        </div>
+        <figure class="chapter__art" data-scene="stall"><figcaption class="hand">see you at the counter</figcaption></figure>
+      </article>
+    </div>
+
+    <p class="story__credit">Told from Marina’s interview with <a href="https://harpersbazaar.my/lifestyle/culture/the-sweet-life/" target="_blank" rel="noopener">Harper’s BAZAAR Malaysia</a>, October 2015.</p>
+  </div>
+</section>
+
+<button class="music" id="music" type="button" aria-pressed="false" hidden>
+  <span class="music__bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+  <span class="music__label">Play music</span>
+</button>
+
+<section class="section press" id="press" aria-labelledby="press-title" hidden>
+  <header class="section__head">
+    <p class="label"><span class="num">04</span></p>
+    <h2 id="press-title" class="h2">Press</h2>
+  </header>
+  <ul class="press__list" id="press-list"></ul>
+</section>
+
+<section class="section follow" id="follow" aria-labelledby="follow-title">
+  <div class="panel panel--ink follow__panel">
+    <div>
+      <h2 id="follow-title" class="display display--sm">Follow along.</h2>
+      <p class="lede lede--light">New dates are shared on Instagram first.</p>
+      <div class="actions" id="follow-actions">
+        <a class="btn btn--berry" href="https://www.instagram.com/bakedinchelsea" target="_blank" rel="noopener">Instagram ↗</a>
+        <a class="btn btn--light" href="https://www.threads.com/@marinamalek" target="_blank" rel="noopener">Threads ↗</a>
+      </div>
+    </div>
+    <div class="follow__mascot" data-ill="mascot" data-pose="point" data-face="wow" aria-hidden="true"></div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="foot__mascot" data-ill="mascot" data-pose="rest" data-face="sleep" aria-hidden="true"></div>
+  <p class="foot__name">Baked in Chelsea</p>
+  <p class="muted">Layer cakes by Marina Malek · Kuala Lumpur</p>
+  <p class="muted small">© <span id="year">2026</span> Baked in Chelsea</p>
+</footer>
+
+<dialog class="lightbox" id="lightbox" aria-label="Cake photo">
+  <form method="dialog"><button class="lightbox__close" type="submit" aria-label="Close photo">×</button></form>
+  <figure class="lightbox__fig">
+    <img id="lightbox-img" alt="">
+    <figcaption id="lightbox-cap"></figcaption>
+  </figure>
+  <button class="lightbox__nav lightbox__nav--prev" id="lb-prev" type="button" aria-label="Previous photo">←</button>
+  <button class="lightbox__nav lightbox__nav--next" id="lb-next" type="button" aria-label="Next photo">→</button>
+</dialog>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
