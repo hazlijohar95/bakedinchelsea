@@ -65,18 +65,18 @@ The site opens at <http://127.0.0.1:4173/site/>. To preview the page at another 
 
 ## Project layout
 
-| Path | Contents |
-| --- | --- |
-| `site/` | The deployed website. `index.html`, `styles.css`, `content.js` and the assets. |
-| `site/js/main.js` | Renders `content.js` into the page and starts the interactive parts. |
-| `site/js/schedule.js` | Pop-up timing and Malaysia-time formatting. No DOM, fully tested. |
-| `site/js/calendar.js` | The "Add to calendar" `.ics` file. No DOM, fully tested. |
-| `site/js/illustrations.js` | Every drawing on the site, including the mascot, as SVG strings. |
-| `site/js/music.js` | The music-box tune for the story, synthesised with Web Audio. |
-| `tests/` | `node:test` suites, including one that validates `content.js`. |
-| `tools/` | The local server, the share-image card and an illustration preview page. |
-| `cloudflare.config.ts` | Cloudflare account, Worker name and domains. |
-| `originals/` | Full-size source photos. Git ignores this folder, so it never deploys. |
+| Path                       | Contents                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------ |
+| `site/`                    | The deployed website. `index.html`, `styles.css`, `content.js` and the assets. |
+| `site/js/main.js`          | Renders `content.js` into the page and starts the interactive parts.           |
+| `site/js/schedule.js`      | Pop-up timing and Malaysia-time formatting. No DOM, fully tested.              |
+| `site/js/calendar.js`      | The "Add to calendar" `.ics` file. No DOM, fully tested.                       |
+| `site/js/illustrations.js` | Every drawing on the site, including the mascot, as SVG strings.               |
+| `site/js/music.js`         | The music-box tune for the story, synthesised with Web Audio.                  |
+| `tests/`                   | `node:test` suites, including one that validates `content.js`.                 |
+| `tools/`                   | The local server, the share-image card and an illustration preview page.       |
+| `cloudflare.config.ts`     | Cloudflare account, Worker name and domains.                                   |
+| `originals/`               | Full-size source photos. Git ignores this folder, so it never deploys.         |
 
 ## Checks
 

@@ -4,12 +4,12 @@ The goal is for Marina to own the domain, the hosting and the code, while Hazli 
 
 ## Where things are today
 
-| Piece | Where it lives now |
-| --- | --- |
+| Piece                       | Where it lives now                                                                                        |
+| --------------------------- | --------------------------------------------------------------------------------------------------------- |
 | Domain `bakedinchelsea.com` | Cloudflare Registrar, in Hazli's Cloudflare account. Auto-renew is on, and it expires on 2 December 2027. |
-| DNS | The same Cloudflare account. The site is attached as Worker custom domains. |
-| Website | The Cloudflare Worker `bakedinchelsea`, in the same account. |
-| Code | This folder. No remote repository yet. |
+| DNS                         | The same Cloudflare account. The site is attached as Worker custom domains.                               |
+| Website                     | The Cloudflare Worker `bakedinchelsea`, in the same account.                                              |
+| Code                        | This folder. No remote repository yet.                                                                    |
 
 ## Steps
 
