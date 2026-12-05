@@ -1,6 +1,6 @@
 # Handoff: customer and admin messages (branch `ordering-comms`)
 
-The work is in commits `20d32a2` and `8733222`, on top of base `e1c229c`. This file is committed last, on top of `8733222`.
+The work is in commits `20d32a2`, `8733222` and `9425633`, on top of base `e1c229c`. This file is committed last, on top of `9425633`.
 
 ## What I built
 
@@ -23,6 +23,7 @@ The work is in commits `20d32a2` and `8733222`, on top of base `e1c229c`. This f
 | Custom request received | Customer           | Request submitted                                                  |
 | Custom request          | Marina (email, Telegram) | Request submitted                                            |
 | Quote with pay button   | Customer           | Marina quotes                                                      |
+| Quote reminder          | Customer           | A day before an unpaid quote expires (see below)                   |
 | Morning digest          | Marina (email, Telegram) | 7am MYT when anything is collected today or tomorrow         |
 
 - **Digest.** Built by `worker/emails/digest.js`. For today and tomorrow it lists cakes grouped by product and size, the plaques to pipe (with order and slot), the count per slot (empty slots shown), and customers' notes.
@@ -47,11 +48,16 @@ The work is in commits `20d32a2` and `8733222`, on top of base `e1c229c`. This f
 
 ## Decisions to review
 
+- **Quote reminder.** One email per unpaid custom quote, with the pay button and the pay-by time. The rule is `quoteReminderDue()` in `worker/emails/schedule.js`:
+  - **When.** It goes a day before the quote expires. For a quote shorter than two days it goes halfway, so a one-day quote isn't reminded the moment it arrives.
+  - **Quiet hours.** It goes only between 9am and 9pm Malaysia time. If a one-day quote's halfway point falls at night, the reminder waits for 9am.
+  - **Cutoff.** It never goes in the last half hour, when the CHIP link could lapse before the customer opens it. A quote whose only eligible moments are at night or in that last half hour gets no reminder.
+  - **Scope.** Only `custom` orders still in `pending_payment`. Paid, expired and menu checkouts are skipped.
 - **The 15-minute unpaid-checkout nudge is not built.** I don't think it earns its place:
   - **Timing.** The cron fires every 10 minutes, so "15 minutes before expiry" really lands 5 to 15 minutes before. `holdMinutes` can be as low as 10, which means the email would arrive while the customer is still on CHIP's page.
   - **Wrong reassurance.** A customer mid-FPX, or one whose CHIP callback is a few seconds late, would get "you haven't paid" for a cake they just paid for. That is the exact "is my cake confirmed?" worry these messages exist to remove.
   - **The recovery path already exists.** CHIP's failure and cancel redirects bring the customer back to their order page.
-  - **A better candidate.** A "your quote expires tomorrow" reminder for custom quotes has none of these problems, because the hold is days long and there is no payment race. I haven't built it.
+  - **The quote reminder above** covers the case where a nudge does help, because a quote's hold is days long and there is no payment race.
 - **Digest days.** It goes out when anything is collected today or tomorrow, not on configured pickup weekdays. On a Tuesday, the shop's closed day, Marina still needs to know Wednesday's cakes. No digest goes out when both days are empty.
 - **Late orders skip the reminder.** An order paid after 10am the day before has just received its confirmation, which carries the same date, slot and address. One rule, `getsReminder()` in `worker/emails/schedule.js`, decides this for both the cron and the confirmation email, so the confirmation promises a reminder only when one will be sent.
 - **Reminder scope.** Reminders and the digest cover `paid`, `baking` and `ready` only.
@@ -61,7 +67,8 @@ The work is in commits `20d32a2` and `8733222`, on top of base `e1c229c`. This f
 
 ## Needs Marina
 
-- **`[Marina to confirm]` in copy.** The reminder says "Can't make your time? Reply to this email and we'll work something out." That is a rescheduling policy. The marker text goes to customers verbatim until someone edits it out of `collectionReminder` in `worker/emails/messages.js`.
+- **`[Marina to confirm]` in the quote reminder.** It says "Need a little longer, or want to change something? Reply to this email." That implies Marina can extend a quote. The marker goes to customers verbatim until it is edited out of `quoteReminder` in `worker/emails/messages.js`.
+- **`[Marina to confirm]` in the collection reminder.** It says "Can't make your time? Reply to this email and we'll work something out." That is a rescheduling policy. The marker text goes to customers verbatim until someone edits it out of `collectionReminder` in `worker/emails/messages.js`.
 - **Kept existing wording.** I kept the existing refund line ("If you've paid, we'll be in touch about your refund") and "usually within two days" for custom quotes. Both make promises, so Marina should read them.
 - **Set `pickupAddress` in the admin settings before launch.** Until then, confirmation, ready and reminder emails say only "Kuala Lumpur" under "Where".
 - **Set the `REPLY_TO` secret before launch.** Every footer says "Questions? Reply to this email", and `bakedinchelsea.com` receives no mail.
@@ -72,7 +79,7 @@ Apply migration `0003_notifications.sql` before deploying this code. Without the
 
 ## How I verified it
 
-- **Tests.** `npm test` gives 47 passing, including 12 new tests in `tests/notify.test.js` that run against `tools/d1-local.mjs`:
+- **Tests.** `npm test` gives 50 passing, including 15 new tests in `tests/notify.test.js` that run against `tools/d1-local.mjs`:
   - **Reminder timing.** It goes at 10:00 MYT and not at 09:50. It carries the date, slot, address, maps link and order link.
   - **Reminder filtering.** It skips unpaid, cancelled and other-day orders, and orders paid after 10am.
   - **Digest days.** At 23:00 UTC on the 10th, the digest covers the 11th and 12th, not the 10th.
@@ -85,11 +92,14 @@ Apply migration `0003_notifications.sql` before deploying this code. Without the
   - **Digest grouping.** It groups by product and size, keeps custom cakes separate, lists plaques with quantity, includes empty and retired slots, and carries notes.
   - **Reminder promise.** The confirmation mentions a reminder for an early-paid order and not for one paid at 11am the day before.
   - **Phone links.** A request phone typed as `019-876 5432` links to `wa.me/60198765432`.
+  - **Quote reminder timing.** A three-day quote is reminded once, exactly a day before it expires, with its CHIP link. A one-day quote waits out the night and is reminded at 9am, and one with under half an hour left is skipped.
+  - **Quote reminder scope.** Paid, expired and menu checkouts get none.
 - **Existing order tests.** `tests/orders.test.js` passes unchanged.
 - **Types.** I ran `tsc` with `checkJs` on every worker file I touched, against types from `cf workers types`, with a config outside the repo. It is clean apart from the missing `worker/shop` and `worker/admin` modules.
 - **Rendering.** I rendered previews with the tool and screenshotted them through `browse` in Chrome. I looked at every screenshot listed here:
   - **Light mode, both widths.** All 11 emails, after the final commit, at 1280px and at 390px.
-  - **Dark mode.** Only the confirmation at 390px, from the first pass. The other emails share its layout and styles, but I have not looked at them in dark mode.
+  - **Quote reminder.** At 1280px and 390px in light mode, and at 390px in dark mode.
+  - **Dark mode.** Only the confirmation and the quote reminder, both at 390px. The other emails share their layout and styles, but I have not looked at them in dark mode.
   - **What it caught.** The first pass found that `border-collapse` turned off the card's rounded corners, and that "3:45 pm" broke across lines. Both are fixed.
   - **Known nit.** On mobile, a slot label like "2–4pm" can wrap at the dash.
 - **Not verified.** I haven't checked the emails in real Gmail, Outlook desktop or Outlook.com. Chrome screenshots don't prove Outlook's Word renderer. Before launch, send one of each to real inboxes, or run the preview HTML through Litmus or Email on Acid.
