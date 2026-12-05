@@ -1,12 +1,13 @@
 // @ts-check
-// The next eight weeks: what each day holds, closing or resizing a day, and the baking list Marina prints.
+// The coming weeks: how full each day is, closing or resizing a day, and the baking list Marina prints.
 
 import { bookedByDay, dayOverrides, getSettings, listOrders, setDayOverride } from "../db.js";
 import { addDays, capacityOn, isDate, todayInMalaysia, weekday } from "../domain/calendar.js";
 import { CONFIRMED } from "../domain/order.js";
 import { field, html, redirect } from "../http.js";
 import { longDate } from "../notify.js";
-import { adminPage, notFound, shortDate, slotLabel, withFlash } from "./ui.js";
+import { orderRows } from "./orders.js";
+import { adminPage, count, formField, notFound, shortDate, slotLabel, withFlash } from "./ui.js";
 
 /** @typedef {import("./app.js").Route} Route */
 /** @typedef {import("./app.js").Ctx} Ctx */
@@ -15,7 +16,8 @@ import { adminPage, notFound, shortDate, slotLabel, withFlash } from "./ui.js";
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {{ capacity: number, note: string }} Override */
 
-export const WEEKS = 8;
+/** The calendar opens on four weeks, the stretch Marina plans in, and can show eight. */
+const WEEKS = { short: 4, long: 8 };
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /**
@@ -86,112 +88,117 @@ const meter = (day) => {
   return html`<span class="meter${day.booked >= day.capacity ? " full" : ""}" aria-hidden="true"><span style="width:${Math.round(share * 100)}%"></span></span>`;
 };
 
+/** Monday first, to match the grid on a wide screen. */
+const COLUMNS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
 /**
- * @param {{ today: string, days: CalendarDay[], lists: Map<string, ReturnType<typeof bakingList>> }} v
+ * One list of days. A phone shows it as rows; a wide screen lays the same list out as a month grid.
+ * @param {{ today: string, days: CalendarDay[], long: boolean }} v
  */
-export function calendarBody({ today, days, lists }) {
-  /** @type {CalendarDay[][]} */
-  const weeks = [];
-  for (const day of days) {
-    if (weeks.length === 0 || weekday(day.date) === 1) weeks.push([]);
-    weeks[weeks.length - 1].push(day);
-  }
+export function calendarBody({ today, days, long }) {
   return html`<h1>Calendar</h1>
-<p class="muted">Tap a day to change how many cakes it takes, close it, or see its baking list.</p>
-${weeks.map(
-  (week) => html`<section class="week">
-  <h2 class="week-head">Week of ${shortDate(week[0].date)}</h2>
-  <ul class="days">${week.map((day) => {
-    const list = lists.get(day.date);
-    const summary = list?.rows.map((r) => `${r.qty}× ${r.name} ${r.sizeLabel}`).join(", ");
-    return html`<li><a class="day-row${day.closedBy ? " closed" : ""}${day.date === today ? " today" : ""}" href="/admin/calendar/${day.date}">
-      <span class="day-date">${shortDate(day.date)}${day.date === today ? html` <span class="tag">Today</span>` : ""}</span>
-      <span class="day-status">${dayStatus(day)}${day.override && !day.closedBy ? html` <span class="tag">Changed</span>` : ""}</span>
+<p class="lede">Tap a day to see what to bake, close it, or change how many cakes you can take.</p>
+<ol class="cal-head" aria-hidden="true">${COLUMNS.map((d) => html`<li>${d}</li>`)}</ol>
+<ul class="cal">${days.map((day, i) => {
+    const [dow, num, month] = shortDate(day.date).split(" ");
+    const wd = weekday(day.date);
+    const note = day.override?.note && !day.closedBy ? ` · ${day.override.note}` : "";
+    const state = `${day.closedBy ? " closed" : ""}${day.date === today ? " today" : ""}`;
+    return html`<li class="${i === 0 ? `col-${wd}` : ""}${wd === 1 ? " week-start" : ""}"><a class="day-cell${state}" href="/admin/calendar/${day.date}">
+      <span class="day-date"><span class="day-dow">${dow}</span> ${num} <span class="day-month">${month}</span>${day.date === today ? html` <span class="tag">Today</span>` : ""}</span>
+      <span class="day-status">${dayStatus(day)}${note}</span>
       ${day.closedBy ? "" : meter(day)}
-      ${summary ? html`<span class="day-summary">${summary}</span>` : ""}
     </a></li>`;
   })}</ul>
-</section>`,
-)}`;
+${long ? "" : html`<p class="after"><a class="btn soft" href="/admin/calendar?weeks=${WEEKS.long}">Show ${WEEKS.long - WEEKS.short} more weeks</a></p>`}`;
 }
 
-/** @param {ReturnType<typeof bakingList>} list @param {Settings} settings */
+/** What to bake and what to pipe, as two short lists. @param {ReturnType<typeof bakingList>} list @param {Settings} settings */
 export const bakingListBody = (list, settings) =>
-  list.rows.length === 0
-    ? html`<p class="empty">No paid orders for this day yet.</p>`
-    : html`<table class="bake">
-  <thead><tr><th>Cake</th><th>Size</th><th class="num">Qty</th></tr></thead>
-  <tbody>${list.rows.map((r) => html`<tr><td>${r.name}</td><td>${r.sizeLabel}</td><td class="num">${r.qty}</td></tr>`)}</tbody>
-  <tfoot><tr><td colspan="2">Total</td><td class="num">${list.cakes}</td></tr></tfoot>
-</table>
+  html`<ul class="bake">${list.rows.map(
+    (r) =>
+      html`<li><span class="qty">${r.qty}×</span> <span class="cake">${r.name} <span class="size">${r.sizeLabel}</span></span></li>`,
+  )}</ul>
 ${
   list.plaques.length
-    ? html`<h3>Plaques</h3>
+    ? html`<p class="sub">Plaques to pipe</p>
 <ul class="plaques">${list.plaques.map(
-        (p) => html`<li><mark class="plaque-text">${p.message}</mark>
-  <span class="muted">${p.qty > 1 ? `${p.qty}× ` : ""}${p.cake} ${p.sizeLabel} · ${p.customer} · ${slotLabel(settings, p.slot)} · ${p.orderId}</span></li>`,
+        (p) => html`<li><mark>${p.message}</mark>
+  <span class="muted">${p.qty > 1 ? `${p.qty}× ` : ""}${p.cake} ${p.sizeLabel} · ${p.customer} · ${slotLabel(settings, p.slot)}</span></li>`,
       )}</ul>`
-    : html`<p class="muted">No plaques.</p>`
+    : ""
 }`;
 
 /**
- * @param {{ day: CalendarDay, settings: Settings, orders: ListedOrder[] }} v
+ * @param {{ day: CalendarDay, settings: Settings, orders: ListedOrder[], draft?: { capacity: string, note: string }, error?: import("./ui.js").FormError }} v
  */
-export function dayBody({ day, settings, orders }) {
+export function dayBody({ day, settings, orders, draft, error }) {
   const list = bakingList(orders);
-  const unpaid = orders.filter((o) => o.status === "pending_payment");
+  const unpaid = orders.filter((o) => o.status === "pending_payment").length;
   const usual = capacityOn(settings, day.date, undefined);
+  // A closed day's box starts at the number that would open it, so opening is one tap.
+  const capacity = draft?.capacity ?? String(day.capacity || usual || settings.dailyCapacity);
   return html`<p class="crumb"><a href="/admin/calendar">Calendar</a></p>
-<header class="page-head"><h1>${longDate(day.date)}</h1></header>
-<p class="big-line">${dayStatus(day)}</p>
-
-<section class="card no-print">
-  <h2>This day</h2>
-  <form method="post" action="/admin/calendar/${day.date}" class="stack">
-    <label class="field"><span>Cakes you can bake</span>
-      <input type="number" name="capacity" min="0" max="100" inputmode="numeric" value="${day.capacity}">
-    </label>
-    <label class="field"><span>Note <span class="muted">(optional, only you see it)</span></span>
-      <input type="text" name="note" maxlength="100" value="${day.override?.note ?? ""}">
-    </label>
-    <div class="row">
-      <button class="btn primary" name="action" value="save">Save</button>
-      ${day.capacity > 0 ? html`<button class="btn danger" name="action" value="close" data-confirm="Close ${shortDate(day.date)} to new orders?">Close this day</button>` : ""}
-      ${day.override ? html`<button class="btn quiet" name="action" value="reset">Back to usual (${usual ? `${usual} cakes` : `closed on ${WEEKDAYS[weekday(day.date)]}s`})</button>` : ""}
-    </div>
-  </form>
-  ${day.booked > day.capacity ? html`<p class="muted">Already ${day.booked} cakes booked. Lowering the number doesn't cancel orders.</p>` : ""}
-</section>
+<h1>${longDate(day.date)}</h1>
+<p class="lede">${dayStatus(day)}</p>
 
 <section class="card">
-  <div class="row spread"><h2>Baking list</h2><button type="button" class="btn quiet no-print" data-print hidden>Print</button></div>
-  ${bakingListBody(list, settings)}
-  ${unpaid.length ? html`<p class="muted">Not counted: ${unpaid.length} unpaid order${unpaid.length > 1 ? "s" : ""}.</p>` : ""}
+  <div class="row spread"><h2>To bake</h2><button type="button" class="btn small no-print" data-print hidden>Print</button></div>
+  ${list.rows.length ? bakingListBody(list, settings) : html`<p class="calm">No paid orders for this day yet.</p>`}
+  ${unpaid ? html`<p class="muted">Not counted: ${count(unpaid, "order")} still waiting for payment.</p>` : ""}
 </section>
 
 ${
   orders.length
-    ? html`<section class="card no-print">
-  <h2>Orders</h2>
-  <ul class="links">${orders.map(
-    (o) =>
-      html`<li><a href="/admin/orders/${o.id}"><span>${o.id} · ${o.name}</span> <span class="muted">${slotLabel(settings, o.pickupSlot)} · ${o.cakes} cake${o.cakes > 1 ? "s" : ""}</span></a></li>`,
-  )}</ul>
+    ? html`<section class="no-print">
+  <h2 class="day-head">Orders</h2>
+  ${orderRows(orders, settings)}
 </section>`
     : ""
-}`;
+}
+
+<section class="card no-print">
+  <h2>Change this day</h2>
+  <form method="post" action="/admin/calendar/${day.date}" class="stack">
+    ${formField({
+      label: "Cakes you can take",
+      name: "capacity",
+      cls: "narrow",
+      hint:
+        day.booked > day.capacity && !day.closedBy
+          ? `${count(day.booked, "cake")} already booked. A lower number doesn't cancel them.`
+          : undefined,
+      error,
+      control: (a) => html`<input type="number" min="0" max="100" inputmode="numeric"${a} value="${capacity}">`,
+    })}
+    ${formField({
+      label: "Note to yourself (optional)",
+      name: "note",
+      hint: "Customers don't see it.",
+      control: (a) => html`<input type="text" maxlength="100"${a} value="${draft?.note ?? day.override?.note ?? ""}">`,
+    })}
+    <div class="row">
+      <button class="btn primary" name="action" value="save">${day.closedBy ? "Open this day" : "Save"}</button>
+      ${day.closedBy ? "" : html`<button class="btn danger" name="action" value="close" formnovalidate>Close this day</button>`}
+      ${day.override ? html`<button class="btn soft" name="action" value="reset" formnovalidate>Back to usual (${usual ? count(usual, "cake") : `closed on ${WEEKDAYS[weekday(day.date)]}s`})</button>` : ""}
+    </div>
+    ${day.closedBy ? "" : html`<p class="hint">Closing stops new orders for this day. Booked cakes stay booked, and you can reopen it here.</p>`}
+  </form>
+</section>`;
 }
 
 /** @param {Ctx} c */
 async function calendar(c) {
   const db = c.env.DB;
   const today = todayInMalaysia(c.now);
-  const last = addDays(today, WEEKS * 7 - 1);
-  const [settings, overrides, booked, orders] = await Promise.all([
+  const long = c.url.searchParams.get("weeks") === String(WEEKS.long);
+  // Whole weeks, so the grid's last row is complete.
+  const sunday = addDays(today, (7 - weekday(today)) % 7);
+  const last = addDays(sunday, ((long ? WEEKS.long : WEEKS.short) - 1) * 7);
+  const [settings, overrides, booked] = await Promise.all([
     getSettings(db),
     dayOverrides(db, today, last),
     bookedByDay(db, today, last, c.now),
-    listOrders(db, { from: today, to: last, statuses: CONFIRMED }),
   ]);
   const overrideOn = new Map(overrides.map((o) => [o.date, o]));
   /** @type {CalendarDay[]} */
@@ -199,11 +206,7 @@ async function calendar(c) {
   for (let date = today; date <= last; date = addDays(date, 1)) {
     days.push(calendarDay(settings, date, overrideOn.get(date), booked.get(date) ?? 0));
   }
-  /** @type {Map<string, ListedOrder[]>} */
-  const byDay = new Map();
-  for (const o of orders) byDay.set(o.pickupDate, [...(byDay.get(o.pickupDate) ?? []), o]);
-  const lists = new Map([...byDay].map(([date, list]) => [date, bakingList(list)]));
-  return adminPage({ title: "Calendar", section: "calendar", url: c.url, body: calendarBody({ today, days, lists }) });
+  return adminPage({ title: "Calendar", section: "calendar", url: c.url, body: calendarBody({ today, days, long }) });
 }
 
 /** @param {Ctx} c @param {string} date */
@@ -228,7 +231,7 @@ async function day(c) {
 /**
  * What the day form asks for. `capacity` null means back to the weekly default.
  * @param {FormData} form
- * @returns {{ ok: true, capacity: number | null, note: string } | { ok: false, error: string }}
+ * @returns {{ ok: true, capacity: number | null, note: string } | { ok: false, error: string, field: string }}
  */
 export function parseDayForm(form) {
   const action = field(form, "action", 10);
@@ -238,7 +241,7 @@ export function parseDayForm(form) {
   const raw = field(form, "capacity", 5);
   const capacity = Number(raw);
   if (raw === "" || !Number.isInteger(capacity) || capacity < 0 || capacity > 100) {
-    return { ok: false, error: "Enter a number of cakes from 0 to 100." };
+    return { ok: false, field: "capacity", error: "Enter a number of cakes from 0 to 100." };
   }
   return { ok: true, capacity, note };
 }
@@ -254,8 +257,12 @@ async function saveDay(c) {
         title: shortDate(date),
         section: "calendar",
         url: c.url,
-        error: parsed.error,
-        body: dayBody(await loadDay(c, date)),
+        error: parsed,
+        body: dayBody({
+          ...(await loadDay(c, date)),
+          draft: { capacity: field(c.form, "capacity", 5), note: field(c.form, "note", 100) },
+          error: parsed,
+        }),
       },
       { status: 400 },
     );

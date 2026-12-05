@@ -230,8 +230,8 @@ Time Travel doesn't reach back more than 30 days, and the privacy notice keeps p
 
 1. Get the order id from the customer (it starts `BIC-`). Otherwise, find their payment in the CHIP dashboard: its reference is the order id.
 2. Open the order in `/admin`.
-3. **Status is Paid.** The payment worked and the email didn't send. Marina should already have an "Email not sent" alert. Look for `email_failed` with that order id. If the email domain isn't onboarded, follow the runbook below. Then reply to the customer yourself with their order details.
-4. **Status is Awaiting payment or Expired, but CHIP shows it paid.** Our callback failed. The payment check confirms it within ten minutes, so wait for the next run. If it still isn't Paid after that, look for `payment_callback_failed` or `chip_unreachable`, then replay the callback by hand:
+3. **Status is To bake (paid).** The payment worked and the email didn't send. Marina should already have an "Email not sent" alert. Look for `email_failed` with that order id. If the email domain isn't onboarded, follow the runbook below. Then reply to the customer yourself with their order details.
+4. **Status is Waiting for payment or Not paid in time, but CHIP shows it paid.** Our callback failed. The payment check confirms it within ten minutes, so wait for the next run. If the admin still doesn't show it as To bake after that, look for `payment_callback_failed` or `chip_unreachable`, then replay the callback by hand:
 
    ```bash
    curl -X POST https://bakedinchelsea.com/api/chip/callback -H 'content-type: application/json' -d '{"id":"<CHIP purchase id>"}'
