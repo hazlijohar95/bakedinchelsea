@@ -1,0 +1,458 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { test } from "node:test";
+import {
+  addLine,
+  boxTotals,
+  clearIfPlaced,
+  LINES_MAX,
+  loadBox,
+  MESSAGE_MAX,
+  markPlaced,
+  parseBox,
+  QTY_MAX,
+  rm,
+  saveBox,
+  setQty,
+  toCartLines,
+} from "../site/js/shop/box.js";
+import { monthGrid, monthsOf } from "../site/js/shop/calendar.js";
+import { localD1 } from "../tools/d1-local.mjs";
+import { getOrder, insertOrderIfRoom, moveOrder, saveSettings } from "../worker/db.js";
+import * as catalog from "../worker/domain/catalog.js";
+import { rm as serverRm } from "../worker/domain/money.js";
+import { priceCart } from "../worker/domain/order.js";
+import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
+import { cakeCard } from "../worker/shop/menu.js";
+import { orderStage } from "../worker/shop/order.js";
+import { matchRoute, sameSecret, shopRoutes } from "../worker/shop/routes.js";
+
+/** @returns {import("../site/js/shop/box.js").BoxLine} */
+const line = (over = {}) => ({
+  slug: "black-forest",
+  size: "6in",
+  qty: 1,
+  message: "",
+  name: "Black Forest",
+  sizeLabel: '6"',
+  unitPriceSen: 17800,
+  image: "08_november17",
+  ...over,
+});
+
+/** A Storage whose every call throws, like Safari private mode used to. */
+const hostile = /** @type {Storage} */ (
+  /** @type {unknown} */ ({
+    getItem() {
+      throw new Error("denied");
+    },
+    setItem() {
+      throw new Error("denied");
+    },
+    removeItem() {
+      throw new Error("denied");
+    },
+  })
+);
+
+function memoryStorage() {
+  const map = new Map();
+  return /** @type {Storage} */ (
+    /** @type {unknown} */ ({
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k),
+    })
+  );
+}
+
+test("the browser's price format matches the server's", () => {
+  for (const sen of [0, 1, 50, 1000, 16800, 16850, 24805, 120000, 1234567]) assert.equal(rm(sen), serverRm(sen));
+});
+
+test("the box's limits match what checkout accepts", () => {
+  assert.equal(QTY_MAX, catalog.QTY_MAX);
+  assert.equal(MESSAGE_MAX, catalog.MESSAGE_MAX);
+  const product = {
+    ...line(),
+    tagline: "",
+    description: "",
+    collection: "chocolate",
+    images: [],
+    inside: "",
+    allergens: "",
+    active: true,
+    sort: 0,
+    prices: { "6in": 17800 },
+  };
+  const products = new Map([["black-forest", /** @type {catalog.Product} */ (product)]]);
+  const lines = (n) => Array.from({ length: n }, () => ({ slug: "black-forest", size: "6in", qty: 1 }));
+  assert.equal(priceCart(lines(LINES_MAX), products, DEFAULT_SETTINGS).ok, true);
+  assert.equal(priceCart(lines(LINES_MAX + 1), products, DEFAULT_SETTINGS).ok, false);
+});
+
+test("adding the same cake, size and message merges lines, capped at the maximum", () => {
+  let result = addLine([], line({ qty: 3 }));
+  assert.ok(result.ok);
+  result = addLine(result.lines, line({ qty: 4 }));
+  assert.ok(result.ok);
+  assert.equal(result.lines.length, 1);
+  assert.equal(result.lines[0].qty, QTY_MAX);
+  const withPlaque = addLine(result.lines, line({ message: "  Happy   30th " }));
+  assert.ok(withPlaque.ok);
+  assert.equal(withPlaque.lines.length, 2);
+  assert.equal(withPlaque.lines[1].message, "Happy 30th");
+});
+
+test("a full box refuses a new line but still takes more of an existing one", () => {
+  let lines = [];
+  for (let i = 0; i < LINES_MAX; i++) {
+    const r = addLine(lines, line({ message: `cake ${i}` }));
+    assert.ok(r.ok);
+    lines = r.lines;
+  }
+  const refused = addLine(lines, line({ message: "one more" }));
+  assert.equal(refused.ok, false);
+  assert.equal(addLine(lines, line({ message: "cake 0" })).ok, true);
+});
+
+test("totals, quantity changes and the order payload", () => {
+  const lines = [line({ qty: 2 }), line({ size: "8in", unitPriceSen: 26800, message: "Hi" })];
+  assert.deepEqual(boxTotals(lines), { cakes: 3, subtotalSen: 2 * 17800 + 26800 });
+  assert.equal(setQty(lines, "black-forest|6in|", 99)[0].qty, QTY_MAX);
+  assert.equal(setQty(lines, "black-forest|6in|", 0)[0].qty, 1);
+  assert.deepEqual(toCartLines(lines), [
+    { slug: "black-forest", size: "6in", qty: 2, message: "" },
+    { slug: "black-forest", size: "8in", qty: 1, message: "Hi" },
+  ]);
+});
+
+test("a corrupted or tampered box loads as only its valid lines", () => {
+  assert.deepEqual(parseBox("nope"), []);
+  const parsed = parseBox([null, { slug: "x" }, { ...line(), qty: 40, extra: "<script>" }, { ...line(), qty: -1 }]);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].qty, QTY_MAX);
+  assert.equal("extra" in parsed[0], false);
+});
+
+test("the box works without storage and survives storage that throws", () => {
+  assert.deepEqual(loadBox(undefined), []);
+  assert.deepEqual(loadBox(hostile), []);
+  assert.doesNotThrow(() => saveBox(hostile, [line()]));
+  assert.doesNotThrow(() => markPlaced(hostile, "BIC-AAAAAA"));
+  assert.equal(clearIfPlaced(hostile, "BIC-AAAAAA"), false);
+});
+
+test("a paid order page empties only the box that became that order", () => {
+  const storage = memoryStorage();
+  saveBox(storage, [line()]);
+  markPlaced(storage, "BIC-AAAAAA");
+  assert.equal(clearIfPlaced(storage, "BIC-BBBBBB"), false);
+  assert.equal(loadBox(storage).length, 1);
+  assert.equal(clearIfPlaced(storage, "BIC-AAAAAA"), true);
+  assert.deepEqual(loadBox(storage), []);
+  saveBox(storage, [line()]);
+  assert.equal(clearIfPlaced(storage, "BIC-AAAAAA"), false, "revisiting the order later leaves a new box alone");
+});
+
+test("the calendar starts weeks on Monday and marks days the box won't fit", () => {
+  const days = new Map([
+    ["2026-12-09", { date: "2026-12-09", status: "open", remaining: 6 }],
+    ["2026-12-10", { date: "2026-12-10", status: "open", remaining: 1 }],
+    ["2026-12-11", { date: "2026-12-11", status: "full", remaining: 0 }],
+  ]);
+  const weeks = monthGrid("2026-12", days, 2);
+  assert.equal(weeks[0][0], null, "1 December 2026 is a Tuesday");
+  assert.equal(weeks[0][1]?.date, "2026-12-01");
+  assert.ok(weeks.every((w) => w.length === 7));
+  const cells = weeks.flat().filter((c) => c !== null);
+  assert.equal(cells.length, 31);
+  const status = Object.fromEntries(cells.map((c) => [c.date, c.status]));
+  assert.equal(status["2026-12-09"], "open");
+  assert.equal(status["2026-12-10"], "short");
+  assert.equal(status["2026-12-11"], "full");
+  assert.equal(status["2026-12-12"], "closed", "outside the API range");
+  assert.deepEqual(
+    monthsOf([
+      { date: "2026-12-30", status: "open", remaining: 1 },
+      { date: "2027-02-01", status: "open", remaining: 1 },
+    ]),
+    ["2026-12", "2027-01", "2027-02"],
+  );
+});
+
+test("routes match only the storefront's paths and methods", () => {
+  assert.deepEqual(matchRoute("GET", "/shop"), { page: "menu" });
+  assert.deepEqual(matchRoute("GET", "/shop/black-forest"), { page: "cake", slug: "black-forest" });
+  assert.deepEqual(matchRoute("GET", "/checkout"), { page: "checkout" });
+  assert.deepEqual(matchRoute("GET", "/order/BIC-AB2CD3"), { page: "order", id: "BIC-AB2CD3" });
+  assert.deepEqual(matchRoute("POST", "/custom"), { page: "custom-post" });
+  assert.equal(matchRoute("GET", "/order/BIC-AB2CD3/return"), null, "orders.js owns the return route");
+  assert.equal(matchRoute("POST", "/shop"), null);
+  assert.equal(matchRoute("GET", "/shop/Black Forest"), null);
+  assert.equal(matchRoute("GET", "/api/days"), null);
+  assert.equal(matchRoute("GET", "/"), null);
+});
+
+test("secrets compare only when equal", () => {
+  assert.equal(sameSecret("ABC", "ABC"), true);
+  assert.equal(sameSecret("ABC", "ABD"), false);
+  assert.equal(sameSecret("", ""), false);
+  assert.equal(sameSecret("ABC", "ABCD"), false);
+});
+
+test("cards escape whatever Marina types into the menu", () => {
+  const product = /** @type {catalog.Product} */ ({
+    slug: "x",
+    name: '<img src=x onerror="alert(1)">',
+    tagline: "Tom & Jerry's",
+    description: "",
+    collection: "fruit",
+    images: ["02_december01_studio"],
+    inside: "",
+    allergens: "",
+    active: true,
+    sort: 0,
+    prices: { "6in": 16800, "8in": 24800 },
+  });
+  const out = cakeCard(product).value;
+  assert.equal(out.includes("<img src=x"), false);
+  assert.ok(out.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"));
+  assert.ok(out.includes("Tom &amp; Jerry&#39;s"));
+  assert.ok(out.includes("From</span> RM168"));
+  assert.ok(out.includes("Serves 8–18"));
+  assert.ok(
+    out.includes("02_december01_studio_s.webp 520w, /assets/img/02_december01_studio.webp 1200w"),
+    "studio shots are square",
+  );
+});
+
+test("every seeded cover photo exists in both sizes", () => {
+  const db = localD1();
+  for (const row of db.sqlite.prepare("SELECT images FROM products").all()) {
+    for (const stem of JSON.parse(String(row.images))) {
+      for (const file of [`${stem}.webp`, `${stem}_s.webp`]) {
+        assert.ok(existsSync(new URL(`../site/assets/img/${file}`, import.meta.url)), `missing ${file}`);
+      }
+    }
+  }
+});
+
+/** @param {Partial<import("../worker/db.js").Order>} over */
+const order = (over) =>
+  /** @type {import("../worker/db.js").Order} */ ({
+    status: "pending_payment",
+    paymentUrl: "https://pay",
+    holdUntil: "2026-12-05T10:00:00.000Z",
+    ...over,
+  });
+
+test("the order page offers payment only while the hold lasts", () => {
+  const now = new Date("2026-12-05T09:00:00Z");
+  assert.equal(orderStage(order({}), now), "pay");
+  assert.equal(orderStage(order({ holdUntil: "2026-12-05T08:59:00.000Z" }), now), "lapsed");
+  assert.equal(orderStage(order({ paymentUrl: null }), now), "lapsed");
+  assert.equal(orderStage(order({ status: "baking" }), now), "track");
+  assert.equal(orderStage(order({ status: "cancelled" }), now), "closed");
+});
+
+function setup() {
+  const db = localD1();
+  const env = /** @type {import("../worker/env.js").Env} */ (
+    /** @type {unknown} */ ({
+      DB: db,
+      DEV: "1",
+      SITE_URL: "https://bakedinchelsea.test",
+      ADMIN_EMAILS: "m@example.com",
+      MAIL_FROM: "",
+    })
+  );
+  /** @type {Promise<unknown>[]} */
+  const waited = [];
+  const ctx = /** @type {ExecutionContext} */ (/** @type {unknown} */ ({ waitUntil: (p) => waited.push(p) }));
+  /** @param {string} path @param {RequestInit} [init] */
+  const get = async (path, init) => {
+    const url = new URL(path, "https://bakedinchelsea.test");
+    const response = await shopRoutes(new Request(url, init), env, ctx, url);
+    return { response, text: response ? await response.text() : "" };
+  };
+  return { db, env, get, waited };
+}
+
+test("the menu lists every cake on sale, filters by collection and leaves other paths alone", async () => {
+  const { db, get } = setup();
+  db.sqlite.exec("UPDATE products SET active = 0 WHERE slug = 'mango-cream'");
+  const all = await get("/shop");
+  assert.equal(all.response?.status, 200);
+  assert.ok(all.text.includes("Triple Chocolate"));
+  assert.equal(all.text.includes("Mango &amp; Cream"), false, "hidden cakes stay off the menu");
+  assert.ok(all.text.includes('href="/custom"'));
+  const fruit = await get("/shop?c=fruit");
+  assert.ok(fruit.text.includes("Red Velvet Rose"));
+  assert.equal(fruit.text.includes("Triple Chocolate"), false);
+  assert.equal((await get("/admin")).response, null);
+});
+
+test("a cake page shows sizes and prices, and hidden or missing cakes are 404", async () => {
+  const { db, get } = setup();
+  const page = await get("/shop/black-forest");
+  assert.equal(page.response?.status, 200);
+  assert.ok(page.text.includes('data-price="17800"'));
+  assert.ok(page.text.includes("Most popular"));
+  assert.ok(page.text.includes(`maxlength="${catalog.MESSAGE_MAX}"`));
+  assert.ok(page.text.includes("Order 3 days ahead"));
+  assert.equal((await get("/shop/nope")).response?.status, 404);
+  db.sqlite.exec("UPDATE products SET active = 0 WHERE slug = 'black-forest'");
+  assert.equal((await get("/shop/black-forest")).response?.status, 404);
+});
+
+test("an order page needs its key, and shows the address only once paid", async () => {
+  const { db, get } = setup();
+  await saveSettings(db, { ...DEFAULT_SETTINGS, pickupAddress: "12 Jalan Telawi", pickupArea: "Bangsar" });
+  const now = new Date();
+  await insertOrderIfRoom(
+    db,
+    {
+      id: "BIC-AB2CD3",
+      accessKey: "K".repeat(24),
+      kind: "menu",
+      name: "Aisha",
+      email: "a@example.com",
+      phone: "+60123456789",
+      note: "",
+      pickupDate: "2030-01-05",
+      pickupSlot: "14-16",
+      cakes: 1,
+      totalSen: 18800,
+      holdUntil: new Date(now.getTime() + 30 * 60_000).toISOString(),
+      requestId: null,
+      lines: [
+        {
+          slug: "black-forest",
+          name: "Black Forest",
+          size: "6in",
+          sizeLabel: '6"',
+          qty: 1,
+          message: "<b>Hi</b>",
+          unitPriceSen: 18800,
+        },
+      ],
+    },
+    6,
+    now,
+    "customer",
+  );
+  db.sqlite.exec("UPDATE orders SET payment_url = 'https://pay.example/abc' WHERE id = 'BIC-AB2CD3'");
+  assert.equal((await get("/order/BIC-AB2CD3")).response?.status, 404);
+  assert.equal((await get(`/order/BIC-AB2CD3?k=${"J".repeat(24)}`)).response?.status, 404);
+
+  const pending = await get(`/order/BIC-AB2CD3?k=${"K".repeat(24)}`);
+  assert.equal(pending.response?.status, 200);
+  assert.ok(pending.text.includes("Complete payment"));
+  assert.ok(pending.text.includes("https://pay.example/abc"));
+  assert.equal(pending.text.includes("12 Jalan Telawi"), false);
+  assert.ok(pending.text.includes("&lt;b&gt;Hi&lt;/b&gt;"));
+  assert.ok(pending.text.includes("Saturday 5 January"));
+  assert.ok(pending.text.includes("2–4pm"));
+
+  await moveOrder(db, "BIC-AB2CD3", ["pending_payment"], "paid", "payment", now);
+  const paid = await get(`/order/BIC-AB2CD3?k=${"K".repeat(24)}`);
+  assert.ok(paid.text.includes("12 Jalan Telawi"));
+  assert.ok(paid.text.includes('data-paid-order="BIC-AB2CD3"'));
+  assert.equal(paid.text.includes("Complete payment"), false);
+  assert.equal((await getOrder(db, "BIC-AB2CD3"))?.status, "paid");
+});
+
+test("a custom request is checked, saved with a REQ- id, and Marina is told", async () => {
+  const { db, get, waited } = setup();
+  const post = (/** @type {Record<string, string>} */ fields, origin = "https://bakedinchelsea.test") =>
+    get("/custom", { method: "POST", headers: { origin }, body: new URLSearchParams(fields) });
+
+  const bad = await post({ name: "<script>", email: "nope" });
+  assert.equal(bad.response?.status, 400);
+  assert.ok(bad.text.includes("Please check your email address."));
+  assert.ok(bad.text.includes('value="&lt;script&gt;"'));
+
+  assert.equal((await post({ name: "x" }, "https://evil.example")).response?.status, 403);
+
+  const good = await post({
+    name: "Nadia",
+    email: "Nadia@Example.com",
+    phone: "012-345 6789",
+    wantedDate: "2030-02-01",
+    servings: "30",
+    flavour: "Pistachio",
+    design: "",
+    budget: "",
+  });
+  assert.equal(good.response?.status, 303);
+  assert.equal(good.response?.headers.get("location"), "/custom?sent=1");
+  const rows = db.sqlite.prepare("SELECT * FROM custom_requests").all();
+  assert.equal(rows.length, 1);
+  assert.match(String(rows[0].id), /^REQ-[2-9A-Z]{6}$/);
+  assert.equal(rows[0].email, "nadia@example.com");
+  assert.equal(rows[0].phone, "+60123456789");
+  assert.equal(waited.length, 1, "the notification runs after the response");
+  await Promise.all(waited);
+
+  const bot = await post({
+    name: "Bot",
+    email: "b@example.com",
+    phone: "0123456789",
+    wantedDate: "2030-02-01",
+    servings: "1",
+    flavour: "x",
+    leave_empty: "spam.example",
+  });
+  assert.equal(bot.response?.status, 303, "bots get the same answer");
+  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM custom_requests").get()?.n, 1, "but nothing is saved");
+});
+
+test("a quoted custom cake renders without a size, and an expired checkout says so", async () => {
+  const { db, get } = setup();
+  const now = new Date();
+  await insertOrderIfRoom(
+    db,
+    {
+      id: "BIC-QU2TE3",
+      accessKey: "Q".repeat(24),
+      kind: "custom",
+      name: "Nadia",
+      email: "n@example.com",
+      phone: "+60123456789",
+      note: "",
+      pickupDate: "2030-01-05",
+      pickupSlot: "11-13",
+      cakes: 1,
+      totalSen: 45000,
+      holdUntil: new Date(now.getTime() + 3 * 86_400_000).toISOString(),
+      requestId: null,
+      lines: [
+        {
+          slug: "custom",
+          name: "Two-tier pistachio rose",
+          size: "custom",
+          sizeLabel: "Custom",
+          qty: 1,
+          message: "",
+          unitPriceSen: 45000,
+        },
+      ],
+    },
+    6,
+    now,
+    "admin",
+  );
+  db.sqlite.exec("UPDATE orders SET payment_url = 'https://pay.example/q' WHERE id = 'BIC-QU2TE3'");
+  const path = `/order/BIC-QU2TE3?k=${"Q".repeat(24)}`;
+  const pending = await get(path);
+  assert.ok(pending.text.includes("1 × Two-tier pistachio rose</span>"), "no size label for a custom line");
+  assert.equal(pending.text.includes("Custom</span>"), false);
+  assert.match(pending.text, /held until \w{3} \d{1,2} \w{3}, /, "a days-long hold names its date");
+
+  await moveOrder(db, "BIC-QU2TE3", ["pending_payment"], "expired", "system", now);
+  const expired = await get(path);
+  assert.ok(expired.text.includes("This checkout expired."));
+  assert.ok(expired.text.includes("new payment link"), "a quote customer is not sent back to the menu");
+  assert.equal(expired.text.includes("Complete payment"), false);
+});

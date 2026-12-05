@@ -98,6 +98,19 @@ export async function notifyPaid(env, order, settings, late) {
 }
 
 /**
+ * Money arrived for an order already cancelled. Marina decides: refund it, or bake it after all.
+ * @param {Env} env @param {Order} order @param {Settings} settings
+ */
+export async function notifyPaidAfterCancel(env, order, settings) {
+  const ctx = context(env, settings);
+  const forMarina = messages.paidAfterCancelForMarina(order, ctx);
+  await settle([
+    alert(env, "paid_after_cancel", order.id, messages.paidAfterCancelTelegram(order, ctx)),
+    ...adminEmails(env).map((to) => email(env, "paid_after_cancel", order.id, to, forMarina)),
+  ]);
+}
+
+/**
  * Tell the customer when Marina moves their order to a status they care about. Each goes once, so moving an order
  * back and forth in the admin doesn't repeat it.
  * @param {Env} env @param {Order} order @param {Settings} settings

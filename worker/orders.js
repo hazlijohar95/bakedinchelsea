@@ -1,19 +1,49 @@
 // @ts-check
 // Placing, paying for and moving orders. The only code that changes an order's status.
 
-import { createPurchase, isFake, purchaseStatus } from "./chip.js";
+import { cancelPurchase, createPurchase, isFake, purchaseStatus } from "./chip.js";
 import * as db from "./db.js";
 import { addDays, bookableDays, capacityOn, isDate, todayInMalaysia } from "./domain/calendar.js";
 import { rm } from "./domain/money.js";
 import { acceptsPayment, canMove, newAccessKey, newOrderId, priceCart } from "./domain/order.js";
 import { buildDigest } from "./emails/digest.js";
 import { dueNow, getsReminder, quoteReminderDue, UPCOMING } from "./emails/schedule.js";
+import { limitKey } from "./guard.js";
 import { html, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "./http.js";
-import { notifyDigest, notifyPaid, notifyQuote, notifyQuoteReminder, notifyReminder, notifyStatus } from "./notify.js";
+import {
+  notifyDigest,
+  notifyPaid,
+  notifyPaidAfterCancel,
+  notifyQuote,
+  notifyQuoteReminder,
+  notifyReminder,
+  notifyStatus,
+} from "./notify.js";
 
 /** @typedef {import("./env.js").Env} Env */
 /** @typedef {import("./domain/order.js").Status} Status */
 /** @typedef {import("./index.js").Routes} Routes */
+
+/** Unpaid checkouts one network may hold at once. Two allows a household ordering separately; more is someone hoarding days. */
+const OPEN_CHECKOUTS_PER_CLIENT = 2;
+
+/** @param {Request} request */
+async function clientKeyOf(request) {
+  const ip = request.headers.get("cf-connecting-ip");
+  if (!ip) return null;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(limitKey(ip)));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Cancel an unpaid order and its CHIP purchase, so the purchase can't be paid afterwards.
+ * @param {Env} env @param {{ id: string, paymentId: string | null }} order @param {string} actor @param {Date} now
+ */
+async function cancelUnpaid(env, order, actor, now) {
+  const cancelled = await db.moveOrder(env.DB, order.id, ["pending_payment"], "cancelled", actor, now);
+  if (cancelled && order.paymentId) await cancelPurchase(env, order.paymentId);
+  return cancelled;
+}
 
 /** Settings plus every bookable day with its live remaining capacity. @param {Env} env @param {Date} now */
 export async function availability(env, now) {
@@ -29,7 +59,7 @@ export async function availability(env, now) {
 }
 
 /** @type {Routes} */
-export async function orderApi(request, env, ctx, url) {
+export async function orderApi(request, env, _ctx, url) {
   if (url.pathname === "/api/days" && request.method === "GET") {
     const { settings, days } = await availability(env, new Date());
     return json({
@@ -52,7 +82,7 @@ export async function orderApi(request, env, ctx, url) {
     // A redirect is not proof of payment, so ask CHIP. The callback usually got there first.
     if (order.paymentId && acceptsPayment(order.status) && !isFake(env)) {
       const status = await purchaseStatus(env, order.paymentId).catch(() => "unknown");
-      if (status === "paid") ctx.waitUntil(confirmPayment(env, order.id, "payment"));
+      if (status === "paid") await confirmPayment(env, order.id, "payment");
     }
     return redirect(`/order/${order.id}?k=${order.accessKey}`);
   }
@@ -70,9 +100,8 @@ async function placeOrder(request, env) {
     return json({ error: "Something went wrong. Please refresh and try again." }, { status: 400 });
   }
   const now = new Date();
-  const { settings, days, overrides } = await availability(env, now);
-  if (!settings.ordersOpen)
-    return json({ error: "Ordering is paused right now. Follow @bakedinchelsea for updates." }, { status: 400 });
+  let { settings, days, overrides } = await availability(env, now);
+  if (!settings.ordersOpen) return json({ error: "Ordering is paused for now. Check back soon." }, { status: 400 });
 
   const products = new Map((await db.listProducts(env.DB)).map((p) => [p.slug, p]));
   const priced = priceCart(body.lines, products, settings);
@@ -91,6 +120,19 @@ async function placeOrder(request, env) {
   if (!phone) return json({ error: "Please check your phone number, for example 012 345 6789." }, { status: 400 });
   if (!settings.slots.some((s) => s.id === pickupSlot))
     return json({ error: "Please choose a collection time." }, { status: 400 });
+
+  // A customer who goes back and checks out again replaces their earlier checkout instead of holding two days.
+  const clientKey = await clientKeyOf(request);
+  const holds = await db.liveHolds(env.DB, { email, clientKey }, now);
+  const mine = holds.filter((h) => h.email === email);
+  for (const hold of mine) await cancelUnpaid(env, hold, "customer", now);
+  if (clientKey && holds.length - mine.length >= OPEN_CHECKOUTS_PER_CLIENT) {
+    return json(
+      { error: "There are already checkouts open from your connection. Finish paying for those, or try again later." },
+      { status: 429 },
+    );
+  }
+  if (mine.length) ({ days, overrides } = await availability(env, now));
 
   const day = isDate(pickupDate) ? days.find((d) => d.date === pickupDate) : undefined;
   if (!day || day.status === "closed") return json({ error: "Please choose another collection day." }, { status: 400 });
@@ -117,6 +159,7 @@ async function placeOrder(request, env) {
     totalSen: priced.totalSen,
     holdUntil: holdUntil.toISOString(),
     requestId: null,
+    clientKey,
     lines: priced.lines,
   };
   const override = overrides.find((o) => o.date === pickupDate)?.capacity;
@@ -144,13 +187,25 @@ async function placeOrder(request, env) {
   }
 }
 
+const PAID_AFTER_CANCEL = "payment received after cancellation";
+
 /**
  * Mark an order paid and tell everyone, once. Safe to call from the callback, the return redirect and a retry.
  * @param {Env} env @param {string} orderId @param {string} actor
  */
 export async function confirmPayment(env, orderId, actor) {
   const before = await db.getOrder(env.DB, orderId);
-  if (!before || !acceptsPayment(before.status)) return;
+  if (!before) return;
+  if (before.status === "cancelled") {
+    // The money is real, so Marina must hear about it; the ledger keeps a repeated callback from alerting twice.
+    const settings = await db.getSettings(env.DB);
+    if (!before.events.some((e) => e.actor === PAID_AFTER_CANCEL)) {
+      await db.addEvent(env.DB, orderId, "cancelled", PAID_AFTER_CANCEL, new Date());
+    }
+    await notifyPaidAfterCancel(env, before, settings);
+    return;
+  }
+  if (!acceptsPayment(before.status)) return;
   const changed = await db.moveOrder(env.DB, orderId, ["pending_payment", "expired"], "paid", actor, new Date());
   if (!changed) return;
   const [order, settings] = await Promise.all([db.getOrder(env.DB, orderId), db.getSettings(env.DB)]);
@@ -216,7 +271,10 @@ export async function runSchedules(env, now) {
 export async function updateStatus(env, orderId, to, actor) {
   const order = await db.getOrder(env.DB, orderId);
   if (!order || !canMove(order.status, to)) return false;
-  const changed = await db.moveOrder(env.DB, orderId, [order.status], to, actor, new Date());
+  const changed =
+    order.status === "pending_payment" && to === "cancelled"
+      ? await cancelUnpaid(env, order, actor, new Date())
+      : await db.moveOrder(env.DB, orderId, [order.status], to, actor, new Date());
   if (changed) {
     const [updated, settings] = await Promise.all([db.getOrder(env.DB, orderId), db.getSettings(env.DB)]);
     if (updated) await notifyStatus(env, updated, settings);
@@ -269,7 +327,11 @@ export async function quoteRequest(env, requestId, quote, actor) {
         unitPriceSen: quote.totalSen,
       },
     ],
+    clientKey: null,
   };
+  if (!(await db.claimRequest(env.DB, request.id))) {
+    return { ok: false, error: "This request has already been quoted or declined." };
+  }
   await db.insertOrderIfRoom(env.DB, order, Number.MAX_SAFE_INTEGER, now, actor);
   try {
     const purchase = await createPurchase(env, {
@@ -283,9 +345,9 @@ export async function quoteRequest(env, requestId, quote, actor) {
   } catch (error) {
     console.error(error);
     await db.moveOrder(env.DB, order.id, ["pending_payment"], "cancelled", "system", new Date());
+    await db.setRequestStatus(env.DB, request.id, "new");
     return { ok: false, error: "CHIP didn't accept the payment link. Try again in a minute." };
   }
-  await db.setRequestStatus(env.DB, request.id, "quoted");
   const saved = await db.getOrder(env.DB, order.id);
   if (saved) await notifyQuote(env, saved, settings);
   return { ok: true, orderId: order.id };

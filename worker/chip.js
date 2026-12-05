@@ -49,7 +49,8 @@ export async function createPurchase(env, { orderId, accessKey, customer, produc
       success_callback: `${env.SITE_URL}/api/chip/callback`,
     }),
   });
-  if (!response.ok) throw new Error(`CHIP create purchase failed: ${response.status} ${await response.text()}`);
+  // CHIP's error body can echo the customer's email and phone, so only the status reaches the logs.
+  if (!response.ok) throw new Error(`CHIP create purchase failed: ${response.status}`);
   const body = /** @type {{ id?: unknown, checkout_url?: unknown }} */ (await response.json());
   if (typeof body.id !== "string" || typeof body.checkout_url !== "string") throw new Error("CHIP response missing id");
   return { id: body.id, checkoutUrl: body.checkout_url };
@@ -67,4 +68,19 @@ export async function purchaseStatus(env, purchaseId) {
   if (!response.ok) throw new Error(`CHIP get purchase failed: ${response.status}`);
   const body = /** @type {{ status?: unknown }} */ (await response.json());
   return typeof body.status === "string" ? body.status : "unknown";
+}
+
+/**
+ * Stop an unpaid purchase being paid, after its order is cancelled or replaced. Best effort: a purchase that can't be
+ * cancelled still expires at its due time, and a payment that slips through is reported to Marina.
+ * @param {Env} env
+ * @param {string} purchaseId
+ */
+export async function cancelPurchase(env, purchaseId) {
+  if (isFake(env)) return;
+  const response = await fetch(`${API}/purchases/${encodeURIComponent(purchaseId)}/cancel/`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.CHIP_SECRET_KEY}` },
+  });
+  if (!response.ok) console.error(JSON.stringify({ event: "chip_cancel_failed", status: response.status }));
 }

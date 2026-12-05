@@ -7,9 +7,7 @@
  *
  * @typedef {object} Site
  * @property {string} name
- * @property {{ instagram: string, threads: string }} links
- * @property {{ email: string, whatsapp: string }} contact  WhatsApp in international format, digits only: "60123456789".
- * @property {string} orderUrl  When online ordering opens, an "Order a cake" button appears.
+ * @property {{ instagram: string, threads: string }} links  The footer icons on every page.
  *
  * @typedef {object} PopUp
  * @property {string} id  Stable and unique, used for the calendar file: "popup-02".
@@ -41,11 +39,6 @@ export const SITE = {
     instagram: "https://www.instagram.com/bakedinchelsea",
     threads: "https://www.threads.com/@marinamalek",
   },
-  contact: {
-    email: "",
-    whatsapp: "",
-  },
-  orderUrl: "",
 };
 
 // The site shows the next pop-up, marks it "Open now" while it runs and lists it under Past afterwards.

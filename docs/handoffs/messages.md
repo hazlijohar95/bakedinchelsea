@@ -1,6 +1,6 @@
 # Handoff: customer and admin messages (branch `ordering-comms`)
 
-The work is in commits `20d32a2`, `8733222`, `9425633` and the copy rewrite after them, on top of base `e1c229c`. This file is committed last.
+The work was built on branch `ordering-comms` (from `20d32a2` to `9d730b0`) and merged into `ordering`.
 
 ## What I built
 
@@ -12,19 +12,19 @@ The work is in commits `20d32a2`, `8733222`, `9425633` and the copy rewrite afte
 
 **Messages** (`worker/emails/messages.js`). Pure functions of the order and the settings:
 
-| Message                 | To                 | When                                                               |
-| ----------------------- | ------------------ | ------------------------------------------------------------------ |
-| Order confirmed         | Customer           | On payment                                                         |
-| New order               | Marina (email, Telegram) | On payment, with a warning if paid after the hold expired    |
-| Collection reminder     | Customer           | 10am MYT the day before collection                                 |
-| Ready to collect        | Customer           | Marina marks it ready                                              |
-| Thank-you               | Customer           | Marina marks it collected                                          |
-| Cancelled               | Customer           | Marina cancels                                                     |
-| Custom request received | Customer           | Request submitted                                                  |
-| Custom request          | Marina (email, Telegram) | Request submitted                                            |
-| Quote with pay button   | Customer           | Marina quotes                                                      |
-| Quote reminder          | Customer           | A day before an unpaid quote expires (see below)                   |
-| Morning digest          | Marina (email, Telegram) | 7am MYT when anything is collected today or tomorrow         |
+| Message                 | To                       | When                                                      |
+| ----------------------- | ------------------------ | --------------------------------------------------------- |
+| Order confirmed         | Customer                 | On payment                                                |
+| New order               | Marina (email, Telegram) | On payment, with a warning if paid after the hold expired |
+| Collection reminder     | Customer                 | 10am MYT the day before collection                        |
+| Ready to collect        | Customer                 | Marina marks it ready                                     |
+| Thank-you               | Customer                 | Marina marks it collected                                 |
+| Cancelled               | Customer                 | Marina cancels                                            |
+| Custom request received | Customer                 | Request submitted                                         |
+| Custom request          | Marina (email, Telegram) | Request submitted                                         |
+| Quote with pay button   | Customer                 | Marina quotes                                             |
+| Quote reminder          | Customer                 | A day before an unpaid quote expires (see below)          |
+| Morning digest          | Marina (email, Telegram) | 7am MYT when anything is collected today or tomorrow      |
 
 - **Digest.** Built by `worker/emails/digest.js`. For today and tomorrow it lists cakes grouped by product and size, the plaques to pipe (with order and slot), the count per slot (empty slots shown), and customers' notes.
 - **Paid emails.** These show the full pickup address with a Google Maps link.

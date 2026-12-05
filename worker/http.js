@@ -51,7 +51,7 @@ export function page(body, init = {}) {
   const headers = new Headers(init.headers);
   headers.set("content-type", "text/html; charset=utf-8");
   headers.set("cache-control", init.cache ?? "no-store");
-  for (const [k, v] of Object.entries(SECURITY_HEADERS)) headers.set(k, v);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!headers.has(k)) headers.set(k, v);
   return new Response(`<!doctype html>${body.value}`, { ...init, headers });
 }
 

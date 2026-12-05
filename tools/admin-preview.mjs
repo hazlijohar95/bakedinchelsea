@@ -1,0 +1,286 @@
+// The admin against an in-memory D1 seeded with sample orders, for trying it before the real dev server exists.
+//   node tools/admin-preview.mjs serve [port]   Sign in at /admin/login as marina@example.com; the link prints here.
+//   node tools/admin-preview.mjs render <dir>   Writes every admin page as standalone HTML into <dir>.
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { extname, join, normalize } from "node:path";
+import { createSession } from "../worker/admin/auth.js";
+import { adminRoutes } from "../worker/admin/routes.js";
+import {
+  insertOrderIfRoom,
+  insertRequest,
+  listProducts,
+  moveOrder,
+  saveSettings,
+  setDayOverride,
+} from "../worker/db.js";
+import { addDays, todayInMalaysia } from "../worker/domain/calendar.js";
+import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
+import { localD1 } from "./d1-local.mjs";
+
+const SITE = new URL("../site/", import.meta.url).pathname;
+const ADMIN = "marina@example.com";
+
+async function seed(db) {
+  const now = new Date();
+  const today = todayInMalaysia(now);
+  const products = await listProducts(db);
+  const bySlug = new Map(products.map((p) => [p.slug, p]));
+  await saveSettings(db, {
+    ...DEFAULT_SETTINGS,
+    pickupArea: "Bangsar, Kuala Lumpur",
+    pickupAddress: "12 Jalan Telawi 3, Bangsar Baru, 59100 Kuala Lumpur",
+  });
+  let n = 0;
+  const order = async ({
+    day,
+    slot = "11-13",
+    status,
+    name,
+    phone = "+60123456789",
+    note = "",
+    lines,
+    kind = "menu",
+  }) => {
+    n += 1;
+    const id = `BIC-${String(n).padStart(2, "0")}TEST`.slice(0, 10);
+    const items = lines.map(([slug, size, qty, message = ""]) => {
+      const p = bySlug.get(slug);
+      const unit = (p?.prices[size] ?? 30000) + (message ? 1000 : 0);
+      return {
+        slug,
+        name: p?.name ?? slug,
+        size,
+        sizeLabel: size === "8in" ? '8"' : '6"',
+        qty,
+        message,
+        unitPriceSen: unit,
+      };
+    });
+    const hold = new Date(now.getTime() + 25 * 60_000).toISOString();
+    await insertOrderIfRoom(
+      db,
+      {
+        id,
+        accessKey: "k".repeat(24),
+        kind,
+        name,
+        email: `${name.split(" ")[0].toLowerCase()}@example.com`,
+        phone,
+        note,
+        pickupDate: addDays(today, day),
+        pickupSlot: slot,
+        cakes: items.reduce((s, i) => s + i.qty, 0),
+        totalSen: items.reduce((s, i) => s + i.qty * i.unitPriceSen, 0),
+        holdUntil: hold,
+        requestId: null,
+        lines: items,
+      },
+      1000,
+      new Date(now.getTime() - (day < 0 ? -day + 3 : 3) * 86_400_000),
+      "customer",
+    );
+    const path = {
+      pending_payment: [],
+      paid: ["paid"],
+      baking: ["paid", "baking"],
+      ready: ["paid", "baking", "ready"],
+    };
+    path.collected = [...path.ready, "collected"];
+    path.cancelled = ["paid", "cancelled"];
+    path.expired = ["expired"];
+    let from = "pending_payment";
+    for (const to of path[status]) {
+      await moveOrder(db, id, [from], to, to === "paid" ? "payment" : to === "expired" ? "system" : ADMIN, now);
+      from = to;
+    }
+  };
+
+  await order({
+    day: 0,
+    status: "ready",
+    name: "Aisyah Rahman",
+    lines: [["triple-chocolate", "8in", 1, "Happy 30th, Sara!"]],
+  });
+  await order({
+    day: 0,
+    slot: "14-16",
+    status: "baking",
+    name: "Daniel Lim",
+    phone: "+60198765432",
+    lines: [
+      ["black-forest", "6in", 1],
+      ["chocolate-berries", "6in", 1, "Congrats Mei"],
+    ],
+  });
+  await order({
+    day: 0,
+    slot: "16-18",
+    status: "paid",
+    name: "Nurul Izzati binti Mohd Kamarulzaman",
+    note: "Please put the candles in a separate bag.",
+    lines: [["triple-chocolate", "6in", 2]],
+  });
+  await order({ day: 2, status: "paid", name: "Priya Nair", lines: [["black-forest", "8in", 1, "Happy Deepavali"]] });
+  await order({ day: 2, slot: "14-16", status: "paid", name: "Tan Wei Jie", lines: [["triple-chocolate", "6in", 1]] });
+  await order({
+    day: 2,
+    slot: "16-18",
+    status: "pending_payment",
+    name: "Hannah Ong",
+    lines: [["chocolate-berries", "8in", 1]],
+  });
+  await order({
+    day: 3,
+    status: "paid",
+    name: "Farah Hassan",
+    lines: [["chocolate-meringue", "6in", 1, "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"]],
+  });
+  await order({ day: 5, status: "paid", name: "Kevin Chong", lines: [["triple-chocolate", "8in", 3]] });
+  await order({
+    day: 6,
+    status: "pending_payment",
+    name: "Siti Aminah",
+    lines: [["black-forest", "6in", 1, "Selamat Hari Jadi"]],
+  });
+  await order({ day: -1, status: "collected", name: "Jason Teoh", lines: [["triple-chocolate", "6in", 1]] });
+  await order({
+    day: -2,
+    status: "collected",
+    name: "Amelia Wong",
+    lines: [["black-forest", "8in", 1, "Love you Mum"]],
+  });
+  await order({ day: -3, status: "cancelled", name: "Ravi Kumar", lines: [["chocolate-berries", "6in", 1]] });
+  await order({ day: -6, status: "expired", name: "Grace Lee", lines: [["triple-chocolate", "8in", 1]] });
+
+  await setDayOverride(db, addDays(today, 4), 0, "Family wedding");
+  await setDayOverride(db, addDays(today, 11), 10, "Christmas rush");
+
+  const request = (id, status, name, days, fields) =>
+    insertRequest(db, {
+      id,
+      name,
+      email: `${name.split(" ")[0].toLowerCase()}@example.com`,
+      phone: "+60122223333",
+      wantedDate: addDays(today, days),
+      servings: "20 people",
+      flavour: "Chocolate and salted caramel",
+      design: "Two tiers, white buttercream with pressed flowers.\nGold lettering: Adam & Hana.",
+      budget: "RM400–500",
+      createdAt: new Date(now.getTime() - days * 3_600_000).toISOString(),
+      ...fields,
+    }).then(() =>
+      status === "new" ? null : db.prepare("UPDATE custom_requests SET status = ? WHERE id = ?").bind(status, id).run(),
+    );
+  await request("REQ-NEW001", "new", "Hana Yusof", 12, {});
+  await request("REQ-NEW002", "new", "Michael Tan", 20, {
+    flavour: "",
+    design: "A cake shaped like a durian.",
+    budget: "",
+  });
+  await request("REQ-DEC001", "declined", "Lisa Ho", 2, {});
+  return today;
+}
+
+export async function previewEnv() {
+  const db = localD1();
+  const today = await seed(db);
+  const env = { DB: db, ADMIN_EMAILS: `${ADMIN}, other@example.com`, SITE_URL: "http://127.0.0.1:8788", DEV: "1" };
+  return { env, today };
+}
+
+/** Run a Node request through the Worker's admin, falling back to files in site/. */
+async function handle(env, req, res, port) {
+  const url = new URL(req.url, `http://127.0.0.1:${port}`);
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const request = new Request(url, {
+    method: req.method,
+    headers: Object.entries(req.headers).filter(([, v]) => typeof v === "string"),
+    body: chunks.length ? Buffer.concat(chunks) : undefined,
+  });
+  const pending = [];
+  const response = await adminRoutes(
+    request,
+    env,
+    { waitUntil: (p) => pending.push(p), passThroughOnException() {} },
+    url,
+  );
+  if (response) {
+    const headers = Object.fromEntries(response.headers);
+    const cookies = response.headers.getSetCookie();
+    if (cookies.length) headers["set-cookie"] = cookies;
+    res.writeHead(response.status, headers).end(Buffer.from(await response.arrayBuffer()));
+    await Promise.all(pending);
+    return;
+  }
+  if (url.pathname === "/") return res.writeHead(302, { location: "/admin" }).end();
+  const file = normalize(join(SITE, decodeURIComponent(url.pathname)));
+  try {
+    if (!file.startsWith(SITE) || !statSync(file).isFile()) throw new Error("not a file");
+  } catch {
+    return res.writeHead(404).end("Not found");
+  }
+  const types = { ".css": "text/css", ".js": "text/javascript", ".webp": "image/webp", ".svg": "image/svg+xml" };
+  res.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
+}
+
+async function serve(port) {
+  const { env } = await previewEnv();
+  env.SITE_URL = `http://127.0.0.1:${port}`;
+  createServer((req, res) =>
+    handle(env, req, res, port).catch((error) => {
+      console.error(error);
+      res.writeHead(500).end(String(error));
+    }),
+  ).listen(port, "127.0.0.1", () =>
+    console.log(`Admin preview: http://127.0.0.1:${port}/admin/login (sign in as ${ADMIN})`),
+  );
+}
+
+async function render(dir) {
+  const { env, today } = await previewEnv();
+  const session = await createSession(env.DB, ADMIN, new Date());
+  const css = readFileSync(join(SITE, "admin.css"), "utf8");
+  const pages = {
+    login: ["/admin/login", false],
+    "orders-today": ["/admin?tab=today", true],
+    "orders-upcoming": ["/admin?tab=upcoming", true],
+    "orders-pending": ["/admin?tab=pending", true],
+    "orders-past": ["/admin?tab=past", true],
+    "order-detail": ["/admin/orders/BIC-01TEST", true],
+    calendar: ["/admin/calendar", true],
+    "calendar-day": [`/admin/calendar/${addDays(today, 2)}`, true],
+    menu: ["/admin/menu", true],
+    "menu-edit": ["/admin/menu/black-forest", true],
+    "menu-new": ["/admin/menu/new", true],
+    requests: ["/admin/requests", true],
+    "request-detail": ["/admin/requests/REQ-NEW001", true],
+    settings: ["/admin/settings", true],
+  };
+  mkdirSync(dir, { recursive: true });
+  for (const [name, [path, signedIn]] of Object.entries(pages)) {
+    const url = new URL(path, env.SITE_URL);
+    const headers = signedIn ? { cookie: `bic_admin=${session}` } : {};
+    const response = await adminRoutes(
+      new Request(url, { headers }),
+      env,
+      { waitUntil() {}, passThroughOnException() {} },
+      url,
+    );
+    if (response?.status !== 200) throw new Error(`${path} returned ${response?.status}`);
+    const html = (await response.text())
+      .replace('<link rel="stylesheet" href="/admin.css">', `<style>${css}</style>`)
+      .replaceAll('src="/assets/', `src="file://${SITE}assets/`);
+    writeFileSync(join(dir, `${name}.html`), html);
+    console.log(`${name}.html  ${path}`);
+  }
+}
+
+const [mode, arg] = process.argv.slice(2);
+if (mode === "serve") await serve(Number(arg ?? 8788));
+else if (mode === "render" && arg) await render(arg);
+else if (mode) {
+  console.error("Usage: node tools/admin-preview.mjs serve [port] | render <dir>");
+  process.exit(1);
+}

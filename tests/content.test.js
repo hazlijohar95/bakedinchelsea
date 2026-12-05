@@ -31,13 +31,8 @@ test("links are full https addresses", () => {
   const links = [
     SITE.links.instagram,
     SITE.links.threads,
-    SITE.orderUrl,
     ...POPUPS.flatMap((p) => p.partners.map((partner) => partner.url)),
     ...PRESS.map((p) => p.url),
   ].filter(Boolean);
   for (const link of links) assert.match(link, /^https:\/\//, `Not a full https link: ${link}`);
-});
-
-test("a WhatsApp number, if set, is digits only", () => {
-  if (SITE.contact.whatsapp) assert.match(SITE.contact.whatsapp, /^\d{8,15}$/);
 });
