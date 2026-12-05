@@ -23,7 +23,7 @@ document.addEventListener("submit", (event) => {
 
 for (const button of document.querySelectorAll("[data-print]")) button.removeAttribute("hidden");
 
-// Back-forward cache restores the page with the flag still set.
-window.addEventListener("pageshow", () => {
-  for (const form of document.forms) delete form.dataset.sending;
+// Back-forward cache restores the page as it was before the last tap, with stale statuses and buttons. Fetch it again.
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) location.reload();
 });

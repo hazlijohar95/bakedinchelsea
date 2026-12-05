@@ -23,6 +23,10 @@ import { parseSettings } from "./domain/settings.js";
  * @property {string} note
  * @property {string} pickupDate
  * @property {string} pickupSlot
+ * @property {string | null} pickupSlotLabel  The time as booked; null on orders from before it was kept.
+ * @property {string} adminNote  Marina's private note.
+ * @property {"no_show" | null} closedReason  Why a cancelled order closed, when not an ordinary cancel.
+ * @property {string | null} refundedAt  When Marina recorded the refund in CHIP.
  * @property {number} cakes
  * @property {number} totalSen
  * @property {string | null} holdUntil
@@ -171,13 +175,20 @@ export async function saveProduct(db, p) {
 
 // ---- Calendar ----
 
-/** @param {D1Database} db @param {string} from @param {string} to */
+/**
+ * Days set apart from the weekly default. `capacity` null means the day only carries a note.
+ * @param {D1Database} db @param {string} from @param {string} to
+ */
 export async function dayOverrides(db, from, to) {
   const { results } = await db
     .prepare("SELECT date, capacity, note FROM day_overrides WHERE date BETWEEN ? AND ? ORDER BY date")
     .bind(from, to)
     .all();
-  return results.map((r) => ({ date: text(r.date), capacity: num(r.capacity), note: text(r.note) }));
+  return results.map((r) => ({
+    date: text(r.date),
+    capacity: r.capacity === null ? null : num(r.capacity),
+    note: text(r.note),
+  }));
 }
 
 /** `capacity` null removes the override. @param {D1Database} db @param {string} date @param {number | null} capacity @param {string} note */
@@ -218,6 +229,7 @@ export async function bookedByDay(db, from, to, now) {
  * @property {string} note
  * @property {string} pickupDate
  * @property {string} pickupSlot
+ * @property {string} pickupSlotLabel
  * @property {number} cakes
  * @property {number} totalSen
  * @property {string} holdUntil
@@ -240,9 +252,9 @@ export async function insertOrderIfRoom(db, o, capacity, now, actor) {
   const [inserted] = await db.batch([
     db
       .prepare(
-        `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes,
-           total_sen, hold_until, request_id, client_key, created_at, updated_at)
-         SELECT ?, ?, ?, 'pending_payment', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot,
+           pickup_slot_label, cakes, total_sen, hold_until, request_id, client_key, created_at, updated_at)
+         SELECT ?, ?, ?, 'pending_payment', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          WHERE ? - (SELECT COALESCE(SUM(cakes), 0) FROM orders WHERE pickup_date = ? AND kind <> 'popup' AND ${HOLDING}) >= ?`,
       )
       .bind(
@@ -255,6 +267,7 @@ export async function insertOrderIfRoom(db, o, capacity, now, actor) {
         o.note,
         o.pickupDate,
         o.pickupSlot,
+        o.pickupSlotLabel,
         o.cakes,
         o.totalSen,
         o.holdUntil,
@@ -298,6 +311,10 @@ function toOrder(r) {
     note: text(r.note),
     pickupDate: text(r.pickup_date),
     pickupSlot: text(r.pickup_slot),
+    pickupSlotLabel: nullable(r.pickup_slot_label),
+    adminNote: text(r.admin_note),
+    closedReason: r.closed_reason === "no_show" ? "no_show" : null,
+    refundedAt: nullable(r.refunded_at),
     cakes: num(r.cakes),
     totalSen: num(r.total_sen),
     holdUntil: nullable(r.hold_until),

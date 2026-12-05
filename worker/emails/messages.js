@@ -3,6 +3,7 @@
 
 import { isDate } from "../domain/calendar.js";
 import { rm } from "../domain/money.js";
+import { slotText } from "../domain/settings.js";
 import { html, normalisePhone } from "../http.js";
 import { cakeName } from "./digest.js";
 import { INSTAGRAM, renderEmail } from "./layout.js";
@@ -49,8 +50,6 @@ const moment = (iso) =>
     .replace(" at ", ", ")
     .replace(/ ([ap]m)$/, "\u00a0$1");
 
-/** @param {Settings} settings @param {string} slotId */
-const slotLabel = (settings, slotId) => settings.slots.find((s) => s.id === slotId)?.label ?? slotId;
 /** @param {Context} ctx @param {Order} order */
 const orderLink = (ctx, order) => `${ctx.siteUrl}/order/${order.id}?k=${order.accessKey}`;
 /** "1 cake", "3 cakes". @param {number} n @param {string} noun */
@@ -70,7 +69,7 @@ function where(settings, paid) {
 /** @param {Settings} settings @param {Order} order */
 const when = (settings, order) => ({
   label: "Collect",
-  value: `${longDate(order.pickupDate)}, ${slotLabel(settings, order.pickupSlot)}`,
+  value: `${longDate(order.pickupDate)}, ${slotText(settings, order)}`,
 });
 
 /** @param {Order} order @param {{ prices: boolean }} options @returns {Block} */
@@ -95,7 +94,7 @@ const viewOrder = (ctx, order) => ({ kind: "button", label: "View your order", h
 export function orderConfirmed(order, ctx) {
   return renderEmail({
     siteUrl: ctx.siteUrl,
-    subject: `Booked: ${longDate(order.pickupDate)}, ${slotLabel(ctx.settings, order.pickupSlot)} (${order.id})`,
+    subject: `Booked: ${longDate(order.pickupDate)}, ${slotText(ctx.settings, order)} (${order.id})`,
     preheader: `Collect from ${where(ctx.settings, true).value}.`,
     heading: `Your cake is booked, ${order.name}.`,
     blocks: [
@@ -123,7 +122,7 @@ export function orderReady(order, ctx) {
   return renderEmail({
     siteUrl: ctx.siteUrl,
     subject: `Your cake is ready to collect (${order.id})`,
-    preheader: `See you ${longDate(order.pickupDate)}, ${slotLabel(ctx.settings, order.pickupSlot)}.`,
+    preheader: `See you ${longDate(order.pickupDate)}, ${slotText(ctx.settings, order)}.`,
     heading: `Your cake is ready, ${order.name}.`,
     blocks: [
       {
@@ -153,7 +152,7 @@ export function orderCancelled(order, ctx) {
 
 /** @param {Order} order @param {Context} ctx @returns {Rendered} */
 export function collectionReminder(order, ctx) {
-  const slot = slotLabel(ctx.settings, order.pickupSlot);
+  const slot = slotText(ctx.settings, order);
   return renderEmail({
     siteUrl: ctx.siteUrl,
     subject: `Tomorrow, ${slot}: collect your cake`,
@@ -286,7 +285,7 @@ export function newOrderForMarina(order, ctx, late) {
   return renderEmail({
     siteUrl: ctx.siteUrl,
     subject: `New order ${order.id} · ${rm(order.totalSen)} · ${shortDate(order.pickupDate)}`,
-    preheader: `${count(order.cakes, "cake")} for ${longDate(order.pickupDate)}, ${slotLabel(ctx.settings, order.pickupSlot)}.`,
+    preheader: `${count(order.cakes, "cake")} for ${longDate(order.pickupDate)}, ${slotText(ctx.settings, order)}.`,
     heading: `New order from ${order.name}`,
     blocks: [
       ...(late
@@ -408,7 +407,7 @@ export function morningDigest(days, siteUrl) {
 export function newOrderTelegram(order, ctx, late) {
   return [
     html`<b>New order ${order.id}</b> · ${rm(order.totalSen)}`,
-    html`${longDate(order.pickupDate)}, ${slotLabel(ctx.settings, order.pickupSlot)}`,
+    html`${longDate(order.pickupDate)}, ${slotText(ctx.settings, order)}`,
     ...order.items.map((l) => html`${l.qty} × ${cakeName(l)}${l.message ? html` · plaque: “${l.message}”` : ""}`),
     html`${order.name} · ${order.phone}`,
     order.note ? html`Note: ${order.note}` : null,

@@ -5,6 +5,7 @@ import { getOrder, getSettings, listOrders } from "../db.js";
 import { addDays, todayInMalaysia } from "../domain/calendar.js";
 import { rm } from "../domain/money.js";
 import { CONFIRMED, canMove, isStatus, STATUSES } from "../domain/order.js";
+import { slotText } from "../domain/settings.js";
 import { field, html, redirect } from "../http.js";
 import { longDate } from "../notify.js";
 import { PAID_AFTER_CANCEL } from "../orders.js";
@@ -19,7 +20,6 @@ import {
   returnPath,
   STATUS_LABEL,
   shortDate,
-  slotLabel,
   whatsapp,
 } from "./ui.js";
 
@@ -162,7 +162,7 @@ const orderRow = (o, settings, extra) =>
   html`<li><a class="row-link" href="/admin/orders/${o.id}">
   <span class="row-text">
     <strong>${nameOf(o)}</strong>
-    <span class="muted">${slotLabel(settings, o.pickupSlot)} · ${itemSummary(o.items)}</span>
+    <span class="muted">${slotText(settings, o)} · ${itemSummary(o.items)}</span>
     ${extra ? html`<span class="muted">${extra}</span>` : ""}
   </span>
   ${pill(o.status)}${ICONS.chevron}
@@ -297,7 +297,7 @@ export function orderDetailBody({ order, settings, today, admin }) {
   <h1>${nameOf(order)}</h1>
   ${pill(order.status)}
 </header>
-<p class="lede">Collecting <strong>${longDate(order.pickupDate)}, ${slotLabel(settings, order.pickupSlot)}</strong></p>
+<p class="lede">Collecting <strong>${longDate(order.pickupDate)}, ${slotText(settings, order)}</strong></p>
 ${
   order.events.some((e) => e.actor === PAID_AFTER_CANCEL)
     ? html`<p class="alert"><strong>Paid after you cancelled.</strong> ${rm(order.totalSen)} arrived for this order. Refund it in CHIP, or message the customer and bake it after all.</p>`

@@ -6,6 +6,7 @@ import * as db from "./db.js";
 import { addDays, bookableDays, capacityOn, isDate, todayInMalaysia } from "./domain/calendar.js";
 import { rm } from "./domain/money.js";
 import { acceptsPayment, canMove, newAccessKey, newOrderId, priceCart } from "./domain/order.js";
+import { slotText } from "./domain/settings.js";
 import { buildDigest } from "./emails/digest.js";
 import { dueNow, getsReminder, quoteReminderDue, UPCOMING } from "./emails/schedule.js";
 import { limitKey } from "./guard.js";
@@ -161,6 +162,7 @@ async function placeOrder(request, env) {
     note,
     pickupDate,
     pickupSlot,
+    pickupSlotLabel: slotText(settings, { pickupSlot, pickupSlotLabel: null }),
     cakes: priced.cakes,
     totalSen: priced.totalSen,
     holdUntil: holdUntil.toISOString(),
@@ -373,6 +375,7 @@ export async function quoteRequest(env, requestId, quote, actor) {
     note: "",
     pickupDate: quote.pickupDate,
     pickupSlot: quote.pickupSlot,
+    pickupSlotLabel: slotText(settings, { pickupSlot: quote.pickupSlot, pickupSlotLabel: null }),
     cakes: 1,
     totalSen: quote.totalSen,
     holdUntil: holdUntil.toISOString(),

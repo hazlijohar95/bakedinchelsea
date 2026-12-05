@@ -4,17 +4,18 @@
 import { bookedByDay, dayOverrides, getSettings, listOrders, setDayOverride } from "../db.js";
 import { addDays, capacityOn, isDate, todayInMalaysia, weekday } from "../domain/calendar.js";
 import { CONFIRMED } from "../domain/order.js";
+import { slotText } from "../domain/settings.js";
 import { field, html, redirect } from "../http.js";
 import { longDate } from "../notify.js";
 import { orderRows } from "./orders.js";
-import { adminPage, count, formField, notFound, shortDate, slotLabel, withFlash } from "./ui.js";
+import { adminPage, count, formField, notFound, shortDate, withFlash } from "./ui.js";
 
 /** @typedef {import("./app.js").Route} Route */
 /** @typedef {import("./app.js").Ctx} Ctx */
 /** @typedef {import("../db.js").Order} Order */
 /** @typedef {Omit<Order, "events">} ListedOrder */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
-/** @typedef {{ capacity: number, note: string }} Override */
+/** @typedef {{ capacity: number | null, note: string }} Override */
 
 /** The calendar opens on four weeks, the stretch Marina plans in, and can show eight. */
 const WEEKS = { short: 4, long: 8 };
@@ -47,7 +48,7 @@ export function bakingList(orders) {
   const confirmed = orders.filter((o) => CONFIRMED.includes(o.status));
   /** @type {Map<string, { name: string, sizeLabel: string, qty: number }>} */
   const totals = new Map();
-  /** @type {{ orderId: string, customer: string, slot: string, cake: string, sizeLabel: string, qty: number, message: string }[]} */
+  /** @type {{ orderId: string, customer: string, pickupSlot: string, pickupSlotLabel: string | null, cake: string, sizeLabel: string, qty: number, message: string }[]} */
   const plaques = [];
   for (const order of confirmed) {
     for (const item of order.items) {
@@ -59,7 +60,8 @@ export function bakingList(orders) {
         plaques.push({
           orderId: order.id,
           customer: order.name,
-          slot: order.pickupSlot,
+          pickupSlot: order.pickupSlot,
+          pickupSlotLabel: order.pickupSlotLabel,
           cake: item.name,
           sizeLabel: item.sizeLabel,
           qty: item.qty,
@@ -124,7 +126,7 @@ ${
     ? html`<p class="sub">Plaques to pipe</p>
 <ul class="plaques">${list.plaques.map(
         (p) => html`<li><mark>${p.message}</mark>
-  <span class="muted">${p.qty > 1 ? `${p.qty}× ` : ""}${p.cake} ${p.sizeLabel} · ${p.customer} · ${slotLabel(settings, p.slot)}</span></li>`,
+  <span class="muted">${p.qty > 1 ? `${p.qty}× ` : ""}${p.cake} ${p.sizeLabel} · ${p.customer} · ${slotText(settings, p)}</span></li>`,
       )}</ul>`
     : ""
 }`;

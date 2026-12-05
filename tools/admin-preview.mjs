@@ -17,8 +17,10 @@ import {
   setDayOverride,
 } from "../worker/db.js";
 import { addDays, todayInMalaysia } from "../worker/domain/calendar.js";
+import { emailKey } from "../worker/domain/popup.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { PAID_AFTER_CANCEL } from "../worker/orders.js";
+import { insertPassIfRoom, insertPopup, setPopupStatus } from "../worker/popups/store.js";
 import { localD1 } from "./d1-local.mjs";
 
 const SITE = new URL("../site/", import.meta.url).pathname;
@@ -195,7 +197,89 @@ async function seed(db) {
     budget: "",
   });
   await request("REQ-DEC001", "declined", "Lisa Ho", 2, {});
+  await seedPopups(db, now);
   return today;
+}
+
+/** Two published pop-ups with passes: one opening in half an hour, for door mode, and one tomorrow. */
+async function seedPopups(db, now) {
+  const hour = 3_600_000;
+  const quarter = 15 * 60_000;
+  const myt = (ms) => `${new Date(ms + 8 * hour).toISOString().slice(0, 16)}:00+08:00`;
+  const flavours = [
+    { slug: "black-forest", name: "Black Forest", stock: 10 },
+    { slug: "mango", name: "Mango", stock: 6 },
+  ];
+  const popup = async (id, title, start, venue) => {
+    await insertPopup(
+      db,
+      id,
+      {
+        title,
+        venue,
+        area: "Bangsar",
+        mapsQuery: "",
+        notes: [],
+        partners: [],
+        cover: "",
+        priceSen: 3000,
+        perPersonMax: 3,
+        walkinReserve: 2,
+        opensAt: null,
+        cutoffAt: null,
+        earlyHours: 0,
+        startsAt: myt(start),
+        endsAt: myt(start + 3 * hour),
+        windowMinutes: 0,
+        windowCapacity: 0,
+        flavours,
+      },
+      now,
+    );
+    await setPopupStatus(db, id, ["draft"], "published", new Date(now.getTime() - 24 * hour));
+  };
+  const soon = Math.ceil((now.getTime() + 30 * 60_000) / quarter) * quarter;
+  await popup("bangsar-now", "Slice night at Telawi", soon, "Telawi Street Market");
+  await popup("tomorrow-tiff", "Sunday slices", soon + 24 * hour, "The Row");
+  let n = 0;
+  const pass = async (popupId, name, phone, lines, status) => {
+    n += 1;
+    const id = `BIC-P${String(n).padStart(2, "0")}TST`.slice(0, 10);
+    const email = `${name.split(" ")[0].toLowerCase()}@example.com`;
+    await insertPassIfRoom(
+      db,
+      {
+        id,
+        accessKey: `key-${id}`,
+        popupId,
+        name,
+        email,
+        emailKey: emailKey(email),
+        phone,
+        pickupDate: myt(soon).slice(0, 10),
+        windowId: "any",
+        lines,
+        slices: lines.reduce((sum, l) => sum + l.qty, 0),
+        unitPriceSen: 3000,
+        holdUntil: new Date(now.getTime() + hour).toISOString(),
+        clientKey: null,
+      },
+      now,
+    );
+    if (status === "pending_payment") return;
+    await db
+      .prepare("UPDATE orders SET status = ?, paid_at = ? WHERE id = ?")
+      .bind(status, now.toISOString(), id)
+      .run();
+  };
+  const bf = (qty) => ({ slug: "black-forest", name: "Black Forest", qty });
+  const mango = (qty) => ({ slug: "mango", name: "Mango", qty });
+  for (const id of ["bangsar-now", "tomorrow-tiff"]) {
+    await pass(id, "Aisha Rahman", "+60123456701", [bf(2)], "paid");
+    await pass(id, "Fatimah Zahra", "+60123456702", [mango(1), bf(1)], "paid");
+    await pass(id, "Priya Menon", "+60123456704", [bf(1)], "pending_payment");
+    await pass(id, "Wei Ming Ong", "+60123456705", [bf(3)], "paid");
+  }
 }
 
 export async function previewEnv() {
@@ -207,7 +291,8 @@ export async function previewEnv() {
 
 /** Run a Node request through the Worker's admin, falling back to files in site/. */
 async function handle(env, req, res, port) {
-  const url = new URL(req.url, `http://127.0.0.1:${port}`);
+  // The browser's own host, so several previews on aNNNN.localhost names keep separate sign-ins.
+  const url = new URL(req.url, `http://${req.headers.host ?? `127.0.0.1:${port}`}`);
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const request = new Request(url, {

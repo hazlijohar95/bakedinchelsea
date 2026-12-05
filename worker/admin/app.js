@@ -42,6 +42,7 @@ import { checkEmailPage, confirmSigninPage, linkExpiredPage, loginPage, notFound
  * @property {string} admin  Her email, recorded as the actor on order events.
  * @property {Deps} deps
  * @property {Date} now
+ * @property {(work: Promise<unknown>) => void} waitUntil  Work to finish after the response, such as customer emails.
  */
 
 /** @typedef {{ method: "GET" | "POST", path: RegExp, handle: (c: Ctx) => Promise<Response> }} Route */
@@ -128,7 +129,17 @@ export function createAdminRoutes(deps) {
     for (const route of ROUTES) {
       if (route.method !== method) continue;
       const match = path.match(route.path);
-      if (match) return route.handle({ env, url, params: match.slice(1), form, admin, deps, now });
+      if (match)
+        return route.handle({
+          env,
+          url,
+          params: match.slice(1),
+          form,
+          admin,
+          deps,
+          now,
+          waitUntil: (work) => ctx.waitUntil(work),
+        });
     }
     return notFound(url);
   };

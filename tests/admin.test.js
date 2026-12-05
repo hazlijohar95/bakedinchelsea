@@ -20,6 +20,7 @@ import {
   insertOrderIfRoom,
   insertRequest,
   moveOrder,
+  saveSettings,
 } from "../worker/db.js";
 import { addDays, todayInMalaysia } from "../worker/domain/calendar.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
@@ -741,4 +742,43 @@ test("redirect targets stay inside the admin", () => {
   assert.equal(returnPath("//evil.example/admin", "/x"), "/x");
   assert.equal(returnPath("/administrator", "/x"), "/x");
   assert.equal(returnPath("https://evil.example/admin", "/x"), "/x");
+});
+
+test("an order keeps the collection time it was booked with when settings rename the time", async () => {
+  const h = harness();
+  await h.signIn();
+  const today = todayInMalaysia(new Date());
+  const hold = new Date(Date.now() + 60_000).toISOString();
+  const booked = { ...order({ pickupDate: addDays(today, 2) }), holdUntil: hold, lines: order().items };
+  await insertOrderIfRoom(h.db, { ...booked, pickupSlotLabel: "11am–1pm" }, 6, new Date(), "customer");
+  await insertOrderIfRoom(h.db, { ...booked, id: "BIC-OLD234", pickupSlotLabel: null }, 6, new Date(), "customer");
+  const settings = await getSettings(h.db);
+  await saveSettings(h.db, {
+    ...settings,
+    slots: settings.slots.map((s) => (s.id === "11-13" ? { ...s, label: "6–8pm" } : s)),
+  });
+  const kept = await (await h.call("/admin/orders/BIC-ABC234")).text();
+  assert.match(kept, /11am–1pm/);
+  assert.doesNotMatch(kept, /6–8pm/);
+  assert.match(await (await h.call("/admin/orders/BIC-OLD234")).text(), /6–8pm/, "older orders follow settings");
+});
+
+test("More lists every rarer section with its icon and what it's for", async () => {
+  const h = harness();
+  await h.signIn();
+  const body = await (await h.call("/admin/more")).text();
+  for (const href of ["/admin/requests", "/admin/popups", "/admin/menu", "/admin/settings"])
+    assert.match(body, new RegExp(`href="${href}"`), href);
+  assert.doesNotMatch(body, /<span class="row-icon"><\/span>/);
+  assert.doesNotMatch(body, /<span class="muted"><\/span>/);
+});
+
+test("a note on a day doesn't pin its capacity", async () => {
+  const h = harness();
+  const date = addDays(todayInMalaysia(new Date()), 5);
+  await h.db
+    .prepare("INSERT INTO day_overrides (date, capacity, note) VALUES (?, NULL, 'Delivery van')")
+    .bind(date)
+    .run();
+  assert.deepEqual(await dayOverrides(h.db, date, date), [{ date, capacity: null, note: "Delivery van" }]);
 });

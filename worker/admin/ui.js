@@ -14,6 +14,7 @@ const icon = (/** @type {string} */ d) =>
     `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`,
   );
 
+/** @satisfies {Record<Section | "whatsapp" | "phone" | "mail" | "chevron" | "check", Html>} */
 export const ICONS = {
   today: icon(
     '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>',
@@ -21,6 +22,9 @@ export const ICONS = {
   orders: icon('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>'),
   calendar: icon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   requests: icon('<path d="M4 5h16v11H8l-4 4z"/>'),
+  popups: icon(
+    '<path d="M3 10 5 4h14l2 6"/><path d="M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/>',
+  ),
   menu: icon('<path d="M4 13h16v7H4zM6 13V9h12v4M12 9V5"/><circle cx="12" cy="4" r="1"/>'),
   settings: icon(
     '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
@@ -242,9 +246,6 @@ const timeFormat = new Intl.DateTimeFormat("en-GB", {
 });
 /** An ISO instant in Malaysia time: "5 Dec, 2:14 pm". @param {string} iso */
 export const dateTime = (iso) => timeFormat.format(new Date(iso));
-
-/** @param {Settings} settings @param {string} id */
-export const slotLabel = (settings, id) => settings.slots.find((s) => s.id === id)?.label ?? id;
 
 /** @param {string} phone */
 export const whatsapp = (phone) => `https://wa.me/${phone.replace(/\D/g, "")}`;

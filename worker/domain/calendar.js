@@ -24,7 +24,7 @@ export const isDate = (value) => DATE.test(value) && addDays(value, 0) === value
 
 /**
  * Cakes Marina can bake for a day. An override also opens a normally-closed weekday, for a one-off Monday.
- * @param {Settings} settings @param {string} date @param {number | undefined} override
+ * @param {Settings} settings @param {string} date @param {number | null | undefined} override
  */
 export const capacityOn = (settings, date, override) =>
   override ?? (settings.pickupWeekdays.includes(weekday(date)) ? settings.dailyCapacity : 0);
@@ -34,7 +34,7 @@ export const capacityOn = (settings, date, override) =>
  * @param {object} input
  * @param {Settings} input.settings
  * @param {Date} input.now
- * @param {Map<string, number>} input.overrides  Capacity for specific days; 0 closes the day.
+ * @param {Map<string, number | null>} input.overrides  Capacity for specific days; 0 closes the day, null follows the week.
  * @param {Map<string, number>} input.booked  Cakes already holding each day.
  * @returns {Day[]}
  */

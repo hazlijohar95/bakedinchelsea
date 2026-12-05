@@ -77,3 +77,10 @@ export function parseSettings(raw) {
     pickupArea: str(r.pickupArea, 80) || d.pickupArea,
   };
 }
+
+/**
+ * The collection time an order shows: the label it was booked with, else today's label for its slot, else the raw id.
+ * @param {Settings} settings @param {{ pickupSlot: string, pickupSlotLabel: string | null }} order
+ */
+export const slotText = (settings, order) =>
+  order.pickupSlotLabel ?? settings.slots.find((s) => s.id === order.pickupSlot)?.label ?? order.pickupSlot;

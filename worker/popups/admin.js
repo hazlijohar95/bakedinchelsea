@@ -3,7 +3,7 @@
 
 import { CAKES } from "../../site/content.js";
 import { timeRange } from "../../site/js/schedule.js";
-import { adminPage, contact, dateTime, notFound, withFlash } from "../admin/ui.js";
+import { ICONS as ADMIN_ICONS, adminPage, contact, dateTime, notFound, withFlash } from "../admin/ui.js";
 import { listProducts, moveOrder } from "../db.js";
 import { rm } from "../domain/money.js";
 import {
@@ -80,17 +80,18 @@ async function list(c) {
   const upcoming = lives.filter((l) => l.phase !== "done" && l.phase !== "cancelled");
   const past = lives.filter((l) => l.phase === "done" || l.phase === "cancelled").reverse();
   /** @param {Live} l */
-  const row = (l) => html`<li><a class="card popup-row" href="/admin/popups/${l.popup.id}">
-    <span class="product-text"><strong>${l.popup.title}</strong><span class="muted">${whenText(l.popup)} · ${l.popup.venue}</span></span>
-    <span class="popup-row__meta">${phasePill(l.phase)}${l.inv.stock ? html`<span class="muted">${l.usage.held} of ${l.inv.stock - l.popup.walkinReserve} pre-ordered</span>` : ""}</span>
+  const row = (l) => html`<li><a class="row-link" href="/admin/popups/${l.popup.id}">
+    <span class="row-icon">${ADMIN_ICONS.popups}</span>
+    <span class="row-text"><strong>${l.popup.title}</strong><span class="muted">${whenText(l.popup)} · ${l.popup.venue}</span>${l.inv.stock && l.phase !== "done" && l.phase !== "cancelled" ? html`<span class="muted">${l.usage.held} of ${l.inv.stock - l.popup.walkinReserve} pre-ordered</span>` : ""}</span>
+    ${phasePill(l.phase)}${ADMIN_ICONS.chevron}
   </a></li>`;
   return adminPage({
     title: "Pop-ups",
     section: "popups",
     url: c.url,
     body: html`<header class="page-head"><h1>Pop-ups</h1><a class="btn primary" href="/admin/popups/new">New pop-up</a></header>
-${upcoming.length ? html`<ul class="menu-list">${upcoming.map(row)}</ul>` : html`<p class="empty">Nothing coming up. Start a new pop-up as a draft.</p>`}
-${past.length ? html`<h2 class="day-head">Past</h2><ul class="menu-list">${past.map(row)}</ul>` : ""}`,
+${upcoming.length ? html`<ul class="rows card">${upcoming.map(row)}</ul>` : html`<p class="muted">Nothing coming up. Start a new pop-up as a draft.</p>`}
+${past.length ? html`<h2 class="section-head">Past</h2><ul class="rows card">${past.map(row)}</ul>` : ""}`,
   });
 }
 
@@ -296,7 +297,7 @@ function passList(p, passes) {
     <thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">Slices</th>${p.windowMinutes ? html`<th scope="col">Window</th>` : ""}<th scope="col">Status</th></tr></thead>
     <tbody>${live.map(
       (x) =>
-        html`<tr><td><a href="/pass/${x.id}?k=${x.accessKey}" target="_blank" rel="noopener">${x.id}</a></td><td>${x.name}<br>${contact(x.phone)}</td><td>${x.lines.map((l) => `${l.qty} ${l.name}`).join(", ")}</td>${p.windowMinutes ? html`<td>${windowText(p, x.windowId) ?? ""}</td>` : ""}<td>${passStatus(x)}</td></tr>`,
+        html`<tr><td><a href="/pass/${x.id}?k=${x.accessKey}" target="_blank" rel="noopener">${x.id}</a></td><td>${x.name}<br>${contact(x)}</td><td>${x.lines.map((l) => `${l.qty} ${l.name}`).join(", ")}</td>${p.windowMinutes ? html`<td>${windowText(p, x.windowId) ?? ""}</td>` : ""}<td>${passStatus(x)}</td></tr>`,
     )}</tbody>
   </table>
 </section>`;
@@ -311,7 +312,7 @@ function refundList(passes) {
   <p class="muted">Refund each one in the CHIP portal by its purchase id. Customers have been emailed.</p>
   <table class="popup-table">
     <thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">CHIP purchase</th><th scope="col">Amount</th></tr></thead>
-    <tbody>${owed.map((x) => html`<tr><td>${x.id}</td><td>${x.name}<br>${contact(x.phone)}</td><td><code>${x.paymentId ?? ""}</code>${x.paidAfterCancel && !x.paidAt ? html`<br><span class="muted">Paid after cancelling</span>` : ""}</td><td>${rm(x.totalSen)}</td></tr>`)}</tbody>
+    <tbody>${owed.map((x) => html`<tr><td>${x.id}</td><td>${x.name}<br>${contact(x)}</td><td><code>${x.paymentId ?? ""}</code>${x.paidAfterCancel && !x.paidAt ? html`<br><span class="muted">Paid after cancelling</span>` : ""}</td><td>${rm(x.totalSen)}</td></tr>`)}</tbody>
   </table>
 </section>`;
 }

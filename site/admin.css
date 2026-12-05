@@ -386,6 +386,7 @@ strong {
   margin: 0;
 }
 .lede {
+  overflow-wrap: anywhere;
   margin-bottom: 20px;
   font-size: 1.0625rem;
   color: var(--ink-2);
@@ -1025,6 +1026,7 @@ mark {
 }
 .day-status {
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 .meter {
   grid-column: 2;
@@ -1332,21 +1334,8 @@ input[type="radio"] {
 .notice--action {
   background: color-mix(in srgb, var(--berry-soft) 45%, var(--card));
 }
-.field-error {
-  color: var(--cherry);
-  font-size: 0.9rem;
-  font-weight: 500;
-}
-.field-error::before {
-  content: "! ";
-}
 .small {
   font-size: 0.875rem;
-}
-.btn.small {
-  min-height: 40px;
-  padding: 0 14px;
-  font-size: 0.9rem;
 }
 .popup-row {
   display: flex;
@@ -1404,7 +1393,7 @@ input[type="radio"] {
 .popup-table td {
   padding: 8px 6px;
   text-align: left;
-  border-bottom: 1px solid var(--hair);
+  border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
 .popup-table th {
@@ -1581,7 +1570,7 @@ input[type="radio"] {
   gap: 8px 12px;
   align-items: center;
   padding: 12px 0;
-  border-bottom: 1px solid var(--hair);
+  border-bottom: 1px solid var(--line);
 }
 .door-stock li > div {
   grid-area: name;

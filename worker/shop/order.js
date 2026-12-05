@@ -4,6 +4,7 @@
 import { mascot, motifs, stages } from "../../site/js/illustrations.js";
 import { rm } from "../domain/money.js";
 import { CONFIRMED, STATUSES } from "../domain/order.js";
+import { slotText } from "../domain/settings.js";
 import { html, raw } from "../http.js";
 import { longDate } from "../notify.js";
 
@@ -32,7 +33,7 @@ export function orderStage(order, now) {
 /** @param {Order} order @param {Settings} settings @param {Date} now */
 export function orderPage(order, settings, now) {
   const stage = orderStage(order, now);
-  const slot = settings.slots.find((s) => s.id === order.pickupSlot)?.label ?? order.pickupSlot;
+  const slot = slotText(settings, order);
   const reached = TRACK.indexOf(order.status);
   return html`<article class="order" data-order-id="${order.id}" data-order-date="${order.pickupDate}" data-order-status="${order.status}" data-order-stage="${stage}" data-order-summary="${order.items.map((i) => `${i.qty} × ${i.name}`).join(", ")}">
   <header class="order__head ${stage === "track" ? "order__head--hero" : ""}">

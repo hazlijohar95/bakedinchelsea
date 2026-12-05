@@ -84,7 +84,7 @@ export async function removePersonalData(db, now) {
       .bind(at),
     db
       .prepare(
-        `UPDATE orders SET name = '', email = '', phone = '', note = '', client_key = NULL, email_key = NULL WHERE redacted_at = ?1`,
+        `UPDATE orders SET name = '', email = '', phone = '', note = '', admin_note = '', client_key = NULL, email_key = NULL WHERE redacted_at = ?1`,
       )
       .bind(at),
   ]);

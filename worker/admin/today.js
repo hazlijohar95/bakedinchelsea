@@ -161,6 +161,7 @@ async function home(c) {
 /** What each of the rarer screens is for, in a line. @type {Record<string, string>} */
 const ABOUT = {
   requests: "Quote or decline one-off cakes",
+  popups: "Plan a pop-up, take slice pre-orders, run the door",
   menu: "Prices, photos, show or hide a cake",
   settings: "Pause orders, collection days and times, pickup address",
 };
