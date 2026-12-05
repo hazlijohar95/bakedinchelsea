@@ -1,34 +1,48 @@
 // @ts-check
 // Door mode. The guest list is downloaded when the page opens and kept in IndexedDB, and every tap is queued there
 // before it is sent, so the door keeps working without signal and nothing is lost if the page reloads. The server
-// applies each queued tap once, by its id, and answers with the fresh guest list.
+// applies each queued tap once, by its id, and answers with the fresh guest list. What the screen shows comes from
+// door-view.js; this file holds the state, storage, camera and taps.
+
+import {
+  codeInLink,
+  doorHours,
+  guestPanel,
+  issuesList,
+  onEnter,
+  resultsList,
+  tally,
+  timeOf,
+  view,
+  walkinBar,
+} from "./door-view.js";
+
+/** @typedef {import("./door-view.js").Snapshot} Snapshot */
+/** @typedef {import("./door-view.js").Item} Item */
+/** @typedef {import("./door-view.js").Selection} Selection */
+/** @typedef {Item & { popupId: string, queuedAt: number }} Queued */
+/** @typedef {{ uid: string, outcome: string, collectedAt?: string | null, detail?: string }} Result */
+/**
+ * What this phone remembers beyond the queue, so a reload keeps it: its own walk-ins (newest last, so "undo" takes
+ * back this phone's last tap), the warnings not yet cleared, and the passes it handed over.
+ * @typedef {{ walkins: { uid: string, slug: string }[], issues: string[], handed: string[] }} Device
+ */
 
 const root = /** @type {HTMLElement} */ (document.getElementById("door"));
 const popupId = root.dataset.popup ?? "";
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
-
-/**
- * @typedef {{ id: string, name: string, phone: string, lines: { slug: string, name: string, qty: number }[],
- *   slices: number, window: string | null, status: string, collectedAt: string | null, handovers: number }} Guest
- * @typedef {{ slug: string, name: string, stock: number, held: number, walkins: number, replacements: number,
- *   left: number }} Stock
- * @typedef {{ serverTime: string, popup: { id: string, title: string, startsAt: string, endsAt: string, phase: string,
- *   flavours: { slug: string, name: string }[] }, inventory: Stock[], guests: Guest[] }} Snapshot
- * @typedef {{ uid: string, type: "redeem", orderId: string, at: string, replace: { from: string, to: string }[] }
- *   | { uid: string, type: "undo_redeem", orderId: string, at: string }
- *   | { uid: string, type: "walkin", slug: string, at: string }
- *   | { uid: string, type: "undo_walkin", target: string, slug: string, at: string }} Item
- * @typedef {{ uid: string, outcome: string, collectedAt?: string | null, detail?: string }} Result
- */
+const query = /** @type {HTMLInputElement} */ ($("door-query"));
 
 // ---- Storage ----
 
 /** @type {Promise<IDBDatabase>} */
 const store = new Promise((resolve, reject) => {
-  const open = indexedDB.open("bic-door", 1);
+  const open = indexedDB.open("bic-door", 2);
   open.onupgradeneeded = () => {
-    open.result.createObjectStore("snapshots");
-    open.result.createObjectStore("queue", { keyPath: "uid" });
+    const names = open.result.objectStoreNames;
+    if (!names.contains("snapshots")) open.result.createObjectStore("snapshots");
+    if (!names.contains("queue")) open.result.createObjectStore("queue", { keyPath: "uid" });
+    if (!names.contains("device")) open.result.createObjectStore("device");
   };
   open.onsuccess = () => resolve(open.result);
   open.onerror = () => reject(open.error);
@@ -36,7 +50,7 @@ const store = new Promise((resolve, reject) => {
 
 /**
  * @template T
- * @param {"snapshots" | "queue"} name @param {IDBTransactionMode} mode @param {(s: IDBObjectStore) => IDBRequest<T>} fn
+ * @param {"snapshots" | "queue" | "device"} name @param {IDBTransactionMode} mode @param {(s: IDBObjectStore) => IDBRequest<T>} fn
  * @returns {Promise<T>}
  */
 async function tx(name, mode, fn) {
@@ -48,259 +62,165 @@ async function tx(name, mode, fn) {
   });
 }
 
-/** @returns {Promise<(Item & { popupId: string, queuedAt: number })[]>} */
-const queued = async () =>
-  (await tx("queue", "readonly", (s) => s.getAll()))
-    .filter((i) => i.popupId === popupId)
-    .sort((a, b) => a.queuedAt - b.queuedAt);
-
 // ---- State ----
 
 /** @type {Snapshot | null} */
 let snap = null;
-/** @type {(Item & { popupId: string, queuedAt: number })[]} */
+/** @type {Queued[]} */
 let queue = [];
-/** @type {string | null} */
-let selected = null;
+/** @type {Selection | null} */
+let selection = null;
 let syncing = false;
 /** @type {{ at: number, problem: string | null }} */
 let lastSync = { at: 0, problem: null };
-/** Walk-in ids tapped on this device, newest last, so "undo" takes back this device's own tap. @type {{ uid: string, slug: string }[]} */
-const myWalkins = [];
+/** @type {Device} */
+let device = { walkins: [], issues: [], handed: [] };
 /** Taps this page queued and hasn't posted yet. Only these can be dropped on undo; once posted, the server may already have applied one. */
 const unsent = new Set();
-/** @type {string[]} */
-const issues = [];
-/** Passes handed over from this phone since the page opened, so its own tap doesn't read as a repeat. */
-const handedHere = new Set();
-
-const clock = new Intl.DateTimeFormat("en-GB", {
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-  timeZone: "Asia/Kuala_Lumpur",
-});
-const timeOf = (/** @type {string} */ iso) => clock.format(new Date(iso)).replace(" ", "");
-const esc = (/** @type {string} */ s) =>
-  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
+/** When the open pass last changed state, so a tap meant for the button that was just there is ignored. */
+let panelChangedAt = 0;
 const newId = () => crypto.randomUUID();
 
-/** The guest list with this device's unsynced taps applied, so the screen matches what happened at the table. */
-function view() {
-  if (!snap) return null;
-  /** @type {Map<string, Guest>} */
-  const guests = new Map(snap.guests.map((g) => [g.id, { ...g }]));
-  /** @type {Map<string, Stock>} */
-  const stock = new Map(snap.inventory.map((s) => [s.slug, { ...s }]));
-  for (const item of queue) {
-    if (item.type === "redeem") {
-      const g = guests.get(item.orderId);
-      if (g && g.status === "paid") {
-        g.status = "collected";
-        g.collectedAt = item.at;
-        for (const swap of item.replace) {
-          const s = stock.get(swap.to);
-          if (s) {
-            s.left -= 1;
-            s.replacements += 1;
-          }
-        }
-      }
-    } else if (item.type === "undo_redeem") {
-      const g = guests.get(item.orderId);
-      if (g && g.status === "collected") {
-        g.status = "paid";
-        g.collectedAt = null;
-      }
-    } else if (item.type === "walkin") {
-      const s = stock.get(item.slug);
-      if (s) {
-        s.left -= 1;
-        s.walkins += 1;
-      }
-    } else if (item.type === "undo_walkin") {
-      const s = stock.get(item.slug);
-      if (s) {
-        s.left += 1;
-        s.walkins -= 1;
-      }
-    }
-  }
-  return { guests: [...guests.values()], stock: [...stock.values()] };
+const saveDevice = () => tx("device", "readwrite", (s) => s.put(device, popupId)).catch(() => {});
+
+/** @param {string} issue */
+function warn(issue) {
+  device.issues.push(issue);
+  saveDevice();
 }
 
 // ---- Rendering ----
 
+/** @type {WeakMap<HTMLElement, string>} */
+const drawn = new WeakMap();
+
+/** Replace an element's markup only when it changed, so a background sync doesn't reset what Marina is doing. @param {HTMLElement} el @param {string} markup */
+function setHtml(el, markup) {
+  if (drawn.get(el) === markup) return false;
+  drawn.set(el, markup);
+  el.innerHTML = markup;
+  return true;
+}
+
 function renderSync() {
   const el = $("door-sync");
   const waiting = queue.length;
+  const taps = `${waiting} tap${waiting === 1 ? "" : "s"}`;
   el.dataset.state = lastSync.problem ? "problem" : waiting ? "waiting" : "synced";
-  if (!snap) {
-    el.textContent = lastSync.problem ?? "Loading the guest list…";
-    return;
-  }
-  if (lastSync.problem) {
-    el.innerHTML = `${esc(lastSync.problem)}${waiting ? ` ${waiting} tap${waiting === 1 ? "" : "s"} saved on this phone.` : ""}`;
-    return;
-  }
-  if (syncing) el.textContent = waiting ? `Sending ${waiting} tap${waiting === 1 ? "" : "s"}…` : "Checking…";
-  else if (waiting)
-    el.textContent = `${waiting} tap${waiting === 1 ? "" : "s"} saved on this phone, waiting for signal.`;
+  if (!snap) el.textContent = lastSync.problem ?? "Loading the guest list…";
+  else if (lastSync.problem) el.textContent = `${lastSync.problem}${waiting ? ` ${taps} saved on this phone.` : ""}`;
+  else if (syncing) el.textContent = waiting ? `Sending ${taps}…` : "Checking…";
+  else if (waiting) el.textContent = `${taps} saved on this phone, waiting for signal.`;
   else el.textContent = `All synced at ${timeOf(new Date(lastSync.at).toISOString())}.`;
-}
-
-/** @param {Guest} g */
-function statusLine(g) {
-  if (g.status === "collected" && handedHere.has(g.id) && g.handovers <= 1)
-    return `<p class="door-state door-state--go"><strong>Handed over${g.collectedAt ? ` at ${timeOf(g.collectedAt)}` : ""}.</strong></p>`;
-  if (g.status === "collected")
-    return `<p class="door-state door-state--done"><strong>Already collected${g.collectedAt ? ` at ${timeOf(g.collectedAt)}` : ""}.</strong>${g.handovers > 1 ? " Handed over twice. Check the second hand-over." : ""}</p>`;
-  if (g.status === "unpaid")
-    return `<p class="door-state door-state--stop"><strong>Not paid.</strong> This checkout is still open. Don't hand over.</p>`;
-  if (g.status === "cancelled")
-    return `<p class="door-state door-state--stop"><strong>Cancelled.</strong> Don't hand over.</p>`;
-  return `<p class="door-state door-state--go"><strong>Paid.</strong> Hand over ${g.slices} slice${g.slices === 1 ? "" : "s"}.</p>`;
 }
 
 function renderGuest() {
   const panel = $("door-guest");
-  const v = view();
-  const g = v?.guests.find((x) => x.id === selected);
-  if (!v || !g || !snap) {
+  const panelView =
+    snap && selection
+      ? guestPanel({
+          selection,
+          view: view(snap, queue),
+          popup: snap.popup,
+          now: Date.now(),
+          handedHere: selection.kind === "guest" && device.handed.includes(selection.id),
+        })
+      : null;
+  if (!panelView) {
     panel.hidden = true;
     return;
   }
-  const flavours = snap.popup.flavours;
-  const swaps = g.lines
-    .map(
-      (l) => `<label class="field"><span>Swap one ${esc(l.name)} for</span>
-      <select data-swap="${esc(l.slug)}"><option value="">No swap</option>${flavours
-        .filter((f) => f.slug !== l.slug)
-        .map((f) => {
-          const left = v.stock.find((s) => s.slug === f.slug)?.left ?? 0;
-          return `<option value="${esc(f.slug)}" ${left > 0 ? "" : "disabled"}>${esc(f.name)} (${left} free)</option>`;
-        })
-        .join("")}</select></label>`,
-    )
-    .join("");
   panel.hidden = false;
-  panel.dataset.status = g.status;
-  panel.innerHTML = `<div class="door-guest__head"><div><p class="door-code-text">${esc(g.id)}</p><h2>${esc(g.name)}</h2>
-    <p class="muted">${esc(g.phone)}${g.window ? ` · ${esc(g.window)}` : ""}</p></div>
-    <button class="btn" type="button" data-close>Done</button></div>
-  ${statusLine(g)}
-  <ul class="door-lines">${g.lines.map((l) => `<li><b>${l.qty}</b> ${esc(l.name)}</li>`).join("")}</ul>
-  ${
-    g.status === "paid"
-      ? `<button class="btn primary big" type="button" data-redeem>Hand over ${g.slices} slice${g.slices === 1 ? "" : "s"}</button>
-    ${flavours.length > 1 ? `<details class="door-swap"><summary>A slice is damaged? Swap it</summary>${swaps}</details>` : ""}`
-      : ""
+  if (panel.dataset.status !== panelView.status) panelChangedAt = Date.now();
+  panel.dataset.status = panelView.status;
+  // A swap half chosen survives a redraw: the open section and each picked flavour are carried across.
+  const swap = panel.querySelector("details.door-swap");
+  const open = swap instanceof HTMLDetailsElement && swap.open;
+  const picked = new Map(
+    Array.from(panel.querySelectorAll("select[data-swap]"), (s) => [
+      s instanceof HTMLSelectElement ? (s.dataset.swap ?? "") : "",
+      s instanceof HTMLSelectElement ? s.value : "",
+    ]),
+  );
+  if (!setHtml(panel, panelView.html)) return;
+  const fresh = panel.querySelector("details.door-swap");
+  if (fresh instanceof HTMLDetailsElement) fresh.open = open;
+  for (const s of panel.querySelectorAll("select[data-swap]")) {
+    if (!(s instanceof HTMLSelectElement)) continue;
+    const value = picked.get(s.dataset.swap ?? "") ?? "";
+    const option = Array.from(s.options).find((o) => o.value === value);
+    if (option && !option.disabled) s.value = value;
   }
-  ${g.status === "collected" ? `<button class="btn small" type="button" data-undo>Undo hand-over</button>` : ""}
-  <p class="muted small">Whoever shows the pass collects it. A friend collecting is fine.</p>`;
-}
-
-function renderTally() {
-  const v = view();
-  if (!v || !snap) return;
-  const preorders = v.guests.filter((g) => g.status === "paid" || g.status === "collected");
-  const collected = preorders.filter((g) => g.status === "collected");
-  const slicesOut = collected.reduce((n, g) => n + g.slices, 0);
-  const slicesAll = preorders.reduce((n, g) => n + g.slices, 0);
-  $("door-tally").innerHTML =
-    `<p class="door-progress"><b>${collected.length}</b> of ${preorders.length} passes collected (${slicesOut} of ${slicesAll} slices).</p>
-  <ul class="door-stock">${v.stock
-    .map(
-      (s) => `<li data-slug="${esc(s.slug)}">
-      <div><strong>${esc(s.name)}</strong><span class="muted small">${s.held} on passes · ${s.walkins} walk-in${s.replacements ? ` · ${s.replacements} swapped` : ""}</span></div>
-      <span class="door-left ${s.left === 0 ? "is-out" : ""}">${s.left === 0 ? "None free" : `${s.left} free`}</span>
-      <button class="btn primary" type="button" data-walkin ${s.left > 0 ? "" : "disabled"} aria-label="Sold one ${esc(s.name)} to a walk-in">+1 walk-in</button>
-      <button class="btn small" type="button" data-unwalkin ${myWalkins.some((w) => w.slug === s.slug) ? "" : "disabled"} aria-label="Undo the last ${esc(s.name)} walk-in">Undo</button>
-    </li>`,
-    )
-    .join("")}</ul>`;
-}
-
-function renderIssues() {
-  const el = $("door-issues");
-  el.hidden = issues.length === 0;
-  el.innerHTML = `<h2>Check these</h2><ul>${issues.map((i) => `<li>${esc(i)}</li>`).join("")}</ul><button class="btn small" type="button" data-clear-issues>Clear</button>`;
-}
-
-function renderResults() {
-  const list = $("door-results");
-  const v = view();
-  const q = /** @type {HTMLInputElement} */ ($("door-query")).value.trim();
-  if (!v || q.length < 2) {
-    list.innerHTML = "";
-    return;
-  }
-  const upper = q.toUpperCase().replace(/\s+/g, "");
-  const code = upper.startsWith("BIC-") ? upper : `BIC-${upper}`;
-  const digits = q.replace(/\D/g, "");
-  const lower = q.toLowerCase();
-  const hits = v.guests
-    .filter(
-      (g) =>
-        g.id.startsWith(code) ||
-        g.name.toLowerCase().includes(lower) ||
-        (digits.length >= 4 && g.phone.replace(/\D/g, "").endsWith(digits)),
-    )
-    .slice(0, 8);
-  list.innerHTML = hits.length
-    ? hits
-        .map(
-          (g) =>
-            `<li><button type="button" data-guest="${esc(g.id)}"><b>${esc(g.name)}</b> <span class="muted">${esc(g.id)} · ${g.slices} slice${g.slices === 1 ? "" : "s"} · ${g.status === "collected" ? "collected" : g.status}</span></button></li>`,
-        )
-        .join("")
-    : `<li class="muted">No pass matches. Check the spelling, or try the last four digits of their phone.</li>`;
 }
 
 function render() {
   renderSync();
   renderGuest();
-  renderTally();
-  renderIssues();
-  renderResults();
+  const issues = $("door-issues");
+  issues.hidden = device.issues.length === 0;
+  setHtml(issues, device.issues.length ? issuesList(device.issues) : "");
+  if (!snap) return;
+  const v = view(snap, queue);
+  setHtml($("door-walkins"), walkinBar(v, snap.popup, Date.now()));
+  setHtml($("door-tally"), tally(v, device.walkins));
+  setHtml($("door-results"), resultsList(query.value, v));
 }
 
 // ---- Queue and sync ----
 
-/** @param {Item} item */
-async function enqueue(item) {
+/**
+ * Queue a tap. It joins the in-memory queue before anything is awaited, so the screen redraws from it at once and a
+ * second tap in the same moment sees the first.
+ * @param {Item} item
+ */
+function enqueue(item) {
   const row = { ...item, popupId, queuedAt: Date.now() };
-  await tx("queue", "readwrite", (s) => s.put(row));
   queue.push(row);
   unsent.add(row.uid);
   render();
-  sync();
+  tx("queue", "readwrite", (s) => s.put(row))
+    .catch(() => {})
+    .then(() => sync());
 }
 
-/** @param {Result} r @param {Item | undefined} item */
+/** Take back a tap not yet posted. @param {string} uid */
+function drop(uid) {
+  unsent.delete(uid);
+  queue = queue.filter((i) => i.uid !== uid);
+  render();
+  tx("queue", "readwrite", (s) => s.delete(uid)).catch(() => {});
+}
+
+/** @param {Result} r @param {Queued | undefined} item */
 function noteResult(r, item) {
   if (!item) return;
   if (item.type === "redeem") {
     if (r.outcome === "already_collected")
-      issues.push(
+      warn(
         `${item.orderId} was already collected${r.collectedAt ? ` at ${timeOf(r.collectedAt)}` : ""}, before this hand-over at ${timeOf(item.at)}. The slices may have gone out twice.`,
       );
     else if (r.outcome === "not_paid")
-      issues.push(`${item.orderId} wasn't paid when it was handed over at ${timeOf(item.at)}.`);
+      warn(`${item.orderId} wasn't paid when it was handed over at ${timeOf(item.at)}.`);
     else if (r.outcome === "cancelled")
-      issues.push(`${item.orderId} is cancelled, but was handed over at ${timeOf(item.at)}.`);
+      warn(`${item.orderId} is cancelled, but was handed over at ${timeOf(item.at)}.`);
     else if (r.outcome === "outside_hours")
-      issues.push(`${item.orderId} was tapped outside the pop-up's hours, so it wasn't recorded.`);
-    else if (r.outcome === "unknown") issues.push(`${item.orderId} isn't a pass for this pop-up.`);
-    if (r.detail) issues.push(`${item.orderId}: ${r.detail}`);
-  } else if (item.type === "walkin" && r.outcome === "none_left") {
-    issues.push(`A walk-in slice at ${timeOf(item.at)} wasn't counted because none of that flavour was free.`);
+      warn(`${item.orderId} was tapped outside the pop-up's hours, so it wasn't recorded.`);
+    else if (r.outcome === "unknown") warn(`${item.orderId} isn't a pass for this pop-up.`);
+    if (r.detail) warn(`${item.orderId}: ${r.detail}`);
+  } else if (item.type === "walkin" && r.outcome !== "recorded") {
+    device.walkins = device.walkins.filter((w) => w.uid !== item.uid);
+    saveDevice();
+    if (r.outcome === "none_left")
+      warn(`A walk-in slice at ${timeOf(item.at)} wasn't counted because none of that flavour was free.`);
+    else if (r.outcome === "outside_hours")
+      warn(`A walk-in slice at ${timeOf(item.at)} was tapped outside the pop-up's hours, so it wasn't counted.`);
+    else if (r.outcome === "cancelled") warn("This pop-up is cancelled. Nothing more is recorded.");
   } else if (r.outcome === "cancelled") {
-    issues.push("This pop-up is cancelled. Nothing more is recorded.");
+    warn("This pop-up is cancelled. Nothing more is recorded.");
   }
 }
 
-const BATCH = 100;
+const BATCH = 25;
 
 async function sync() {
   if (syncing) return;
@@ -336,7 +256,11 @@ async function sync() {
       snap = { serverTime: data.serverTime, popup: data.popup, inventory: data.inventory, guests: data.guests };
       await tx("snapshots", "readwrite", (s) => s.put(snap, popupId));
       lastSync = { at: Date.now(), problem: null };
+      const awaited = selection?.kind === "missing" ? selection.code : null;
+      if (awaited && snap.guests.some((g) => g.id === awaited)) openPass({ kind: "guest", id: awaited });
       render();
+      // The server answers as many taps as it can each time; a reply that answers none means try again later.
+      if (batch.length && !done.size) break;
     } while (queue.length > 0);
   } catch {
     lastSync = { at: lastSync.at, problem: navigator.onLine ? "Couldn't reach the shop." : "No signal." };
@@ -348,51 +272,72 @@ async function sync() {
 
 // ---- Camera ----
 
+/** @typedef {{ detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> }} Detector */
+
+/** @type {"off" | "starting" | "on"} */
+let camera = "off";
 /** @type {MediaStream | null} */
 let stream = null;
-let scanning = false;
-
-/** @param {string} raw */
-function codeFrom(raw) {
-  const match = raw.match(/BIC-[A-Z0-9]{6}/i);
-  return match ? match[0].toUpperCase() : null;
-}
+/** The last code read, so keep-scanning doesn't reopen the pass still in front of the lens. */
+let lastRead = { code: "", at: 0 };
+const keepScanning = () => /** @type {HTMLInputElement} */ ($("door-keep")).checked;
 
 function stopCamera() {
-  scanning = false;
+  camera = "off";
   for (const track of stream?.getTracks() ?? []) track.stop();
   stream = null;
   $("door-camera").hidden = true;
 }
 
-async function startCamera() {
+/** @returns {Promise<Detector | null>} A QR reader, or null where the browser can't read QR codes. */
+async function qrDetector() {
   /** @type {unknown} */
   const Detector = Reflect.get(window, "BarcodeDetector");
-  if (typeof Detector !== "function") return;
-  const detector = /** @type {{ detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> }} */ (
-    Reflect.construct(Detector, [{ formats: ["qr_code"] }])
-  );
+  if (typeof Detector !== "function" || !navigator.mediaDevices) return null;
+  try {
+    /** @type {unknown} */
+    const formats = await Reflect.get(Detector, "getSupportedFormats")?.call(Detector);
+    if (!Array.isArray(formats) || !formats.includes("qr_code")) return null;
+    return /** @type {Detector} */ (Reflect.construct(Detector, [{ formats: ["qr_code"] }]));
+  } catch {
+    return null;
+  }
+}
+
+async function startCamera() {
+  if (camera !== "off") return;
+  camera = "starting";
+  const detector = await qrDetector();
   const video = /** @type {HTMLVideoElement} */ ($("door-video"));
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+    if (!detector) throw new Error("no QR reader");
+    const opened = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+    // Closed, or the page hidden, while the permission prompt was up.
+    if (camera !== "starting") {
+      for (const track of opened.getTracks()) track.stop();
+      return;
+    }
+    stream = opened;
+    video.srcObject = stream;
+    $("door-camera").hidden = false;
+    await video.play();
   } catch {
-    issues.push("The camera didn't start. Allow camera access, or type the code instead.");
+    stopCamera();
+    warn("The camera didn't start. Allow camera access in the browser's settings, or type the code instead.");
     render();
     return;
   }
-  video.srcObject = stream;
-  $("door-camera").hidden = false;
-  await video.play();
-  scanning = true;
+  camera = "on";
+  $("door-camera").scrollIntoView({ block: "start", behavior: "smooth" });
   const tick = async () => {
-    if (!scanning) return;
+    if (camera !== "on" || !detector) return;
     try {
       const found = await detector.detect(video);
-      const code = found.map((f) => codeFrom(f.rawValue)).find(Boolean);
-      if (code) {
-        stopCamera();
-        open(code);
-        return;
+      const code = found.map((f) => codeInLink(f.rawValue)).find(Boolean);
+      if (code && !(code === lastRead.code && Date.now() - lastRead.at < 4000)) {
+        lastRead = { code, at: Date.now() };
+        if (!keepScanning()) stopCamera();
+        openPass(snap?.guests.some((g) => g.id === code) ? { kind: "guest", id: code } : { kind: "missing", code });
       }
     } catch {}
     setTimeout(tick, 150);
@@ -400,21 +345,23 @@ async function startCamera() {
   tick();
 }
 
-/** @param {string} code */
-function open(code) {
-  const v = view();
-  if (!v?.guests.some((g) => g.id === code)) {
-    issues.push(
-      `${code} isn't on this pop-up's guest list. It may be for another pop-up or bought in the last minute. Sync and try again.`,
-    );
-    selected = null;
-    sync();
-  } else {
-    selected = code;
-    navigator.vibrate?.(60);
-  }
+// ---- Opening a pass ----
+
+/** @param {Selection} next */
+function openPass(next) {
+  selection = next;
+  if (next.kind === "missing") sync();
+  else navigator.vibrate?.(60);
   render();
   $("door-guest").scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
+/** Ready for the next person: the box cleared, or the camera back in view when it stays on. */
+function nextPerson() {
+  query.value = "";
+  render();
+  if (camera === "on") $("door-camera").scrollIntoView({ block: "start", behavior: "smooth" });
+  else query.focus();
 }
 
 // ---- Events ----
@@ -424,64 +371,68 @@ root.addEventListener("click", (event) => {
   const button = target.closest("button");
   if (!button || button.disabled) return;
   const at = new Date().toISOString();
+  const v = snap ? view(snap, queue) : null;
+  const chosen = selection;
+  const open = chosen?.kind === "guest" ? v?.guests.find((g) => g.id === chosen.id) : undefined;
+  const hoursOpen = snap ? doorHours(snap.popup, Date.parse(at)).open : false;
   if (button.id === "door-scan") startCamera();
   else if (button.id === "door-camera-close") stopCamera();
-  else if (button.dataset.guest) open(button.dataset.guest);
+  else if (button.hasAttribute("data-sync")) sync();
+  else if (button.dataset.guest) openPass({ kind: "guest", id: button.dataset.guest });
   else if (button.hasAttribute("data-close")) {
-    selected = null;
-    /** @type {HTMLInputElement} */ ($("door-query")).value = "";
-    render();
-    /** @type {HTMLInputElement} */ ($("door-query")).focus();
-  } else if (button.hasAttribute("data-redeem") && selected) {
+    selection = null;
+    nextPerson();
+  } else if (button.hasAttribute("data-redeem")) {
+    // The view already has any queued hand-over applied, so a second tap on the same pass finds it collected.
+    if (!open || open.status !== "paid" || !hoursOpen) return;
     const replace = Array.from($("door-guest").querySelectorAll("select[data-swap]"))
       .map((s) => (s instanceof HTMLSelectElement ? { from: s.dataset.swap ?? "", to: s.value } : { from: "", to: "" }))
       .filter((s) => s.from && s.to);
-    handedHere.add(selected);
-    enqueue({ uid: newId(), type: "redeem", orderId: selected, at, replace });
-  } else if (button.hasAttribute("data-undo") && selected) {
-    handedHere.delete(selected);
-    const pending = queue.find((i) => i.type === "redeem" && i.orderId === selected && unsent.has(i.uid));
-    if (pending) {
-      unsent.delete(pending.uid);
-      tx("queue", "readwrite", (s) => s.delete(pending.uid)).then(() => {
-        queue = queue.filter((i) => i.uid !== pending.uid);
-        render();
-      });
-    } else enqueue({ uid: newId(), type: "undo_redeem", orderId: selected, at });
-  } else if (button.hasAttribute("data-walkin")) {
-    const slug = button.closest("li")?.dataset.slug ?? "";
+    device.handed = [...device.handed.filter((id) => id !== open.id), open.id];
+    saveDevice();
+    enqueue({ uid: newId(), type: "redeem", orderId: open.id, at, replace });
+    nextPerson();
+  } else if (button.hasAttribute("data-undo")) {
+    if (!open || open.status !== "collected" || Date.now() - panelChangedAt < 1000) return;
+    device.handed = device.handed.filter((id) => id !== open.id);
+    saveDevice();
+    const pending = queue.find((i) => i.type === "redeem" && i.orderId === open.id && unsent.has(i.uid));
+    if (pending) drop(pending.uid);
+    else enqueue({ uid: newId(), type: "undo_redeem", orderId: open.id, at });
+  } else if (button.dataset.walkin) {
+    if (!hoursOpen) return;
     const uid = newId();
-    myWalkins.push({ uid, slug });
-    enqueue({ uid, type: "walkin", slug, at });
-  } else if (button.hasAttribute("data-unwalkin")) {
-    const slug = button.closest("li")?.dataset.slug ?? "";
-    const index = myWalkins.findLastIndex((w) => w.slug === slug);
+    device.walkins.push({ uid, slug: button.dataset.walkin });
+    saveDevice();
+    enqueue({ uid, type: "walkin", slug: button.dataset.walkin, at });
+  } else if (button.dataset.unwalkin) {
+    const slug = button.dataset.unwalkin;
+    const index = device.walkins.findLastIndex((w) => w.slug === slug);
     if (index < 0) return;
-    const [mine] = myWalkins.splice(index, 1);
-    if (unsent.delete(mine.uid)) {
-      tx("queue", "readwrite", (s) => s.delete(mine.uid)).then(() => {
-        queue = queue.filter((i) => i.uid !== mine.uid);
-        render();
-      });
-    } else enqueue({ uid: newId(), type: "undo_walkin", target: mine.uid, slug, at });
+    const [mine] = device.walkins.splice(index, 1);
+    saveDevice();
+    if (unsent.has(mine.uid)) drop(mine.uid);
+    else enqueue({ uid: newId(), type: "undo_walkin", target: mine.uid, slug, at });
   } else if (button.hasAttribute("data-clear-issues")) {
-    issues.length = 0;
+    device.issues = [];
+    saveDevice();
     render();
   }
 });
 
-$("door-query").addEventListener("input", renderResults);
+query.addEventListener("input", render);
 $("door-code").addEventListener("submit", (event) => {
   event.preventDefault();
-  const q = /** @type {HTMLInputElement} */ ($("door-query")).value.trim().toUpperCase();
-  const code = codeFrom(q) ?? codeFrom(`BIC-${q}`);
-  if (code) open(code);
+  const next = snap ? onEnter(query.value, view(snap, queue).guests) : null;
+  if (next) openPass(next);
 });
 
 window.addEventListener("online", () => sync());
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) sync();
+  if (document.hidden) stopCamera();
+  else sync();
 });
+window.addEventListener("pagehide", stopCamera);
 setInterval(() => {
   if (!document.hidden) sync();
 }, 20_000);
@@ -492,11 +443,14 @@ window.addEventListener("beforeunload", (event) => {
 (async () => {
   try {
     snap = (await tx("snapshots", "readonly", (s) => s.get(popupId))) ?? null;
-    queue = await queued();
+    queue = (await tx("queue", "readonly", (s) => s.getAll()))
+      .filter((i) => i.popupId === popupId)
+      .sort((a, b) => a.queuedAt - b.queuedAt);
+    device = { ...device, ...((await tx("device", "readonly", (s) => s.get(popupId))) ?? {}) };
   } catch {
     lastSync = { at: 0, problem: "This browser can't save the guest list. Keep signal on, or use another phone." };
   }
-  if ("BarcodeDetector" in window && navigator.mediaDevices) $("door-scan").hidden = false;
+  if (await qrDetector()) $("door-scanning").hidden = false;
   render();
   await sync();
 })();

@@ -1413,10 +1413,40 @@ input[type="radio"] {
   margin: 0;
 }
 
-/* Door mode */
+/* Door mode: a full-screen page with no nav, so a stray tap at the table can't leave it. */
+body:has(.door) .side {
+  display: none;
+}
+body:has(.door) .main {
+  padding-bottom: 24px;
+}
+@media (min-width: 900px) {
+  body:has(.door) {
+    padding-left: 0;
+  }
+}
 .door {
   max-width: 640px;
   margin: 0 auto;
+}
+.door-head h1 .muted {
+  font-size: 1rem;
+}
+.door-head__sync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.door-scanning {
+  display: grid;
+  gap: 8px;
+}
+.door-keep {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
 }
 .door-head {
   display: flex;
@@ -1479,25 +1509,21 @@ input[type="radio"] {
   cursor: pointer;
 }
 .door-camera {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
   display: grid;
-  grid-template-rows: 1fr auto;
-  gap: 12px;
-  padding: 16px;
-  background: var(--ink);
+  gap: 8px;
+  scroll-margin-top: 12px;
 }
 .door-camera video {
   width: 100%;
-  height: 100%;
+  height: 45vh;
   object-fit: cover;
   border-radius: var(--r-md);
+  background: var(--ink);
 }
 .door-guest {
   display: grid;
   gap: 12px;
-  scroll-margin-top: calc(var(--nav-h) + 12px);
+  scroll-margin-top: 12px;
 }
 .door-guest[data-status="paid"] {
   background: color-mix(in srgb, var(--sage) 30%, var(--card));
@@ -1509,8 +1535,22 @@ input[type="radio"] {
 }
 .door-guest__head {
   display: flex;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+}
+.door-guest__head .btn {
+  flex: none;
+}
+.door-guest__foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.door-hours {
+  margin: 0;
+  font-weight: 700;
 }
 .door-guest__head h2 {
   margin: 0;
@@ -1565,8 +1605,8 @@ input[type="radio"] {
 }
 .door-stock li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 6.5rem;
-  grid-template-areas: "name left" "add undo";
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name left" "undo undo";
   gap: 8px 12px;
   align-items: center;
   padding: 12px 0;
@@ -1585,11 +1625,38 @@ input[type="radio"] {
 .door-left.is-out {
   color: var(--cherry);
 }
-.door-stock [data-walkin] {
-  grid-area: add;
-}
 .door-stock [data-unwalkin] {
   grid-area: undo;
+  justify-self: start;
+}
+.door-walkins {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: grid;
+  gap: 6px;
+  margin: 12px calc(-1 * var(--gutter)) 0;
+  padding: 10px var(--gutter) calc(10px + env(safe-area-inset-bottom));
+  background: var(--card);
+  border-top: 1px solid var(--line);
+}
+.door-walkins:empty {
+  display: none;
+}
+.door-walkins__row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+.door-walkins__row .btn {
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 0;
+  line-height: 1.2;
+}
+.door-walkins__row small {
+  font-size: 0.875rem;
+  font-weight: 500;
 }
 .door-note {
   text-align: center;

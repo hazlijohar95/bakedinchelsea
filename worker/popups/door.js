@@ -25,6 +25,20 @@ import {
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 
 const MAX_ITEMS = 500;
+/**
+ * D1 queries one sync may spend applying taps. Workers Free allows 50 per request, a batch counting as one, and the
+ * snapshot after takes a handful. Taps past the budget get no answer and the device sends them next time.
+ */
+const QUERY_BUDGET = 40;
+
+/** What applying an item can cost in D1 queries, at worst. @param {DoorItem} item */
+const costOf = (item) => (item.type === "redeem" ? 5 + 2 * item.replace.length : item.type === "undo_walkin" ? 1 : 3);
+
+/** When the door can hand over passes and count walk-ins. @param {Popup} popup */
+export const doorHours = (popup) => ({
+  opens: Date.parse(popup.startsAt) - DOOR_GRACE_MS,
+  closes: Date.parse(popup.endsAt) + DOOR_GRACE_MS,
+});
 const UID = /^[A-Za-z0-9_-]{8,64}$/;
 const ORDER = /^BIC-[A-Z0-9]{6}$/;
 
@@ -42,6 +56,8 @@ async function snapshot(c, popup) {
       title: popup.title,
       startsAt: popup.startsAt,
       endsAt: popup.endsAt,
+      doorOpensAt: new Date(doorHours(popup).opens).toISOString(),
+      doorClosesAt: new Date(doorHours(popup).closes).toISOString(),
       phase: live.phase,
       windows: windowsOf(popup).map((w) => ({ id: w.id, label: windowText(popup, w.id) })),
       flavours: popup.flavours.map((f) => ({ slug: f.slug, name: f.name })),
@@ -79,30 +95,35 @@ async function doorPage(c) {
     url: c.url,
     body: html`<div class="door" id="door" data-popup="${popup.id}">
   <header class="door-head">
-    <div><p class="crumb"><a href="/admin/popups/${popup.id}">${popup.title}</a></p><h1>Door</h1></div>
-    <p class="door-sync" id="door-sync" role="status" aria-live="polite">Loading the guest list…</p>
+    <div><p class="crumb"><a href="/admin/popups/${popup.id}">Exit door mode</a></p><h1>Door <span class="muted">· ${popup.title}</span></h1></div>
+    <div class="door-head__sync"><p class="door-sync" id="door-sync" role="status" aria-live="polite">Loading the guest list…</p>
+      <button class="btn small" type="button" data-sync>Sync now</button></div>
   </header>
   <section class="door-find card" aria-label="Find a pass">
-    <button class="btn primary big door-scan" type="button" id="door-scan" hidden>Scan a pass</button>
+    <div class="door-scanning" id="door-scanning" hidden>
+      <button class="btn primary big" type="button" id="door-scan">Scan a pass</button>
+      <label class="door-keep"><input type="checkbox" id="door-keep"> Keep the camera on between passes</label>
+    </div>
+    <div class="door-camera" id="door-camera" hidden>
+      <video id="door-video" playsinline muted></video>
+      <button class="btn" type="button" id="door-camera-close">Close camera</button>
+    </div>
     <form class="door-code" id="door-code" autocomplete="off">
       <label class="field"><span>Code, name or phone</span>
-        <input type="search" id="door-query" inputmode="search" autocapitalize="characters" spellcheck="false" placeholder="BIC-7K2M9Q, Aisha, 4567">
+        <input type="search" id="door-query" inputmode="search" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="BIC-7K2M9Q, Aisha, 4567">
       </label>
     </form>
     <ul class="door-results" id="door-results"></ul>
   </section>
-  <div class="door-camera" id="door-camera" hidden>
-    <video id="door-video" playsinline muted></video>
-    <button class="btn" type="button" id="door-camera-close">Close camera</button>
-  </div>
   <section class="door-guest card" id="door-guest" hidden aria-live="polite"></section>
   <section class="door-issues card" id="door-issues" hidden></section>
   <section class="card" aria-labelledby="tally-title">
     <h2 id="tally-title">Tally</h2>
-    <p class="muted">Tap a flavour for each slice you sell to a walk-in. Slices on passes not yet collected are never counted as free.</p>
+    <p class="muted">Tap a flavour in the bar below for each slice you sell to a walk-in. Slices on passes not yet collected are never counted as free.</p>
     <div id="door-tally"></div>
   </section>
   <p class="muted door-note">Keep this page open. It works without signal and syncs when the connection comes back.</p>
+  <section class="door-walkins" id="door-walkins" aria-label="Walk-ins"></section>
 </div>
 <script type="module" src="/js/admin/door.js"></script>`,
   });
@@ -157,11 +178,13 @@ export function parseItem(raw, now) {
  * @param {Ctx} c @param {Popup} popup @param {DoorItem[]} items
  */
 async function apply(c, popup, items) {
-  const opens = Date.parse(popup.startsAt) - DOOR_GRACE_MS;
-  const closes = Date.parse(popup.endsAt) + DOOR_GRACE_MS;
+  const { opens, closes } = doorHours(popup);
   /** @type {{ uid: string, outcome: string, collectedAt?: string | null, detail?: string }[]} */
   const results = [];
+  let spent = 0;
   for (const item of items) {
+    spent += costOf(item);
+    if (spent > QUERY_BUDGET && results.length) break;
     const t = Date.parse(item.at);
     const earlier = item.type === "redeem" || item.type === "undo_redeem" ? await tapAnswer(c.env.DB, item.uid) : null;
     if (earlier) {
@@ -217,6 +240,10 @@ async function apply(c, popup, items) {
       await recordTap(c.env.DB, { id: item.uid, popupId: popup.id, orderId: item.orderId, outcome, collectedAt: null });
       results.push({ uid: item.uid, outcome });
     } else if (item.type === "walkin") {
+      if (t < opens || t > closes) {
+        results.push({ uid: item.uid, outcome: "outside_hours" });
+        continue;
+      }
       const outcome = await addTally(
         c.env.DB,
         {
