@@ -1,0 +1,329 @@
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import { localD1 } from "../tools/d1-local.mjs";
+import * as db from "../worker/db.js";
+import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
+import { buildDigest } from "../worker/emails/digest.js";
+import { renderEmail } from "../worker/emails/layout.js";
+import { notifyPaid, notifyRequest } from "../worker/notify.js";
+import { runSchedules, updateStatus } from "../worker/orders.js";
+
+/** @type {string[]} */
+let logs = [];
+console.log = (...args) => logs.push(args.join(" "));
+console.error = () => {};
+
+/** @type {ReturnType<typeof localD1>} */
+let d1;
+/** @type {{ to: string, subject: string, html: string, text: string }[]} */
+let sent = [];
+let failNext = 0;
+let env;
+
+beforeEach(async () => {
+  d1 = localD1();
+  sent = [];
+  logs = [];
+  failNext = 0;
+  env = {
+    DB: d1,
+    DEV: "0",
+    SITE_URL: "https://bakedinchelsea.com",
+    MAIL_FROM: "orders@bakedinchelsea.com",
+    ADMIN_EMAILS: "marina@example.com",
+    REPLY_TO: "",
+    EMAIL: {
+      async send(/** @type {{ to: string, subject: string, html: string, text: string }} */ mail) {
+        if (failNext > 0) {
+          failNext -= 1;
+          throw new Error("send failed");
+        }
+        sent.push(mail);
+      },
+    },
+  };
+  await db.saveSettings(d1, { ...DEFAULT_SETTINGS, pickupAddress: "1 Test Street, Kuala Lumpur" });
+});
+
+const to = (/** @type {string} */ address) => sent.filter((m) => m.to === address);
+const telegrams = () => logs.filter((l) => l.includes("[telegram]"));
+
+let seq = 0;
+/**
+ * A paid order. @param {Partial<{ pickupDate: string, pickupSlot: string, paidAt: string, name: string, email: string,
+ *   note: string, message: string, status: "paid" | "pending_payment" | "cancelled" }>} o
+ */
+async function paidOrder(o = {}) {
+  const id = `BIC-T${String(++seq).padStart(5, "0")}`;
+  const placed = new Date("2026-12-01T03:00:00Z");
+  await db.insertOrderIfRoom(
+    d1,
+    {
+      id,
+      accessKey: "KEY",
+      kind: "menu",
+      name: o.name ?? "Aisha Rahman",
+      email: o.email ?? "aisha@example.com",
+      phone: "+60123456789",
+      note: o.note ?? "",
+      pickupDate: o.pickupDate ?? "2026-12-12",
+      pickupSlot: o.pickupSlot ?? "11-13",
+      cakes: 1,
+      totalSen: 18800,
+      holdUntil: "2026-12-01T03:30:00.000Z",
+      requestId: null,
+      lines: [
+        {
+          slug: "black-forest",
+          name: "Black Forest",
+          size: "6in",
+          sizeLabel: '6"',
+          qty: 1,
+          message: o.message ?? "",
+          unitPriceSen: 18800,
+        },
+      ],
+    },
+    99,
+    placed,
+    "customer",
+  );
+  const status = o.status ?? "paid";
+  if (status !== "pending_payment") {
+    await db.moveOrder(d1, id, ["pending_payment"], "paid", "payment", new Date(o.paidAt ?? "2026-12-01T03:10:00Z"));
+  }
+  if (status === "cancelled") await db.moveOrder(d1, id, ["paid"], "cancelled", "marina@example.com", new Date());
+  return id;
+}
+
+test("the reminder goes at 10am Malaysia time the day before, with date, slot, address and link", async () => {
+  const id = await paidOrder({ pickupDate: "2026-12-12" });
+  await runSchedules(env, new Date("2026-12-11T01:50:00Z"));
+  assert.equal(to("aisha@example.com").length, 0, "nothing at 9:50am MYT");
+  await runSchedules(env, new Date("2026-12-11T02:00:00Z"));
+  const [reminder] = to("aisha@example.com");
+  assert.match(reminder.subject, /See you tomorrow, 11am–1pm/);
+  assert.match(reminder.text, /Collect: Tomorrow, Saturday 12 December, 11am–1pm/);
+  assert.match(reminder.text, /Where: 1 Test Street, Kuala Lumpur/);
+  assert.ok(reminder.text.includes(`https://bakedinchelsea.com/order/${id}?k=KEY`));
+  assert.ok(reminder.html.includes("https://www.google.com/maps/search/?api=1&amp;query=1%20Test%20Street"));
+});
+
+test("reminders skip unpaid, cancelled and other days' orders, and ones paid after 10am the day before", async () => {
+  await paidOrder({ pickupDate: "2026-12-13", email: "other-day@example.com" });
+  await paidOrder({ status: "pending_payment", email: "unpaid@example.com" });
+  await paidOrder({ status: "cancelled", email: "cancelled@example.com" });
+  await paidOrder({ paidAt: "2026-12-11T03:00:00Z", email: "late@example.com" });
+  await paidOrder({ email: "due@example.com" });
+  await runSchedules(env, new Date("2026-12-11T05:00:00Z"));
+  assert.deepEqual(
+    sent.map((m) => m.to),
+    ["due@example.com"],
+  );
+});
+
+test("the 7am digest covers today and tomorrow in Malaysia time, not in UTC", async () => {
+  await paidOrder({ pickupDate: "2026-12-10", email: "yesterday@example.com" });
+  await paidOrder({ pickupDate: "2026-12-11", message: "Happy birthday, Sara" });
+  await paidOrder({ pickupDate: "2026-12-12", pickupSlot: "16-18" });
+  await runSchedules(env, new Date("2026-12-10T22:50:00Z"));
+  assert.equal(sent.length, 0, "nothing before 7am MYT");
+  // 23:00 UTC on the 10th is 7am on the 11th in Kuala Lumpur.
+  await runSchedules(env, new Date("2026-12-10T23:00:00Z"));
+  const [digest] = to("marina@example.com");
+  assert.equal(digest.subject, "Today 1 cake · Tomorrow 1 cake");
+  assert.match(digest.text, /TODAY, FRIDAY 11 DECEMBER/);
+  assert.match(digest.text, /TOMORROW, SATURDAY 12 DECEMBER/);
+  assert.match(digest.text, /“Happy birthday, Sara” on Black Forest 6"/);
+  assert.equal(telegrams().length, 1);
+  assert.match(telegrams()[0], /4–6pm: 1 order, 1 cake/);
+  assert.equal(to("aisha@example.com").length, 0, "no reminder before 10am");
+});
+
+test("no digest when nothing is being collected today or tomorrow", async () => {
+  await paidOrder({ pickupDate: "2026-12-20" });
+  await runSchedules(env, new Date("2026-12-10T23:00:00Z"));
+  assert.equal(sent.length + telegrams().length, 0);
+});
+
+test("repeated and overlapping cron runs send each message once", async () => {
+  await paidOrder({ pickupDate: "2026-12-11" });
+  await paidOrder({ pickupDate: "2026-12-12", email: "mei@example.com" });
+  const at = new Date("2026-12-11T02:00:00Z");
+  await Promise.all([runSchedules(env, at), runSchedules(env, at), runSchedules(env, at)]);
+  await runSchedules(env, new Date("2026-12-11T02:10:00Z"));
+  assert.deepEqual(sent.map((m) => m.to).sort(), ["marina@example.com", "mei@example.com"]);
+  assert.equal(telegrams().length, 1);
+});
+
+test("a failed send is released and retried by the next run, then never repeated", async () => {
+  await paidOrder();
+  failNext = 1;
+  await runSchedules(env, new Date("2026-12-11T05:00:00Z"));
+  assert.equal(sent.length, 0);
+  await runSchedules(env, new Date("2026-12-11T05:10:00Z"));
+  await runSchedules(env, new Date("2026-12-11T05:20:00Z"));
+  assert.equal(to("aisha@example.com").length, 1);
+});
+
+test("the thank-you goes once when an order is collected, even if Marina moves it back and forth", async () => {
+  const id = await paidOrder();
+  for (const step of /** @type {const} */ (["baking", "ready", "collected", "ready", "collected"])) {
+    assert.equal(await updateStatus(env, id, step, "marina@example.com"), true);
+  }
+  assert.deepEqual(
+    to("aisha@example.com").map((m) => m.subject),
+    [`Your cake is ready to collect (${id})`, "Thank you from Baked in Chelsea"],
+  );
+  assert.ok(to("aisha@example.com")[1].html.includes("https://www.instagram.com/bakedinchelsea"));
+});
+
+test("everything a customer typed is escaped in HTML and Telegram, and kept as typed in plain text", async () => {
+  const evil = `<img src=x onerror="alert(1)">`;
+  const id = await paidOrder({ name: `Tom & <b>Jerry</b>`, note: evil, message: `"><script>x</script>` });
+  const order = await db.getOrder(d1, id);
+  assert.ok(order);
+  await notifyPaid(env, order, await db.getSettings(d1), false);
+  for (const mail of sent) {
+    assert.ok(!mail.html.includes("<img src=x"), `${mail.to} html`);
+    assert.ok(!mail.html.includes("<script>"), `${mail.to} html`);
+    assert.ok(!mail.html.includes("<b>Jerry"), `${mail.to} html`);
+  }
+  const [customer] = to("aisha@example.com");
+  assert.ok(customer.html.includes("Tom &amp; &lt;b&gt;Jerry&lt;/b&gt;"));
+  assert.ok(customer.text.includes("Tom & <b>Jerry</b>"));
+  assert.ok(customer.text.includes(evil));
+  const [alert] = telegrams();
+  assert.ok(alert.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"));
+  assert.ok(alert.includes("<b>New order"), "our own Telegram markup survives");
+
+  await notifyRequest(env, {
+    id: "REQ-ABC234",
+    status: "new",
+    name: "Lee\nMei\tLing",
+    email: "mei@example.com",
+    phone: "0198765432",
+    wantedDate: "next <b>Friday</b>",
+    servings: "30",
+    flavour: "Chocolate",
+    design: evil,
+    budget: "RM500",
+    createdAt: "2026-12-01T00:00:00Z",
+    orderId: null,
+  });
+  const [request] = to("marina@example.com").filter((m) => m.subject.startsWith("Custom"));
+  assert.equal(request.subject, "Custom cake request from Lee Mei Ling", "subjects stay on one line");
+  assert.ok(!request.html.includes("<img src=x"));
+  assert.ok(request.html.includes("next &lt;b&gt;Friday&lt;/b&gt;"));
+});
+
+test("the layout is a 600px table with an Outlook wrapper, dark-mode styles and a matching plain-text twin", () => {
+  const email = renderEmail({
+    subject: "Hello",
+    preheader: "Preview line",
+    heading: "Heading",
+    blocks: [
+      { kind: "text", text: "Body" },
+      {
+        kind: "facts",
+        label: "Details",
+        rows: [{ label: "Where", value: "Bangsar", href: "https://maps.example/?a=1&b=2" }],
+      },
+      { kind: "items", items: [{ title: "1 × Cake", detail: "Plaque", amount: "RM1" }], total: "RM1" },
+      { kind: "note", text: "Careful" },
+      { kind: "section", text: "Today" },
+      { kind: "list", label: "Bake", items: ["One", "Two"] },
+      { kind: "button", label: "Go", href: "https://example.com/?x=1&y=2" },
+    ],
+  });
+  assert.match(email.html, /max-width:600px/);
+  assert.match(email.html, /<!--\[if mso\]><table role="presentation" width="600"/);
+  assert.match(email.html, /prefers-color-scheme: dark/);
+  assert.match(email.html, /href="https:\/\/example.com\/\?x=1&amp;y=2"/);
+  assert.ok(!/<div[^>]*style="[^"]*display:\s*flex/.test(email.html), "no flexbox");
+  for (const piece of [
+    "Heading",
+    "Body",
+    "Details:",
+    "Where: Bangsar (https://maps.example/?a=1&b=2)",
+    "1 × Cake  RM1",
+    "  Plaque",
+    "Total  RM1",
+    "> Careful",
+    "TODAY",
+    "Bake:",
+    "- Two",
+    "Go: https://example.com/?x=1&y=2",
+  ]) {
+    assert.ok(email.text.includes(piece), `text has ${piece}`);
+  }
+});
+
+test("the digest groups cakes by product and size, lists plaques for piping, and counts each slot", () => {
+  const line = (/** @type {Partial<import("../worker/domain/order.js").OrderLine>} */ l) => ({
+    slug: "black-forest",
+    name: "Black Forest",
+    size: /** @type {const} */ ("6in"),
+    sizeLabel: '6"',
+    qty: 1,
+    message: "",
+    unitPriceSen: 1,
+    ...l,
+  });
+  /** @param {string} id @param {string} slot @param {ReturnType<typeof line>[]} items @param {string} [note] */
+  const order = (id, slot, items, note = "") => ({
+    id,
+    accessKey: "",
+    kind: /** @type {const} */ ("menu"),
+    status: /** @type {const} */ ("paid"),
+    name: id,
+    email: "",
+    phone: "",
+    note,
+    pickupDate: "2026-12-12",
+    pickupSlot: slot,
+    cakes: items.reduce((n, i) => n + i.qty, 0),
+    totalSen: 1,
+    holdUntil: null,
+    paymentId: null,
+    paymentUrl: null,
+    requestId: null,
+    paidAt: null,
+    createdAt: "",
+    updatedAt: "",
+    items,
+  });
+  const [today, tomorrow] = buildDigest(
+    [
+      order("A", "11-13", [line({ qty: 2 }), line({ size: "8in", sizeLabel: '8"', message: "Happy 30th" })]),
+      order("B", "11-13", [line({ message: "Love you Mum", qty: 2 })], "Nut-free please"),
+      order("C", "old-slot", [line({ slug: "mango-cream", name: "Mango & Cream" })]),
+      order("D", "16-18", [line({ slug: "custom", name: "Two-tier wedding", size: "custom", sizeLabel: "Custom" })]),
+    ],
+    DEFAULT_SETTINGS,
+    ["2026-12-12", "2026-12-13"],
+  );
+  assert.deepEqual(today.bake, [
+    { cake: 'Black Forest 6"', qty: 4 },
+    { cake: 'Black Forest 8"', qty: 1 },
+    { cake: 'Mango & Cream 6"', qty: 1 },
+    { cake: "Two-tier wedding", qty: 1 },
+  ]);
+  assert.deepEqual(
+    today.plaques.map((p) => [p.message, p.cake, p.qty, p.orderId, p.slot]),
+    [
+      ["Happy 30th", 'Black Forest 8"', 1, "A", "11am–1pm"],
+      ["Love you Mum", 'Black Forest 6"', 2, "B", "11am–1pm"],
+    ],
+  );
+  assert.deepEqual(today.slots, [
+    { label: "11am–1pm", orders: 2, cakes: 5 },
+    { label: "2–4pm", orders: 0, cakes: 0 },
+    { label: "4–6pm", orders: 1, cakes: 1 },
+    { label: "old-slot", orders: 1, cakes: 1 },
+  ]);
+  assert.deepEqual(today.notes, [{ orderId: "B", name: "B", note: "Nut-free please" }]);
+  assert.equal(today.cakes, 7);
+  assert.equal(today.orders, 4);
+  assert.equal(tomorrow.orders, 0);
+});

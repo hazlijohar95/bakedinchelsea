@@ -3,7 +3,7 @@
 
 import { adminRoutes } from "./admin/routes.js";
 import { json } from "./http.js";
-import { devPayRoutes, expireHolds, handleChipCallback, orderApi } from "./orders.js";
+import { devPayRoutes, expireHolds, handleChipCallback, orderApi, runSchedules } from "./orders.js";
 import { shopRoutes } from "./shop/routes.js";
 
 /** @typedef {import("./env.js").Env} Env */
@@ -30,8 +30,13 @@ export default {
     }
   },
 
-  /** @param {ScheduledController} _controller @param {Env} env @param {ExecutionContext} ctx */
-  async scheduled(_controller, env, ctx) {
-    ctx.waitUntil(expireHolds(env));
+  /** Every 10 minutes. @param {ScheduledController} controller @param {Env} env @param {ExecutionContext} ctx */
+  async scheduled(controller, env, ctx) {
+    const now = new Date(controller.scheduledTime);
+    ctx.waitUntil(
+      Promise.all(
+        [expireHolds(env), runSchedules(env, now)].map((job) => job.catch((error) => console.error("cron", error))),
+      ),
+    );
   },
 };

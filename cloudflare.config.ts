@@ -38,6 +38,8 @@ export default defineConfig(({ mode }) => {
           "/dev/*",
         ],
       },
+      // One trigger runs everything timed: hold expiry, and worker/emails/schedule.js's Malaysia-time windows for the
+      // 7am digest and 10am reminders. A separate daily cron would land on a minute this one already fires.
       triggers: [triggers.scheduled({ schedule: "*/10 * * * *" })],
       env: {
         ASSETS: bindings.assets(),
