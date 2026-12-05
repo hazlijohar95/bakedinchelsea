@@ -41,17 +41,27 @@ The page shows the next pop-up and marks it "Open now" while it runs. Afterwards
 
 ### Add a cake photo
 
-Each photo needs a large and a small WebP in `site/assets/img/`. From an original JPG, run:
+The "Cakes" section on the home page is a lookbook of finished, retouched photos. Each one links to its cake in the shop. Phone snapshots don't go here.
+
+Each photo is portrait, 4:5, and needs a large and a small WebP in `site/assets/img/`, with a name that ends in `_editorial`. From a retouched original, run:
 
 ```bash
-magick photo.jpg -auto-orient -resize 1200x1200\> -strip -quality 80 site/assets/img/NAME.webp
+magick photo.jpg -auto-orient -resize "1600x2000^" -gravity center -extent 1600x2000 -strip -quality 82 site/assets/img/NAME_editorial.webp
 ```
 
 ```bash
-magick photo.jpg -auto-orient -resize 520x520\> -strip -quality 72 site/assets/img/NAME_s.webp
+magick photo.jpg -auto-orient -resize "640x800^" -gravity center -extent 640x800 -strip -quality 76 site/assets/img/NAME_editorial_s.webp
 ```
 
-Then add `{ image: "NAME", name: "", price: "" }` to `CAKES`. Every sixth photo, starting with the first, shows large.
+Then add an entry to `CAKES`:
+
+```js
+{ image: "NAME_editorial", name: "Black Forest", line: "Chocolate, cherries, cream", slug: "black-forest" },
+```
+
+`line` is a few quiet words under the name. `slug` is the cake's address in the shop, the part after `/shop/`. The checks fail if the slug isn't on the menu.
+
+The layout repeats every six photos. The first of each six is the large frame, so put the strongest photo there.
 
 ## Run it locally
 

@@ -21,9 +21,10 @@
  * @property {{ icon: Icon, label: string, handle: string, url: string }[]} partners
  *
  * @typedef {object} Cake
- * @property {string} image  File stem in assets/img. Each photo needs <stem>.webp (1200px) and <stem>_s.webp (520px).
+ * @property {string} image  File stem in assets/img. Each photo is 4:5 and needs <stem>.webp (1600×2000) and <stem>_s.webp (640×800).
  * @property {string} name
- * @property {string} price
+ * @property {string} line  A few quiet words under the name.
+ * @property {string} slug  The cake's page in the shop: /shop/<slug>.
  *
  * @typedef {object} Press
  * @property {string} outlet
@@ -68,20 +69,25 @@ export const POPUPS = [
   },
 ];
 
+// The lookbook on the home page, in reading order. The layout repeats every six photos: the first is the large frame.
 /** @type {Cake[]} */
 export const CAKES = [
-  { image: "01_december01", name: "", price: "" },
-  { image: "02_december01", name: "", price: "" },
-  { image: "03_december01", name: "", price: "" },
-  { image: "04_december01", name: "", price: "" },
-  { image: "05_december01", name: "", price: "" },
-  { image: "06_december01", name: "", price: "" },
-  { image: "08_november17", name: "", price: "" },
-  { image: "11_november17", name: "", price: "" },
-  { image: "12_november17", name: "", price: "" },
-  { image: "07_november17", name: "", price: "" },
-  { image: "10_november17", name: "", price: "" },
-  { image: "18_october27", name: "", price: "" },
+  { image: "01_december01_editorial", name: "Black Forest", line: "Chocolate, cherries, cream", slug: "black-forest" },
+  { image: "12_november17_editorial", name: "Mango & Cream", line: "Fresh mango, soft cream", slug: "mango-cream" },
+  { image: "03_december01_editorial", name: "Red Velvet Rose", line: "Strawberries and rose", slug: "red-velvet-rose" },
+  { image: "11_november17_editorial", name: "Triple Chocolate", line: "Dark, three ways", slug: "triple-chocolate" },
+  {
+    image: "02_december01_editorial",
+    name: "Vanilla Burnt Meringue",
+    line: "Vanilla, torched meringue",
+    slug: "vanilla-meringue",
+  },
+  {
+    image: "05_december01_editorial",
+    name: "Salted Caramel Popcorn",
+    line: "Caramel, popcorn, crunch",
+    slug: "caramel-popcorn",
+  },
 ];
 
 /** @type {Press[]} */

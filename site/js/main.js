@@ -173,64 +173,36 @@ function addEventSchema({ next }) {
 
 /* ---------- cakes ---------- */
 
-const cakeAlt = (cake) => (cake.name ? `${cake.name}, a Baked in Chelsea cake` : "A Baked in Chelsea layer cake");
+// The first and fourth frames of every six are the wide ones, on desktop and on phones.
+const frameSizes = (i) =>
+  i % 3 === 0
+    ? "(max-width: 760px) 92vw, (max-width: 1240px) 56vw, 700px"
+    : "(max-width: 760px) 78vw, (max-width: 1240px) 40vw, 500px";
 
-function renderGallery() {
-  const list = $("#gallery");
+function renderLookbook() {
+  const list = $("#lookbook");
   list.innerHTML = CAKES.map((cake, i) => {
-    const big = i % 6 === 0;
-    const caption =
-      cake.name || cake.price
-        ? `<span class="tile__cap"><span>${escapeHtml(cake.name)}</span><span>${escapeHtml(cake.price)}</span></span>`
-        : "";
-    return `<li><button class="tile" type="button" data-i="${i}" aria-label="Open photo ${i + 1}${cake.name ? `: ${escapeHtml(cake.name)}` : ""}">
-      <img src="assets/img/${escapeHtml(cake.image)}${big ? "" : "_s"}.webp" alt="${escapeHtml(cakeAlt(cake))}" loading="lazy" width="${big ? 900 : 390}" height="${big ? 1200 : 520}">${caption}</button></li>`;
+    const src = `assets/img/${escapeHtml(cake.image)}`;
+    return `<li class="plate">
+      <a class="plate__link" href="/shop/${escapeHtml(cake.slug)}">
+        <span class="plate__frame"><img src="${src}_s.webp" srcset="${src}_s.webp 640w, ${src}.webp 1600w" sizes="${frameSizes(i)}" width="1600" height="2000" alt="" loading="lazy" decoding="async"></span>
+        <span class="plate__cap"><span class="plate__no" aria-hidden="true">${String(i + 1).padStart(2, "0")}</span><span class="plate__name">${escapeHtml(cake.name)}</span><span class="plate__line">${escapeHtml(cake.line)}</span></span>
+      </a>
+    </li>`;
   }).join("");
 
-  const dialog = $("#lightbox");
-  const img = $("#lightbox-img");
-  const caption = $("#lightbox-cap");
-  let current = 0;
-  const show = (i) => {
-    current = (i + CAKES.length) % CAKES.length;
-    const cake = CAKES[current];
-    img.src = `assets/img/${cake.image}.webp`;
-    img.alt = cakeAlt(cake);
-    caption.textContent = [cake.name, cake.price].filter(Boolean).join(" · ");
-  };
-
-  list.addEventListener("click", (e) => {
-    const tile = e.target.closest(".tile");
-    if (!tile) return;
-    show(Number(tile.dataset.i));
-    dialog.showModal();
-  });
-  $("#lb-prev").addEventListener("click", () => show(current - 1));
-  $("#lb-next").addEventListener("click", () => show(current + 1));
-  dialog.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowLeft") show(current - 1);
-    if (e.key === "ArrowRight") show(current + 1);
-  });
-  dialog.addEventListener("click", (e) => {
-    if (e.target === dialog) dialog.close();
-  });
-
-  // Swipe between photos. The figure leaves vertical panning and pinch-zoom to the browser.
-  const figure = $(".lightbox__fig");
-  let start = null;
-  figure.addEventListener("pointerdown", (e) => {
-    if (e.pointerType !== "mouse") start = { x: e.clientX, y: e.clientY };
-  });
-  figure.addEventListener("pointerup", (e) => {
-    if (!start) return;
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    start = null;
-    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) show(current + (dx < 0 ? 1 : -1));
-  });
-  figure.addEventListener("pointercancel", () => {
-    start = null;
-  });
+  if (reducedMotion) return;
+  const reveal = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add("is-in");
+        reveal.unobserve(entry.target);
+      }
+    },
+    { rootMargin: "0px 0px -12% 0px" },
+  );
+  for (const plate of list.children) reveal.observe(plate);
 }
 
 /* ---------- press ---------- */
@@ -352,7 +324,7 @@ paintIllustrations();
 renderAnnouncement(state);
 renderPopups(state);
 addEventSchema(state);
-renderGallery();
+renderLookbook();
 renderPress();
 bringMascotsToLife();
 syncThemeColor();

@@ -98,10 +98,12 @@
 </section>
 
 <section class="section" id="cakes" aria-labelledby="cakes-title">
-  <header class="section__head">
+  <header class="section__head lookbook__head">
     <h2 id="cakes-title" class="h2">Cakes</h2>
+    <p class="lookbook__dek">From Marina’s kitchen, in the late afternoon light.</p>
   </header>
-  <ul class="gallery" id="gallery"></ul>
+  <ul class="lookbook" id="lookbook"></ul>
+  <p class="lookbook__more"><a href="/shop">See the full menu <span aria-hidden="true">→</span></a></p>
 </section>
 
 <section class="story" id="story" aria-labelledby="story-title">
@@ -240,17 +242,6 @@
   </ul>
   <p class="muted small">© <span id="year">2026</span> Baked in Chelsea · SSM No. [Marina to confirm]</p>
 </footer>
-
-<dialog class="lightbox" id="lightbox" aria-label="Cake photo">
-  <form method="dialog"><button class="lightbox__close" type="submit" aria-label="Close photo">×</button></form>
-  <figure class="lightbox__fig">
-    <img id="lightbox-img" alt="">
-    <figcaption id="lightbox-cap"></figcaption>
-  </figure>
-  <button class="lightbox__nav lightbox__nav--prev" id="lb-prev" type="button" aria-label="Previous photo">←</button>
-  <button class="lightbox__nav lightbox__nav--next" id="lb-next" type="button" aria-label="Next photo">→</button>
-</dialog>
-
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

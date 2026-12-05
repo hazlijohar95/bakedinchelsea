@@ -9,6 +9,7 @@
   --line: rgba(26, 23, 20, 0.1);
   --line-strong: #857b6e;
   --photo: #eaddcf;
+  --photo-warm: #b9a48d;
   --berry: #ee6a8c;
   --berry-soft: #f6b7c6;
   --berry-ink: #c33d68;
@@ -52,7 +53,7 @@ html {
   scroll-behavior: smooth;
   scroll-padding-top: 84px;
 }
-/* lock the page behind the photo viewer so iOS doesn't scroll it */
+/* lock the page behind an open dialog so iOS doesn't scroll it */
 html:has(dialog[open]) {
   overflow: hidden;
 }
@@ -90,7 +91,6 @@ button,
 .btn,
 .nav a,
 .announce,
-.tile,
 .partner {
   -webkit-user-select: none;
   user-select: none;
@@ -640,62 +640,159 @@ button,
   color: var(--ink-2);
 }
 
-/* ---------- gallery ---------- */
-.gallery {
+/* ---------- lookbook: a printed spread, not a grid ---------- */
+.lookbook__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px 40px;
+  flex-wrap: wrap;
+}
+.lookbook__dek {
+  font: italic 400 clamp(18px, 1.8vw, 22px) / 1.35 var(--display);
+  color: var(--ink-2);
+  max-width: 24ch;
+  margin: 0;
+  text-align: right;
+  text-wrap: balance;
+}
+.lookbook {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-auto-flow: dense;
-  grid-template-columns: repeat(3, 1fr);
-  gap: clamp(10px, 1.6vw, 20px);
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: clamp(16px, 2.4vw, 32px);
+  row-gap: clamp(64px, 9vw, 136px);
+  align-items: start;
 }
-.gallery li:nth-child(6n + 1) {
-  grid-column: span 2;
-  grid-row: span 2;
+.plate:nth-child(6n + 1) {
+  grid-column: 1 / span 7;
 }
-.tile {
+.plate:nth-child(6n + 2) {
+  grid-column: 9 / span 4;
+  margin-top: clamp(80px, 16vw, 220px);
+}
+.plate:nth-child(6n + 3) {
+  grid-column: 2 / span 4;
+  margin-top: clamp(40px, 8vw, 112px);
+}
+.plate:nth-child(6n + 4) {
+  grid-column: 7 / span 6;
+}
+.plate:nth-child(6n + 5) {
+  grid-column: 1 / span 5;
+}
+.plate:nth-child(6n + 6) {
+  grid-column: 7 / span 4;
+  margin-top: clamp(64px, 12vw, 176px);
+}
+.plate__link {
   display: block;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-md);
-  background: var(--oat);
-  cursor: zoom-in;
-  position: relative;
-  overflow: hidden;
+  text-decoration: none;
+  border-radius: var(--r-lg);
 }
-.tile img {
+.plate__link:focus-visible {
+  outline-offset: 6px;
+}
+.plate__frame {
+  display: block;
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  background: var(--photo-warm);
+}
+.plate__frame img {
   width: 100%;
-  height: 100%;
+  height: auto;
   aspect-ratio: 4 / 5;
   object-fit: cover;
-  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 700ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.tile {
-  transition: transform var(--press);
+.plate__cap {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 14px;
+  align-items: baseline;
+  margin-top: 18px;
 }
-.tile:active {
-  transform: scale(0.98);
+.plate__no {
+  grid-row: span 2;
+  font: 500 13px / 1 var(--mono);
+  letter-spacing: 0.06em;
+  color: var(--ink-2);
 }
-.tile__cap {
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 10px;
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 14px;
-  border-radius: var(--r-sm);
-  background: rgba(255, 253, 249, 0.92);
-  font-size: 14px;
-  font-weight: 500;
-  text-align: left;
+.plate__name {
+  font: 400 clamp(22px, 2.2vw, 30px) / 1.15 var(--display);
+  font-variation-settings: "SOFT" 100;
+  letter-spacing: -0.01em;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 5px;
+  transition: text-decoration-color var(--t-state);
 }
-.tile__cap span:last-child {
-  font-family: var(--mono);
+.plate:nth-child(6n + 1) .plate__name {
+  font-size: clamp(28px, 3.2vw, 44px);
+}
+.plate__line {
+  grid-column: 2;
+  margin-top: 4px;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+.lookbook__more {
+  margin: clamp(56px, 8vw, 112px) 0 0;
+  text-align: right;
+}
+.lookbook__more a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+  min-height: 44px;
+  font: italic 400 clamp(24px, 3vw, 38px) / 1.2 var(--display);
+  font-variation-settings: "SOFT" 100;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 8px;
+}
+.lookbook__more span {
+  font-style: normal;
+  transition: transform var(--t-state);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .js .plate {
+    opacity: 0;
+    transform: translateY(20px);
+    transition:
+      opacity 700ms ease-out,
+      transform 700ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .js .plate.is-in {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 760px) {
+  .lookbook {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 52px;
+  }
+  .plate:nth-child(n) {
+    grid-column: 1;
+    margin-top: 0;
+  }
+  .plate:nth-child(3n + 2) {
+    width: 78%;
+    justify-self: end;
+  }
+  .plate:nth-child(3n) {
+    width: 78%;
+  }
+  .lookbook__dek {
+    text-align: left;
+  }
+  .lookbook__more {
+    text-align: left;
+  }
 }
 
 /* ---------- story: a sketchbook you read down ---------- */
@@ -1173,76 +1270,6 @@ button,
   height: 20px;
 }
 
-/* ---------- lightbox ---------- */
-.lightbox {
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-lg);
-  background: var(--card);
-  box-shadow: var(--lift-2);
-  max-width: min(92vw, 760px);
-  max-height: 92dvh;
-  overflow: visible;
-  overscroll-behavior: contain;
-}
-.lightbox::backdrop {
-  background: rgba(26, 23, 20, 0.72);
-}
-.lightbox__fig {
-  margin: 0;
-  border-radius: var(--r-lg);
-  overflow: hidden;
-  touch-action: pan-y pinch-zoom;
-}
-.lightbox__fig img {
-  max-height: 80dvh;
-  -webkit-user-select: none;
-  user-select: none;
-  width: auto;
-  margin: 0 auto;
-}
-.lightbox__fig figcaption {
-  padding: 12px 18px;
-  font-weight: 500;
-  min-height: 44px;
-}
-.lightbox__fig figcaption:empty {
-  display: none;
-}
-.lightbox__close,
-.lightbox__nav {
-  position: absolute;
-  width: 48px;
-  height: 48px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--card);
-  box-shadow: var(--lift-1);
-  cursor: pointer;
-  font-size: 20px;
-  z-index: 2;
-}
-.lightbox__close {
-  top: 10px;
-  right: 10px;
-  font-size: 26px;
-}
-.lightbox__nav {
-  top: 50%;
-  margin-top: -24px;
-}
-.lightbox__nav--prev {
-  left: 10px;
-}
-.lightbox__nav--next {
-  right: 10px;
-}
-.lightbox__close:active,
-.lightbox__nav:active {
-  background: var(--berry-soft);
-}
-
-/* ---------- hover: only for a precise pointer that can hover, so taps never stick ---------- */
 @media (hover: hover) and (pointer: fine) {
   .btn:hover {
     background: var(--oat-deep);
@@ -1271,12 +1298,14 @@ button,
   .foot__social a:hover {
     color: var(--ink);
   }
-  .tile:hover img {
-    transform: scale(1.04);
+  .plate__link:hover img {
+    transform: scale(1.025);
   }
-  .lightbox__close:hover,
-  .lightbox__nav:hover {
-    background: var(--berry-soft);
+  .plate__link:hover .plate__name {
+    text-decoration-color: currentColor;
+  }
+  .lookbook__more a:hover span {
+    transform: translateX(4px);
   }
 }
 
@@ -1300,9 +1329,6 @@ button,
     right: 10px;
     bottom: auto;
     top: -50px;
-  }
-  .gallery {
-    grid-template-columns: repeat(2, 1fr);
   }
 }
 @media (max-width: 640px) {
@@ -1346,11 +1372,6 @@ button,
   .closer__mascot {
     width: 160px;
     justify-self: start;
-  }
-  .lightbox__nav {
-    top: auto;
-    bottom: 10px;
-    margin: 0;
   }
 }
 
