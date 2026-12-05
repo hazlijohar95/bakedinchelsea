@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const site = new URL("../site/", import.meta.url);
+const read = (path) => readFileSync(new URL(path, site), "utf8");
+
+const pages = ["index.html", ...readdirSync(site, { recursive: true }).filter((f) => f.endsWith("/index.html"))];
+const ids = (html) => new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+const fileFor = (path) => (path.endsWith("/") ? `${path.slice(1)}index.html` : path.slice(1));
+
+test("every internal link and anchor on the static pages resolves", () => {
+  for (const page of pages) {
+    const html = read(page);
+    for (const [, href] of html.matchAll(/\s(?:href|src)="([^"]+)"/g)) {
+      if (/^(https?:|mailto:|tel:)/.test(href)) continue;
+      assert.match(href, /^[/#]|^[\w.-]+(\/[\w.-]+)*$/, `${page}: unexpected link form ${href}`);
+      const [path, hash] = href.split("#");
+      const target = path === "" ? page : path.startsWith("/") ? fileFor(path) : path;
+      assert.ok(existsSync(new URL(target, site)), `${page}: ${href} points to a missing file`);
+      if (hash) assert.ok(ids(read(target)).has(hash), `${page}: ${href} points to a missing anchor`);
+    }
+  }
+});
+
+test("the sitemap lists only pages that exist, and every help page is in it", () => {
+  const locs = [...read("sitemap.xml").matchAll(/<loc>https:\/\/bakedinchelsea\.com(\/[^<]*)<\/loc>/g)].map(
+    (m) => m[1],
+  );
+  for (const loc of locs) assert.ok(existsSync(new URL(fileFor(loc), site)), `sitemap: ${loc} has no page`);
+  for (const page of pages)
+    assert.ok(locs.includes(`/${page.replace(/index\.html$/, "")}`), `${page} is not in the sitemap`);
+});
