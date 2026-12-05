@@ -710,9 +710,10 @@ export async function latestRequests(db, status, limit) {
   return results.map(toRequest);
 }
 
-/** @param {D1Database} db @param {"new" | "quoted" | "declined"} status */
-export async function countRequests(db, status) {
-  return num(await db.prepare("SELECT COUNT(*) AS n FROM custom_requests WHERE status = ?").bind(status).first("n"));
+/** Requests still waiting for a quote. @param {D1Database} db @returns {Promise<number>} */
+export async function countNewRequests(db) {
+  const n = await db.prepare("SELECT COUNT(*) AS n FROM custom_requests WHERE status = 'new'").first("n");
+  return Number(n ?? 0);
 }
 
 /** @param {D1Database} db @param {string} id */

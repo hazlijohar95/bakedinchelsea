@@ -2,7 +2,7 @@
 // Today, the home screen: what needs Marina, who collects when, and what to bake next. Plus "More", the phone's way
 // to the screens she opens weekly or less.
 
-import { countRequests, getSettings, latestRequests, listOrders, orderCounts } from "../db.js";
+import { countNewRequests, getSettings, latestRequests, listOrders, orderCounts } from "../db.js";
 import { addDays, todayInMalaysia } from "../domain/calendar.js";
 import { CONFIRMED } from "../domain/order.js";
 import { eventDate } from "../domain/popup.js";
@@ -198,7 +198,7 @@ async function home(c) {
       listOrders(db, { from: today, statuses: CONFIRMED }),
       listOrders(db, { from: uncollectedFrom(today), to: addDays(today, -1), statuses: ["paid", "baking", "ready"] }),
       latestRequests(db, "new", REQUESTS_SHOWN),
-      countRequests(db, "new"),
+      countNewRequests(db),
       refundsOwed(db, c.now),
       failedEmails(db, c.now, today),
       orderCounts(db, today, paidSince),
@@ -212,6 +212,7 @@ async function home(c) {
     title: "Today",
     section: "today",
     url: c.url,
+    badges: { requests: requestCount },
     // The page lands on the card she acted on, so the card carries the message and the top of the page stays quiet.
     flash: notice ? null : undefined,
     body: todayBody({
@@ -251,11 +252,13 @@ export function moreBody(waiting) {
 
 /** @param {Ctx} c */
 async function more(c) {
+  const waiting = await countNewRequests(c.env.DB);
   return adminPage({
     title: "More",
     section: "more",
     url: c.url,
-    body: moreBody(await countRequests(c.env.DB, "new")),
+    badges: { requests: waiting },
+    body: moreBody(waiting),
   });
 }
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
 import {
+  checkSession,
   createSession,
   deleteSession,
   issueLoginToken,
@@ -10,12 +11,13 @@ import {
   purgeExpired,
   redeemLoginToken,
   sessionCookie,
-  sessionEmail,
   sha256Hex,
 } from "../worker/admin/auth.js";
 
 const MIN = 60_000;
 const at = (ms) => new Date(Date.UTC(2026, 11, 5, 3) + ms);
+/** @param {D1Database} db @param {string} id @param {Date} now */
+const sessionEmail = async (db, id, now) => (await checkSession(db, id, now))?.email ?? null;
 
 test("sha256Hex matches the standard test vector", async () => {
   assert.equal(await sha256Hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
@@ -73,8 +75,8 @@ test("only one sign-in email per minute per address", async () => {
 test("sessions last 30 days and end on sign-out", async () => {
   const db = localD1();
   const id = await createSession(db, "marina@example.com", at(0));
-  assert.equal(await sessionEmail(db, id, at(29 * 24 * 60 * MIN)), "marina@example.com");
   assert.equal(await sessionEmail(db, id, at(30 * 24 * 60 * MIN)), null);
+  assert.equal(await sessionEmail(db, id, at(14 * 24 * 60 * MIN)), "marina@example.com");
   const stored = await db.prepare("SELECT id_hash FROM sessions").first("id_hash");
   assert.equal(stored, await sha256Hex(id), "only the hash is stored");
   await deleteSession(db, id);

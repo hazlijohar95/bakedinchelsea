@@ -296,7 +296,7 @@ test("after a move the order page has one Undo, in the flash", async () => {
   const moved = (await move(h, id, "paid", "baking")).headers.get("location");
   const page = await h.text(moved);
   assert.equal(page.match(/name="undo"/g).length, 1);
-  assert.match(page, /class="flash" role="status" tabindex="-1" autofocus/);
+  assert.match(page, /class="flash" tabindex="-1" autofocus/);
   assert.equal((await h.text(`/admin/orders/${id}`)).match(/name="undo"/g).length, 1, "the bottom Undo is back");
 });
 

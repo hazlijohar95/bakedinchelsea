@@ -30,6 +30,7 @@ import {
   dateTime,
   formField,
   ICONS,
+  navBadges,
   notFound,
   pill,
   returnPath,
@@ -208,7 +209,7 @@ export function pickupCard(order, back, { settings, today, notice }) {
   const next = FORWARD[standing];
   const here = `${back}#o-${order.id}`;
   const focus = notice ? html` tabindex="-1" autofocus` : "";
-  const message = notice ? html`<div class="flash" role="status">${notice}</div>` : "";
+  const message = notice ? html`<div class="flash">${notice}</div>` : "";
   const link = html`<a href="/admin/orders/${order.id}">${order.name}</a>`;
   if (standing === "collected") {
     return html`<article class="pickup done" id="o-${order.id}"${focus}>
@@ -364,15 +365,17 @@ async function list(c) {
     cancelled: () => listOrders(db, { statuses: ["cancelled", "expired"], order: "changed", ...history }),
   };
   const paged = !query && (show === "past" || show === "cancelled");
-  const [settings, counts, found] = await Promise.all([
+  const [settings, counts, found, badges] = await Promise.all([
     getSettings(db),
     orderCounts(db, today, paidSince),
     query ? searchOrders(db, query, SEARCH_LIMIT) : lists[show](),
+    navBadges(db),
   ]);
   return adminPage({
     title: "Orders",
     section: "orders",
     url: c.url,
+    badges,
     body: ordersBody({
       show,
       today,
@@ -538,7 +541,7 @@ export function orderDetailBody({
       ? html`<a href="/admin#o-${order.id}">Today</a>`
       : html`<a href="/admin/orders?show=${homeList(order, today)}">Orders</a>`
   }</p>
-${notice ? html`<div class="flash" role="status" tabindex="-1" autofocus>${notice}</div>` : ""}
+${notice ? html`<div class="flash" tabindex="-1" autofocus>${notice}</div>` : ""}
 <header class="page-head">
   <h1>${nameOf(order)}</h1>
   ${pill(standing)}
