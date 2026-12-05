@@ -389,10 +389,13 @@ html.is-standalone {
   min-width: 0;
 }
 .my-order__day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
   font-weight: 500;
 }
 .my-order__status {
-  margin-left: 6px;
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--oat);
