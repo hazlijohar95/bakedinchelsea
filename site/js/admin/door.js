@@ -17,7 +17,7 @@ const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.get
  * @typedef {{ uid: string, type: "redeem", orderId: string, at: string, replace: { from: string, to: string }[] }
  *   | { uid: string, type: "undo_redeem", orderId: string, at: string }
  *   | { uid: string, type: "walkin", slug: string, at: string }
- *   | { uid: string, type: "undo_walkin", target: string, at: string }} Item
+ *   | { uid: string, type: "undo_walkin", target: string, slug: string, at: string }} Item
  * @typedef {{ uid: string, outcome: string, collectedAt?: string | null, detail?: string }} Result
  */
 
@@ -67,6 +67,8 @@ let syncing = false;
 let lastSync = { at: 0, problem: null };
 /** Walk-in ids tapped on this device, newest last, so "undo" takes back this device's own tap. @type {{ uid: string, slug: string }[]} */
 const myWalkins = [];
+/** Taps this page queued and hasn't posted yet. Only these can be dropped on undo; once posted, the server may already have applied one. */
+const unsent = new Set();
 /** @type {string[]} */
 const issues = [];
 /** Passes handed over from this phone since the page opened, so its own tap doesn't read as a repeat. */
@@ -115,6 +117,12 @@ function view() {
       if (s) {
         s.left -= 1;
         s.walkins += 1;
+      }
+    } else if (item.type === "undo_walkin") {
+      const s = stock.get(item.slug);
+      if (s) {
+        s.left += 1;
+        s.walkins -= 1;
       }
     }
   }
@@ -264,6 +272,7 @@ async function enqueue(item) {
   const row = { ...item, popupId, queuedAt: Date.now() };
   await tx("queue", "readwrite", (s) => s.put(row));
   queue.push(row);
+  unsent.add(row.uid);
   render();
   sync();
 }
@@ -300,6 +309,7 @@ async function sync() {
   try {
     do {
       const batch = queue.slice(0, BATCH);
+      for (const i of batch) unsent.delete(i.uid);
       const body = new FormData();
       body.set("payload", JSON.stringify({ items: batch.map(({ popupId: _p, queuedAt: _q, ...item }) => item) }));
       const response = await fetch(`/admin/popups/${popupId}/door/sync`, {
@@ -430,8 +440,9 @@ root.addEventListener("click", (event) => {
     enqueue({ uid: newId(), type: "redeem", orderId: selected, at, replace });
   } else if (button.hasAttribute("data-undo") && selected) {
     handedHere.delete(selected);
-    const pending = queue.find((i) => i.type === "redeem" && i.orderId === selected);
+    const pending = queue.find((i) => i.type === "redeem" && i.orderId === selected && unsent.has(i.uid));
     if (pending) {
+      unsent.delete(pending.uid);
       tx("queue", "readwrite", (s) => s.delete(pending.uid)).then(() => {
         queue = queue.filter((i) => i.uid !== pending.uid);
         render();
@@ -447,13 +458,12 @@ root.addEventListener("click", (event) => {
     const index = myWalkins.findLastIndex((w) => w.slug === slug);
     if (index < 0) return;
     const [mine] = myWalkins.splice(index, 1);
-    const pending = queue.find((i) => i.uid === mine.uid);
-    if (pending) {
+    if (unsent.delete(mine.uid)) {
       tx("queue", "readwrite", (s) => s.delete(mine.uid)).then(() => {
         queue = queue.filter((i) => i.uid !== mine.uid);
         render();
       });
-    } else enqueue({ uid: newId(), type: "undo_walkin", target: mine.uid, at });
+    } else enqueue({ uid: newId(), type: "undo_walkin", target: mine.uid, slug, at });
   } else if (button.hasAttribute("data-clear-issues")) {
     issues.length = 0;
     render();

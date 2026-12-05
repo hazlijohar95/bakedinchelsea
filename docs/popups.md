@@ -67,7 +67,7 @@ Every write that adds to `held` or `tally` is one SQL statement whose `WHERE` cl
 
 The one write that doesn't check is a payment that arrives after its hold expired, when the slices may already have gone to someone else. CHIP's `due_strict` makes this rare. The money is real, so the pass is honoured and Marina gets a Telegram alert naming the flavour and how many slices short she is.
 
-**Per-person limit.** A pre-order is refused if the slices already held by passes for this pop-up with the same email (normalised: lower case, `+tag` removed, Gmail dots removed) or the same phone, plus this one, would exceed the limit. Unpaid checkouts count while they hold, and a new checkout from the same email replaces the earlier unpaid one. The hashed network key is the soft signal: one network may have at most two unpaid pop-up checkouts open at once.
+**Per-person limit.** A pre-order is refused if the slices already held by passes for this pop-up with the same email (normalised: lower case, `+tag` removed, Gmail dots removed) or the same phone, plus this one, would exceed the limit. Unpaid checkouts count while they hold, and a new checkout with the same email and phone replaces the earlier unpaid one. Both must match, so someone who knows only an email can't cancel another person's checkout. The hashed network key is the soft signal: one network may have at most two unpaid pop-up checkouts open at once.
 
 ### Lifecycle
 
@@ -106,7 +106,7 @@ Door mode downloads the guest list when it opens and keeps it in IndexedDB. Ever
 - Each item carries an id made on the device, so a retried sync applies nothing twice. Walk-in and replacement rows use that id as their key. Hand-overs and undos record their answer in `popup_door_taps` under the same id, so a device that lost the reply gets the first answer back instead of a false "second hand-over".
 - A device clock running ahead is pulled back to the server's time, so a hand-over can't be dated after it arrived.
 
-Undoing a hand-over moves the pass back to `paid`, removes its stamp and gives back any slice swapped with it.
+Undoing a hand-over moves the pass back to `paid`, removes its stamp and gives back any slice swapped with it. The collected time and the hand-over count start again after an undo. On the device, undo drops a queued tap only if it hasn't been posted yet. Once it has been sent, the device queues an undo after it, because the server may already have applied the tap.
 
 Door mode has no service worker: the page is opened online at the start of the day and kept open, and it says so. Reloading it without signal shows the browser's offline page, but the queue and guest list are still in IndexedDB and come back as soon as it loads again.
 
@@ -146,31 +146,32 @@ All go through the existing send-once ledger:
 | Cancellation, with refund wording                        | Customer         | Marina cancels                                                     | `popup_cancelled`, order id          |
 | Sold out                                                 | Marina, Telegram | The pool empties and no checkout is still open                     | `popup_soldout`, pop-up id           |
 | Pre-orders closed, with the prep list                    | Marina, Telegram | The cut-off passes, by cron                                        | `popup_cutoff`, pop-up id            |
-| Late payment, naming any flavour now over stock          | Marina, Telegram | A pass is paid after its hold lapsed                               | `popup_late`, order id               |
+| Late payment, naming any flavour now over stock          | Marina, Telegram | A pass is paid after its hold lapsed, or a payment oversells       | `popup_late`, order id               |
 
 A change notice waits until ten minutes after Marina's last edit and is then sent by the cron, so fixing a typo three times sends one email. Only a change to the start, end, venue, area or maps search counts, and only passes paid before the change get one. Its key carries the pop-up's revision, so a second change sends a second notice. Cancellation emails go when Marina cancels, and the cron retries any that failed, including to someone whose payment landed after the cancel. Retention deletes ledger rows by the first ten characters of `ref`, which is the order id in both forms.
 
 ## Edge cases
 
-| Case                                    | What happens                                                                                                                                                  |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Two buyers take the last slices at once | One conditional insert wins, the other is told what's left                                                                                                    |
-| Paying after the cut-off or a sell-out  | The hold, and so CHIP's `due`, never runs past the cut-off. A sell-out can't happen to slices already held                                                    |
-| Paying after a hold expired             | CHIP refuses it (`due_strict`). If one slips through, the pass is honoured and Marina is alerted if it oversells                                              |
-| A second checkout to beat the limit     | The limit counts every holding pass by email or phone                                                                                                         |
-| Cancelled with passes sold              | Passes move to cancelled, unpaid checkouts are cancelled at CHIP, customers are emailed, and the admin shows a refund list with CHIP purchase ids and amounts |
-| Time or venue changed after sales       | Change notice to every pass bought before the change                                                                                                          |
-| A pass redeemed twice                   | Compare-and-set. Offline on two devices: the second sync is flagged as a double hand-over                                                                     |
-| A lost phone                            | Door mode searches the guest list by name, phone or code                                                                                                      |
-| A friend collecting                     | The pass says it is a bearer pass. The QR opens the pass on any phone                                                                                         |
-| A no-show                               | No refund, stated before paying `[Marina to confirm]`. After the pop-up the pass reads "Not collected" and door mode won't redeem it                          |
-| A damaged slice                         | Replacement slice recorded at the door, checked against stock                                                                                                 |
-| Walk-ins below pre-orders               | Impossible: see the invariant above                                                                                                                           |
-| An event past midnight                  | Instants, not dates                                                                                                                                           |
-| Stock edited below what's sold          | Refused, naming the flavour and the count                                                                                                                     |
-| Unpublishing with sales                 | Refused. Cancel instead                                                                                                                                       |
-| Retention                               | Passes are orders and follow the same rules. `email_key` is blanked with the email                                                                            |
-| A device retries a sync it lost         | The first answer is replayed from `popup_door_taps`; nothing is recorded twice                                                                                |
+| Case                                              | What happens                                                                                                                                                                          |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Two buyers take the last slices at once           | One conditional insert wins, the other is told what's left                                                                                                                            |
+| Paying after the cut-off or a sell-out            | The hold, and so CHIP's `due`, never runs past the cut-off. A sell-out can't happen to slices already held                                                                            |
+| Paying after a hold expired                       | CHIP refuses it (`due_strict`). If one slips through, the pass is honoured and Marina is alerted if it oversells                                                                      |
+| A late payment for a cancelled or finished pop-up | The pass moves to cancelled with no confirmation, Marina gets the paid-after-cancel alert, and it joins the refund list. After a cancel the customer also gets the cancellation email |
+| A second checkout to beat the limit               | The limit counts every holding pass by email or phone                                                                                                                                 |
+| Cancelled with passes sold                        | Passes move to cancelled, unpaid checkouts are cancelled at CHIP, customers are emailed, and the admin shows a refund list with CHIP purchase ids and amounts                         |
+| Time or venue changed after sales                 | Change notice to every pass bought before the change                                                                                                                                  |
+| A pass redeemed twice                             | Compare-and-set. Offline on two devices: the second sync is flagged as a double hand-over                                                                                             |
+| A lost phone                                      | Door mode searches the guest list by name, phone or code                                                                                                                              |
+| A friend collecting                               | The pass says it is a bearer pass. The QR opens the pass on any phone                                                                                                                 |
+| A no-show                                         | No refund, stated before paying `[Marina to confirm]`. After the pop-up the pass reads "Not collected" and door mode won't redeem it                                                  |
+| A damaged slice                                   | Replacement slice recorded at the door, checked against stock                                                                                                                         |
+| Walk-ins below pre-orders                         | Impossible: see the invariant above                                                                                                                                                   |
+| An event past midnight                            | Instants, not dates                                                                                                                                                                   |
+| Stock edited below what's sold                    | Refused, naming the flavour and the count                                                                                                                                             |
+| Unpublishing with sales                           | Refused. Cancel instead                                                                                                                                                               |
+| Retention                                         | Passes are orders and follow the same rules. `email_key` is blanked with the email                                                                                                    |
+| A device retries a sync it lost                   | The first answer is replayed from `popup_door_taps`; nothing is recorded twice                                                                                                        |
 
 ## Alternatives considered
 

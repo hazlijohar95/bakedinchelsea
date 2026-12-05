@@ -11,7 +11,7 @@ import { createAdminRoutes } from "../worker/admin/app.js";
 import * as db from "../worker/db.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { sendEmail } from "../worker/notify.js";
-import { expireHolds, quoteRequest, reconcilePayments, updateStatus } from "../worker/orders.js";
+import { confirmPayment, expireHolds, quoteRequest, reconcilePayments, updateStatus } from "../worker/orders.js";
 import { popupRoutes } from "../worker/popups/public.js";
 import { runPopupSchedules } from "../worker/popups/schedule.js";
 import {
@@ -429,6 +429,10 @@ test("going back and checking out again replaces the unpaid checkout instead of 
   assert.equal(await statusOf(first.body.orderId), "cancelled");
   const firstPayment = (await db.getOrder(env.DB, first.body.orderId))?.paymentId;
   assert.equal(chip.get(firstPayment), "cancelled", "the old checkout can't be paid any more");
+
+  const stranger = await buy({ phone: "0199999999", lines: [{ slug: "mango", qty: 1 }] });
+  assert.equal(stranger.status, 409, "the same email with another phone is held to the limit");
+  assert.equal(await statusOf(second.body.orderId), "pending_payment", "and can't cancel the real buyer's checkout");
 });
 
 test("a collection window takes only its capacity", async () => {
@@ -494,6 +498,77 @@ test("a payment after the hold expired is honoured, and Marina is told if it ove
   const alert = telegrams.find((t) => t.includes(slow.body.orderId));
   assert.ok(alert, "late payment alert");
   assert.match(alert, /Mango &amp; Cream by 1/);
+});
+
+test("a payment landing after the hold lapsed but before the sweep still alerts Marina when it oversells", async () => {
+  await createPopup("popup-02", { flavours: [{ slug: "mango", name: "Mango & Cream", stock: 1 }] });
+  const slow = await buy({ lines: [{ slug: "mango", qty: 1 }] });
+  env.DB.sqlite
+    .prepare("UPDATE orders SET hold_until = ? WHERE id = ?")
+    .run(new Date(Date.now() - MIN).toISOString(), slow.body.orderId);
+  await buyAndPay({ email: "b@example.com", phone: "0122222222", lines: [{ slug: "mango", qty: 1 }] });
+  telegrams = [];
+  // CHIP's callback, before the expiry sweep has marked the checkout expired.
+  await confirmPayment(env, slow.body.orderId, "chip");
+  assert.equal(await statusOf(slow.body.orderId), "paid");
+  assert.match(telegrams.find((t) => t.includes(slow.body.orderId)) ?? "", /Mango &amp; Cream by 1/);
+});
+
+test("a late payment for a pop-up that is cancelled or over is refunded, not confirmed", async () => {
+  await createPopup("popup-02");
+  const lapsed = (await buy()).body.orderId;
+  env.DB.sqlite
+    .prepare("UPDATE orders SET hold_until = ? WHERE id = ?")
+    .run(new Date(Date.now() - MIN).toISOString(), lapsed);
+  await expireHolds(env);
+  assert.equal(await statusOf(lapsed), "expired");
+  const a = admin();
+  await a.signIn();
+  await a.call("/admin/popups/popup-02/cancel", { form: {} });
+  emails = [];
+  telegrams = [];
+  await pay(lapsed);
+  assert.equal(await statusOf(lapsed), "cancelled");
+  assert.ok(!emails.some((e) => /pass for/i.test(e.subject)), "no pass confirmation");
+  assert.ok(
+    emails.some((e) => e.to === "aisha@example.com" && /cancelled/.test(e.subject)),
+    "told it's cancelled",
+  );
+  assert.ok(
+    telegrams.some((t) => t.includes(lapsed)),
+    "Marina hears about the money",
+  );
+  const page = await (await a.call("/admin/popups/popup-02")).text();
+  assert.ok(page.includes((await db.getOrder(env.DB, lapsed)).paymentId), "on the refund list");
+
+  await createPopup("popup-03");
+  const over = (await buy({ popupId: "popup-03", email: "b@example.com", phone: "0122222222" })).body.orderId;
+  env.DB.sqlite
+    .prepare("UPDATE orders SET hold_until = ? WHERE id = ?")
+    .run(new Date(Date.now() - MIN).toISOString(), over);
+  await expireHolds(env);
+  env.DB.sqlite
+    .prepare("UPDATE popups SET starts_at = ?, ends_at = ? WHERE id = 'popup-03'")
+    .run(myt(Date.now() - 3 * HOUR), myt(Date.now() - HOUR));
+  emails = [];
+  await pay(over);
+  assert.equal(await statusOf(over), "cancelled");
+  assert.ok(!emails.some((e) => e.to === "b@example.com"), "no pass for a pop-up that's over");
+  assert.ok(telegrams.some((t) => t.includes(over)));
+});
+
+test("a pass stays out of the cake workflow in the admin", async () => {
+  await createPopup("popup-02");
+  const id = await buyAndPay();
+  const a = admin();
+  await a.signIn();
+  const detail = await a.call(`/admin/orders/${id}`);
+  assert.equal(detail.status, 303);
+  assert.equal(detail.headers.get("location"), "/admin/popups");
+  assert.equal(await updateStatus(env, id, "baking", ADMIN), false);
+  assert.equal(await statusOf(id), "paid");
+  const page = await (await a.call("/admin/popups/popup-02")).text();
+  assert.ok(page.includes(`href="/pass/${id}?k=`), "the pass list opens the pass");
 });
 
 test("a pass is a bearer ticket on its own page, offline-ready, with a calendar file", async () => {
@@ -729,6 +804,12 @@ test("double hand-over: online, offline on two devices, and a retried sync", asy
   ]);
   assert.equal(undo.results[0].outcome, "undone");
   assert.equal(await statusOf(id), "paid");
+
+  const again = { uid: uid(), type: "redeem", orderId: id, at: new Date().toISOString() };
+  const redone = await a.sync("popup-02", [again]);
+  assert.equal(redone.results[0].outcome, "collected");
+  assert.equal(redone.guests[0].collectedAt, again.at, "the time is the hand-over that stood, not the undone one");
+  assert.equal(redone.guests[0].handovers, 1);
 });
 
 test("the door refuses unpaid passes and taps outside the pop-up's hours", async () => {

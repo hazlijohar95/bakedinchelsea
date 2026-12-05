@@ -296,7 +296,7 @@ function passList(p, passes) {
     <thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">Slices</th>${p.windowMinutes ? html`<th scope="col">Window</th>` : ""}<th scope="col">Status</th></tr></thead>
     <tbody>${live.map(
       (x) =>
-        html`<tr><td><a href="/admin/orders/${x.id}">${x.id}</a></td><td>${x.name}<br>${contact(x.phone)}</td><td>${x.lines.map((l) => `${l.qty} ${l.name}`).join(", ")}</td>${p.windowMinutes ? html`<td>${windowText(p, x.windowId) ?? ""}</td>` : ""}<td>${passStatus(x)}</td></tr>`,
+        html`<tr><td><a href="/pass/${x.id}?k=${x.accessKey}" target="_blank" rel="noopener">${x.id}</a></td><td>${x.name}<br>${contact(x.phone)}</td><td>${x.lines.map((l) => `${l.qty} ${l.name}`).join(", ")}</td>${p.windowMinutes ? html`<td>${windowText(p, x.windowId) ?? ""}</td>` : ""}<td>${passStatus(x)}</td></tr>`,
     )}</tbody>
   </table>
 </section>`;

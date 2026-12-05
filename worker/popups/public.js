@@ -95,7 +95,8 @@ export async function popupRoutes(request, env, _ctx, url) {
 /** Published pop-ups for the home page, oldest first, as the content.js list used to be. @param {Env} env */
 async function listApi(env) {
   const now = new Date();
-  const popups = await listPopups(env.DB, { statuses: ["published"] });
+  const yearAgo = new Date(now.getTime() - 365 * 24 * 60 * 60_000).toISOString();
+  const popups = await listPopups(env.DB, { statuses: ["published"], endedAfter: yearAgo });
   const views = await Promise.all(popups.map(async (p) => publicView(await liveState(env.DB, p, now))));
   return json({ popups: views }, { headers: { "cache-control": "public, max-age=30" } });
 }
@@ -200,10 +201,11 @@ async function placePreorder(request, env) {
   if (holdUntil.getTime() - now.getTime() < MIN_HOLD_MS)
     return refuse("Pre-orders close in a few minutes, which isn't enough time to pay. Walk-ins are welcome.", 409);
 
-  // A buyer who goes back and checks out again replaces their earlier checkout for this pop-up.
+  // A buyer who goes back and checks out again replaces their earlier checkout for this pop-up. Both email and phone
+  // must match, so someone who knows only an email can't cancel another person's checkout.
   const clientKey = await clientKeyOf(request);
   const open = await openCheckouts(env.DB, { emailKey: key, clientKey }, now);
-  const mine = open.filter((o) => o.emailKey === key && o.popupId === popup.id);
+  const mine = open.filter((o) => o.emailKey === key && o.phone === phone && o.popupId === popup.id);
   for (const o of mine) await cancelUnpaid(env, o, "customer", now);
   if (clientKey && open.length - mine.length >= OPEN_CHECKOUTS_PER_CLIENT)
     return refuse(

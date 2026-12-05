@@ -385,7 +385,7 @@ export async function insertPassIfRoom(db, p, now) {
 export async function openCheckouts(db, { emailKey, clientKey }, now) {
   const { results } = await db
     .prepare(
-      `SELECT id, popup_id, email_key, payment_id FROM orders
+      `SELECT id, popup_id, email_key, phone, payment_id FROM orders
        WHERE kind = 'popup' AND status = 'pending_payment' AND hold_until > ?1 AND (email_key = ?2 OR client_key = ?3)`,
     )
     .bind(now.toISOString(), emailKey, clientKey)
@@ -394,6 +394,7 @@ export async function openCheckouts(db, { emailKey, clientKey }, now) {
     id: text(r.id),
     popupId: text(r.popup_id),
     emailKey: text(r.email_key),
+    phone: text(r.phone),
     paymentId: nullable(r.payment_id),
   }));
 }
@@ -446,10 +447,13 @@ function toPass(r, items) {
   };
 }
 
+/** Hand-overs since the last undo: an undone hand-over neither dates the pass nor counts as a repeat. */
+const SINCE_UNDO = `e.order_id = o.id AND e.status = 'collected' AND e.rowid > COALESCE(
+  (SELECT MAX(u.rowid) FROM order_events u WHERE u.order_id = o.id AND u.actor LIKE '% (undo)'), 0)`;
+
 const PASS_SELECT = `SELECT o.*,
-  (SELECT MIN(e.at) FROM order_events e WHERE e.order_id = o.id AND e.status = 'collected') AS collected_at,
-  (SELECT COUNT(*) FROM order_events e WHERE e.order_id = o.id AND e.status = 'collected') -
-    (SELECT COUNT(*) FROM order_events e WHERE e.order_id = o.id AND e.actor LIKE '% (undo)') AS handovers,
+  (SELECT MIN(e.at) FROM order_events e WHERE ${SINCE_UNDO}) AS collected_at,
+  (SELECT COUNT(*) FROM order_events e WHERE ${SINCE_UNDO}) AS handovers,
   (SELECT COUNT(*) FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1) AS paid_after_cancel
   FROM orders o`;
 
@@ -516,7 +520,7 @@ export async function redeemPass(db, { orderId, popupId, at, actor }) {
   if (updated.meta.changes === 1) return { outcome: "collected", collectedAt: at };
   const row = await db
     .prepare(
-      `SELECT status, (SELECT MIN(at) FROM order_events WHERE order_id = orders.id AND status = 'collected') AS collected_at
+      `SELECT status, (SELECT MAX(at) FROM order_events WHERE order_id = orders.id AND status = 'collected') AS collected_at
        FROM orders WHERE id = ? AND popup_id = ?`,
     )
     .bind(orderId, popupId)

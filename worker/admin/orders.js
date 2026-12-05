@@ -263,6 +263,7 @@ export function orderDetailBody(order, settings, today) {
 async function detail(c) {
   const [order, settings] = await Promise.all([getOrder(c.env.DB, c.params[0]), getSettings(c.env.DB)]);
   if (!order) return notFound(c.url);
+  if (order.kind === "popup") return redirect("/admin/popups");
   return adminPage({
     title: order.id,
     section: "orders",

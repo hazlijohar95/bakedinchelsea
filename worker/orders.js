@@ -328,7 +328,8 @@ export async function runSchedules(env, now) {
  */
 export async function updateStatus(env, orderId, to, actor) {
   const order = await db.getOrder(env.DB, orderId);
-  if (!order || !canMove(order.status, to)) return false;
+  // A pass has no baking or ready step; door mode and the pop-up's admin page move it.
+  if (!order || order.kind === "popup" || !canMove(order.status, to)) return false;
   const changed =
     order.status === "pending_payment" && to === "cancelled"
       ? await cancelUnpaid(env, order, actor, new Date())
