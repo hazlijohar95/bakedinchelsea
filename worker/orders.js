@@ -4,20 +4,32 @@
 import { ChipError, cancelPurchase, createPurchase, isClosed, isFake, isPaid, purchaseStatus } from "./chip.js";
 import * as db from "./db.js";
 import { addDays, bookableDays, capacityOn, isDate, todayInMalaysia } from "./domain/calendar.js";
+import { MESSAGE_MAX } from "./domain/catalog.js";
 import { rm } from "./domain/money.js";
-import { acceptsPayment, canMove, newAccessKey, newOrderId, priceCart } from "./domain/order.js";
+import {
+  acceptsPayment,
+  canMove,
+  EDITABLE,
+  newAccessKey,
+  newOrderId,
+  priceCart,
+  refundOwed,
+  standingOf,
+} from "./domain/order.js";
 import { slotText } from "./domain/settings.js";
 import { buildDigest } from "./emails/digest.js";
 import { dueNow, getsReminder, quoteReminderDue, UPCOMING } from "./emails/schedule.js";
 import { limitKey } from "./guard.js";
 import { html, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "./http.js";
 import {
+  notifyChanged,
   notifyDigest,
   notifyOps,
   notifyPaid,
   notifyPaidAfterCancel,
   notifyQuote,
   notifyQuoteReminder,
+  notifyReinstated,
   notifyReminder,
   notifyStatus,
 } from "./notify.js";
@@ -25,7 +37,7 @@ import { passPaid } from "./popups/notify.js";
 import { errorFrames, errorName, logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */
-/** @typedef {import("./domain/order.js").Status} Status */
+/** @typedef {import("./domain/order.js").Standing} Standing */
 /** @typedef {import("./index.js").Routes} Routes */
 
 /** Unpaid checkouts one network may hold at once. Two allows a household ordering separately; more is someone hoarding days. */
@@ -325,22 +337,93 @@ export async function runSchedules(env, now) {
 }
 
 /**
- * Marina moves an order from the admin. Returns false if the move isn't allowed or someone else moved it first.
- * @param {Env} env @param {string} orderId @param {Status} to @param {string} actor
+ * Marina moves an order from the admin. Returns false if the move isn't allowed or the order isn't where she saw it:
+ * `from` is the standing her page showed, so a tap on a stale page never undoes someone else's move. The customer's
+ * email goes to `later` when given, so the admin answers without waiting on it.
+ * @param {Env} env @param {string} orderId @param {Standing} to @param {string} actor
+ * @param {{ from?: Standing, later?: (work: Promise<unknown>) => void }} [options]
  */
-export async function updateStatus(env, orderId, to, actor) {
+export async function updateStatus(env, orderId, to, actor, { from, later } = {}) {
   const order = await db.getOrder(env.DB, orderId);
   // A pass has no baking or ready step; door mode and the pop-up's admin page move it.
-  if (!order || order.kind === "popup" || !canMove(order.status, to)) return false;
+  if (!order || order.kind === "popup") return false;
+  const was = standingOf(order);
+  if ((from !== undefined && from !== was) || !canMove(was, to)) return false;
+  const now = new Date();
   const changed =
-    order.status === "pending_payment" && to === "cancelled"
-      ? await cancelUnpaid(env, order, actor, new Date())
-      : await db.moveOrder(env.DB, orderId, [order.status], to, actor, new Date());
-  if (changed) {
-    const [updated, settings] = await Promise.all([db.getOrder(env.DB, orderId), db.getSettings(env.DB)]);
-    if (updated) await notifyStatus(env, updated, settings);
+    to === "no_show" || was === "no_show"
+      ? await db.setNoShow(env.DB, orderId, to === "no_show", actor, now)
+      : was === "pending_payment" && to === "cancelled"
+        ? await cancelUnpaid(env, order, actor, now)
+        : await db.moveOrder(env.DB, orderId, [order.status], to, actor, now);
+  // Nobody is told about a cake they didn't come for.
+  if (changed && to !== "no_show") {
+    const moved = { ...order, status: to, closedReason: null };
+    const tell = db.getSettings(env.DB).then((settings) => notifyStatus(env, moved, settings));
+    if (later) later(tell);
+    else await tell;
   }
   return changed;
+}
+
+/**
+ * The customer paid after Marina cancelled, and she has agreed to bake it after all: back to To bake, with the booking
+ * confirmation they never got. Only while its day is still ahead. Capacity isn't checked; the admin warns her before she taps.
+ * @param {Env} env @param {string} orderId @param {string} actor @param {(work: Promise<unknown>) => void} later
+ */
+export async function bakeAfterAll(env, orderId, actor, later) {
+  const order = await db.getOrder(env.DB, orderId);
+  const paidLate = order?.events.some((e) => e.actor === PAID_AFTER_CANCEL) ?? false;
+  // A day that has passed can't be baked for: that money can only go back.
+  if (!order || !paidLate || !refundOwed(order, paidLate) || order.pickupDate < todayInMalaysia(new Date()))
+    return false;
+  const changed = await db.moveOrder(env.DB, orderId, ["cancelled"], "paid", actor, new Date());
+  if (changed) {
+    later(
+      Promise.all([db.getOrder(env.DB, orderId), db.getSettings(env.DB)]).then(([saved, settings]) =>
+        saved ? notifyReinstated(env, saved, settings) : undefined,
+      ),
+    );
+  }
+  return changed;
+}
+
+/**
+ * Marina changes a booked order's day, time or plaque messages, usually because the customer asked. Validated here,
+ * then the customer is told. Capacity and closed days are the admin's to warn about, not to refuse.
+ * @param {Env} env @param {string} orderId
+ * @param {{ pickupDate: string, pickupSlot: string, messages: string[] }} change
+ * @param {string} actor @param {Date} now @param {(work: Promise<unknown>) => void} later
+ * @returns {Promise<{ ok: true, changed: boolean } | { ok: false, error: string, field?: string }>}
+ */
+export async function changeBooking(env, orderId, change, actor, now, later) {
+  const [order, settings] = await Promise.all([db.getOrder(env.DB, orderId), db.getSettings(env.DB)]);
+  if (!order || !EDITABLE.includes(order.status)) return { ok: false, error: "This order can't be changed any more." };
+  if (!isDate(change.pickupDate) || change.pickupDate < todayInMalaysia(now))
+    return { ok: false, error: "Choose a day from today on.", field: "date" };
+  const slot = settings.slots.find((s) => s.id === change.pickupSlot);
+  const keepsSlot = change.pickupSlot === order.pickupSlot;
+  if (!slot && !keepsSlot) return { ok: false, error: "Choose a collection time.", field: "slot" };
+  const messages = order.items.map((item, i) => (change.messages[i] ?? item.message).trim().replace(/\s+/g, " "));
+  const long = messages.findIndex((m) => m.length > MESSAGE_MAX);
+  if (long >= 0)
+    return { ok: false, error: `Plaque messages fit ${MESSAGE_MAX} characters.`, field: `message-${long}` };
+  const pickupSlotLabel = keepsSlot ? slotText(settings, order) : (slot?.label ?? change.pickupSlot);
+  const same =
+    change.pickupDate === order.pickupDate && keepsSlot && messages.every((m, i) => m === order.items[i]?.message);
+  if (same) return { ok: true, changed: false };
+  const saved = await db.changeOrder(
+    env.DB,
+    orderId,
+    { pickupDate: change.pickupDate, pickupSlot: change.pickupSlot, pickupSlotLabel, messages },
+    actor,
+    now,
+  );
+  if (!saved) return { ok: false, error: "This order can't be changed any more." };
+  later(
+    db.getOrder(env.DB, orderId).then((updated) => (updated ? notifyChanged(env, updated, settings, now) : undefined)),
+  );
+  return { ok: true, changed: true };
 }
 
 /**

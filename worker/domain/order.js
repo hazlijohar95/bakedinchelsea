@@ -14,27 +14,70 @@ import { isSizeId, MESSAGE_MAX, QTY_MAX, SIZES } from "./catalog.js";
 
 /**
  * `holds`: the order's cakes count against its collection day.
- * `next`: where Marina can move it from the admin. Payment moves pending_payment to paid, never a person.
- * @type {Record<Status, { label: string, holds: boolean, next: Status[] }>}
+ * @type {Record<Status, { label: string, holds: boolean }>}
  */
 export const STATUSES = {
-  pending_payment: { label: "Awaiting payment", holds: true, next: ["cancelled"] },
-  paid: { label: "Paid", holds: true, next: ["baking", "cancelled"] },
-  baking: { label: "Baking", holds: true, next: ["ready", "paid"] },
-  ready: { label: "Ready to collect", holds: true, next: ["collected", "baking"] },
-  collected: { label: "Collected", holds: true, next: ["ready"] },
-  expired: { label: "Expired", holds: false, next: [] },
-  cancelled: { label: "Cancelled", holds: false, next: [] },
+  pending_payment: { label: "Awaiting payment", holds: true },
+  paid: { label: "Paid", holds: true },
+  baking: { label: "Baking", holds: true },
+  ready: { label: "Ready to collect", holds: true },
+  collected: { label: "Collected", holds: true },
+  expired: { label: "Expired", holds: false },
+  cancelled: { label: "Cancelled", holds: false },
+};
+
+/**
+ * What Marina sees an order as: its status, except that a ready cake nobody came for is "no_show", stored as a
+ * cancelled order with that reason.
+ * @typedef {Status | "no_show"} Standing
+ */
+
+/**
+ * Where Marina can move an order from the admin. Payment moves pending_payment to paid, never a person.
+ * @type {Record<Standing, Standing[]>}
+ */
+export const MOVES = {
+  pending_payment: ["cancelled"],
+  paid: ["baking", "cancelled"],
+  baking: ["ready", "paid"],
+  ready: ["collected", "baking", "no_show"],
+  collected: ["ready"],
+  expired: [],
+  cancelled: [],
+  no_show: ["ready"],
 };
 
 /** Statuses that hold capacity whatever the clock says. A pending order holds only until `hold_until`. */
 export const CONFIRMED = /** @type {Status[]} */ (["paid", "baking", "ready", "collected"]);
 
+/** Booked orders Marina can still move to another day or re-letter: once a cake is ready, its plaque is piped. */
+export const EDITABLE = /** @type {Status[]} */ (["paid", "baking"]);
+
 /** @param {string} value @returns {value is Status} */
 export const isStatus = (value) => Object.hasOwn(STATUSES, value);
 
-/** @param {Status} from @param {Status} to */
-export const canMove = (from, to) => STATUSES[from].next.includes(to);
+/** @param {string} value @returns {value is Standing} */
+export const isStanding = (value) => value === "no_show" || isStatus(value);
+
+/** @param {{ status: Status, closedReason: "no_show" | null }} order @returns {Standing} */
+export const standingOf = (order) =>
+  order.status === "cancelled" && order.closedReason === "no_show" ? "no_show" : order.status;
+
+/** @param {Standing} from @param {Standing} to */
+export const canMove = (from, to) => MOVES[from].includes(to);
+
+/**
+ * A cancelled order whose money Marina still holds: it was paid, or paid after she cancelled, and isn't refunded yet.
+ * A cake nobody came for keeps its money. Pop-up passes list their refunds on the pop-up instead.
+ * @param {{ kind: OrderKind, status: Status, closedReason: "no_show" | null, refundedAt: string | null, paidAt: string | null }} order
+ * @param {boolean} paidAfterCancel
+ */
+export const refundOwed = (order, paidAfterCancel) =>
+  order.kind !== "popup" &&
+  order.status === "cancelled" &&
+  order.closedReason === null &&
+  order.refundedAt === null &&
+  (order.paidAt !== null || paidAfterCancel);
 
 /**
  * A payment provider reported this order paid. Only an unpaid order changes; a repeat or late webhook is a no-op.

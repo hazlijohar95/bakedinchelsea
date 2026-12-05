@@ -113,18 +113,33 @@ export async function notifyOps(env, problem, now) {
   }
 }
 
-/**
- * A customer email that matters enough for Marina to follow up by hand if it fails.
- * @param {Env} env @param {Promise<void>} send @param {string} orderId @param {"confirmation" | "quote"} what
- */
-const orAlert = (env, send, orderId, what) =>
-  send.catch(async (error) => {
-    await notifyOps(env, { kind: "email_failed", orderId, what }, new Date());
-    throw error;
-  });
-
 /** @param {Env} env @param {Settings} settings @returns {messages.Context} */
 const context = (env, settings) => ({ siteUrl: env.SITE_URL, settings });
+
+/**
+ * Customer emails that matter enough for Marina to follow up by hand if they fail: the ledger kind each is sent
+ * under, and its words.
+ * @type {Record<messages.WatchedEmail, { kind: Kind, render: (order: Order, ctx: messages.Context) => Rendered }>}
+ */
+const WATCHED = {
+  confirmation: { kind: "confirmed", render: messages.orderConfirmed },
+  quote: { kind: "quote", render: messages.quote },
+  ready: { kind: "ready", render: messages.orderReady },
+  cancelled: { kind: "cancelled", render: messages.orderCancelled },
+  thank_you: { kind: "thank_you", render: (order, ctx) => messages.thankYou(order, ctx.siteUrl) },
+  changed: { kind: "order_changed", render: messages.orderChanged },
+};
+
+/**
+ * Send one of the watched emails; if it fails, alert Marina (which also puts it in her Needs you) and rethrow.
+ * @param {Env} env @param {messages.WatchedEmail} what @param {Order} order @param {messages.Context} ctx
+ * @param {string} [ref]  Defaults to the order id, so the email goes once per order.
+ */
+const watched = (env, what, order, ctx, ref = order.id) =>
+  email(env, WATCHED[what].kind, ref, order.email, WATCHED[what].render(order, ctx)).catch(async (error) => {
+    await notifyOps(env, { kind: "email_failed", orderId: order.id, what }, new Date());
+    throw error;
+  });
 
 /**
  * Payment confirmed. `late` means it arrived after the hold lapsed, so the day may now be over capacity.
@@ -134,12 +149,7 @@ export async function notifyPaid(env, order, settings, late) {
   const ctx = context(env, settings);
   const forMarina = messages.newOrderForMarina(order, ctx, late);
   await settle(order.id, [
-    orAlert(
-      env,
-      email(env, "confirmed", order.id, order.email, messages.orderConfirmed(order, ctx)),
-      order.id,
-      "confirmation",
-    ),
+    watched(env, "confirmation", order, ctx),
     alert(env, "new_order", order.id, messages.newOrderTelegram(order, ctx, late)),
     ...adminEmails(env).map((to) => email(env, "new_order", order.id, to, forMarina)),
   ]);
@@ -164,13 +174,51 @@ export async function notifyPaidAfterCancel(env, order, settings) {
  * @param {Env} env @param {Order} order @param {Settings} settings
  */
 export async function notifyStatus(env, order, settings) {
-  const ctx = context(env, settings);
-  if (order.status === "ready")
-    await settle(order.id, [email(env, "ready", order.id, order.email, messages.orderReady(order, ctx))]);
-  if (order.status === "cancelled")
-    await settle(order.id, [email(env, "cancelled", order.id, order.email, messages.orderCancelled(order, ctx))]);
-  if (order.status === "collected")
-    await settle(order.id, [email(env, "thank_you", order.id, order.email, messages.thankYou(order, env.SITE_URL))]);
+  const what = TOLD[order.status];
+  if (what) await settle(order.id, [watched(env, what, order, context(env, settings))]);
+}
+
+/** The email a status sends the customer. @type {Partial<Record<Order["status"], messages.WatchedEmail>>} */
+const TOLD = { ready: "ready", cancelled: "cancelled", collected: "thank_you" };
+
+/**
+ * Marina baked a paid-after-cancel order after all: the customer gets the booking confirmation they never had.
+ * @param {Env} env @param {Order} order @param {Settings} settings
+ */
+export async function notifyReinstated(env, order, settings) {
+  await settle(order.id, [watched(env, "confirmation", order, context(env, settings))]);
+}
+
+/**
+ * Marina changed the order's day, time or plaques. Every change is its own email, so `now` makes the ref unique.
+ * @param {Env} env @param {Order} order @param {Settings} settings @param {Date} now
+ */
+export async function notifyChanged(env, order, settings, now) {
+  await settle(order.id, [
+    watched(env, "changed", order, context(env, settings), `${order.id}~changed-${now.toISOString()}`),
+  ]);
+}
+
+/**
+ * Send a failed email again from the order page. Clearing the failure is the compare-and-set: of two taps, only the
+ * one that clears it sends. A failure records it again, so Needs you still shows it.
+ * @param {Env} env @param {Order} order @param {Settings} settings @param {messages.WatchedEmail} what @param {Date} now
+ * @returns {Promise<"sent" | "failed" | "not_failed">}
+ */
+export async function resendEmail(env, order, settings, what, now) {
+  const failure = {
+    kind: /** @type {const} */ ("ops"),
+    ref: opsRef({ kind: "email_failed", orderId: order.id, what }, now),
+    recipient: "telegram",
+  };
+  if (!(await release(env.DB, failure))) return "not_failed";
+  try {
+    await watched(env, what, order, context(env, settings), `${order.id}~resent-${now.toISOString()}`);
+    return "sent";
+  } catch (error) {
+    logEvent("email_failed", { ref: order.id, error: errorName(error) });
+    return "failed";
+  }
 }
 
 /** A custom-cake request arrived. @param {Env} env @param {CustomRequest} request */
@@ -185,14 +233,7 @@ export async function notifyRequest(env, request) {
 
 /** Marina quoted a custom cake; send the customer the payment link. @param {Env} env @param {Order} order @param {Settings} settings */
 export async function notifyQuote(env, order, settings) {
-  await settle(order.id, [
-    orAlert(
-      env,
-      email(env, "quote", order.id, order.email, messages.quote(order, context(env, settings))),
-      order.id,
-      "quote",
-    ),
-  ]);
+  await settle(order.id, [watched(env, "quote", order, context(env, settings))]);
 }
 
 /** An unpaid custom quote is close to expiring. @param {Env} env @param {Order} order @param {Settings} settings */

@@ -215,7 +215,7 @@ ${
   orders.length
     ? html`<section class="no-print">
   <h2 class="day-head">Orders</h2>
-  ${orderRows(orders, settings, (o) => o.note || undefined)}
+  ${orderRows(orders, settings, { extra: (o) => o.note || undefined })}
 </section>`
     : ""
 }

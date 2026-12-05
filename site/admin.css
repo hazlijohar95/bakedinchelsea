@@ -1897,6 +1897,120 @@ body:has(.door) .main {
   margin-top: 4px;
 }
 
+/* ---- Orders lane: search, order page tools, refunds, notes, box label, Today extras ---- */
+
+.search {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+}
+.search-note {
+  margin-top: 12px;
+  font-size: 0.875rem;
+}
+.marker {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  background: var(--sponge);
+  font-size: 0.875rem;
+  font-weight: 500;
+  vertical-align: 1px;
+}
+.admin-note {
+  background: var(--sky);
+}
+/* Room for the slot's heading above a card the page scrolls to after a move. */
+.pickup {
+  scroll-margin-top: 56px;
+}
+.pickup .hint {
+  margin-top: 8px;
+}
+.pickup:focus {
+  outline: none;
+}
+.pickup:focus-visible,
+.main > .flash:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.order-alert {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 0;
+  align-items: start;
+}
+.order-alert::before {
+  grid-row: span 3;
+}
+.order-alert > * {
+  grid-column: 2;
+  margin: 0;
+}
+.order-alert .row {
+  gap: 8px;
+}
+.order-alert .row form {
+  margin: 0;
+}
+.order-alert .btn.small {
+  background: var(--card);
+}
+.order-tools {
+  gap: 8px;
+  margin-top: 12px;
+}
+.next .hint + form {
+  margin-top: 16px;
+}
+.note-form > .btn {
+  align-self: flex-start;
+}
+.orders-paused a {
+  font-weight: 500;
+}
+.popup-today h3 {
+  margin: 0 0 2px;
+  font-size: 1.0625rem;
+}
+.popup-today .muted {
+  margin: 0 0 12px;
+}
+.news {
+  margin-top: 20px;
+}
+.print-label {
+  display: none;
+}
+@media print {
+  .main:has(> .print-label) > :not(.print-label) {
+    display: none !important;
+  }
+  .print-label {
+    display: block;
+    max-width: 90mm;
+    padding: 4mm;
+    border: 1px solid var(--ink);
+  }
+  .print-label h2 {
+    margin: 0 0 2mm;
+  }
+  .print-label-id {
+    margin: 0;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+}
+.row-link.news .row-mark {
+  background: none;
+}
+
 /* ---- Setup lane: settings, calendar and menu ---- */
 
 .setup-switch {

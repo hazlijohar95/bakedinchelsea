@@ -4,7 +4,7 @@
 /**
  * @typedef {"confirmed" | "new_order" | "ready" | "cancelled" | "thank_you" | "request_received" | "new_request"
  *   | "quote" | "quote_reminder" | "reminder" | "digest" | "paid_after_cancel" | "ops" | "pass" | "popup_reminder"
- *   | "popup_changed" | "popup_cancelled" | "popup_soldout" | "popup_cutoff" | "popup_late"} Kind
+ *   | "popup_changed" | "popup_cancelled" | "popup_soldout" | "popup_cutoff" | "popup_late" | "order_changed"} Kind
  * `ref` starts with the order id for messages about an order (a change notice adds "~revision"); retention relies on it.
  * @typedef {{ kind: Kind, ref: string, recipient: string }} Delivery
  */
@@ -18,10 +18,15 @@ export async function claim(db, d, now) {
   return meta.changes === 1;
 }
 
-/** Forget a delivery whose send failed, so a later run can try again. @param {D1Database} db @param {Delivery} d */
+/**
+ * Forget a delivery, so a later run can try again. Returns whether it was recorded, so two callers forgetting the same
+ * one can tell which of them did.
+ * @param {D1Database} db @param {Delivery} d
+ */
 export async function release(db, d) {
-  await db
+  const { meta } = await db
     .prepare("DELETE FROM notifications WHERE kind = ? AND ref = ? AND recipient = ?")
     .bind(d.kind, d.ref, d.recipient)
     .run();
+  return meta.changes === 1;
 }

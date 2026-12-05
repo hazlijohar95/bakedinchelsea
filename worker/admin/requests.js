@@ -23,7 +23,7 @@ import {
 
 /** @typedef {import("./app.js").Route} Route */
 /** @typedef {import("./app.js").Ctx} Ctx */
-/** @typedef {import("../db.js").CustomRequest} CustomRequest */
+/** @typedef {import("../db.js").QuotedRequest} QuotedRequest */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {{ amount: string, pickupDate: string, pickupSlot: string, description: string }} QuoteDraft */
 /** @typedef {{ totalSen: number, pickupDate: string, pickupSlot: string, description: string }} Quote */
@@ -46,7 +46,7 @@ const QUOTE_STATE = {
   cancelled: { label: "Order cancelled", tone: "off", canQuote: false, canDecline: false },
 };
 
-/** @param {CustomRequest} r @param {Date} now @returns {QuoteState} */
+/** @param {QuotedRequest} r @param {Date} now @returns {QuoteState} */
 export function quoteState(r, now) {
   const q = r.quote;
   if (r.status === "declined") return "declined";
@@ -92,10 +92,10 @@ export function quoteFromDraft(d, settings, today) {
   };
 }
 
-/** @param {CustomRequest} r */
+/** @param {QuotedRequest} r */
 const wanted = (r) => (isDate(r.wantedDate) ? shortDate(r.wantedDate) : r.wantedDate);
 
-/** @param {CustomRequest[]} requests @param {Date} now @param {string} today */
+/** @param {QuotedRequest[]} requests @param {Date} now @param {string} today */
 const requestRows = (requests, now, today) =>
   html`<ul class="rows card">${requests.map((r) => {
     const state = quoteState(r, now);
@@ -110,17 +110,17 @@ const requestRows = (requests, now, today) =>
 </a></li>`;
   })}</ul>`;
 
-/** Requests that need a quote, soonest wanted date first; a date that isn't one goes last. @param {CustomRequest} a @param {CustomRequest} b */
+/** Requests that need a quote, soonest wanted date first; a date that isn't one goes last. @param {QuotedRequest} a @param {QuotedRequest} b */
 const byWanted = (a, b) => {
   const da = isDate(a.wantedDate) ? a.wantedDate : "9999";
   const db = isDate(b.wantedDate) ? b.wantedDate : "9999";
   return da < db ? -1 : da > db ? 1 : a.createdAt.localeCompare(b.createdAt);
 };
 
-/** @param {CustomRequest[]} requests @param {Date} [now] */
+/** @param {QuotedRequest[]} requests @param {Date} [now] */
 export function requestsBody(requests, now = new Date()) {
   const today = todayInMalaysia(now);
-  const quotable = (/** @type {CustomRequest} */ r) => {
+  const quotable = (/** @type {QuotedRequest} */ r) => {
     const state = quoteState(r, now);
     return state === "to_quote" || state === "lapsed";
   };
@@ -139,7 +139,7 @@ ${answered.length ? html`<h2 class="section-head">Answered</h2>${requestRows(ans
 /** @param {string} label @param {string} value */
 const fact = (label, value) => (value ? html`<div><dt>${label}</dt><dd>${value}</dd></div>` : "");
 
-/** The latest quote and what became of it. @param {CustomRequest} r @param {QuoteState} state @param {Settings} settings */
+/** The latest quote and what became of it. @param {QuotedRequest} r @param {QuoteState} state @param {Settings} settings */
 function quoteCard(r, state, settings) {
   const q = r.quote;
   if (!q) return "";
@@ -160,7 +160,7 @@ function quoteCard(r, state, settings) {
 </section>`;
 }
 
-/** A declined request: a message Marina can send in one tap, since declining emails nothing. @param {CustomRequest} r */
+/** A declined request: a message Marina can send in one tap, since declining emails nothing. @param {QuotedRequest} r */
 function declineMessage(r) {
   if (!r.phone && !r.email) return "";
   const first = r.name.split(/\s+/)[0] || r.name;
@@ -185,7 +185,7 @@ const dayLoad = (load) =>
     : "";
 
 /**
- * @param {{ request: CustomRequest, settings: Settings, draft: QuoteDraft, today: string, error?: FormError,
+ * @param {{ request: QuotedRequest, settings: Settings, draft: QuoteDraft, today: string, error?: FormError,
  *   now?: Date, load?: DayLoad | null }} v
  */
 export function requestBody({ request: r, settings, draft, today, error, now = new Date(), load = null }) {
@@ -257,7 +257,7 @@ ${
 }`;
 }
 
-/** A fresh quote, or the lapsed one again with what Marina sent last time. @param {CustomRequest} r @param {string} today @returns {QuoteDraft} */
+/** A fresh quote, or the lapsed one again with what Marina sent last time. @param {QuotedRequest} r @param {string} today @returns {QuoteDraft} */
 function initialDraft(r, today) {
   const q = r.quote;
   if (q && r.status !== "new")
@@ -288,7 +288,7 @@ async function list(c) {
   return adminPage({ title: "Requests", section: "requests", url: c.url, body: requestsBody(requests, c.now) });
 }
 
-/** @param {Ctx} c @param {CustomRequest} request @param {Settings} settings @param {QuoteDraft} draft @param {FormError} [error] */
+/** @param {Ctx} c @param {QuotedRequest} request @param {Settings} settings @param {QuoteDraft} draft @param {FormError} [error] */
 async function detailPage(c, request, settings, draft, error) {
   const load = await loadOn(c.env.DB, settings, draft.pickupDate, c.now);
   return adminPage(

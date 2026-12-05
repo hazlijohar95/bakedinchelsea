@@ -564,7 +564,7 @@ test("a pass stays out of the cake workflow in the admin", async () => {
   await a.signIn();
   const detail = await a.call(`/admin/orders/${id}`);
   assert.equal(detail.status, 303);
-  assert.equal(detail.headers.get("location"), "/admin/popups");
+  assert.equal(detail.headers.get("location"), "/admin/popups/popup-02");
   assert.equal(await updateStatus(env, id, "baking", ADMIN), false);
   assert.equal(await statusOf(id), "paid");
   const page = await (await a.call("/admin/popups/popup-02")).text();
