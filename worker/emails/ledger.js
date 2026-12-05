@@ -1,0 +1,25 @@
+// @ts-check
+// What has been sent. These queries live here rather than in db.js only because db.js belongs to another branch.
+
+/**
+ * @typedef {"confirmed" | "new_order" | "ready" | "cancelled" | "thank_you" | "request_received" | "new_request"
+ *   | "quote" | "reminder" | "digest"} Kind
+ * @typedef {{ kind: Kind, ref: string, recipient: string }} Delivery
+ */
+
+/** Record a delivery. Returns false if it was already recorded, so the caller must not send. @param {D1Database} db @param {Delivery} d @param {Date} now */
+export async function claim(db, d, now) {
+  const { meta } = await db
+    .prepare("INSERT OR IGNORE INTO notifications (kind, ref, recipient, sent_at) VALUES (?, ?, ?, ?)")
+    .bind(d.kind, d.ref, d.recipient, now.toISOString())
+    .run();
+  return meta.changes === 1;
+}
+
+/** Forget a delivery whose send failed, so a later run can try again. @param {D1Database} db @param {Delivery} d */
+export async function release(db, d) {
+  await db
+    .prepare("DELETE FROM notifications WHERE kind = ? AND ref = ? AND recipient = ?")
+    .bind(d.kind, d.ref, d.recipient)
+    .run();
+}
