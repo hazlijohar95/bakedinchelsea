@@ -67,9 +67,13 @@ async function once(env, delivery, send) {
   }
 }
 
-/** @param {Env} env @param {Kind} kind @param {string} ref @param {string} to @param {Rendered} rendered */
-const email = (env, kind, ref, to, rendered) =>
-  once(env, { kind, ref, recipient: to }, () => sendEmail(env, { to, ...rendered }));
+/**
+ * An empty address is a record whose personal data the retention job removed: there is no one left to tell.
+ * @param {Env} env @param {Kind} kind @param {string} ref @param {string} to @param {Rendered} rendered
+ */
+const email = async (env, kind, ref, to, rendered) => {
+  if (to) await once(env, { kind, ref, recipient: to }, () => sendEmail(env, { to, ...rendered }));
+};
 
 /** @param {Env} env @param {Kind} kind @param {string} ref @param {string} text */
 const alert = (env, kind, ref, text) => once(env, { kind, ref, recipient: "telegram" }, () => telegram(env, text));

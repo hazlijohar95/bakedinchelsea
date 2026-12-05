@@ -15,7 +15,7 @@ const REMINDER = { from: 10, until: 21 };
 const QUOTE_REMINDER = { from: 9, until: 21, lead: 24 * HOUR_MS, cutoff: HOUR_MS / 2 };
 
 /** @param {Date} now */
-const hourInMalaysia = (now) => new Date(now.getTime() + 8 * HOUR_MS).getUTCHours();
+export const hourInMalaysia = (now) => new Date(now.getTime() + 8 * HOUR_MS).getUTCHours();
 
 /**
  * Whether an order gets a reminder. One paid after 10am the day before has only just had its confirmation, which

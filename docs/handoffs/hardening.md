@@ -177,6 +177,28 @@ These touch `worker/orders.js`, `worker/notify.js`, `worker/chip.js`, `worker/db
   - Without Telegram configured, alerts reach only the logs.
   - When D1 is down, no alert can be recorded, so pair `/api/health` with an external uptime monitor.
 
+## Backups and data retention
+
+- **Backups.** `docs/operations.md` now has a "Backups and restore" runbook built on D1 Time Travel. Time Travel is always on, so nothing new is deployed.
+  - `[Marina to confirm]` whether the Free plan's 7-day window is enough, or whether 30 days on Workers Paid is worth it.
+  - `cf` has no export command, so the runbook saves the post-restore-point rows with `cf d1 query`.
+  - **Not rehearsed.** The staging database id in `cloudflare.config.ts` is still a placeholder, and a restore is remote and destructive. Rehearse on staging once that database exists.
+- **Retention.** `worker/retention.js` enforces the three periods the privacy page already publishes. It runs once a day, at the 3am Malaysia cron, and blanks records rather than deleting them.
+  - The periods: unpaid checkouts after 90 days, paid orders seven full years after the year of payment or collection, and custom requests after 12 months once their orders are gone. All are in one `RETENTION` block.
+  - The job comes with `migrations/0006_retention.sql`, a `personal_data_removed` event (counts only) and its own `report("data retention")` branch in `scheduled`.
+  - **It starts removing data on the first deploy.** Unpaid checkouts older than 90 days go that night. Confirm the periods with Marina before deploying, or raise them in `RETENTION`.
+  - Paid-after-cancel orders count as paid. `confirmPayment` records them only as an order event and leaves `paid_at` null, so a `paid_at` check alone would have wiped the details Marina needs for a refund. Making that path set `paid_at` would be cleaner, but it is the ordering session's call: it changes what the admin and reports treat as paid.
+  - `email()` in `notify.js` now skips an empty address, so a status change on a blanked order sends nothing and raises no alert.
+- **Verified.**
+  - 5 tests in `tests/retention.test.js` seed every personal field with a marker, run the job, and search every table for the markers on each side of every boundary. 153 tests pass and Biome is clean.
+  - Strict `tsc` reports nothing in the changed files.
+  - Four mutations were each caught: dropping the paid-after-cancel check, dropping the collection-year anchor, letting requests ignore their orders, and leaving `client_key`.
+- **Not verified.** The job in real D1 or workerd, for the same cron-trigger reason as the payment check. It uses only standard SQLite: numbered parameters, `MAX` over two values, and batches.
+- **For the shop session.** Checkout and the custom-cake form collect personal data but link to the privacy notice only from the footer. PDPA expects the notice at the point of collection, so a line such as "We use these details for your order. See our privacy notice." belongs next to the submit button. I haven't changed those files.
+- **Left open.**
+  - Copies the job can't reach: Time Travel history, Telegram chat history, Marina's inbox, CHIP's records and restore exports. These are listed in the operations doc and marked `[Marina to confirm]`.
+  - Customer deletion requests are handled by hand. There is no admin button.
+
 ## Commit
 
-The first round is `4ae9a47` and `e23bfcd`, and `ordering` has merged it. The follow-ups are `ecea045` (Turnstile on checkout), `04463d7` and `8dba14a` (payment checks and alerts), on `ordering-hardening` after a fast-forward to `ordering`'s `661ef80`. This file is committed on top of `8dba14a`.
+The first round is `4ae9a47` and `e23bfcd`, and `ordering` has merged it. The follow-ups are `ecea045` (Turnstile on checkout), `04463d7` and `8dba14a` (payment checks and alerts), on `ordering-hardening` after a fast-forward to `ordering`'s `661ef80`. This file is committed on top of `8dba14a`. Backups and retention follow on top of the merge of `ordering` (`2b2a595`).

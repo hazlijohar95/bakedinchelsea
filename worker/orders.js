@@ -189,7 +189,7 @@ async function placeOrder(request, env) {
   }
 }
 
-const PAID_AFTER_CANCEL = "payment received after cancellation";
+export const PAID_AFTER_CANCEL = "payment received after cancellation";
 
 /**
  * Mark an order paid and tell everyone, once. Safe to call from the callback, the return redirect and a retry.

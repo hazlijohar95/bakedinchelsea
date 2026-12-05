@@ -55,6 +55,7 @@ Each event is one JSON line, such as `{"event":"order_placed","orderId":"BIC-7K2
 | `cron_failed`             | A scheduled job threw. Marina gets a Telegram alert, at most once an hour.                                                                                                        | `job`, `error`, `where`                               |
 | `ops_alert_failed`        | An alert to Marina couldn't be recorded or sent, often because D1 is the thing that's down.                                                                                       | `ref` (which alert), `error`                          |
 | `payment_check_failed`    | The payment check couldn't check or confirm one order: CHIP doesn't know the purchase (404), or confirming it threw. The other orders were still checked.                         | `orderId`, `purchaseId`, `status` or `error`, `where` |
+| `personal_data_removed`   | The retention job removed personal data. Logged only when it removed something.                                                                                                   | `orders`, `requests` (counts)                         |
 
 ## Alerts
 
@@ -147,6 +148,39 @@ The Worker redirects `www.bakedinchelsea.com` to `bakedinchelsea.com` for the pa
 
 - When `Hostname` equals `www.bakedinchelsea.com`.
 - Dynamic redirect to `concat("https://bakedinchelsea.com", http.request.uri.path)`, status 301, preserving the query string.
+
+## Data retention
+
+Once a day, during the cron runs at 3am Malaysia time, `worker/retention.js` removes personal data whose period on the privacy page (`/privacy/#keep`) has passed. The periods are in `RETENTION` at the top of that file, so change both together. Each is still `[Marina to confirm]`.
+
+| Record                                        | Removed                                                                                    |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Expired or cancelled checkout, no money taken | 90 days after the checkout opened                                                          |
+| Order that took money                         | On 1 January, seven full years after the year of payment or collection, whichever is later |
+| Custom request                                | 12 months after it arrived, once every order made from it has been removed                 |
+
+A cancelled order that was paid anyway counts as paid, because Marina may still need to refund the customer.
+
+The rows stay, so day capacity, sales totals and the link from a request to its order still add up. The job blanks:
+
+- On an order: the name, email, phone, note and cake messages. A custom order's item is renamed "Custom cake", because Marina's quote description can name the customer.
+- On a custom request: the name, email, phone, flavour and design. The date, servings and budget stay.
+- In the sent-email ledger: the record's rows with an email address. Telegram rows hold no address and stay.
+
+A blanked order still opens in the admin and on its order page. Nothing is emailed to it.
+
+Each run removes at most 500 orders and 500 requests, so the backlog on the first night after deploy may take a few nights to clear. The job is safe to re-run. A Time Travel restore brings blanked data back, and the next 3am run removes it again.
+
+The job can't reach these copies:
+
+- D1 Time Travel history, for 7 or 30 days.
+- Telegram chat history and Marina's inbox, which hold customer names from new-order and request messages.
+- CHIP's own payment records.
+- Any export saved during a restore.
+
+Clearing the first two is up to Marina. `[Marina to confirm]` whether to delete old Telegram messages and emails on the same schedule.
+
+A customer's own deletion request (privacy page, "Your rights") is still handled by hand. There is no admin button for it.
 
 ## Backups and restore
 

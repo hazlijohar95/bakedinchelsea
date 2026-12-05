@@ -6,7 +6,7 @@
  * @typedef {"order_placed" | "payment_confirmed" | "payment_callback_failed" | "hold_expired" | "email_failed"
  *   | "rate_limited" | "rate_limit_unavailable" | "turnstile_rejected" | "turnstile_unavailable" | "request_failed"
  *   | "health_failed" | "payment_reconciled" | "chip_unreachable" | "chip_cancel_failed" | "cron_failed"
- *   | "ops_alert_failed" | "payment_check_failed"} EventName
+ *   | "ops_alert_failed" | "payment_check_failed" | "personal_data_removed"} EventName
  *
  * @typedef {object} EventFields
  * @property {string} [orderId]
@@ -19,6 +19,8 @@
  * @property {string} [error]  An error's name, never its message.
  * @property {string} [where]  Stack frames without the message.
  * @property {string} [job]  cron_failed: which scheduled job.
+ * @property {number} [orders]  personal_data_removed: how many orders were blanked.
+ * @property {number} [requests]  personal_data_removed: how many custom requests were blanked.
  */
 
 /** @param {EventName} event @param {EventFields} [fields] */

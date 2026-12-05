@@ -6,6 +6,7 @@ import { adminRoutes } from "./admin/routes.js";
 import { guard } from "./guard.js";
 import { notifyOps } from "./notify.js";
 import { devPayRoutes, expireHolds, handleChipCallback, orderApi, reconcilePayments, runSchedules } from "./orders.js";
+import { enforceRetention } from "./retention.js";
 import { healthRoute } from "./security/health.js";
 import { errorFrames, errorName, logEvent } from "./security/log.js";
 import { shopRoutes } from "./shop/routes.js";
@@ -55,6 +56,7 @@ export default {
           .catch(report("payment check"))
           .then(() => expireHolds(env).catch(report("hold expiry"))),
         runSchedules(env, now).catch(report("digest and reminders")),
+        enforceRetention(env, now).catch(report("data retention")),
       ]),
     );
   },
