@@ -34,7 +34,7 @@ export function orderPage(order, settings, now) {
   const stage = orderStage(order, now);
   const slot = settings.slots.find((s) => s.id === order.pickupSlot)?.label ?? order.pickupSlot;
   const reached = TRACK.indexOf(order.status);
-  return html`<article class="order">
+  return html`<article class="order" data-order-id="${order.id}" data-order-date="${order.pickupDate}" data-order-status="${order.status}" data-order-stage="${stage}" data-order-summary="${order.items.map((i) => `${i.qty} × ${i.name}`).join(", ")}">
   <header class="order__head ${stage === "track" ? "order__head--hero" : ""}">
     ${stage === "track" ? html`<div class="order__mascot" aria-hidden="true">${raw(mascot({ pose: order.status === "paid" ? "cheer" : "wave" }))}</div>` : ""}
     <div>

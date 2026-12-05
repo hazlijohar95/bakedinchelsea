@@ -9,7 +9,7 @@
     "test": "node --test tests/",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "typecheck": "tsc -p jsconfig.json",
+    "typecheck": "tsc -p jsconfig.json && tsc -p jsconfig.sw.json",
     "check": "npm run lint && npm run typecheck && npm run test",
     "deploy:staging": "npm run check && cf deploy --mode staging",
     "deploy": "npm run check && cf deploy"

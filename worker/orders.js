@@ -181,7 +181,7 @@ async function placeOrder(request, env) {
       due: holdUntil,
     });
     await db.setPayment(env.DB, order.id, purchase.id, purchase.checkoutUrl);
-    return json({ url: purchase.checkoutUrl, orderId: order.id });
+    return json({ url: purchase.checkoutUrl, orderId: order.id, orderUrl: `/order/${order.id}?k=${order.accessKey}` });
   } catch (error) {
     console.error(error);
     await db.moveOrder(env.DB, order.id, ["pending_payment"], "cancelled", "system", new Date());

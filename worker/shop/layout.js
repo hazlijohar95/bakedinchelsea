@@ -2,6 +2,7 @@
 // The frame every shop page shares: head, header with the box button, footer and the box drawer.
 
 import { SITE } from "../../site/content.js";
+import { PWA_HEAD } from "../../site/js/app/head.js";
 import { glyphs, mascot, spots } from "../../site/js/illustrations.js";
 import { SIZES, sizesOf } from "../domain/catalog.js";
 import { html, raw } from "../http.js";
@@ -64,6 +65,7 @@ ${noindex ? raw('<meta name="robots" content="noindex">') : html`<link rel="cano
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/shop.css">
 ${preload.map((p) => html`<link rel="preload" as="image" href="${p.href}" media="${p.media}" fetchpriority="high">`)}
+${raw(PWA_HEAD)}
 </head>
 <body class="shop ${bodyClass}" ${bodyAttrs}>
 <a class="skip" href="#main">Skip to content</a>

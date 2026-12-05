@@ -98,6 +98,7 @@ export function checkoutPage(settings) {
       </dl>
       <p class="summary__total"><span>Total</span><span id="summary-total"></span></p>
       <p class="step__error" id="pay-error" role="alert"></p>
+      <p class="notice notice--offline" id="pay-offline" role="status" hidden>We can’t reach the shop right now, so Pay is off until we’ve checked the collection days again. <button class="link-btn" type="button" id="recheck">Check again</button></p>
       <button class="btn btn--ink btn--block summary__pay" id="pay" type="submit">Choose a collection day</button>
       <p class="summary__fine">You’ll pay on CHIP’s secure page by FPX, card or e-wallet. We hold your collection day for ${settings.holdMinutes} minutes while you pay.</p>
     </aside>
