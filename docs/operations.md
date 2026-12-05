@@ -34,7 +34,7 @@ The filter syntax above was checked with `--dry-run` only. A live tail against p
 
 ## Events
 
-Each event is one JSON line, such as `{"event":"order_placed","orderId":"BIC-7K2M9Q"}`. Events carry ids only, never a customer's name, email or phone. Errors are logged by name and code location, never by message, because CHIP error messages can echo customer details.
+Each event is one JSON line, such as `{"event":"order_placed","orderId":"BIC-7K2M9Q"}`. Events carry ids only, never a customer's name, email or phone. Errors are logged by name and stack frames, never by message, because CHIP error messages can echo customer details.
 
 | Event                     | Meaning                                                                                                                                                                           | Fields                          |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
@@ -54,7 +54,7 @@ Each event is one JSON line, such as `{"event":"order_placed","orderId":"BIC-7K2
 
 ## Limits
 
-Every POST is capped and rate limited per client IP before any route runs:
+Every POST body is capped before any route runs. The posts below are also rate limited per client IP (per /64 for IPv6):
 
 | Path                                    | Per IP per minute | Body cap |
 | --------------------------------------- | ----------------- | -------- |
@@ -72,7 +72,7 @@ Methods other than GET, HEAD and POST get a `405`. So does a GET to a POST-only 
 
 The custom request form emails whatever address the visitor types in. Without a check, a bot can use the form to send mail from bakedinchelsea.com to strangers, and that damages the domain's reputation. Turnstile stops this, is free, and most visitors never see a challenge.
 
-The check stays off until `TURNSTILE_SECRET` is set. To turn it on:
+`TURNSTILE_SECRET` is declared in `cloudflare.config.ts`, so `cf deploy` refuses to run until it exists. Like the other secrets, set it before the first deploy. The check stays off until `TURNSTILE_SITE_KEY` is set too, and the site key is the switch. To set it up:
 
 1. Create the widget, then copy the site key and secret it prints:
 
@@ -80,17 +80,12 @@ The check stays off until `TURNSTILE_SECRET` is set. To turn it on:
    npx cf turnstile widgets create --name "Custom cake requests" --domains bakedinchelsea.com --widget-mode managed
    ```
 
-2. Put the site key in `TURNSTILE_SITE_KEY` in `cloudflare.config.ts`, then deploy. The form shows the widget whenever that value isn't empty.
-3. Set the secret, which turns the check on:
+2. Set the secret. Run `npx cf workers secrets update --help` for the arguments. The secret's name is `TURNSTILE_SECRET`.
+3. Add the widget to the custom request form in `worker/shop/custom.js` (markup below). Render it only when `env.TURNSTILE_SITE_KEY` isn't empty, which means passing `env` through to the page.
+4. Put the site key in `TURNSTILE_SITE_KEY` in `cloudflare.config.ts` and deploy. This turns the check on.
+5. Send a test request from the live form.
 
-   ```bash
-   npx cf workers secrets update
-   ```
-
-   Use `--help` for the arguments. The secret's name is `TURNSTILE_SECRET`.
-4. Send a test request from the live form.
-
-Doing step 3 before the widget is on the form blocks every custom request.
+Setting the site key before the form renders the widget blocks every custom request.
 
 The form needs this inside its `<form>` and once in the page `<head>`:
 

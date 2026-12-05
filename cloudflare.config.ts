@@ -72,10 +72,10 @@ export default defineConfig(({ mode }) => {
         CUSTOM_LIMITER: rateLimit(staging ? 2002 : 1002, 3),
         LOGIN_LIMITER: rateLimit(staging ? 2003 : 1003, 5),
         CHIP_LIMITER: rateLimit(staging ? 2004 : 1004, 300),
-        // Turnstile on the custom request form is off until TURNSTILE_SECRET is set. See docs/operations.md.
+        // Deploy refuses to run until this secret exists. Turnstile stays off until TURNSTILE_SITE_KEY is also set.
         TURNSTILE_SECRET: bindings.secret(),
-        // Cloudflare's always-pass test key in development; replace "" with the real site key from `cf turnstile widgets create`.
-        TURNSTILE_SITE_KEY: bindings.text(development ? "1x00000000000000000000AA" : ""),
+        // Turnstile on the custom request form is off while this is "". See docs/operations.md before setting it.
+        TURNSTILE_SITE_KEY: bindings.text(""),
         CF_VERSION_METADATA: bindings.versionMetadata(),
       },
     },

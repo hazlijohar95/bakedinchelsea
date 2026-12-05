@@ -18,6 +18,7 @@ import { logEvent } from "./security/log.js";
  *   LOGIN_LIMITER?: RateLimiter,
  *   CHIP_LIMITER?: RateLimiter,
  *   TURNSTILE_SECRET?: string,
+ *   TURNSTILE_SITE_KEY?: string,
  *   CF_VERSION_METADATA?: { id: string, tag: string, timestamp: string },
  * }} GuardEnv
  */
@@ -120,6 +121,22 @@ function canonicalRedirect(url, method, env) {
 const clientIp = (request) => request.headers.get("cf-connecting-ip") ?? "unknown";
 
 /**
+ * One IPv6 client usually owns a whole /64, so counting each address separately would let it rotate past any limit.
+ * @param {string} ip
+ */
+export function limitKey(ip) {
+  if (!ip.includes(":")) return ip;
+  const [head, tail] = ip.toLowerCase().split("::");
+  const front = head ? head.split(":") : [];
+  const back = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? front : [...front, ...Array(8 - front.length - back.length).fill("0"), ...back];
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.replace(/^0+(?=.)/, ""))
+    .join(":")}::/64`;
+}
+
+/**
  * Over the limit returns false. A missing binding or a failing limiter lets the request through: an outage in rate
  * limiting must not stop people paying.
  * @param {GuardEnv} env @param {LimiterName} name @param {string} key
@@ -185,8 +202,9 @@ export async function verifyTurnstile(secret, token, ip) {
   body.set("response", token);
   if (ip !== "unknown") body.set("remoteip", ip);
   try {
-    const response = await fetch(SITEVERIFY, { method: "POST", body });
-    if (!response.ok) return "unavailable";
+    const response = await fetch(SITEVERIFY, { method: "POST", body, signal: AbortSignal.timeout(5000) });
+    if (response.status >= 500) return "unavailable";
+    if (!response.ok) return "fail";
     const result = /** @type {{ success?: unknown }} */ (await response.json());
     return result.success === true ? "pass" : "fail";
   } catch {
@@ -212,8 +230,9 @@ const errorFrames = (error) =>
   error instanceof Error && error.stack
     ? error.stack
         .split("\n")
-        .slice(1, 6)
         .map((line) => line.trim())
+        .filter((line) => line.startsWith("at "))
+        .slice(0, 5)
         .join(" | ")
     : "";
 
@@ -263,7 +282,7 @@ async function screen(request, env, ctx, next) {
 
   const post = policy.post;
   const ip = clientIp(request);
-  if (post.limiter && !(await withinLimit(env, post.limiter, ip))) {
+  if (post.limiter && !(await withinLimit(env, post.limiter, limitKey(ip)))) {
     logEvent("rate_limited", { limiter: post.limiter, path });
     return refuse(url, 429, "Too many attempts in a short time. Please wait a minute and try again.", {
       "retry-after": "60",
@@ -273,7 +292,9 @@ async function screen(request, env, ctx, next) {
   const body = await readCapped(request, post.maxBytes);
   if (!body) return refuse(url, 413, "That's more than we can accept in one go. Please shorten it and try again.");
 
-  if (post.turnstile && env.TURNSTILE_SECRET) {
+  // The site key is the switch: the form renders the widget only when it is set, so enforcing without it would
+  // refuse every request. The secret alone can't be the switch because deploy requires it to exist.
+  if (post.turnstile && env.TURNSTILE_SECRET && env.TURNSTILE_SITE_KEY) {
     const token = await turnstileToken(body, request.headers.get("content-type") ?? "");
     const verdict = await verifyTurnstile(env.TURNSTILE_SECRET, token, ip);
     if (verdict === "unavailable") logEvent("turnstile_unavailable", { path });

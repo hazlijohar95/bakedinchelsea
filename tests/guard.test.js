@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
-import { guard, readCapped, SECURITY_HEADERS, verifyTurnstile } from "../worker/guard.js";
+import { guard, limitKey, readCapped, SECURITY_HEADERS, verifyTurnstile } from "../worker/guard.js";
 import { healthRoute } from "../worker/security/health.js";
 
 const ORIGIN = "https://bakedinchelsea.com";
@@ -250,7 +250,11 @@ test("errors show a generic page and log only the error name and location", asyn
   assert.equal(html.status, 500);
   const text = await html.text();
   assert.ok(!text.includes("aisyah") && !text.includes("at "), "no stack or message in the page");
-  for (const line of logs) assert.ok(!line.includes("aisyah"), "no message in the logs");
+  respond = async () => {
+    throw new Error('CHIP said:\n{"client":{"email":"aisyah@example.com"}}');
+  };
+  await call("/shop");
+  for (const line of logs) assert.ok(!line.includes("aisyah"), "no message in the logs, even a multi-line one");
   assert.equal(events()[0].event, "request_failed");
   assert.equal(events()[0].error, "Error");
 });
@@ -269,13 +273,17 @@ test("a placed order and a failed CHIP callback are logged with ids only", async
   for (const line of logs) assert.ok(!line.includes("aisyah"));
 });
 
-test("Turnstile is not enforced until TURNSTILE_SECRET is set", async () => {
+test("Turnstile is not enforced until both the secret and the site key are set", async () => {
   globalThis.fetch = async () => assert.fail("siteverify must not be called");
   assert.equal((await call("/custom", form({ name: "A" }))).status, 200);
+  env.TURNSTILE_SECRET = "secret";
+  env.TURNSTILE_SITE_KEY = "";
+  assert.equal((await call("/custom", form({ name: "A" }))).status, 200, "deploy needs the secret before the widget");
 });
 
-test("with TURNSTILE_SECRET, custom requests need a valid token", async () => {
+test("with Turnstile on, custom requests need a valid token", async () => {
   env.TURNSTILE_SECRET = "secret";
+  env.TURNSTILE_SITE_KEY = "site-key";
   /** @type {FormData[]} */
   const verified = [];
   globalThis.fetch = async (_url, init) => {
@@ -296,10 +304,29 @@ test("with TURNSTILE_SECRET, custom requests need a valid token", async () => {
 
 test("if Turnstile itself is down, custom requests go through and the outage is logged", async () => {
   env.TURNSTILE_SECRET = "secret";
+  env.TURNSTILE_SITE_KEY = "site-key";
   globalThis.fetch = async () => new Response("bad gateway", { status: 502 });
   assert.equal((await call("/custom", form({ "cf-turnstile-response": "x" }))).status, 200);
   assert.equal(await verifyTurnstile("secret", "", "1.2.3.4"), "fail", "an empty token never passes");
   assert.equal(events()[0].event, "turnstile_unavailable");
+});
+
+test("a siteverify refusal of the request itself counts as a failed check", async () => {
+  globalThis.fetch = async () => new Response("bad request", { status: 400 });
+  assert.equal(await verifyTurnstile("secret", "x".repeat(30_000), "1.2.3.4"), "fail");
+  globalThis.fetch = async () => {
+    throw new DOMException("timed out", "TimeoutError");
+  };
+  assert.equal(await verifyTurnstile("secret", "token", "1.2.3.4"), "unavailable");
+});
+
+test("IPv6 clients are limited per /64, so rotating addresses doesn't help", async () => {
+  assert.equal(limitKey("2001:db8:0:1:aaaa::1"), "2001:db8:0:1::/64");
+  assert.equal(limitKey("2001:DB8:0000:0001:ffff:ffff:ffff:ffff"), "2001:db8:0:1::/64");
+  assert.equal(limitKey("2001:db8::7"), "2001:db8:0:0::/64");
+  assert.equal(limitKey("203.0.113.7"), "203.0.113.7");
+  for (let i = 0; i < 3; i++) await call("/custom", { ...form({}), ip: `2001:db8:0:1::${i + 1}` });
+  assert.equal((await call("/custom", { ...form({}), ip: "2001:db8:0:1::99" })).status, 429);
 });
 
 test("GET /api/health checks D1 and reports the deployed version", async () => {
