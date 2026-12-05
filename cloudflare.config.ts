@@ -12,6 +12,10 @@ const DATABASES = {
 
 const SENDER = "orders@bakedinchelsea.com";
 
+// Per client IP, per Cloudflare location, per minute. Namespaces are account-wide, so staging gets its own.
+const rateLimit = (namespace: number, limit: number) =>
+  bindings.rateLimit({ namespace: String(namespace), simple: { limit, period: 60 } });
+
 export default defineConfig(({ mode }) => {
   const staging = mode === "staging";
   const development = mode === "development";
@@ -38,6 +42,12 @@ export default defineConfig(({ mode }) => {
           "/dev/*",
         ],
       },
+      observability: {
+        enabled: true,
+        // Order links carry an access key (?k=) and admin sign-in links a token (?t=); keep both out of the logs.
+        redactQueryString: true,
+        logs: { enabled: true, invocationLogs: true },
+      },
       triggers: [triggers.scheduled({ schedule: "*/10 * * * *" })],
       env: {
         ASSETS: bindings.assets(),
@@ -58,6 +68,15 @@ export default defineConfig(({ mode }) => {
         CHIP_SECRET_KEY: bindings.secret(),
         TELEGRAM_BOT_TOKEN: bindings.secret(),
         TELEGRAM_CHAT_ID: bindings.secret(),
+        ORDER_LIMITER: rateLimit(staging ? 2001 : 1001, 8),
+        CUSTOM_LIMITER: rateLimit(staging ? 2002 : 1002, 3),
+        LOGIN_LIMITER: rateLimit(staging ? 2003 : 1003, 5),
+        CHIP_LIMITER: rateLimit(staging ? 2004 : 1004, 300),
+        // Turnstile on the custom request form is off until TURNSTILE_SECRET is set. See docs/operations.md.
+        TURNSTILE_SECRET: bindings.secret(),
+        // Cloudflare's always-pass test key in development; replace "" with the real site key from `cf turnstile widgets create`.
+        TURNSTILE_SITE_KEY: bindings.text(development ? "1x00000000000000000000AA" : ""),
+        CF_VERSION_METADATA: bindings.versionMetadata(),
       },
     },
   };
