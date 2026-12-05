@@ -123,9 +123,11 @@ function nameCover(transition, slug) {
   const img = coverFor(slug);
   if (!(img instanceof HTMLElement)) return;
   img.style.viewTransitionName = COVER;
-  transition.finished.finally(() => {
+  const clear = () => {
     img.style.viewTransitionName = "";
-  });
+  };
+  // `finished` rejects when the browser skips the transition; the name still has to go.
+  transition.finished.then(clear, clear);
 }
 
 /**

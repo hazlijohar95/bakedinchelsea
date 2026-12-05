@@ -5,13 +5,17 @@
 export const esc = (s) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 
-/** One stack for every note, so the offline note and the update note never overlap. */
+/**
+ * One stack along the bottom, so the offline note, the update note and the install card never overlap. Notes go in
+ * its live region, which must exist before the first one for screen readers to announce it.
+ */
 export function dock() {
   let el = document.getElementById("app-dock");
   if (!el) {
     el = document.createElement("div");
     el.id = "app-dock";
     el.className = "app-dock";
+    el.innerHTML = '<div class="app-dock__notes" id="app-notes" role="status"></div>';
     document.body.append(el);
   }
   return el;
@@ -33,8 +37,7 @@ export function note({ id, text, action, dismissible = false }) {
     el = document.createElement("div");
     el.id = id;
     el.className = "app-note";
-    el.setAttribute("role", "status");
-    dock().append(el);
+    dock().querySelector("#app-notes")?.append(el);
   }
   el.innerHTML = `<p class="app-note__text">${esc(text)}</p>${action ? `<button class="app-note__action" type="button">${esc(action.label)}</button>` : ""}${dismissible ? '<button class="app-note__close" type="button" aria-label="Dismiss">×</button>' : ""}`;
   const self = el;
@@ -62,8 +65,16 @@ export function openSheet({ title, body, wire }) {
   sheet.setAttribute("aria-labelledby", titleId);
   sheet.innerHTML = `<div class="sheet__head"><h2 class="sheet__title" id="${titleId}">${esc(title)}</h2><form method="dialog"><button class="sheet__close" type="submit" aria-label="Close">×</button></form></div><div class="sheet__body">${body}</div>`;
   document.body.append(sheet);
+  // A tap on the backdrop closes the sheet. The dialog's own padding is the dialog too, so check where it landed.
   sheet.addEventListener("click", (event) => {
-    if (event.target === sheet) sheet.close();
+    if (event.target !== sheet) return;
+    const box = sheet.getBoundingClientRect();
+    const inside =
+      event.clientX >= box.left &&
+      event.clientX <= box.right &&
+      event.clientY >= box.top &&
+      event.clientY <= box.bottom;
+    if (!inside) sheet.close();
   });
   sheet.addEventListener("close", () => {
     sheet.remove();

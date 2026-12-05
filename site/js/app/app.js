@@ -17,30 +17,19 @@ const storage = browserStorage();
 
 async function registerWorker() {
   if (!("serviceWorker" in navigator)) return;
-  const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
-  const offerUpdate = () => {
-    // Never interrupt a checkout: the note waits until the customer is somewhere else.
-    if (location.pathname === "/checkout" || !registration.waiting || !navigator.serviceWorker.controller) return;
+  // A new worker takes over as soon as it installs (see sw.js). A page that was already controlled keeps the
+  // scripts it loaded, so offer a reload, but never on checkout, where it would throw away what was typed.
+  const updating = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!updating || location.pathname === "/checkout") return;
     note({
       id: "app-update",
       text: "A new version of the shop is ready.",
-      action: {
-        label: "Refresh",
-        run: () => {
-          navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
-          registration.waiting?.postMessage({ type: "skip-waiting" });
-        },
-      },
+      action: { label: "Refresh", run: () => location.reload() },
       dismissible: true,
     });
-  };
-  offerUpdate();
-  registration.addEventListener("updatefound", () => {
-    const worker = registration.installing;
-    worker?.addEventListener("statechange", () => {
-      if (worker.state === "installed") offerUpdate();
-    });
   });
+  const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
   // An installed app can stay open for days; look for a new version whenever it comes back to the front.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") registration.update().catch(() => {});
@@ -87,13 +76,12 @@ async function install(kind) {
     return false;
   }
   const event = useInstallEvent();
-  if (event) {
-    await event.prompt();
-    const { outcome } = await event.userChoice;
-    if (outcome === "accepted") updateMemory(storage, { installed: true });
-    return outcome === "accepted";
-  }
-  return false;
+  if (!event) return false;
+  await event.prompt();
+  const { outcome } = await event.userChoice;
+  // Closing Chrome's prompt is a "Not now" too, and the prompt can't be shown twice.
+  updateMemory(storage, outcome === "accepted" ? { installed: true } : { dismissed: true });
+  return outcome === "accepted";
 }
 
 const SHARE = `<svg viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="#1A1714" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 13 h-3 v15 h16 v-15 h-3"/><path d="M16 20 v-16 M11 8.5 l5 -5 l5 5"/></g></svg>`;
@@ -141,7 +129,10 @@ function installCard(offer, moment) {
       updateMemory(storage, { dismissed: true });
       card.remove();
     }
-    if (act === "install" && (await install(offer))) card.remove();
+    if (act !== "install") return;
+    await install(offer);
+    // Chrome's prompt shows once, whatever the answer. The iOS steps can be opened again.
+    if (offer === "prompt") card.remove();
   });
   return card;
 }
@@ -168,15 +159,39 @@ function orderPage() {
   const el = /** @type {HTMLElement | null} */ (document.querySelector("[data-order-id]"));
   if (!el) return;
   const id = el.dataset.orderId ?? "";
+  const status = el.dataset.orderStatus ?? "";
   const url = orderLink(id, new URLSearchParams(location.search).get("k") ?? "");
-  if (url) saveOrder(storage, { id, url, date: el.dataset.orderDate ?? "", summary: el.dataset.orderSummary ?? "" });
+  const summary = el.dataset.orderSummary ?? "";
+  if (url) saveOrder(storage, { id, url, date: el.dataset.orderDate ?? "", summary, status });
+  if (LIVE.includes(status)) refreshOnReturn();
   if (el.dataset.orderStage !== "track") return;
   const after = el.querySelector(".tracker") ?? el.querySelector(".order__head");
   if (!(after instanceof HTMLElement)) return;
   offerInstallOnOrder(after);
 }
 
+/** Statuses that can still change, so an open tracker needs reloading to show the next one. */
+const LIVE = ["pending_payment", "paid", "baking", "ready"];
+
+/** The installed app has no pull-to-refresh, so a tracker left open reloads when it comes back after a minute. */
+function refreshOnReturn() {
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt > 60_000 && navigator.onLine) location.reload();
+  });
+}
+
 /* ---------- My orders ---------- */
+
+/** What My orders says about an order that isn't simply booked. */
+const STATUS_NOTE = new Map([
+  ["pending_payment", "Awaiting payment"],
+  ["expired", "Not paid"],
+  ["cancelled", "Cancelled"],
+]);
+/** @param {import("./orders.js").MyOrder} o */
+const ended = (o) => o.status === "expired" || o.status === "cancelled";
 
 const dayFormat = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
@@ -202,17 +217,21 @@ function myOrdersPage() {
 </div>`;
       return;
     }
-    const item = (/** @type {import("./orders.js").MyOrder} */ o) => `<li><a class="my-order" href="${esc(o.url)}">
+    const item = (/** @type {import("./orders.js").MyOrder} */ o) => {
+      const when = ended(o) ? "For" : o.date >= today ? "Collect" : "Collected";
+      const status = STATUS_NOTE.get(o.status) ?? "";
+      return `<li><a class="my-order" href="${esc(o.url)}">
   <span class="my-order__art" aria-hidden="true">${spots.slice()}</span>
   <span class="my-order__main">
-    <span class="my-order__day">${o.date >= today ? "Collect" : "Collected"} ${esc(day(o.date))}</span>
+    <span class="my-order__day">${when} ${esc(day(o.date))}${status ? ` <span class="my-order__status">${esc(status)}</span>` : ""}</span>
     <span class="my-order__summary">${esc(o.summary || "Your order")}</span>
     <span class="my-order__id">${esc(o.id)}</span>
   </span>
   <span class="my-order__arrow" aria-hidden="true">→</span>
 </a></li>`;
-    const upcoming = orders.filter((o) => o.date >= today).reverse();
-    const earlier = orders.filter((o) => o.date < today);
+    };
+    const upcoming = orders.filter((o) => o.date >= today && !ended(o)).reverse();
+    const earlier = orders.filter((o) => o.date < today || ended(o));
     root.innerHTML = `${upcoming.length ? `<h2 class="orders__group">Coming up</h2><ul class="orders__list">${upcoming.map(item).join("")}</ul>` : ""}
 ${earlier.length ? `<h2 class="orders__group">Earlier</h2><ul class="orders__list">${earlier.map(item).join("")}</ul>` : ""}
 <div class="orders__forget">
@@ -250,7 +269,8 @@ ${earlier.length ? `<h2 class="orders__group">Earlier</h2><ul class="orders__lis
   document.addEventListener("app:installable", showAdd);
   add?.querySelector("button")?.addEventListener("click", async () => {
     const kind = platform();
-    if (kind !== "none" && (await install(kind))) showAdd();
+    if (kind !== "none") await install(kind);
+    showAdd();
   });
 }
 
@@ -280,6 +300,12 @@ async function offlinePage() {
 
 /* ---------- start ---------- */
 
+// Chrome offers the install only when the app isn't installed, so an earlier install was since removed.
+if (installEvent) updateMemory(storage, { installed: false });
+document.addEventListener("app:installable", () => updateMemory(storage, { installed: false }));
+// The live region has to exist before its first note, or screen readers may skip it.
+dock();
+
 countVisit(
   storage,
   (() => {
@@ -290,10 +316,12 @@ countVisit(
     }
   })(),
 );
-showNetwork();
+setTimeout(showNetwork, 250);
 orderPage();
 myOrdersPage();
 offlinePage().catch(() => {});
 offerInstallWhileBrowsing();
 document.addEventListener("app:installable", offerInstallWhileBrowsing);
-registerWorker().catch(() => {});
+// After the page's own images, so the precache doesn't compete with them on a first visit.
+if (document.readyState === "complete") registerWorker().catch(() => {});
+else window.addEventListener("load", () => registerWorker().catch(() => {}), { once: true });

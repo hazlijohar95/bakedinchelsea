@@ -31,22 +31,23 @@ const read = (/** @type {string} */ path) => readFileSync(new URL(path, site), "
 /** A localStorage stand-in; `broken` throws on every call, as Safari's private mode once did. */
 function memoryStorage(broken = false) {
   const data = new Map();
-  return /** @type {Storage} */ (
-    /** @type {unknown} */ ({
-      getItem: (/** @type {string} */ k) => {
-        if (broken) throw new Error("blocked");
-        return data.get(k) ?? null;
-      },
-      setItem: (/** @type {string} */ k, /** @type {string} */ v) => {
-        if (broken) throw new Error("blocked");
-        data.set(k, String(v));
-      },
-      removeItem: (/** @type {string} */ k) => {
-        if (broken) throw new Error("blocked");
-        data.delete(k);
-      },
-    })
-  );
+  const guard = () => {
+    if (broken) throw new Error("blocked");
+  };
+  return {
+    getItem: (/** @type {string} */ k) => {
+      guard();
+      return data.get(k) ?? null;
+    },
+    setItem: (/** @type {string} */ k, /** @type {string} */ v) => {
+      guard();
+      data.set(k, String(v));
+    },
+    removeItem: (/** @type {string} */ k) => {
+      guard();
+      data.delete(k);
+    },
+  };
 }
 
 const KEY = "ABCDEFGHJKMNPQRSTUVWXYZ2";
@@ -55,6 +56,7 @@ const order = (/** @type {string} */ id, /** @type {string} */ date, summary = "
   url: `/order/${id}?k=${KEY}`,
   date,
   summary,
+  status: "",
 });
 
 /* ---------- My orders ---------- */
@@ -76,6 +78,8 @@ test("stored orders are parsed defensively: bad links, mismatched ids and junk a
       { ...order("BIC-CCCCCC", "2026-12-11"), url: `/order/BIC-DDDDDD?k=${KEY}` },
       { ...order("BIC-EEEEEE", "2026-12-11"), url: `https://evil.example/order/BIC-EEEEEE?k=${KEY}` },
       { ...order("BIC-FFFFFF", "12/11/2026") },
+      { ...order("BIC-JJJJJJ", "2026-13-45") },
+      { ...order("BIC-KKKKKK", "2026-12-13"), status: "<b>" },
       "BIC-GGGGGG",
       null,
       { ...order("BIC-HHHHHH", "2026-12-12"), summary: "x".repeat(500) },
@@ -84,9 +88,11 @@ test("stored orders are parsed defensively: bad links, mismatched ids and junk a
   );
   assert.deepEqual(
     list.map((o) => o.id),
-    ["BIC-HHHHHH", "BIC-AAAAAA"],
+    ["BIC-KKKKKK", "BIC-HHHHHH", "BIC-AAAAAA"],
   );
-  assert.equal(list[0].summary.length, 120);
+  assert.equal(list[0].status, "", "an unknown status is dropped, the order kept");
+  assert.equal(parseOrders([{ ...order("BIC-AAAAAA", "2026-12-10"), status: "paid" }], today)[0].status, "paid");
+  assert.equal(list[1].summary.length, 120);
   assert.deepEqual(parseOrders({ not: "a list" }, today), []);
 });
 
@@ -227,6 +233,7 @@ test("visits count once per browsing session, and dismissal is remembered", () =
   assert.deepEqual(loadMemory(local), { visits: 2, dismissed: true, installed: false });
   assert.deepEqual(parseMemory({ visits: "9", dismissed: "yes" }), { visits: 0, dismissed: false, installed: false });
   assert.doesNotThrow(() => countVisit(memoryStorage(true), memoryStorage(true)));
+  assert.equal(countVisit(local, undefined).visits, 2, "without session storage, page views aren't visits");
 });
 
 /* ---------- heads and app pages ---------- */

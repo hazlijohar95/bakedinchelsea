@@ -22,9 +22,10 @@ bakedinchelsea.com installs to a phone's home screen as "Chelsea". Installed, it
 
 ## When you change something
 
-- **Any CSS or JS file a page loads, `orders.html` or `offline.html`.** Run `node tools/sw-version.mjs`. `npm test` fails until you do, and the failure prints the command. The version is a hash of `sw.js` and every precached file. A new version makes phones install the new worker and show "A new version of the shop is ready" with a Refresh button. Nothing reloads on its own, and the note never appears on `/checkout`.
+- **Any CSS or JS file a page loads, `orders.html` or `offline.html`.** Run `node tools/sw-version.mjs`. `npm test` fails until you do, and the failure prints the command. The version is a hash of `sw.js` and every precached file. A new version makes phones install the new worker, which takes over at once. Pages already open keep the scripts they loaded and show "A new version of the shop is ready" with a Refresh button. Nothing reloads on its own, and the note never appears on `/checkout`. The next page opened gets the new release whole.
 - **A new script or stylesheet on a page.** Add it to `PRECACHE` in `sw.js`. A test fails if a page, or a module one imports, loads a file the precache lacks.
-- **`head.js`.** Run `node tools/pwa-head.mjs`. A test checks that the shop's `shell()` and all nine static pages carry the same lines.
+- **`head.js`.** Run `node tools/pwa-head.mjs`. A test checks that the shop's `shell()` and all nine static pages carry the same lines and the same icon links.
+- **`sw.js`.** `npm run typecheck` checks it on its own, against the service worker types (`jsconfig.sw.json`).
 - **The logo.** Rebuild the brand files with `tools/brand/build.py` (see `tools/brand/README.md`), then run `node tools/pwa-icons.mjs` (needs `rsvg-convert`, from `brew install librsvg`). It draws the manifest icons and the launch screens from `site/assets/brand/`: `mark.svg` as the regular icon, `icon-maskable.svg` full bleed as the maskable icon, `mark-ink.svg` in black as the monochrome icon, and `mark.svg` centred on paper for the launch screens. `build.py` writes the Apple touch icon and the favicons itself. Flags (`--mark`, `--maskable`, `--monochrome`) take other source files.
 - **The install-sheet screenshots** in `site/assets/screenshots/` are 780x1688 and 1280x800 WebP captures of the real menu and a cake page. Retake them after a visible redesign. A test checks that the sizes match the manifest.
 
@@ -39,24 +40,25 @@ bakedinchelsea.com installs to a phone's home screen as "Chelsea". Installed, it
 | `PRECACHE`: the stylesheets, every shop and info page module, the favicon, `/orders` and `/offline`                 | Cache first, from the copy saved at install                                                                                                             |
 | `/`, `/shop`, `/shop?c=<collection>`, `/shop/<slug>`, the six info pages                                            | Stale-while-revalidate. The saved copy shows at once and the network refreshes it. `?source=` is ignored. Any other query parameter means network only. |
 | `/assets/img/*.webp`                                                                                                | Cache first, at most 80 photos, oldest dropped first                                                                                                    |
-| `GET /api/days`                                                                                                     | Network first with a 4-second timeout. If that fails, the last copy, with `x-bic-stale: 1`                                                              |
+| `GET /api/days`                                                                                                     | Network first with a 4-second timeout. If that fails or times out, the last copy, with `x-bic-stale: 1`                                                 |
 | Everything else, including `/order/*`, `/admin*`, `/dev/*`, `/api/orders`, `/api/chip/*`, `/checkout` and `/custom` | Network only. A failed page load shows `/offline`.                                                                                                      |
 
-Two more rules sit under the table. A response is stored only if it is a complete same-origin 200 without `no-store` or `private` in `Cache-Control`. That keeps out order pages and admin pages even if a route were wrong. `/checkout` and `/custom` send `no-store`, so they are network only. They hold no personal data, but there's nothing useful to show offline beyond the offline page.
+Two more rules sit under the table. A page or photo is stored only if it is a complete same-origin 200 without `no-store` or `private` in `Cache-Control`. That keeps out order pages and admin pages even if a route were wrong. `/api/days` is the one exception: the server sends it `no-store` so browsers never reuse it, and the worker keeps one copy only to show offline, never to pay against. A page that now answers 404 or 410 is dropped from the saved pages, so a cake taken off the menu stops opening offline. A full or blocked cache only costs the copy, never the response. `/checkout` and `/custom` send `no-store`, so they are network only. They hold no personal data, but there's nothing useful to show offline beyond the offline page.
 
-Every cache name carries the version, and activation deletes the old ones. Install also saves `/` and `/shop`, so the installed app opens offline on its first launch. Navigation preload is on.
+The shell and the saved pages carry the version in their cache names, and activation deletes older ones, so a saved page never runs against scripts from another release. Photos (`bic-img`) and the days copy (`bic-api`) don't depend on the scripts and survive updates. Install also saves `/` and `/shop`, so the installed app opens offline on its first launch. Navigation preload is on.
 
 **Fonts aren't cached.** They come from Google Fonts, the site serves none itself, and the worker leaves other origins alone. Offline, a page uses the browser's own cache of the fonts if it has one, and Georgia and the system sans otherwise.
 
 ## Checkout offline
 
-Checkout never lets someone pay against old availability. Pay turns off and says "You're offline" when the browser is offline, or when `/api/days` came from the worker's saved copy. A note explains why and offers "Check again". When the connection comes back, checkout reloads the days and turns Pay back on. The server re-checks capacity on every order anyway.
+Checkout never lets someone pay against old availability. Pay turns off when the browser goes offline ("You're offline"), or when `/api/days` came from the worker's saved copy because the network failed or took more than 4 seconds ("Can't reach the shop"). A note explains why and offers "Check again", which reloads the days in place, without hiding the form, and waits for the network however long it takes (the `x-bic-wait: 1` header). Checkout also asks again on its own when the connection comes back, or when the worker announces that a slow answer has arrived (`days-fresh`). Pay turns back on as soon as a fresh copy loads. The server re-checks capacity on every order anyway.
 
 ## My orders
 
-`/orders` lists the orders placed or opened on this device, newest collection day first. Each entry holds the order id, its tracker link with the access key, the collection date and a one-line summary such as "2 × Black Forest". Nothing else is stored, and nothing leaves the device.
+`/orders` lists the orders placed or opened on this device, newest collection day first. Each entry holds the order id, its tracker link with the access key, the collection date, a one-line summary such as "2 × Black Forest", and the order's status as last seen on this device. Nothing else is stored, and nothing leaves the device.
 
-- Checkout writes the entry when the order is created, before the customer goes to CHIP. This matters on iPhone, where an installed app keeps its own storage apart from Safari's.
+- Checkout writes the entry when the order is created, before the customer goes to CHIP, marked "Awaiting payment". This matters on iPhone, where an installed app keeps its own storage apart from Safari's. Opening the order page updates the status. An unpaid order that expired shows "Not paid" and a cancelled one "Cancelled", both under Earlier.
+- An order page whose status can still change reloads when the app comes back to the front after more than a minute, because the installed app has no pull-to-refresh.
 - Opening an order page with its key writes or refreshes the entry. An order opened from the confirmation email on the same phone shows up too.
 - Entries whose collection day is more than 90 days past drop off. The list keeps at most 20.
 - "Forget this device" clears the list. The orders stay booked and the email links still work.
@@ -69,7 +71,7 @@ The privacy notice doesn't mention this list yet. `[Marina to confirm]` a line u
 
 - Never while browsing on a first visit. A visit is a browsing session. From the second, the menu and home page show a small card in the dock.
 - On the order page after payment, whatever the visit count: "Keep this order on your home screen".
-- Never again after "Not now", never once installed, and never inside the installed app.
+- Never again after "Not now" (closing Chrome's own prompt counts), never once installed, and never inside the installed app. If Chrome offers the install again after the app was removed, the device counts as not installed.
 - Chrome and Edge on Android get the browser's own install prompt. Safari on iPhone and iPad gets a sheet with the three steps (Share, Add to Home Screen, Add). Other iOS browsers and in-app browsers such as Instagram's can't install, so they get nothing.
 
 My orders also has an "Add to home screen" button whenever installing is possible. That one ignores "Not now", because the customer asked.

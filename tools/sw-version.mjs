@@ -13,20 +13,33 @@ const swPath = new URL("sw.js", site);
 const VERSION_LINE = /^const VERSION = "[^"]*";$/m;
 
 /**
- * Runs sw.js in a bare context and hands back its route table and constants. Nothing is fetched or cached:
- * the listeners it registers are recorded and never called.
- * @param {string} [source]
+ * Runs sw.js in a bare context and hands back its route table, constants and the listeners it registered.
+ * `globals` adds to the context (caches, fetch, clients and the like) for tests that call the listeners.
+ * @param {string} [source] @param {Record<string, unknown>} [globals]
  */
-export function loadServiceWorker(source = readFileSync(swPath, "utf8")) {
+export function loadServiceWorker(source = readFileSync(swPath, "utf8"), globals = {}) {
   /** @type {Record<string, Function>} */
   const listeners = {};
-  const self = {
+  class ServiceWorkerGlobalScope {}
+  const self = Object.assign(new ServiceWorkerGlobalScope(), {
     addEventListener: (/** @type {string} */ type, /** @type {Function} */ fn) => {
       listeners[type] = fn;
     },
     location: { origin: "https://bakedinchelsea.com" },
-  };
-  const context = vm.createContext({ self, URL, URLSearchParams, Headers, Response, Request, console });
+    clients: globals.clients,
+  });
+  const context = vm.createContext({
+    self,
+    ServiceWorkerGlobalScope,
+    URL,
+    URLSearchParams,
+    Headers,
+    Response,
+    Request,
+    console,
+    setTimeout,
+    ...globals,
+  });
   vm.runInContext(source, context, { filename: "sw.js" });
   const exported = vm.runInContext("({ VERSION, PRECACHE, WARM, routeFor })", context);
   return {

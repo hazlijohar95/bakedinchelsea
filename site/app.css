@@ -144,6 +144,13 @@ html.is-standalone {
     bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 12px);
   }
 }
+.app-dock__notes {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
 .app-note {
   display: flex;
   align-items: center;
@@ -383,6 +390,16 @@ html.is-standalone {
 }
 .my-order__day {
   font-weight: 500;
+}
+.my-order__status {
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--oat);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 .my-order__summary {
   overflow: hidden;

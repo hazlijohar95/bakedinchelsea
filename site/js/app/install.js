@@ -74,9 +74,11 @@ export function updateMemory(storage, change) {
  * @param {Storage | undefined} local @param {Storage | undefined} session
  */
 export function countVisit(local, session) {
+  // Without session storage every page view would look like a new visit.
+  if (!session) return loadMemory(local);
   try {
-    if (session?.getItem(SESSION)) return loadMemory(local);
-    session?.setItem(SESSION, "1");
+    if (session.getItem(SESSION)) return loadMemory(local);
+    session.setItem(SESSION, "1");
   } catch {
     return loadMemory(local);
   }

@@ -5,12 +5,14 @@
 
 // A hash of this file and every precached file. tests/pwa-sw.test.js fails until it matches; update it with
 // `node tools/sw-version.mjs`. A new value is what makes browsers install the new worker.
-const VERSION = "6acbd03e0cbb";
+const VERSION = "5a2770f73c13";
 
+// Pages are versioned with the shell so a saved page never runs against scripts from another release. Photos and
+// the days copy don't depend on the scripts, so they survive an update.
 const SHELL = `bic-shell-${VERSION}`;
 const PAGES = `bic-pages-${VERSION}`;
-const IMAGES = `bic-img-${VERSION}`;
-const API = `bic-api-${VERSION}`;
+const IMAGES = "bic-img";
+const API = "bic-api";
 const IMAGE_LIMIT = 80;
 const DAYS_TIMEOUT_MS = 4000;
 const OFFLINE = "/offline";
@@ -102,7 +104,12 @@ function storable(response) {
   return !/no-store|private/.test(response.headers.get("cache-control") ?? "");
 }
 
-const sw = /** @type {ServiceWorkerGlobalScope} */ (/** @type {unknown} */ (self));
+/** @returns {ServiceWorkerGlobalScope} */
+function scope() {
+  if (self instanceof ServiceWorkerGlobalScope) return self;
+  throw new Error("sw.js runs only as a service worker");
+}
+const sw = scope();
 
 sw.addEventListener("install", (event) => {
   event.waitUntil(
@@ -116,6 +123,9 @@ sw.addEventListener("install", (event) => {
           if (response && storable(response)) await pages.put(path, response);
         }),
       );
+      // Activate at once: pages already open keep the scripts they loaded, and the next page they open gets the
+      // new release whole. The page offers a Refresh, so nothing reloads mid-checkout.
+      await sw.skipWaiting();
     })(),
   );
 });
@@ -133,11 +143,6 @@ sw.addEventListener("activate", (event) => {
   );
 });
 
-// The page asks for this only when the customer presses Refresh, so a new version never reloads mid-checkout.
-sw.addEventListener("message", (event) => {
-  if (event.data?.type === "skip-waiting") sw.skipWaiting();
-});
-
 sw.addEventListener("fetch", (event) => {
   const route = routeFor(event.request, sw.location.origin);
   if (route.strategy === "browser") return;
@@ -147,8 +152,12 @@ sw.addEventListener("fetch", (event) => {
 /** @param {FetchEvent} event @param {Route} route @returns {Promise<Response>} */
 async function handle(event, route) {
   switch (route.strategy) {
-    case "shell":
-      return (await caches.match(route.key, { cacheName: SHELL })) ?? fromNetwork(event);
+    case "shell": {
+      const cached = await caches.match(route.key, { cacheName: SHELL });
+      if (!cached) return fromNetwork(event);
+      if (event.request.mode === "navigate") event.waitUntil(Promise.resolve(event.preloadResponse).catch(() => {}));
+      return cached;
+    }
     case "page":
       return staleWhileRevalidate(event, route.key);
     case "image":
@@ -180,12 +189,19 @@ async function offlinePage() {
   return (await caches.match(OFFLINE, { cacheName: SHELL })) ?? new Response("You're offline.", { status: 503 });
 }
 
+/** Save a copy without holding up the response. Storage can be full or blocked, which only costs the copy. */
+function keep(/** @type {FetchEvent} */ event, /** @type {Promise<unknown>} */ work) {
+  event.waitUntil(work.catch(() => {}));
+}
+
 /** @param {FetchEvent} event @param {string} key */
 async function staleWhileRevalidate(event, key) {
   const cache = await caches.open(PAGES);
   const cached = await cache.match(key);
-  const fresh = network(event).then(async (response) => {
-    if (storable(response)) await cache.put(key, response.clone());
+  const fresh = network(event).then((response) => {
+    if (storable(response)) keep(event, cache.put(key, response.clone()));
+    // A cake taken off the menu must stop opening from the saved copy.
+    else if (response.status === 404 || response.status === 410) keep(event, cache.delete(key));
     return response;
   });
   if (cached) {
@@ -202,9 +218,11 @@ async function cacheFirstImage(event, key) {
   if (cached) return cached;
   const response = await fetch(event.request);
   if (storable(response)) {
-    event.waitUntil(
+    const copy = response.clone();
+    keep(
+      event,
       (async () => {
-        await cache.put(key, response.clone());
+        await cache.put(key, copy);
         const keys = await cache.keys();
         // Keys come back in insertion order, so the oldest go first.
         await Promise.all(keys.slice(0, Math.max(0, keys.length - IMAGE_LIMIT)).map((k) => cache.delete(k)));
@@ -215,23 +233,34 @@ async function cacheFirstImage(event, key) {
 }
 
 /**
- * Collection days must be current to pay against, so the network wins. When it fails or is slow, the last copy
- * is served with `x-bic-stale: 1`, and checkout shows days but keeps Pay off.
+ * Collection days must be current to pay against, so the network wins. When it fails, or takes longer than
+ * DAYS_TIMEOUT_MS, the last copy is served with `x-bic-stale: 1` and checkout shows the days with Pay off. A late
+ * answer is saved and announced to open pages as `days-fresh`, so checkout can ask again. A request with
+ * `x-bic-wait: 1` (checkout's own retry) waits for the network as long as it takes.
  * @param {FetchEvent} event @param {string} key
  */
 async function networkFirstDays(event, key) {
   const cache = await caches.open(API);
-  /** @type {Promise<null>} */
-  const timeout = new Promise((resolve) => setTimeout(() => resolve(null), DAYS_TIMEOUT_MS));
-  const request = fetch(event.request).then(async (response) => {
-    if (response.ok) await cache.put(key, response.clone());
+  const fresh = fetch(event.request).then((response) => {
+    if (response.ok) keep(event, cache.put(key, response.clone()));
     return response;
   });
-  const response = await Promise.race([request, timeout]).catch(() => null);
-  if (response) return response;
-  event.waitUntil(request.catch(() => {}));
+  /** @type {Promise<null>} */
+  const timeout =
+    event.request.headers.get("x-bic-wait") === "1"
+      ? new Promise(() => {})
+      : new Promise((resolve) => setTimeout(() => resolve(null), DAYS_TIMEOUT_MS));
+  const response = await Promise.race([fresh, timeout]).catch(() => null);
+  if (response?.ok) return response;
+  keep(
+    event,
+    fresh.then(async (late) => {
+      if (!late.ok) return;
+      for (const client of await sw.clients.matchAll({ type: "window" })) client.postMessage({ type: "days-fresh" });
+    }),
+  );
   const cached = await cache.match(key);
-  if (!cached) return request;
+  if (!cached) return response ?? fresh;
   const headers = new Headers(cached.headers);
   headers.set("x-bic-stale", "1");
   return new Response(cached.body, { status: cached.status, headers });

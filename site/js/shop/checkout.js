@@ -23,10 +23,12 @@ const pay = /** @type {HTMLButtonElement} */ ($("pay"));
 const slotsGroup = /** @type {HTMLFieldSetElement} */ ($("slots-group"));
 const field = (/** @type {string} */ id) => /** @type {HTMLInputElement} */ ($(id));
 
-/** stale: the days came from the service worker's saved copy, so they can't be paid against. */
-/** @type {{ api: Availability | null, month: string, date: string, slot: string, submitting: boolean, stale: boolean }} */
-const state = { api: null, month: "", date: "", slot: "", submitting: false, stale: false };
-const offline = () => state.stale || !navigator.onLine;
+/**
+ * offline: the browser lost its connection, or the days came from the service worker's saved copy. Either way they
+ * can't be paid against until a fresh copy arrives.
+ * @type {{ api: Availability | null, month: string, date: string, slot: string, submitting: boolean, offline: boolean }}
+ */
+const state = { api: null, month: "", date: "", slot: "", submitting: false, offline: false };
 
 /** @param {string} s */
 const esc = (s) =>
@@ -107,11 +109,13 @@ function renderSummary() {
   $("summary-total").textContent = rm(boxTotals(lines).subtotalSen);
   pay.textContent = state.submitting
     ? "Taking you to payment…"
-    : offline()
-      ? "You’re offline"
+    : state.offline
+      ? navigator.onLine
+        ? "Can’t reach the shop"
+        : "You’re offline"
       : (missing()?.label ?? `Pay ${rm(boxTotals(lines).subtotalSen)}`);
-  pay.disabled = state.submitting || offline();
-  $("pay-offline").hidden = !offline();
+  pay.disabled = state.submitting || state.offline;
+  $("pay-offline").hidden = !state.offline;
   pay.classList.toggle("is-waiting", Boolean(missing()));
 }
 
@@ -174,12 +178,14 @@ function render() {
   renderSummary();
 }
 
-async function loadDays() {
-  const response = await fetch("/api/days", { headers: { accept: "application/json" } });
+/** @param {boolean} [wait]  Ask the service worker to wait for the network rather than time out to its copy. */
+async function loadDays(wait = false) {
+  const headers = { accept: "application/json", ...(wait ? { "x-bic-wait": "1" } : {}) };
+  const response = await fetch("/api/days", { headers });
   if (!response.ok) throw new Error(`days ${response.status}`);
   const api = /** @type {Availability} */ (await response.json());
   state.api = api;
-  state.stale = response.headers.get("x-bic-stale") === "1";
+  state.offline = response.headers.get("x-bic-stale") === "1";
   const months = monthsOf(api.days);
   const firstOpen = api.days.find((d) => d.status === "open")?.date.slice(0, 7);
   if (!months.includes(state.month)) state.month = firstOpen ?? months[0] ?? new Date().toISOString().slice(0, 7);
@@ -194,6 +200,17 @@ function renderHint() {
     fits || !anyOpen
       ? `Orders need ${api.leadDays} days’ notice. Collect in ${esc(api.pickupArea)}.`
       : `<strong>Your box has ${cakes()} cakes, more than we can bake for any open day.</strong> <button class="link-btn" type="button" data-edit-box>Edit your box</button> or <a href="/custom">send a custom request</a>.`;
+}
+
+/** Ask for the days again without leaving the form, so nothing being typed loses focus. */
+async function recheck() {
+  const button = /** @type {HTMLButtonElement} */ ($("recheck"));
+  const focused = document.activeElement === button;
+  button.disabled = true;
+  await loadDays(true).catch(() => {});
+  button.disabled = false;
+  render();
+  if (focused && !state.offline) pay.focus();
 }
 
 async function start() {
@@ -244,7 +261,7 @@ form.addEventListener("input", (event) => {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (state.submitting || offline()) return;
+  if (state.submitting || state.offline) return;
   const next = missing();
   if (next) {
     if (next.input) flag(next.input, next.error);
@@ -277,7 +294,13 @@ form.addEventListener("submit", async (event) => {
       const key = data.orderUrl ? new URL(data.orderUrl, location.origin).searchParams.get("k") : null;
       const url = data.orderId && key ? orderLink(data.orderId, key) : null;
       if (data.orderId && url)
-        saveOrder(browserStorage(), { id: data.orderId, url, date: state.date, summary: summarise(currentBox()) });
+        saveOrder(browserStorage(), {
+          id: data.orderId,
+          url,
+          date: state.date,
+          summary: summarise(currentBox()),
+          status: "pending_payment",
+        });
       location.href = data.url;
       return;
     }
@@ -302,9 +325,16 @@ form.addEventListener("submit", async (event) => {
 });
 
 $("retry").addEventListener("click", start);
-$("recheck").addEventListener("click", start);
-window.addEventListener("offline", renderSummary);
-window.addEventListener("online", () => (state.stale ? start() : renderSummary()));
+$("recheck").addEventListener("click", recheck);
+window.addEventListener("offline", () => {
+  state.offline = true;
+  renderSummary();
+});
+window.addEventListener("online", () => state.offline && recheck());
+// The service worker answered from its copy because the network was slow, and the real answer has now arrived.
+navigator.serviceWorker?.addEventListener("message", (event) => {
+  if (event.data?.type === "days-fresh" && state.offline) recheck();
+});
 $("edit-box").addEventListener("click", openBox);
 // Editing the box can re-render whatever opened it, so give focus a place to land.
 $("box").addEventListener("close", () => {

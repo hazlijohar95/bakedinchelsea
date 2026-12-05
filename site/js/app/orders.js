@@ -1,6 +1,7 @@
 // @ts-check
 // "My orders": the orders this device has placed or opened, kept in localStorage so there's no account.
-// Each entry holds only the order id, its tracker link, the collection date and a one-line summary.
+// Each entry holds only the order id, its tracker link, the collection date, a one-line summary and the status
+// last seen.
 
 /**
  * @typedef {object} MyOrder
@@ -8,6 +9,7 @@
  * @property {string} url  /order/BIC-XXXXXX?k=<access key>
  * @property {string} date  Collection day, YYYY-MM-DD.
  * @property {string} summary  "2 × Black Forest, 1 × Pandan Gula Melaka"
+ * @property {string} status  An order status from worker/domain/order.js as last seen here, or "" when unknown.
  */
 
 const KEY = "bic.orders";
@@ -17,7 +19,13 @@ export const SUMMARY_MAX = 120;
 export const KEEP_DAYS = 90;
 
 const ID = /^BIC-[A-Z0-9]{6}$/;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const STATUS = /^[a-z_]{1,20}$/;
+
+/** A real calendar day as YYYY-MM-DD. The pattern alone would let 2026-13-45 through. @param {string} date */
+function isDay(date) {
+  const day = new Date(`${date}T00:00:00Z`);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(day.getTime()) && day.toISOString().startsWith(date);
+}
 
 /** The tracker link for an order id and its key, or null when either looks wrong. @param {string} id @param {string} key */
 export function orderLink(id, key) {
@@ -30,9 +38,10 @@ function parseOne(raw) {
   const o = /** @type {Record<string, unknown>} */ (raw);
   if (typeof o.id !== "string" || typeof o.url !== "string" || typeof o.date !== "string") return null;
   const key = o.url.match(/^\/order\/(BIC-[A-Z0-9]{6})\?k=([^&#]+)$/);
-  if (!key || key[1] !== o.id || orderLink(o.id, key[2]) !== o.url || !DATE.test(o.date)) return null;
+  if (!key || key[1] !== o.id || orderLink(o.id, key[2]) !== o.url || !isDay(o.date)) return null;
   const summary = typeof o.summary === "string" ? o.summary.slice(0, SUMMARY_MAX) : "";
-  return { id: o.id, url: o.url, date: o.date, summary };
+  const status = typeof o.status === "string" && STATUS.test(o.status) ? o.status : "";
+  return { id: o.id, url: o.url, date: o.date, summary, status };
 }
 
 /**
