@@ -4,14 +4,13 @@
   "type": "module",
   "scripts": {
     "dev": "npm run db:local && cf dev -- --port 4173 --strictPort",
-    "db:local": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local",
+    "db:local": "cf d1 migrations apply 5eb4e06c-f6c5-4529-903a-a286a89d0e07 --local",
     "types": "cf workers types",
     "test": "node --test tests/",
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "tsc -p jsconfig.json && tsc -p jsconfig.sw.json",
     "check": "npm run lint && npm run typecheck && npm run test",
-    "deploy:staging": "npm run check && cf deploy --mode staging",
     "deploy": "npm run check && cf deploy"
   },
   "devDependencies": {

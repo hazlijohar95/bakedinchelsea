@@ -221,7 +221,7 @@ To restore production:
 6. Re-enter the saved orders. Compare paid purchases in the CHIP dashboard from the restore point onwards with the admin. The payment check can't confirm an order the restore removed.
 7. Turn ordering back on.
 
-The database id is in `cloudflare.config.ts`. Use the staging id with `--mode staging` to rehearse. Rehearse once on staging after the staging database is created, because its id in the config is still a placeholder.
+The database id is in `cloudflare.config.ts`.
 
 Time Travel doesn't reach back more than 30 days, and the privacy notice keeps paid orders for seven years. A copy outside D1 is only needed if the account itself is at risk (closed, compromised or handed over). For that, export the tables with `cf d1 query` before the handover, or ask for an automatic export to R2 to be built.
 
@@ -263,7 +263,7 @@ Cloudflare Email Sending sends only from a domain that has been onboarded:
 
 1. In the Cloudflare dashboard, go to **Compute** > **Email Service** > **Email Sending**, select **Onboard Domain** and choose `bakedinchelsea.com`. Cloudflare adds the bounce MX, SPF and DKIM records on `cf-bounce.bakedinchelsea.com`. It adds a DMARC record (`p=reject`) only if none exists yet.
 2. Wait for DNS, usually 5 to 15 minutes.
-3. Make a test order on staging or in development and check the email arrives.
+3. Make a test order in development and check the email arrives.
 4. Reply by hand to the customers who missed emails. The admin lists their orders.
 
 The sender address is `orders@bakedinchelsea.com`. It's set in `cloudflare.config.ts` and must match the `EMAIL` binding's allowed sender.
