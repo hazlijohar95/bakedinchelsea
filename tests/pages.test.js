@@ -7,6 +7,13 @@ const read = (path) => readFileSync(new URL(path, site), "utf8");
 
 const pages = ["index.html", ...readdirSync(site, { recursive: true }).filter((f) => f.endsWith("/index.html"))];
 const ids = (html) => new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+// Paths the Worker answers before static assets, read from the config so a link to /shop needs no file in site/.
+const config = readFileSync(new URL("../cloudflare.config.ts", import.meta.url), "utf8");
+const workerPaths = [...(config.match(/runWorkerFirst:\s*\[([^\]]*)\]/)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map(
+  (m) => m[1],
+);
+const servedByWorker = (path) =>
+  workerPaths.some((p) => (p.endsWith("/*") ? path.startsWith(p.slice(0, -1)) : path === p));
 const fileFor = (path) => (path.endsWith("/") ? `${path.slice(1)}index.html` : path.slice(1));
 
 test("every internal link and anchor on the static pages resolves", () => {
@@ -16,6 +23,7 @@ test("every internal link and anchor on the static pages resolves", () => {
       if (/^(https?:|mailto:|tel:)/.test(href)) continue;
       assert.match(href, /^[/#]|^[\w.-]+(\/[\w.-]+)*$/, `${page}: unexpected link form ${href}`);
       const [path, hash] = href.split("#");
+      if (servedByWorker(path)) continue;
       const target = path === "" ? page : path.startsWith("/") ? fileFor(path) : path;
       assert.ok(existsSync(new URL(target, site)), `${page}: ${href} points to a missing file`);
       if (hash) assert.ok(ids(read(target)).has(hash), `${page}: ${href} points to a missing anchor`);

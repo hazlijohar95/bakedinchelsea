@@ -39,7 +39,7 @@ The documents depend on which payment methods you apply for. CHIP's advice: "For
 
 Request these under Settings → Payment Methods → Request in the CHIP portal. _CHIP, Payment methods._
 
-- [ ] **Premise photos.** For a home business: "Front Door: Photo of your front door clearly showing the unit number", "Workspace: A photo of your dedicated working space at home", and "Exterior: Photos of the house/building exterior". _CHIP, Registration._
+- [ ] **Premise photos.** If the kitchen is at home, which these notes assume but nobody has confirmed, CHIP asks for: "Front Door: Photo of your front door clearly showing the unit number", "Workspace: A photo of your dedicated working space at home", and "Exterior: Photos of the house/building exterior". _CHIP, Registration._
 - [ ] **A photo of the product.** Cake photos. _CHIP, Payment methods._
 - [ ] **"Special licence (if any)".** _CHIP, Payment methods._ Whether a home baker in KL needs a DBKL food licence, a typhoid vaccination record or a food handler certificate isn't stated by CHIP. _Unverified:_ expect to be asked.
 - [ ] **"Latest utility/telco/internet bill or tenancy agreement addressed to the company or owner".** _CHIP, Payment methods._
@@ -106,6 +106,7 @@ The Worker reads two CHIP secrets (_Repo:_ `cloudflare.config.ts`, `worker/chip.
 
 ### Live
 
+- [ ] Set the `REPLY_TO` secret to an inbox Marina reads. The refund policy tells customers to cancel by replying to their confirmation email. Without `REPLY_TO`, replies go to the sender, `orders@bakedinchelsea.com`, which may not receive mail (_Repo:_ `worker/notify.js`, `cloudflare.config.ts`).
 - [ ] Wait for CHIP's Welcome email. Live payments don't work before it. _CHIP, Registration._
 - [ ] Switch the portal out of Test Mode and copy the live secret key.
 - [ ] Set both secrets on the production Worker, without `--mode staging`.
