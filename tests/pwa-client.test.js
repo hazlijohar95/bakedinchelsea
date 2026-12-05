@@ -255,11 +255,12 @@ test("every customer page carries the same installed-app head, once", () => {
 });
 
 test("the manifest's icons and the iOS launch screens exist at the sizes they claim", () => {
-  /** Pixel size from a PNG's IHDR, or a lossy WebP's VP8 frame header. @param {string} path */
+  /** Pixel size from a PNG's IHDR, a lossy WebP's VP8 frame header, or an extended WebP's canvas. @param {string} path */
   const size = (path) => {
     const file = readFileSync(new URL(path.slice(1), site));
-    if (file.toString("ascii", 12, 16) === "VP8 ")
-      return `${file.readUInt16LE(26) & 0x3fff}x${file.readUInt16LE(28) & 0x3fff}`;
+    const chunk = file.toString("ascii", 12, 16);
+    if (chunk === "VP8 ") return `${file.readUInt16LE(26) & 0x3fff}x${file.readUInt16LE(28) & 0x3fff}`;
+    if (chunk === "VP8X") return `${file.readUIntLE(24, 3) + 1}x${file.readUIntLE(27, 3) + 1}`;
     return `${file.readUInt32BE(16)}x${file.readUInt32BE(20)}`;
   };
 
