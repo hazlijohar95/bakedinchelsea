@@ -327,6 +327,26 @@ test("search finds orders by number, phone as typed, name or email, across every
   assert.match(await h.text("/admin/orders?q=wei"), /past the privacy period have no name/);
 });
 
+test("Upcoming lists every booked order, without paging", async () => {
+  const h = harness();
+  await h.signIn();
+  await saveSettings(h.db, { ...DEFAULT_SETTINGS, pickupWeekdays: [0, 1, 2, 3, 4, 5, 6] });
+  for (let i = 0; i < 101; i++) await h.place({ status: "paid", day: 1 + (i % 30), name: `Booked ${i}` });
+  const page = await h.text("/admin/orders");
+  assert.equal(page.match(/class="row-link"/g).length, 101);
+  assert.equal(page.includes("Show older"), false);
+});
+
+test("an undo or a stale tap keeps the order page's own Undo", async () => {
+  const h = harness();
+  await h.signIn();
+  const id = await h.place({ status: "baking", day: 2 });
+  const stale = (await move(h, id, "paid", "baking")).headers.get("location");
+  const page = await h.text(stale);
+  assert.match(page, /That order had already changed/);
+  assert.match(page, /Undo: not baking yet/);
+});
+
 test("Past pages back with Show older", async () => {
   const h = harness();
   await h.signIn();

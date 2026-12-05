@@ -13,7 +13,7 @@ import {
   searchOrders,
   setAdminNote,
 } from "../db.js";
-import { addDays, capacityOn, todayInMalaysia } from "../domain/calendar.js";
+import { addDays, capacityOn, isDate, todayInMalaysia } from "../domain/calendar.js";
 import { MESSAGE_MAX } from "../domain/catalog.js";
 import { rm } from "../domain/money.js";
 import { CONFIRMED, EDITABLE, isStanding, refundOwed, standingOf } from "../domain/order.js";
@@ -363,6 +363,7 @@ async function list(c) {
     past: () => listOrders(db, { to: addDays(today, -1), order: "desc", ...history }),
     cancelled: () => listOrders(db, { statuses: ["cancelled", "expired"], order: "changed", ...history }),
   };
+  const paged = !query && (show === "past" || show === "cancelled");
   const [settings, counts, found] = await Promise.all([
     getSettings(db),
     orderCounts(db, today, paidSince),
@@ -376,11 +377,11 @@ async function list(c) {
       show,
       today,
       settings,
-      orders: found.slice(0, PAGE),
+      orders: paged ? found.slice(0, PAGE) : found,
       counts,
       query,
       page,
-      older: !query && found.length > PAGE,
+      older: paged && found.length > PAGE,
     }),
   });
 }
@@ -452,7 +453,8 @@ export function overWarning(load, cakes, verb) {
  * @property {Settings} settings
  * @property {string} today
  * @property {string} admin
- * @property {Html | null} [notice]  A message about what she just did here; the bottom Undo steps aside for it.
+ * @property {Html | null} [notice]  A message about what she just did here.
+ * @property {boolean} [undoInFlash]  The notice carries its own Undo, so the bottom one steps aside.
  * @property {FailedEmail[]} [failed]  This order's customer emails that didn't send.
  * @property {string | null} [overDay]  Baking a paid-after-cancel order would overfill or open its day.
  */
@@ -512,7 +514,16 @@ const noteForm = (order) =>
 </form>`;
 
 /** @param {DetailView} v */
-export function orderDetailBody({ order, settings, today, admin, notice = null, failed = [], overDay = null }) {
+export function orderDetailBody({
+  order,
+  settings,
+  today,
+  admin,
+  notice = null,
+  undoInFlash = false,
+  failed = [],
+  overDay = null,
+}) {
   const here = `/admin/orders/${order.id}`;
   const standing = standingOf(order);
   const next = FORWARD[standing];
@@ -573,9 +584,9 @@ ${noteForm(order)}
   ${history(order, admin)}
 </details>
 ${
-  (undo && !notice) || cancellable
+  (undo && !undoInFlash) || cancellable
     ? html`<div class="other-actions">
-  ${undo && !notice ? moveForm(order.id, standing, undo.to, here, { label: undo.label, cls: "soft", undo: true }) : ""}
+  ${undo && !undoInFlash ? moveForm(order.id, standing, undo.to, here, { label: undo.label, cls: "soft", undo: true }) : ""}
   ${cancellable ? html`<a class="btn danger" href="${here}/cancel">Cancel order</a>` : ""}
 </div>`
     : ""
@@ -625,7 +636,16 @@ async function detail(c) {
     url: c.url,
     // A message about this order shows in the page, where focus lands; any other ?m= shows in the usual place.
     flash: notice ? null : undefined,
-    body: orderDetailBody({ order, settings, today, admin: c.admin, notice, failed, overDay }),
+    body: orderDetailBody({
+      order,
+      settings,
+      today,
+      admin: c.admin,
+      notice,
+      undoInFlash: notice !== null && c.url.searchParams.get("m") === "moved",
+      failed,
+      overDay,
+    }),
   });
 }
 
@@ -788,7 +808,8 @@ async function saveEdit(c) {
     messages: order.items.map((_, i) => field(c.form, `message-${i}`, 200)),
   };
   // Moving to a full or closed day is Marina's call, so it asks once instead of refusing.
-  if (!c.form.has("confirm") && draft.date !== order.pickupDate && /^\d{4}-\d{2}-\d{2}$/.test(draft.date)) {
+  const today = todayInMalaysia(c.now);
+  if (!c.form.has("confirm") && draft.date !== order.pickupDate && isDate(draft.date) && draft.date >= today) {
     const warning = overWarning(await dayLoad(c, draft.date, settings), order.cakes, "Moving it there");
     if (warning) return editPage(c, order, settings, draft, { warning });
   }
