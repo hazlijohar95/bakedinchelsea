@@ -125,7 +125,7 @@ async function doorPage(c) {
   <p class="muted door-note">Keep this page open. It works without signal and syncs when the connection comes back.</p>
   <section class="door-walkins" id="door-walkins" aria-label="Walk-ins"></section>
 </div>
-<script type="module" src="/js/admin/door.js"></script>`,
+<script type="module" src="/js/admin/door.js?v=e82e94fdb1"></script>`,
   });
 }
 

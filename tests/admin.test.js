@@ -485,15 +485,22 @@ test("the day form sets, closes or resets a day", async () => {
   };
   assert.deepEqual(parseDayForm(form({ action: "save", capacity: "8", note: " busy " })), {
     ok: true,
+    action: "save",
     capacity: 8,
     note: "busy",
   });
   assert.deepEqual(parseDayForm(form({ action: "close", capacity: "8", note: "Away" })), {
     ok: true,
+    action: "close",
     capacity: 0,
     note: "Away",
   });
-  assert.deepEqual(parseDayForm(form({ action: "reset", capacity: "8" })), { ok: true, capacity: null, note: "" });
+  assert.deepEqual(parseDayForm(form({ action: "reset", capacity: "8" })), {
+    ok: true,
+    action: "reset",
+    capacity: null,
+    note: "",
+  });
   assert.equal(parseDayForm(form({ action: "save", capacity: "-1" })).ok, false);
   assert.equal(parseDayForm(form({ action: "save", capacity: "" })).ok, false);
 
@@ -514,27 +521,26 @@ const draft = (over = {}) => ({
   inside: "",
   allergens: "",
   collection: "fruit",
-  images: "05_december01, 06_december01",
+  images: ["05_december01", "06_december01"],
   prices: { "6in": "168.50", "8in": "" },
   active: true,
-  sort: "5",
   ...over,
 });
 
 test("a product draft becomes a product; an empty price means that size isn't sold", () => {
-  const result = productFromDraft(draft(), "mango-sticky-rice");
+  const result = productFromDraft(draft(), "mango-sticky-rice", 5);
   assert.ok(result.ok);
   assert.deepEqual(result.product.prices, { "6in": 16850 });
   assert.deepEqual(result.product.images, ["05_december01", "06_december01"]);
-  assert.equal(productFromDraft(draft({ prices: { "6in": "abc", "8in": "" } }), "x").ok, false);
+  assert.equal(productFromDraft(draft({ prices: { "6in": "abc", "8in": "" } }), "x", 1).ok, false);
   assert.equal(
-    productFromDraft(draft({ prices: { "6in": "", "8in": "" } }), "x").ok,
+    productFromDraft(draft({ prices: { "6in": "", "8in": "" } }), "x", 1).ok,
     false,
     "shown cakes need a price",
   );
-  assert.equal(productFromDraft(draft({ prices: { "6in": "", "8in": "" }, active: false }), "x").ok, true);
-  assert.equal(productFromDraft(draft({ collection: "savoury" }), "x").ok, false);
-  assert.equal(productFromDraft(draft({ images: "../../etc/passwd" }), "x").ok, false);
+  assert.equal(productFromDraft(draft({ prices: { "6in": "", "8in": "" }, active: false }), "x", 1).ok, true);
+  assert.equal(productFromDraft(draft({ collection: "savoury" }), "x", 1).ok, false);
+  assert.equal(productFromDraft(draft({ images: ["../../etc/passwd"] }), "x", 1).ok, false);
 });
 
 test("slugs come from the name", () => {
@@ -549,18 +555,17 @@ test("adding a cake never overwrites an existing one", async () => {
   const form = {
     name: "Black Forest",
     collection: "chocolate",
-    images: "x",
+    photo: "11_november17",
     price_6in: "100",
     price_8in: "",
-    sort: "1",
     active: "on",
   };
   const clash = await h.call("/admin/menu/new", { form });
   assert.equal(clash.status, 400);
-  assert.match(await clash.text(), /already a cake with that name/);
+  assert.match(await clash.text(), /already a cake called Black Forest/);
   assert.equal((await getProduct(h.db, "black-forest")).prices["6in"], 27000);
   const added = await h.call("/admin/menu/new", { form: { ...form, name: "Kaya Toast" } });
-  assert.equal(added.headers.get("location"), "/admin/menu?m=added");
+  assert.equal(added.headers.get("location"), "/admin/menu/kaya-toast?m=added");
   assert.deepEqual((await getProduct(h.db, "kaya-toast")).prices, { "6in": 10000 });
 });
 
@@ -570,16 +575,17 @@ test("a new collection time gets its code from its label; clearing a label remov
     ["11-13", "11am to 1pm"],
     ["14-16", ""],
     ["", "6–8pm"],
-    ["", "6–8pm"],
     ["", ""],
   ]) {
     form.append("slotId", id);
     form.append("slotLabel", label);
   }
-  assert.deepEqual(settingsDraftFromForm(form).slots, [
+  const d = { ...settingsDraft(DEFAULT_SETTINGS), slots: settingsDraftFromForm(form).slots };
+  const result = settingsFromDraft(d, DEFAULT_SETTINGS);
+  assert.ok(result.ok);
+  assert.deepEqual(result.settings.slots, [
     { id: "11-13", label: "11am to 1pm" },
     { id: "6-8pm", label: "6–8pm" },
-    { id: "6-8pm-2", label: "6–8pm" },
   ]);
 });
 
@@ -629,6 +635,9 @@ test("saving settings through the form persists them", async () => {
       plaquePrice: "12.50",
       pickupArea: "Bangsar",
       pickupAddress: "12 Jalan Telawi",
+      windowDays: "45",
+      holdMinutes: "20",
+      quoteDays: "3",
     },
   });
   assert.equal(response.headers.get("location"), "/admin/settings?m=saved");

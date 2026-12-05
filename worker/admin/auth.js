@@ -53,6 +53,25 @@ export function sessionCookie(env) {
   };
 }
 
+/**
+ * Remembers, in this browser only, which address asked for a sign-in link in the last minute, so a second tap can say
+ * a link is already on its way. It holds a hash of whatever address was typed, allowed or not, so the reply can't
+ * tell anyone which addresses can sign in.
+ * @param {Pick<Env, "DEV">} env
+ */
+export function linkSentCookie(env) {
+  const dev = env.DEV === "1";
+  const name = dev ? "bic_link_sent" : "__Secure-bic_link_sent";
+  const attrs = `Path=/admin/login; HttpOnly; SameSite=Strict${dev ? "" : "; Secure"}`;
+  return {
+    /** @param {Request} request @param {string} address */
+    sentTo: async (request, address) =>
+      parseCookies(request.headers.get("cookie")).get(name) === (await sha256Hex(address)),
+    /** @param {string} address */
+    set: async (address) => `${name}=${await sha256Hex(address)}; ${attrs}; Max-Age=${RESEND_GAP_MS / 1000}`,
+  };
+}
+
 /** @param {Date} now @param {number} ms */
 const later = (now, ms) => new Date(now.getTime() + ms).toISOString();
 
@@ -99,13 +118,27 @@ export async function createSession(db, email, now) {
   return id;
 }
 
-/** @param {D1Database} db @param {string} id @param {Date} now @returns {Promise<string | null>} */
-export async function sessionEmail(db, id, now) {
-  const email = await db
-    .prepare("SELECT email FROM sessions WHERE id_hash = ? AND expires_at > ?")
+/**
+ * The signed-in email for a session id, or null. A session lasts SESSION_TTL_MS from its last renewal; `renew` says
+ * less than half is left, so the caller should renewSession and send the cookie again in the same response.
+ * @param {D1Database} db @param {string} id @param {Date} now
+ * @returns {Promise<{ email: string, renew: boolean } | null>}
+ */
+export async function checkSession(db, id, now) {
+  const row = await db
+    .prepare("SELECT email, expires_at FROM sessions WHERE id_hash = ? AND expires_at > ?")
     .bind(await sha256Hex(id), now.toISOString())
-    .first("email");
-  return typeof email === "string" ? email : null;
+    .first();
+  if (!row || typeof row.email !== "string" || typeof row.expires_at !== "string") return null;
+  return { email: row.email, renew: Date.parse(row.expires_at) - now.getTime() < SESSION_TTL_MS / 2 };
+}
+
+/** About once a fortnight of use. @param {D1Database} db @param {string} id @param {Date} now */
+export async function renewSession(db, id, now) {
+  await db
+    .prepare("UPDATE sessions SET expires_at = ? WHERE id_hash = ?")
+    .bind(later(now, SESSION_TTL_MS), await sha256Hex(id))
+    .run();
 }
 
 /** @param {D1Database} db @param {string} id */
