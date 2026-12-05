@@ -169,8 +169,8 @@ strong {
 .side {
   display: flex;
   align-items: center;
-  padding: 8px var(--gutter) 0;
-  padding-top: max(8px, env(safe-area-inset-top));
+  padding: max(8px, env(safe-area-inset-top)) max(var(--gutter), env(safe-area-inset-right)) 0
+    max(var(--gutter), env(safe-area-inset-left));
 }
 .signout {
   display: none;
@@ -182,11 +182,12 @@ strong {
   z-index: 10;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding-bottom: env(safe-area-inset-bottom);
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--card);
   border-top: 1px solid var(--line);
 }
 .nav a {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -212,11 +213,34 @@ strong {
 .nav a[aria-current="page"] svg {
   background: var(--berry-soft);
 }
+.nav a:active svg {
+  background: var(--oat);
+}
+.nav a[aria-current="page"]:active svg {
+  background: color-mix(in srgb, var(--berry-soft) 80%, var(--berry-ink));
+}
+/* On the icon's corner, so a count never pushes a label onto two lines or over the sidebar's edge. */
+.nav-badge {
+  position: absolute;
+  top: 4px;
+  left: calc(50% + 8px);
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--berry-ink);
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .nav .nav-rare {
   display: none;
 }
 .main {
-  padding: 12px var(--gutter) calc(var(--nav-h) + 40px + env(safe-area-inset-bottom));
+  padding: 12px max(var(--gutter), env(safe-area-inset-right)) calc(var(--nav-h) + 40px + env(safe-area-inset-bottom))
+    max(var(--gutter), env(safe-area-inset-left));
 }
 .main > * {
   max-width: 720px;
@@ -229,16 +253,16 @@ strong {
     scroll-padding-bottom: 0;
   }
   body {
-    padding-left: var(--side-w);
+    padding-left: calc(var(--side-w) + env(safe-area-inset-left));
   }
   .side {
     position: fixed;
     inset: 0 auto 0 0;
-    width: var(--side-w);
+    width: calc(var(--side-w) + env(safe-area-inset-left));
     flex-direction: column;
     align-items: stretch;
     gap: 20px;
-    padding: 20px 12px;
+    padding: 20px 12px 20px calc(12px + env(safe-area-inset-left));
     background: var(--oat);
     overflow-y: auto;
   }
@@ -276,9 +300,17 @@ strong {
   .nav a[aria-current="page"] {
     background: var(--card);
   }
-  .nav a[aria-current="page"] svg {
+  .nav a[aria-current="page"] svg,
+  .nav a:active svg {
     background: none;
     color: var(--berry-ink);
+  }
+  .nav a:active {
+    background: var(--oat-deep);
+  }
+  .nav-badge {
+    top: 2px;
+    left: 24px;
   }
   .nav .nav-rare {
     display: flex;
@@ -291,13 +323,34 @@ strong {
     margin-top: 20px;
   }
   .main {
-    padding: 40px var(--gutter) 64px;
+    padding: 40px max(var(--gutter), env(safe-area-inset-right)) 64px var(--gutter);
   }
   .main > .today {
     max-width: 1080px;
   }
   h1 {
     font-size: 2rem;
+  }
+}
+/* Pages cross-fade and the bar or sidebar holds still, as in the shop (site/app.css). */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 200ms;
+  }
+  .nav {
+    view-transition-name: admin-nav;
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (min-width: 900px) {
+  .nav {
+    view-transition-name: none;
+  }
+  .side {
+    view-transition-name: admin-side;
   }
 }
 @media (hover: hover) and (min-width: 900px) {
@@ -367,6 +420,9 @@ strong {
   align-items: center;
   min-height: 44px;
   color: var(--ink-2);
+}
+.crumb a:active {
+  color: var(--ink);
 }
 .crumb a::before {
   content: "‹";
@@ -563,6 +619,11 @@ strong {
     background: var(--ink-soft);
   }
 }
+/* Set by admin.js while a POST is on its way, so a second tap visibly does nothing. */
+form[data-sending] button {
+  opacity: 0.6;
+  cursor: progress;
+}
 @media (prefers-reduced-motion: no-preference) {
   .btn {
     transition: transform 150ms ease-out;
@@ -711,6 +772,12 @@ strong {
 .chips a[aria-current="page"] {
   background: var(--ink);
   color: var(--paper);
+}
+.chips a:active {
+  background: var(--oat-deep);
+}
+.chips a[aria-current="page"]:active {
+  background: var(--ink-soft);
 }
 .day-head {
   display: flex;
