@@ -532,3 +532,80 @@ test("a calendar day's order rows still carry the customer's note", async () => 
   await h.db.prepare("UPDATE orders SET note = 'Candles in a separate bag' WHERE id = ?").bind(id).run();
   assert.match(await h.text(`/admin/calendar/${addDays(h.today, 3)}`), /Candles in a separate bag/);
 });
+
+test("a cancellation from before refund tracking doesn't come back asking for a refund", async () => {
+  const h = harness();
+  await h.signIn();
+  const id = await h.place({ status: "cancelled", day: 4, name: "Long Ago" });
+  const old = new Date(h.now.getTime() - 40 * 86_400_000).toISOString();
+  await h.db.prepare("UPDATE order_events SET at = ? WHERE order_id = ?").bind(old, id).run();
+  assert.equal((await h.text("/admin")).includes("Long Ago"), false);
+  assert.match(await h.text(`/admin/orders/${id}`), /Refund owed\./, "the order page still says so");
+});
+
+test("a pop-up pass can't be rescheduled through the order editor", async () => {
+  const h = harness();
+  await h.signIn();
+  const now = new Date();
+  const start = new Date(now.getTime() + 2 * 86_400_000);
+  const myt = (/** @type {Date} */ d) => `${new Date(d.getTime() + 8 * 3_600_000).toISOString().slice(0, 16)}:00+08:00`;
+  await insertPopup(
+    h.db,
+    "edit-guard",
+    {
+      title: "Guard",
+      venue: "Venue",
+      area: "Area",
+      mapsQuery: "",
+      notes: [],
+      partners: [],
+      cover: "",
+      priceSen: 3000,
+      perPersonMax: 3,
+      walkinReserve: 0,
+      opensAt: null,
+      cutoffAt: null,
+      earlyHours: 0,
+      startsAt: myt(start),
+      endsAt: myt(new Date(start.getTime() + 3_600_000)),
+      windowMinutes: 0,
+      windowCapacity: 0,
+      flavours: [{ slug: "mango", name: "Mango", stock: 5 }],
+    },
+    now,
+  );
+  await setPopupStatus(h.db, "edit-guard", ["draft"], "published", now);
+  await insertPassIfRoom(
+    h.db,
+    {
+      id: "BIC-PASS77",
+      accessKey: "k",
+      popupId: "edit-guard",
+      name: "Aisha",
+      email: "aisha@example.com",
+      emailKey: emailKey("aisha@example.com"),
+      phone: "+60123456701",
+      pickupDate: myt(start).slice(0, 10),
+      windowId: "any",
+      lines: [{ slug: "mango", name: "Mango", qty: 1 }],
+      slices: 1,
+      unitPriceSen: 3000,
+      holdUntil: new Date(now.getTime() + 3_600_000).toISOString(),
+      clientKey: null,
+    },
+    now,
+  );
+  await h.db
+    .prepare("UPDATE orders SET status = 'paid', paid_at = ? WHERE id = 'BIC-PASS77'")
+    .bind(now.toISOString())
+    .run();
+  const before = await getOrder(h.db, "BIC-PASS77");
+  await h.call("/admin/orders/BIC-PASS77/edit", {
+    date: addDays(todayInMalaysia(now), 9),
+    slot: "11-13",
+    confirm: "1",
+  });
+  const after = await getOrder(h.db, "BIC-PASS77");
+  assert.equal(after?.pickupDate, before?.pickupDate);
+  assert.equal(after?.pickupSlot, before?.pickupSlot);
+});

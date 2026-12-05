@@ -791,7 +791,8 @@ const editPage = (c, order, settings, draft, problems = {}) =>
 async function editForm(c) {
   const [order, settings] = await Promise.all([getOrder(c.env.DB, c.params[0]), getSettings(c.env.DB)]);
   if (!order) return notFound(c.url);
-  if (!EDITABLE.includes(order.status)) return redirect(`/admin/orders/${order.id}`);
+  // A pass's time is its pop-up's; changing it here would move it off the pop-up's day.
+  if (order.kind === "popup" || !EDITABLE.includes(order.status)) return redirect(`/admin/orders/${order.id}`);
   return editPage(c, order, settings, {
     date: order.pickupDate,
     slot: order.pickupSlot,
@@ -803,7 +804,8 @@ async function editForm(c) {
 async function saveEdit(c) {
   const [order, settings] = await Promise.all([getOrder(c.env.DB, c.params[0]), getSettings(c.env.DB)]);
   if (!order) return notFound(c.url);
-  if (!EDITABLE.includes(order.status)) return redirect(withFlash(`/admin/orders/${order.id}`, "stale"));
+  if (order.kind === "popup" || !EDITABLE.includes(order.status))
+    return redirect(withFlash(`/admin/orders/${order.id}`, "stale"));
   /** @type {EditDraft} */
   const draft = {
     date: field(c.form, "date", 10),

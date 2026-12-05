@@ -22,6 +22,11 @@ export const WINDOW = {
   failedEmailDays: 7,
   /** A past collection never marked collected. */
   uncollectedDays: 14,
+  /**
+   * A paid order she cancelled and hasn't marked refunded. Refunds are older than this tracking, so without a limit
+   * every cancellation she ever refunded in CHIP would come back asking. The order page still shows it after.
+   */
+  refundOwedDays: 30,
 };
 
 /** Requests listed one by one before the rest fold into a single row. */
@@ -49,6 +54,7 @@ export const REQUESTS_SHOWN = 3;
  */
 export async function refundsOwed(db, now) {
   const since = new Date(now.getTime() - WINDOW.paidAfterCancelDays * DAY_MS).toISOString();
+  const refundSince = new Date(now.getTime() - WINDOW.refundOwedDays * DAY_MS).toISOString();
   const { results } = await db
     .prepare(
       `SELECT o.id, o.name, o.total_sen, o.popup_id, o.pickup_date >= ?3 AS ahead,
@@ -57,11 +63,12 @@ export async function refundsOwed(db, now) {
        WHERE o.status = 'cancelled' AND o.closed_reason IS NULL AND o.refunded_at IS NULL
          AND CASE WHEN o.kind = 'popup'
            THEN EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1 AND e.at >= ?2)
-           ELSE o.paid_at IS NOT NULL OR EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1)
+           ELSE (o.paid_at IS NOT NULL OR EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1))
+             AND EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.status = 'cancelled' AND e.at >= ?4)
          END
        ORDER BY o.updated_at DESC LIMIT 20`,
     )
-    .bind(PAID_AFTER_CANCEL, since, todayInMalaysia(now))
+    .bind(PAID_AFTER_CANCEL, since, todayInMalaysia(now), refundSince)
     .all();
   return results.map((r) => ({
     id: String(r.id),

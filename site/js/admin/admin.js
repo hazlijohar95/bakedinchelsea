@@ -62,38 +62,51 @@ async function submitInPlace(form, submitter) {
       credentials: "same-origin",
     });
   } catch {
-    delete form.dataset.sending;
-    submitter?.removeAttribute("aria-busy");
-    offline(form);
+    failed(form, submitter, "Couldn't reach the shop. Check your connection and try again.");
     return;
   }
+  // A fetched response's URL never carries the redirect's #fragment. The card or section to return to is in the
+  // form's own `back` field or action, so take it from there when the redirect landed on that page.
   const url = new URL(response.url);
+  const back = form.querySelector('input[name="back"]');
+  const intended = new URL(
+    back instanceof HTMLInputElement && back.value ? back.value : actionOf(form, submitter),
+    url,
+  );
+  if (!url.hash && intended.hash && intended.pathname === url.pathname) url.hash = intended.hash;
   const doc = (response.headers.get("content-type") ?? "").includes("text/html")
     ? new DOMParser().parseFromString(await response.text(), "text/html")
     : null;
-  // A page that isn't the signed-in admin, or runs other scripts (door mode), needs a real navigation.
   if (!doc?.body.matches(".admin:not(.signin)") || scriptsOf(doc) !== scriptsOf(document)) {
-    location.assign(url);
+    // The post was handled and sent her somewhere else, such as sign-in or door mode: go there for real.
+    if (response.ok && response.redirected) location.assign(url);
+    else failed(form, submitter, "Something went wrong. Refresh the page to see whether it saved.");
     return;
   }
   const swap = () => {
     document.title = doc.title;
     document.body.replaceWith(document.adoptNode(doc.body));
-    history.replaceState(null, "", url);
-    settle(true);
+    // A page answered straight from the post (a form with errors) keeps the form's address, so a refresh works.
+    if (response.redirected) history.replaceState(null, "", url);
+    settle(true, url.hash);
   };
   if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches)
     document.startViewTransition(swap);
   else swap();
 }
 
-/** The post never reached the shop. Say so under the form, left as it was so she can try again. @param {HTMLFormElement} form */
-function offline(form) {
+/**
+ * The post didn't come back as a page to show. Say so under the form, left as it was so she can try again.
+ * @param {HTMLFormElement} form @param {HTMLElement | null} submitter @param {string} message
+ */
+function failed(form, submitter, message) {
+  delete form.dataset.sending;
+  submitter?.removeAttribute("aria-busy");
   form.querySelector(".offline-note")?.remove();
   const note = document.createElement("p");
   note.className = "field-error offline-note";
   note.setAttribute("role", "alert");
-  note.textContent = "Couldn't reach the shop. Check your connection and try again.";
+  note.textContent = message;
   form.append(note);
 }
 
@@ -120,9 +133,9 @@ document.addEventListener("visibilitychange", () => {
 /**
  * What a page needs once it shows, on load and after an in-place swap: print buttons, the flash read aloud and
  * dropped from the address so a refresh doesn't repeat it, and after a swap, her place on the page.
- * @param {boolean} swapped
+ * @param {boolean} swapped @param {string} [hash]  Where a swapped-in page should land.
  */
-function settle(swapped) {
+function settle(swapped, hash = "") {
   for (const button of document.querySelectorAll("[data-print]")) button.removeAttribute("hidden");
   const flash = document.querySelector(".main .flash:not(.error)");
   const announce = document.getElementById("announce");
@@ -141,10 +154,11 @@ function settle(swapped) {
   }
   if (!swapped) return;
   typed = false;
-  const target = here.hash ? document.getElementById(decodeURIComponent(here.hash.slice(1))) : null;
-  if (target) target.scrollIntoView({ block: "start" });
-  else window.scrollTo(0, 0);
+  const target = hash ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
   const focus = document.querySelector("[autofocus]") ?? target ?? document.querySelector(".main .flash, .main h1");
+  if (target) target.scrollIntoView({ block: "start" });
+  else if (focus instanceof HTMLElement && focus.matches("[autofocus]")) focus.scrollIntoView({ block: "center" });
+  else window.scrollTo(0, 0);
   if (!(focus instanceof HTMLElement)) return;
   if (!focus.matches("a, button, input, select, textarea, [tabindex]")) focus.setAttribute("tabindex", "-1");
   focus.focus({ preventScroll: true });
