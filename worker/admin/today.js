@@ -105,7 +105,7 @@ ${
 ${
   v.settings.ordersOpen
     ? ""
-    : html`<p class="alert paused"><strong>Orders paused.</strong> Customers can't check out. <a href="/admin/settings">Turn on in Settings</a></p>`
+    : html`<p class="alert orders-paused"><strong>Orders paused.</strong> Customers can't check out. <a href="/admin/settings">Turn on in Settings</a></p>`
 }
 <div class="today">
 <div class="today-main">

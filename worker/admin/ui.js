@@ -95,6 +95,8 @@ const FLASH = {
   quoted: "Quote sent. The customer has an email with the payment link.",
   declined: "Request declined.",
   added: "Cake added to the menu.",
+  added_hidden: "Cake saved. It stays hidden until you turn on Show on the menu.",
+  cake_deleted: "Cake deleted.",
   popup_created: "Pop-up saved as a draft.",
   published: "Published. The pop-up is on the website.",
   unpublished: "Back to draft. The pop-up is off the website.",
@@ -106,6 +108,9 @@ const FLASH = {
   reinstated: "Back to To bake. The customer has their booking confirmation.",
   resent: "Email sent again.",
   resend_failed: "It didn't send this time either. Message them on WhatsApp instead.",
+  orders_paused: "Orders paused. The menu stays up.",
+  orders_resumed: "Taking orders again.",
+  saved_overbooked: "Saved. More cakes are booked than this day now takes; they stay booked.",
 };
 
 /** @param {URL} url */
@@ -124,7 +129,7 @@ const HEAD = html`<meta charset="utf-8">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="preload" href="/assets/fonts/dm-sans-latin.woff2?v=9a8a3a93db" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/fraunces-latin.woff2?v=a1975d29d5" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/admin.css?v=b0b09d922e">
+<link rel="stylesheet" href="/admin.css?v=16b3ef2e72">
 <script src="/js/admin/admin.js?v=4b76dab53e" defer></script>`;
 
 /** Sections whose lists change while her phone sits in a pocket: they refetch when she comes back to them. */

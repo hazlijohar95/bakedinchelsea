@@ -37,6 +37,14 @@ magick photo.jpg -auto-orient -resize "1600x2000^" -gravity center -extent 1600x
 magick photo.jpg -auto-orient -resize "640x800^" -gravity center -extent 640x800 -strip -quality 76 site/assets/img/NAME_editorial_s.webp
 ```
 
+Then list the new files for the admin's photo picker:
+
+```bash
+node tools/photo-stems.mjs
+```
+
+`npm run check` fails until the picker's list matches `site/assets/img/`.
+
 Then add an entry to `CAKES`:
 
 ```js

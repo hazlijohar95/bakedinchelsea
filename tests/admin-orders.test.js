@@ -524,3 +524,11 @@ test("the Unpaid list leaves out the status pill every row would repeat", async 
   assert.match(page, /Hannah Ong/);
   assert.equal(page.includes('class="pill'), false);
 });
+
+test("a calendar day's order rows still carry the customer's note", async () => {
+  const h = harness();
+  await h.signIn();
+  const id = await h.place({ status: "paid", day: 3 });
+  await h.db.prepare("UPDATE orders SET note = 'Candles in a separate bag' WHERE id = ?").bind(id).run();
+  assert.match(await h.text(`/admin/calendar/${addDays(h.today, 3)}`), /Candles in a separate bag/);
+});

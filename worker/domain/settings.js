@@ -12,7 +12,8 @@
  * @property {number} windowDays  How far ahead customers can book.
  * @property {number} dailyCapacity  Cakes Marina can bake for one collection day.
  * @property {number[]} pickupWeekdays  0 is Sunday.
- * @property {Slot[]} slots
+ * @property {Slot[]} slots  In the order customers see them, which is also the order of the day.
+ * @property {Slot[]} retiredSlots  Times Marina removed. Retyping one brings back its id, so its orders still match it.
  * @property {number} plaquePriceSen  Chocolate plaque with a message.
  * @property {number} holdMinutes  How long an unpaid checkout keeps its cakes counted against the day.
  * @property {number} quoteDays  How long a custom-cake quote stays payable.
@@ -32,6 +33,7 @@ export const DEFAULT_SETTINGS = {
     { id: "14-16", label: "2–4pm" },
     { id: "16-18", label: "4–6pm" },
   ],
+  retiredSlots: [],
   plaquePriceSen: 1000,
   holdMinutes: 20,
   quoteDays: 3,
@@ -39,11 +41,39 @@ export const DEFAULT_SETTINGS = {
   pickupArea: "Kuala Lumpur",
 };
 
+/** The range each number may take. The admin form checks the same bounds, so a save is never silently swapped for a default. */
+export const BOUNDS = {
+  leadDays: { min: 0, max: 30 },
+  windowDays: { min: 7, max: 180 },
+  dailyCapacity: { min: 0, max: 100 },
+  holdMinutes: { min: 10, max: 240 },
+  quoteDays: { min: 1, max: 30 },
+};
+
 const int = (/** @type {unknown} */ v, /** @type {number} */ min, /** @type {number} */ max) =>
   typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : undefined;
 
 const str = (/** @type {unknown} */ v, /** @type {number} */ max) =>
   typeof v === "string" && v.length <= max ? v.trim() : undefined;
+
+/** @param {unknown} raw @returns {Slot[] | undefined} */
+const slotList = (raw) =>
+  Array.isArray(raw)
+    ? raw
+        .map((s) => (s !== null && typeof s === "object" ? /** @type {Record<string, unknown>} */ (s) : {}))
+        .map((s) => ({ id: str(s.id, 20) ?? "", label: str(s.label, 40) ?? "" }))
+        .filter((s) => s.id && s.label)
+    : undefined;
+
+/**
+ * Two labels name the same time when they differ only in case, spacing or which dash was typed: "6–8pm", "6 - 8 PM".
+ * @param {string} label
+ */
+export const sameTime = (label) =>
+  label
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .replace(/[\u2010-\u2015\u2212]/g, "-");
 
 /**
  * Merge stored JSON over the defaults, keeping only well-formed fields.
@@ -57,22 +87,19 @@ export function parseSettings(raw) {
   const weekdays = Array.isArray(r.pickupWeekdays)
     ? [...new Set(r.pickupWeekdays.filter((n) => int(n, 0, 6) !== undefined))]
     : undefined;
-  const slots = Array.isArray(r.slots)
-    ? r.slots
-        .map((s) => (s !== null && typeof s === "object" ? /** @type {Record<string, unknown>} */ (s) : {}))
-        .map((s) => ({ id: str(s.id, 20), label: str(s.label, 40) }))
-        .filter((s) => s.id && s.label)
-    : undefined;
+  const slots = slotList(r.slots);
+  const bound = (/** @type {keyof typeof BOUNDS} */ key) => int(r[key], BOUNDS[key].min, BOUNDS[key].max) ?? d[key];
   return {
     ordersOpen: typeof r.ordersOpen === "boolean" ? r.ordersOpen : d.ordersOpen,
-    leadDays: int(r.leadDays, 0, 30) ?? d.leadDays,
-    windowDays: int(r.windowDays, 7, 180) ?? d.windowDays,
-    dailyCapacity: int(r.dailyCapacity, 0, 100) ?? d.dailyCapacity,
+    leadDays: bound("leadDays"),
+    windowDays: bound("windowDays"),
+    dailyCapacity: bound("dailyCapacity"),
     pickupWeekdays: weekdays ?? d.pickupWeekdays,
-    slots: slots?.length ? /** @type {Slot[]} */ (slots) : d.slots,
+    slots: slots?.length ? slots : d.slots,
+    retiredSlots: slotList(r.retiredSlots) ?? d.retiredSlots,
     plaquePriceSen: int(r.plaquePriceSen, 0, 100_000) ?? d.plaquePriceSen,
-    holdMinutes: int(r.holdMinutes, 10, 240) ?? d.holdMinutes,
-    quoteDays: int(r.quoteDays, 1, 30) ?? d.quoteDays,
+    holdMinutes: bound("holdMinutes"),
+    quoteDays: bound("quoteDays"),
     pickupAddress: str(r.pickupAddress, 300) ?? d.pickupAddress,
     pickupArea: str(r.pickupArea, 80) || d.pickupArea,
   };
