@@ -122,7 +122,7 @@ const HEAD = html`<meta charset="utf-8">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="preload" href="/assets/fonts/dm-sans-latin.woff2?v=9a8a3a93db" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/fraunces-latin.woff2?v=a1975d29d5" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/admin.css?v=76878b7df3">
+<link rel="stylesheet" href="/admin.css?v=f44375e822">
 <script src="/js/admin/admin.js?v=4b76dab53e" defer></script>`;
 
 /** Sections whose lists change while her phone sits in a pocket: they refetch when she comes back to them. */
