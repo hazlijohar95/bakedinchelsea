@@ -322,7 +322,13 @@ async function handle(env, req, res, port) {
   } catch {
     return res.writeHead(404).end("Not found");
   }
-  const types = { ".css": "text/css", ".js": "text/javascript", ".webp": "image/webp", ".svg": "image/svg+xml" };
+  const types = {
+    ".css": "text/css",
+    ".js": "text/javascript",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+    ".woff2": "font/woff2",
+  };
   res.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
 }
 
@@ -342,7 +348,7 @@ async function serve(port) {
 async function render(dir) {
   const { env, today } = await previewEnv();
   const session = await createSession(env.DB, ADMIN, new Date());
-  const css = readFileSync(join(SITE, "admin.css"), "utf8");
+  const css = readFileSync(join(SITE, "admin.css"), "utf8").replaceAll('url("/assets/', `url("file://${SITE}assets/`);
   const pages = {
     login: ["/admin/login", false],
     today: ["/admin", true],

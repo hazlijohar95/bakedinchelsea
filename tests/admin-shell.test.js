@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import { localD1 } from "../tools/d1-local.mjs";
 import { createAdminRoutes } from "../worker/admin/app.js";
 import { adminPage, navBadges } from "../worker/admin/ui.js";
 import { insertRequest, setRequestStatus } from "../worker/db.js";
+import { CSP } from "../worker/guard.js";
 
 const ORIGIN = "http://localhost:8787";
 const ADMIN = "marina@example.com";
@@ -52,6 +53,27 @@ function harness() {
 /** @param {Partial<Parameters<typeof adminPage>[0]>} over */
 const render = (over = {}) =>
   adminPage({ title: "T", section: "menu", url: new URL(`${ORIGIN}/admin/menu`), body: [], ...over }).text();
+
+test("admin pages load their fonts from the site, preloaded at the URL the stylesheet asks for", async () => {
+  const page = await render();
+  assert.doesNotMatch(page, /fonts\.googleapis|fonts\.gstatic/);
+  const preloads = [...page.matchAll(/<link rel="preload" href="([^"]+)" as="font" type="font\/woff2" crossorigin>/g)];
+  const faces = [...read("admin.css").matchAll(/url\("(\/assets\/fonts\/[^"]+)"\)/g)];
+  assert.equal(preloads.length, 2);
+  assert.deepEqual(
+    preloads.map((m) => m[1]),
+    faces.map((m) => m[1]),
+    "a preload that differs from the url() downloads the font twice",
+  );
+  const fonts = readdirSync(new URL("assets/fonts/", site));
+  for (const [, url] of faces) assert.ok(fonts.includes(url.split("?")[0].split("/").pop() ?? ""), url);
+  assert.ok(
+    fonts.includes("dm-sans-OFL.txt") && fonts.includes("fraunces-OFL.txt"),
+    "the licences travel with the fonts",
+  );
+  // The shop still loads Google Fonts, and static files and Worker pages share one policy.
+  assert.match(CSP, /font-src 'self' https:\/\/fonts\.gstatic\.com/);
+});
 
 test("the admin can't be installed as the shop app", async () => {
   const page = await render();
