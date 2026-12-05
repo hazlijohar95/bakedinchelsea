@@ -190,8 +190,9 @@ const STATUS_NOTE = new Map([
   ["expired", "Not paid"],
   ["cancelled", "Cancelled"],
 ]);
-/** @param {import("./orders.js").MyOrder} o */
-const ended = (o) => o.status === "expired" || o.status === "cancelled";
+/** An order that won't be collected. One still unpaid after its day was never paid. @param {import("./orders.js").MyOrder} o @param {string} today */
+const ended = (o, today) =>
+  o.status === "expired" || o.status === "cancelled" || (o.status === "pending_payment" && o.date < today);
 
 const dayFormat = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
@@ -218,8 +219,9 @@ function myOrdersPage() {
       return;
     }
     const item = (/** @type {import("./orders.js").MyOrder} */ o) => {
-      const when = ended(o) ? "For" : o.date >= today ? "Collect" : "Collected";
-      const status = STATUS_NOTE.get(o.status) ?? "";
+      const unpaid = o.status === "pending_payment" && o.date < today;
+      const when = ended(o, today) ? "For" : o.date >= today ? "Collect" : "Collected";
+      const status = unpaid ? "Not paid" : (STATUS_NOTE.get(o.status) ?? "");
       return `<li><a class="my-order" href="${esc(o.url)}">
   <span class="my-order__art" aria-hidden="true">${spots.slice()}</span>
   <span class="my-order__main">
@@ -230,8 +232,8 @@ function myOrdersPage() {
   <span class="my-order__arrow" aria-hidden="true">→</span>
 </a></li>`;
     };
-    const upcoming = orders.filter((o) => o.date >= today && !ended(o)).reverse();
-    const earlier = orders.filter((o) => o.date < today || ended(o));
+    const upcoming = orders.filter((o) => o.date >= today && !ended(o, today)).reverse();
+    const earlier = orders.filter((o) => o.date < today || ended(o, today));
     root.innerHTML = `${upcoming.length ? `<h2 class="orders__group">Coming up</h2><ul class="orders__list">${upcoming.map(item).join("")}</ul>` : ""}
 ${earlier.length ? `<h2 class="orders__group">Earlier</h2><ul class="orders__list">${earlier.map(item).join("")}</ul>` : ""}
 <div class="orders__forget">

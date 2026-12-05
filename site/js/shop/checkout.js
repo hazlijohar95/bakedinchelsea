@@ -210,7 +210,8 @@ async function recheck() {
   await loadDays(true).catch(() => {});
   button.disabled = false;
   render();
-  if (focused && !state.offline) pay.focus();
+  // The button was disabled while checking, which drops focus. Give it back, or move on to Pay once it's on again.
+  if (focused) (state.offline ? button : pay).focus();
 }
 
 async function start() {
