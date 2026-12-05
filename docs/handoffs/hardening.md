@@ -145,6 +145,15 @@ Findings, most serious first:
 
 8. **Not checked:** whether Workers Logs invocation logs record request headers such as `Cookie`, which carries the admin session. Check one invocation log entry after the first deploy.
 
+## Follow-up after merge into `ordering`
+
+- **Turnstile on checkout** (`ecea045`). `POST /api/orders` now gets the same check as the custom form. The guard reads the token from a `cf-turnstile-response` field in the JSON body. The site key still switches both checks on together. The shop session must render the widget on both pages first. `site/js/shop/checkout.js` must also send the token and call `turnstile.reset()` before a retry, because each token works once. The steps are in `docs/operations.md`.
+- **Review of `661ef80`** (the checkout-hold fix in `orders.js`). Two issues for its owner:
+  1. **Anyone who knows a customer's email can cancel their unpaid checkout.** Replacement is keyed on email alone, so submitting a checkout with that email cancels the hold and the CHIP purchase, even while the customer is on CHIP's payment page. Fix: replace only when the email and the network hash (`client_key`) both match. Otherwise, count the earlier checkout against the network cap.
+  2. **A rejected re-checkout still loses the original.** The earlier checkout is cancelled before the new day is validated. If the new day is full or closed, the customer loses the original hold and gets no new one. Fix: cancel the earlier checkout only after the new order is inserted.
+- **Admin auth review** (`worker/admin/auth.js`, `worker/admin/app.js`). No findings. The cookie is `__Host-`, `HttpOnly`, `Secure` and `SameSite=Lax`, and admin POSTs are origin-checked. Sign-in tokens are 256-bit, stored hashed, valid for 15 minutes, single-use and redeemed atomically. A GET confirm page keeps email link scanners from using them up. Sessions are 256-bit, stored hashed, expire after a fixed 30 days and are deleted on logout. `ADMIN_EMAILS` is re-checked on every request. Optional: a shorter session life, such as 14 days, would limit the damage of a lost phone. `[Marina to confirm]`
+- **Still open from above:** the `logEvent` call sites in `orders.js` and `notify.js` haven't been added. `661ef80` logs `chip_cancel_failed` with `console.error` directly, and that should go through `logEvent` too.
+
 ## Commit
 
-The code is commit `e23bfcd` on `ordering-hardening`, on top of `4ae9a47`. This file is committed separately on top of `e23bfcd`. Run `git log --oneline -3` to see all three.
+The first round is `4ae9a47` and `e23bfcd`, and `ordering` has merged it. The follow-up is `ecea045`, on `ordering-hardening` after a fast-forward to `ordering`'s `661ef80`. This file is committed on top of `ecea045`.
