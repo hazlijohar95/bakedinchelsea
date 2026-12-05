@@ -1817,3 +1817,6 @@ input[type="radio"] {
 .setup-library[open] summary {
   margin-bottom: 8px;
 }
+.row-text .muted {
+  overflow-wrap: anywhere;
+}
