@@ -167,7 +167,7 @@ export function collectionReminder(order, ctx) {
       items(order, { prices: false }),
       {
         kind: "text",
-        text: "Can't make it? Reply and we'll sort something out. [Marina to confirm]",
+        text: "Can't make it? Reply to this email and we'll see what we can do.",
       },
       viewOrder(ctx, order),
     ],
@@ -259,7 +259,7 @@ export function quoteReminder(order, ctx) {
       { kind: "button", label: `Pay ${rm(order.totalSen)}`, href: order.paymentUrl ?? orderLink(ctx, order) },
       {
         kind: "text",
-        text: "Need more time, or want to change something? Reply and tell us. [Marina to confirm]",
+        text: "Need more time, or want to change something? Reply to this email and we'll see what we can do.",
       },
     ],
   });

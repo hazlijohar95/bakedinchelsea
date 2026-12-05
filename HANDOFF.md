@@ -75,8 +75,7 @@ The work is in commits `20d32a2`, `8733222`, `9425633` and the copy rewrite afte
 
 ## Needs Marina
 
-- **`[Marina to confirm]` in the quote reminder.** It says "Need a little longer, or want to change something? Reply to this email." That implies Marina can extend a quote. The marker goes to customers verbatim until it is edited out of `quoteReminder` in `worker/emails/messages.js`.
-- **`[Marina to confirm]` in the collection reminder.** It says "Can't make your time? Reply to this email and we'll work something out." That is a rescheduling policy. The marker text goes to customers verbatim until someone edits it out of `collectionReminder` in `worker/emails/messages.js`.
+- **Flexibility offers.** The collection reminder and the quote reminder each end with "Reply to this email and we'll see what we can do." This invites the customer to get in touch, but doesn't promise a reschedule or an extension. Marina decides case by case. The product owner chose this over leaving `[Marina to confirm]` tags in the copy.
 - **Kept existing wording.** I kept the existing refund line ("If you've paid, we'll be in touch about your refund") and "usually within two days" for custom quotes. Both make promises, so Marina should read them.
 - **Set `pickupAddress` in the admin settings before launch.** Until then, confirmation, ready and reminder emails say only "Kuala Lumpur" under "Where".
 - **Set the `REPLY_TO` secret before launch.** Every footer says "Questions? Reply to this email", and `bakedinchelsea.com` receives no mail.
