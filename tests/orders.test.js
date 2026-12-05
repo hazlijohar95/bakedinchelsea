@@ -1,0 +1,181 @@
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import { localD1 } from "../tools/d1-local.mjs";
+import * as db from "../worker/db.js";
+import { confirmPayment, devPayRoutes, expireHolds, orderApi, quoteRequest, updateStatus } from "../worker/orders.js";
+
+const ORIGIN = "http://localhost:4173";
+/** @type {string[]} */
+let logs = [];
+console.log = (...args) => logs.push(args.join(" "));
+
+/** @type {ReturnType<typeof localD1>} */
+let d1;
+let env;
+/** @type {Promise<unknown>[]} */
+let pending = [];
+const ctx = { waitUntil: (/** @type {Promise<unknown>} */ p) => pending.push(p), passThroughOnException() {} };
+
+beforeEach(() => {
+  d1 = localD1();
+  env = {
+    DB: d1,
+    DEV: "1",
+    SITE_URL: ORIGIN,
+    ADMIN_EMAILS: "marina@example.com",
+    CHIP_BRAND_ID: "",
+    CHIP_SECRET_KEY: "",
+    REPLY_TO: "",
+  };
+  logs = [];
+  pending = [];
+});
+
+/** @param {string} path @param {RequestInit} [init] */
+async function call(path, init) {
+  const request = new Request(`${ORIGIN}${path}`, init);
+  const url = new URL(request.url);
+  const response = (await orderApi(request, env, ctx, url)) ?? (await devPayRoutes(request, env, ctx, url));
+  await Promise.all(pending);
+  return response;
+}
+
+async function firstOpenDay() {
+  const days = await (await call("/api/days"))?.json();
+  return days.days.find((/** @type {{status: string}} */ d) => d.status === "open").date;
+}
+
+/** @param {object} overrides */
+async function order(overrides = {}) {
+  const body = {
+    lines: [{ slug: "black-forest", size: "6in", qty: 1, priceSen: 1 }],
+    pickupDate: await firstOpenDay(),
+    pickupSlot: "11-13",
+    name: "Aisha Rahman",
+    email: "Aisha@Example.com",
+    phone: "012-345 6789",
+    note: "",
+    ...overrides,
+  };
+  return call("/api/orders", { method: "POST", body: JSON.stringify(body), headers: { origin: ORIGIN } });
+}
+
+const telegrams = () => logs.filter((l) => l.includes("[telegram]"));
+
+test("days start after the lead time and list the slots", async () => {
+  const body = await (await call("/api/days"))?.json();
+  assert.equal(body.ordersOpen, true);
+  assert.equal(body.slots.length, 3);
+  assert.ok(body.days.length > 30);
+});
+
+test("an order is priced from the menu, holds its cakes, and goes to payment", async () => {
+  const response = await order();
+  assert.equal(response?.status, 200);
+  const { url, orderId } = await response?.json();
+  assert.match(url, /\/dev\/pay\/BIC-/);
+  const saved = await db.getOrder(d1, orderId);
+  assert.equal(saved?.status, "pending_payment");
+  assert.equal(saved?.totalSen, 17800);
+  assert.equal(saved?.email, "aisha@example.com");
+  assert.equal(saved?.phone, "+60123456789");
+  assert.equal(saved?.items[0].name, "Black Forest");
+});
+
+test("a day can't be oversold", async () => {
+  const date = await firstOpenDay();
+  const big = await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "8in", qty: 5 }] });
+  assert.equal(big?.status, 200);
+  const tooMany = await order({ pickupDate: date, lines: [{ slug: "mango-cream", size: "6in", qty: 2 }] });
+  assert.equal(tooMany?.status, 409);
+  assert.match((await tooMany?.json()).error, /1 more cake/);
+  const fits = await order({ pickupDate: date, lines: [{ slug: "mango-cream", size: "6in", qty: 1 }] });
+  assert.equal(fits?.status, 200);
+});
+
+test("bad input and cross-site posts are refused", async () => {
+  assert.equal((await order({ email: "nope" }))?.status, 400);
+  assert.equal((await order({ phone: "123" }))?.status, 400);
+  assert.equal((await order({ pickupSlot: "midnight" }))?.status, 400);
+  assert.equal((await order({ pickupDate: "2020-01-01" }))?.status, 400);
+  const forged = await call("/api/orders", { method: "POST", body: "{}", headers: { origin: "https://evil.example" } });
+  assert.equal(forged?.status, 403);
+});
+
+test("payment confirms once, however many times it is reported", async () => {
+  const { orderId } = await (await order())?.json();
+  const saved = await db.getOrder(d1, orderId);
+  const pay = `/dev/pay/${orderId}?k=${saved?.accessKey}`;
+  assert.equal((await call(pay, { method: "POST" }))?.status, 303);
+  await confirmPayment(env, orderId, "payment");
+  await call(pay, { method: "POST" });
+  const paid = await db.getOrder(d1, orderId);
+  assert.equal(paid?.status, "paid");
+  assert.ok(paid?.paidAt);
+  assert.deepEqual(
+    paid?.events.map((e) => e.status),
+    ["pending_payment", "paid"],
+  );
+  assert.equal(telegrams().length, 1);
+  assert.ok(logs.some((l) => l.includes("[email] to aisha@example.com")));
+  assert.ok(logs.some((l) => l.includes("[email] to marina@example.com")));
+});
+
+test("the fake pay page needs the order's access key", async () => {
+  const { orderId } = await (await order())?.json();
+  assert.equal(await call(`/dev/pay/${orderId}?k=wrong`), null);
+});
+
+test("an unpaid checkout expires, frees its cakes, and a late payment is still accepted with a warning", async () => {
+  const date = await firstOpenDay();
+  const { orderId } = await (
+    await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "6in", qty: 5 }] })
+  )?.json();
+  d1.sqlite.prepare("UPDATE orders SET hold_until = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(orderId);
+  await expireHolds(env);
+  assert.equal((await db.getOrder(d1, orderId))?.status, "expired");
+  assert.equal((await order({ pickupDate: date, lines: [{ slug: "mango-cream", size: "6in", qty: 5 }] }))?.status, 200);
+  await confirmPayment(env, orderId, "payment");
+  assert.equal((await db.getOrder(d1, orderId))?.status, "paid");
+  assert.ok(telegrams().some((l) => l.includes("hold expired")));
+});
+
+test("Marina moves orders only along allowed steps", async () => {
+  const { orderId } = await (await order())?.json();
+  assert.equal(await updateStatus(env, orderId, "baking", "marina@example.com"), false);
+  await confirmPayment(env, orderId, "payment");
+  assert.equal(await updateStatus(env, orderId, "baking", "marina@example.com"), true);
+  assert.equal(await updateStatus(env, orderId, "collected", "marina@example.com"), false);
+  assert.equal(await updateStatus(env, orderId, "ready", "marina@example.com"), true);
+  assert.ok(logs.some((l) => l.includes("Your cake is ready")));
+  const events = (await db.getOrder(d1, orderId))?.events ?? [];
+  assert.equal(events.at(-1)?.actor, "marina@example.com");
+});
+
+test("a custom request becomes a payable order with a quote email", async () => {
+  await db.insertRequest(d1, {
+    id: "REQ-ABC234",
+    name: "Lee Mei",
+    email: "mei@example.com",
+    phone: "0198765432",
+    wantedDate: "2027-01-20",
+    servings: "30",
+    flavour: "Chocolate",
+    design: "Two tiers",
+    budget: "RM500",
+    createdAt: new Date().toISOString(),
+  });
+  const result = await quoteRequest(
+    env,
+    "REQ-ABC234",
+    { totalSen: 48000, pickupDate: "2027-01-20", pickupSlot: "14-16", description: "Two-tier chocolate" },
+    "marina@example.com",
+  );
+  assert.ok(result.ok);
+  const saved = await db.getOrder(d1, result.orderId);
+  assert.equal(saved?.kind, "custom");
+  assert.equal(saved?.items[0].size, "custom");
+  assert.match(saved?.paymentUrl ?? "", /\/dev\/pay\//);
+  assert.equal((await db.getRequest(d1, "REQ-ABC234"))?.status, "quoted");
+  assert.ok(logs.some((l) => l.includes("Your cake quote: RM480")));
+});

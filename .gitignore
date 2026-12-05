@@ -3,3 +3,7 @@ node_modules/
 .claude/
 originals/
 .DS_Store
+.dev.vars*
+.env*
+!.dev.vars.example
+dist/

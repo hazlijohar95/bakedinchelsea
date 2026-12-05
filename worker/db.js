@@ -1,0 +1,488 @@
+// @ts-check
+// Every D1 query lives here. Rows are mapped to domain shapes on the way out, so nothing else sees snake_case or JSON columns.
+
+import { isCollectionId, isSizeId } from "./domain/catalog.js";
+import { CONFIRMED, isStatus } from "./domain/order.js";
+import { parseSettings } from "./domain/settings.js";
+
+/** @typedef {import("./domain/catalog.js").Product} Product */
+/** @typedef {import("./domain/order.js").OrderLine} OrderLine */
+/** @typedef {import("./domain/order.js").Status} Status */
+/** @typedef {import("./domain/order.js").OrderKind} OrderKind */
+/** @typedef {import("./domain/settings.js").Settings} Settings */
+
+/**
+ * @typedef {object} Order
+ * @property {string} id
+ * @property {string} accessKey
+ * @property {OrderKind} kind
+ * @property {Status} status
+ * @property {string} name
+ * @property {string} email
+ * @property {string} phone
+ * @property {string} note
+ * @property {string} pickupDate
+ * @property {string} pickupSlot
+ * @property {number} cakes
+ * @property {number} totalSen
+ * @property {string | null} holdUntil
+ * @property {string | null} paymentId
+ * @property {string | null} paymentUrl
+ * @property {string | null} requestId
+ * @property {string | null} paidAt
+ * @property {string} createdAt
+ * @property {string} updatedAt
+ * @property {OrderLine[]} items
+ * @property {{ at: string, status: Status, actor: string }[]} events
+ *
+ * @typedef {object} CustomRequest
+ * @property {string} id
+ * @property {"new" | "quoted" | "declined"} status
+ * @property {string} name
+ * @property {string} email
+ * @property {string} phone
+ * @property {string} wantedDate
+ * @property {string} servings
+ * @property {string} flavour
+ * @property {string} design
+ * @property {string} budget
+ * @property {string} createdAt
+ * @property {string | null} orderId  Set once Marina has quoted it.
+ */
+
+const HOLDING = `(status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")}) OR (status = 'pending_payment' AND hold_until > ?))`;
+
+/** @param {unknown} v */
+const text = (v) => (typeof v === "string" ? v : "");
+/** @param {unknown} v */
+const nullable = (v) => (typeof v === "string" ? v : null);
+/** @param {unknown} v */
+const num = (v) => (typeof v === "number" ? v : 0);
+
+// ---- Settings ----
+
+/** @param {D1Database} db */
+export async function getSettings(db) {
+  const row = await db.prepare("SELECT value FROM settings WHERE key = 'shop'").first("value");
+  try {
+    return parseSettings(typeof row === "string" ? JSON.parse(row) : null);
+  } catch {
+    return parseSettings(null);
+  }
+}
+
+/** @param {D1Database} db @param {Settings} settings */
+export async function saveSettings(db, settings) {
+  await db
+    .prepare(
+      "INSERT INTO settings (key, value) VALUES ('shop', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(JSON.stringify(settings))
+    .run();
+}
+
+// ---- Menu ----
+
+/** @param {Record<string, unknown>} row @param {Record<string, unknown>[]} prices @returns {Product | null} */
+function toProduct(row, prices) {
+  const collection = text(row.collection);
+  if (!isCollectionId(collection)) return null;
+  /** @type {Product["prices"]} */
+  const bySize = {};
+  for (const p of prices) {
+    const size = text(p.size);
+    if (p.slug === row.slug && isSizeId(size)) bySize[size] = num(p.price_sen);
+  }
+  /** @type {unknown} */
+  let images = [];
+  try {
+    images = JSON.parse(text(row.images));
+  } catch {}
+  return {
+    slug: text(row.slug),
+    name: text(row.name),
+    tagline: text(row.tagline),
+    description: text(row.description),
+    collection,
+    images: Array.isArray(images) ? images.filter((i) => typeof i === "string") : [],
+    inside: text(row.inside),
+    allergens: text(row.allergens),
+    active: row.active === 1,
+    sort: num(row.sort),
+    prices: bySize,
+  };
+}
+
+/**
+ * @param {D1Database} db
+ * @param {{ includeHidden?: boolean }} [options]
+ * @returns {Promise<Product[]>}
+ */
+export async function listProducts(db, { includeHidden = false } = {}) {
+  const [products, prices] = await db.batch([
+    db.prepare(`SELECT * FROM products ${includeHidden ? "" : "WHERE active = 1"} ORDER BY sort, name`),
+    db.prepare("SELECT * FROM product_prices"),
+  ]);
+  const priceRows = /** @type {Record<string, unknown>[]} */ (prices.results);
+  return /** @type {Record<string, unknown>[]} */ (products.results)
+    .map((row) => toProduct(row, priceRows))
+    .filter((p) => p !== null);
+}
+
+/** @param {D1Database} db @param {string} slug */
+export async function getProduct(db, slug) {
+  const [products, prices] = await db.batch([
+    db.prepare("SELECT * FROM products WHERE slug = ?").bind(slug),
+    db.prepare("SELECT * FROM product_prices WHERE slug = ?").bind(slug),
+  ]);
+  const row = /** @type {Record<string, unknown> | undefined} */ (products.results[0]);
+  return row ? toProduct(row, /** @type {Record<string, unknown>[]} */ (prices.results)) : null;
+}
+
+/** Insert or replace a product and its prices in one transaction. @param {D1Database} db @param {Product} p */
+export async function saveProduct(db, p) {
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO products (slug, name, tagline, description, collection, images, inside, allergens, active, sort)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (slug) DO UPDATE SET name = excluded.name, tagline = excluded.tagline,
+           description = excluded.description, collection = excluded.collection, images = excluded.images,
+           inside = excluded.inside, allergens = excluded.allergens, active = excluded.active, sort = excluded.sort`,
+      )
+      .bind(
+        p.slug,
+        p.name,
+        p.tagline,
+        p.description,
+        p.collection,
+        JSON.stringify(p.images),
+        p.inside,
+        p.allergens,
+        p.active ? 1 : 0,
+        p.sort,
+      ),
+    db.prepare("DELETE FROM product_prices WHERE slug = ?").bind(p.slug),
+    ...Object.entries(p.prices).map(([size, sen]) =>
+      db.prepare("INSERT INTO product_prices (slug, size, price_sen) VALUES (?, ?, ?)").bind(p.slug, size, sen),
+    ),
+  ]);
+}
+
+// ---- Calendar ----
+
+/** @param {D1Database} db @param {string} from @param {string} to */
+export async function dayOverrides(db, from, to) {
+  const { results } = await db
+    .prepare("SELECT date, capacity, note FROM day_overrides WHERE date BETWEEN ? AND ? ORDER BY date")
+    .bind(from, to)
+    .all();
+  return results.map((r) => ({ date: text(r.date), capacity: num(r.capacity), note: text(r.note) }));
+}
+
+/** `capacity` null removes the override. @param {D1Database} db @param {string} date @param {number | null} capacity @param {string} note */
+export async function setDayOverride(db, date, capacity, note = "") {
+  if (capacity === null) {
+    await db.prepare("DELETE FROM day_overrides WHERE date = ?").bind(date).run();
+    return;
+  }
+  await db
+    .prepare(
+      "INSERT INTO day_overrides (date, capacity, note) VALUES (?, ?, ?) ON CONFLICT (date) DO UPDATE SET capacity = excluded.capacity, note = excluded.note",
+    )
+    .bind(date, capacity, note)
+    .run();
+}
+
+/** Cakes holding each day. @param {D1Database} db @param {string} from @param {string} to @param {Date} now */
+export async function bookedByDay(db, from, to, now) {
+  const { results } = await db
+    .prepare(
+      `SELECT pickup_date, SUM(cakes) AS cakes FROM orders WHERE pickup_date BETWEEN ? AND ? AND ${HOLDING} GROUP BY pickup_date`,
+    )
+    .bind(from, to, now.toISOString())
+    .all();
+  return new Map(results.map((r) => [text(r.pickup_date), num(r.cakes)]));
+}
+
+// ---- Orders ----
+
+/**
+ * @typedef {object} NewOrder
+ * @property {string} id
+ * @property {string} accessKey
+ * @property {OrderKind} kind
+ * @property {string} name
+ * @property {string} email
+ * @property {string} phone
+ * @property {string} note
+ * @property {string} pickupDate
+ * @property {string} pickupSlot
+ * @property {number} cakes
+ * @property {number} totalSen
+ * @property {string} holdUntil
+ * @property {string | null} requestId
+ * @property {OrderLine[]} lines
+ */
+
+/**
+ * Insert the order only if its day still has room, in one transaction, so two checkouts can't take the last slot.
+ * Returns false when the day filled up.
+ * @param {D1Database} db
+ * @param {NewOrder} o
+ * @param {number} capacity  The day's capacity from settings and overrides.
+ * @param {Date} now
+ * @param {string} actor
+ */
+export async function insertOrderIfRoom(db, o, capacity, now, actor) {
+  const at = now.toISOString();
+  const [inserted] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes,
+           total_sen, hold_until, request_id, created_at, updated_at)
+         SELECT ?, ?, ?, 'pending_payment', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE ? - (SELECT COALESCE(SUM(cakes), 0) FROM orders WHERE pickup_date = ? AND ${HOLDING}) >= ?`,
+      )
+      .bind(
+        o.id,
+        o.accessKey,
+        o.kind,
+        o.name,
+        o.email,
+        o.phone,
+        o.note,
+        o.pickupDate,
+        o.pickupSlot,
+        o.cakes,
+        o.totalSen,
+        o.holdUntil,
+        o.requestId,
+        at,
+        at,
+        capacity,
+        o.pickupDate,
+        at,
+        o.cakes,
+      ),
+    ...o.lines.map((l, i) =>
+      db
+        .prepare(
+          `INSERT INTO order_items (order_id, line, slug, name, size, size_label, qty, message, unit_price_sen)
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM orders WHERE id = ?)`,
+        )
+        .bind(o.id, i, l.slug, l.name, l.size, l.sizeLabel, l.qty, l.message, l.unitPriceSen, o.id),
+    ),
+    db
+      .prepare(
+        "INSERT INTO order_events (order_id, at, status, actor) SELECT ?, ?, 'pending_payment', ? WHERE EXISTS (SELECT 1 FROM orders WHERE id = ?)",
+      )
+      .bind(o.id, at, actor, o.id),
+  ]);
+  return inserted.meta.changes === 1;
+}
+
+/** @param {Record<string, unknown>} r @returns {Omit<Order, "items" | "events">} */
+function toOrder(r) {
+  const status = text(r.status);
+  return {
+    id: text(r.id),
+    accessKey: text(r.access_key),
+    kind: r.kind === "custom" ? "custom" : "menu",
+    status: isStatus(status) ? status : "cancelled",
+    name: text(r.name),
+    email: text(r.email),
+    phone: text(r.phone),
+    note: text(r.note),
+    pickupDate: text(r.pickup_date),
+    pickupSlot: text(r.pickup_slot),
+    cakes: num(r.cakes),
+    totalSen: num(r.total_sen),
+    holdUntil: nullable(r.hold_until),
+    paymentId: nullable(r.payment_id),
+    paymentUrl: nullable(r.payment_url),
+    requestId: nullable(r.request_id),
+    paidAt: nullable(r.paid_at),
+    createdAt: text(r.created_at),
+    updatedAt: text(r.updated_at),
+  };
+}
+
+/** @param {Record<string, unknown>} r @returns {OrderLine} */
+function toLine(r) {
+  const size = text(r.size);
+  return {
+    slug: text(r.slug),
+    name: text(r.name),
+    size: isSizeId(size) ? size : "custom",
+    sizeLabel: text(r.size_label),
+    qty: num(r.qty),
+    message: text(r.message),
+    unitPriceSen: num(r.unit_price_sen),
+  };
+}
+
+/** @param {D1Database} db @param {string} id @returns {Promise<Order | null>} */
+export async function getOrder(db, id) {
+  const [orders, items, events] = await db.batch([
+    db.prepare("SELECT * FROM orders WHERE id = ?").bind(id),
+    db.prepare("SELECT * FROM order_items WHERE order_id = ? ORDER BY line").bind(id),
+    db.prepare("SELECT at, status, actor FROM order_events WHERE order_id = ? ORDER BY at").bind(id),
+  ]);
+  const row = /** @type {Record<string, unknown> | undefined} */ (orders.results[0]);
+  if (!row) return null;
+  return {
+    ...toOrder(row),
+    items: /** @type {Record<string, unknown>[]} */ (items.results).map(toLine),
+    events: /** @type {Record<string, unknown>[]} */ (events.results).map((e) => {
+      const s = text(e.status);
+      return { at: text(e.at), status: isStatus(s) ? s : "cancelled", actor: text(e.actor) };
+    }),
+  };
+}
+
+/** @param {D1Database} db @param {string} paymentId */
+export async function orderIdForPayment(db, paymentId) {
+  const id = await db.prepare("SELECT id FROM orders WHERE payment_id = ?").bind(paymentId).first("id");
+  return typeof id === "string" ? id : null;
+}
+
+/** @param {D1Database} db @param {string} id @param {string} paymentId @param {string} paymentUrl */
+export async function setPayment(db, id, paymentId, paymentUrl) {
+  await db
+    .prepare("UPDATE orders SET payment_id = ?, payment_url = ?, updated_at = ? WHERE id = ?")
+    .bind(paymentId, paymentUrl, new Date().toISOString(), id)
+    .run();
+}
+
+/**
+ * Move an order from one of `from` to `to`. The WHERE clause makes it a compare-and-set:
+ * a repeated webhook or a double-clicked admin button changes nothing the second time.
+ * Returns whether this call made the change.
+ * @param {D1Database} db
+ * @param {string} id
+ * @param {Status[]} from
+ * @param {Status} to
+ * @param {string} actor
+ * @param {Date} now
+ */
+export async function moveOrder(db, id, from, to, actor, now) {
+  const at = now.toISOString();
+  const placeholders = from.map(() => "?").join(", ");
+  const [updated] = await db.batch([
+    db
+      .prepare(
+        `UPDATE orders SET status = ?, updated_at = ?, paid_at = CASE WHEN ? = 'paid' AND paid_at IS NULL THEN ? ELSE paid_at END
+         WHERE id = ? AND status IN (${placeholders})`,
+      )
+      .bind(to, at, to, at, id, ...from),
+    db
+      .prepare("INSERT INTO order_events (order_id, at, status, actor) SELECT ?, ?, ?, ? WHERE changes() = 1")
+      .bind(id, at, to, actor),
+  ]);
+  return updated.meta.changes === 1;
+}
+
+/**
+ * @param {D1Database} db
+ * @param {{ from?: string, to?: string, statuses?: Status[], limit?: number }} filter  Dates filter on collection day.
+ */
+export async function listOrders(db, { from, to, statuses, limit = 200 } = {}) {
+  /** @type {string[]} */
+  const where = [];
+  /** @type {(string | number)[]} */
+  const binds = [];
+  if (from) {
+    where.push("pickup_date >= ?");
+    binds.push(from);
+  }
+  if (to) {
+    where.push("pickup_date <= ?");
+    binds.push(to);
+  }
+  if (statuses?.length) {
+    where.push(`status IN (${statuses.map(() => "?").join(", ")})`);
+    binds.push(...statuses);
+  }
+  const sql = `SELECT * FROM orders ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY pickup_date, pickup_slot, created_at LIMIT ?`;
+  const { results } = await db
+    .prepare(sql)
+    .bind(...binds, limit)
+    .all();
+  const orders = results.map(toOrder);
+  if (orders.length === 0) return [];
+  const ids = orders.map((o) => o.id);
+  const items = await db
+    .prepare(`SELECT * FROM order_items WHERE order_id IN (${ids.map(() => "?").join(", ")}) ORDER BY line`)
+    .bind(...ids)
+    .all();
+  /** @type {Map<string, OrderLine[]>} */
+  const byOrder = new Map();
+  for (const r of items.results) {
+    const list = byOrder.get(text(r.order_id)) ?? [];
+    list.push(toLine(r));
+    byOrder.set(text(r.order_id), list);
+  }
+  return orders.map((o) => ({ ...o, items: byOrder.get(o.id) ?? [] }));
+}
+
+/** Pending orders whose hold has lapsed. Their CHIP purchase expires at the same moment (`due_strict`). @param {D1Database} db @param {Date} now */
+export async function expiredHolds(db, now) {
+  const { results } = await db
+    .prepare("SELECT id FROM orders WHERE status = 'pending_payment' AND hold_until <= ?")
+    .bind(now.toISOString())
+    .all();
+  return results.map((r) => text(r.id));
+}
+
+// ---- Custom requests ----
+
+/** @param {Record<string, unknown>} r @returns {CustomRequest} */
+function toRequest(r) {
+  const status = r.status === "quoted" || r.status === "declined" ? r.status : "new";
+  return {
+    id: text(r.id),
+    status,
+    name: text(r.name),
+    email: text(r.email),
+    phone: text(r.phone),
+    wantedDate: text(r.wanted_date),
+    servings: text(r.servings),
+    flavour: text(r.flavour),
+    design: text(r.design),
+    budget: text(r.budget),
+    createdAt: text(r.created_at),
+    orderId: nullable(r.order_id),
+  };
+}
+
+/** @param {D1Database} db @param {Omit<CustomRequest, "status" | "orderId">} r */
+export async function insertRequest(db, r) {
+  await db
+    .prepare(
+      `INSERT INTO custom_requests (id, status, name, email, phone, wanted_date, servings, flavour, design, budget, created_at)
+       VALUES (?, 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(r.id, r.name, r.email, r.phone, r.wantedDate, r.servings, r.flavour, r.design, r.budget, r.createdAt)
+    .run();
+}
+
+const REQUEST_SELECT =
+  "SELECT r.*, (SELECT id FROM orders o WHERE o.request_id = r.id ORDER BY o.created_at DESC LIMIT 1) AS order_id FROM custom_requests r";
+
+/** @param {D1Database} db */
+export async function listRequests(db) {
+  const { results } = await db.prepare(`${REQUEST_SELECT} ORDER BY r.created_at DESC LIMIT 200`).all();
+  return results.map(toRequest);
+}
+
+/** @param {D1Database} db @param {string} id */
+export async function getRequest(db, id) {
+  const row = await db.prepare(`${REQUEST_SELECT} WHERE r.id = ?`).bind(id).first();
+  return row ? toRequest(row) : null;
+}
+
+/** @param {D1Database} db @param {string} id @param {"new" | "quoted" | "declined"} status */
+export async function setRequestStatus(db, id, status) {
+  await db.prepare("UPDATE custom_requests SET status = ? WHERE id = ?").bind(status, id).run();
+}

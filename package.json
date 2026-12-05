@@ -3,20 +3,25 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node tools/serve.mjs",
+    "dev": "npm run db:local && cf dev -- --port 4173 --strictPort",
+    "db:local": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local",
+    "types": "cf workers types",
     "test": "node --test tests/",
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "tsc -p jsconfig.json",
     "check": "npm run lint && npm run typecheck && npm run test",
-    "deploy": "npm run check && cf deploy ./site"
+    "deploy:staging": "npm run check && cf deploy --mode staging",
+    "deploy": "npm run check && cf deploy"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
-    "cf": "^1.0.0-rc.2",
-    "typescript": "^7.0.2"
+    "@cloudflare/vite-plugin": "^2.0.0-rc.9",
+    "cf": "^1.0.0-rc.7",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
   },
   "engines": {
-    "node": ">=22.18"
+    "node": "^22.23.0 || ^24.22.0 || ^26.12.0"
   }
 }

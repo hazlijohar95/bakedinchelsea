@@ -1,0 +1,6 @@
+ADMIN_EMAILS=hazli@example.com,marina@example.com
+REPLY_TO=hello@bakedinchelsea.com
+CHIP_BRAND_ID=
+CHIP_SECRET_KEY=
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
