@@ -1,60 +1,78 @@
 // @ts-check
 // The admin's page shell, shared bits of markup, and the sign-in pages.
 
-import { STATUSES } from "../domain/order.js";
 import { html, page, raw } from "../http.js";
 
 /** @typedef {import("../http.js").Html} Html */
 /** @typedef {import("../domain/order.js").Status} Status */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
-/** @typedef {"orders" | "calendar" | "menu" | "requests" | "settings"} Section */
+/** @typedef {"today" | "orders" | "calendar" | "requests" | "menu" | "settings" | "more"} Section */
+/** A rejected form: what to say, and the field to say it beside. @typedef {{ error: string, field?: string }} FormError */
 
 const icon = (/** @type {string} */ d) =>
   raw(
-    `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`,
+    `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`,
   );
 
-/** @type {{ id: Section, href: string, label: string, icon: Html }[]} */
+export const ICONS = {
+  today: icon(
+    '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>',
+  ),
+  orders: icon('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>'),
+  calendar: icon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
+  requests: icon('<path d="M4 5h16v11H8l-4 4z"/>'),
+  menu: icon('<path d="M4 13h16v7H4zM6 13V9h12v4M12 9V5"/><circle cx="12" cy="4" r="1"/>'),
+  settings: icon(
+    '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  ),
+  more: icon('<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>'),
+  whatsapp: icon(
+    '<path d="M4 20l1.3-4A8 8 0 1 1 8.2 19z"/><path d="M9 9c0 3 3 6 6 6l1-1.6-2-1-1 .8a4 4 0 0 1-2.2-2.2l.8-1-1-2z"/>',
+  ),
+  phone: icon('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>'),
+  mail: icon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>'),
+  chevron: icon('<path d="m9 6 6 6-6 6"/>'),
+  check: icon('<path d="m5 12 5 5 9-10"/>'),
+};
+
+/**
+ * Marina's jobs in the order she does them. The first three are daily and sit in the phone's bottom bar; the rest
+ * are weekly or rarer, so on a phone they live behind "More" and on a wide screen they sit lower in the sidebar.
+ * @type {{ id: Section, href: string, label: string, place: "main" | "rare" | "more" }[]}
+ */
 const NAV = [
-  {
-    id: "orders",
-    href: "/admin",
-    label: "Orders",
-    icon: icon('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>'),
-  },
-  {
-    id: "calendar",
-    href: "/admin/calendar",
-    label: "Calendar",
-    icon: icon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
-  },
-  {
-    id: "menu",
-    href: "/admin/menu",
-    label: "Menu",
-    icon: icon('<path d="M4 13h16v7H4zM6 13V9h12v4M12 9V5"/><circle cx="12" cy="4" r="1"/>'),
-  },
-  {
-    id: "requests",
-    href: "/admin/requests",
-    label: "Requests",
-    icon: icon('<path d="M4 5h16v11H8l-4 4z"/>'),
-  },
-  {
-    id: "settings",
-    href: "/admin/settings",
-    label: "Settings",
-    icon: icon(
-      '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
-    ),
-  },
+  { id: "today", href: "/admin", label: "Today", place: "main" },
+  { id: "orders", href: "/admin/orders", label: "Orders", place: "main" },
+  { id: "calendar", href: "/admin/calendar", label: "Calendar", place: "main" },
+  { id: "requests", href: "/admin/requests", label: "Custom requests", place: "rare" },
+  { id: "menu", href: "/admin/menu", label: "Menu", place: "rare" },
+  { id: "settings", href: "/admin/settings", label: "Settings", place: "rare" },
+  { id: "more", href: "/admin/more", label: "More", place: "more" },
 ];
+
+/** The sections a phone reaches through "More". */
+export const RARE = NAV.filter((n) => n.place === "rare");
+
+/** @param {Section} section */
+const nav = (section) =>
+  html`<nav class="nav" aria-label="Main">${NAV.map((n) => {
+    const current = n.id === section || (n.place === "more" && RARE.some((r) => r.id === section));
+    return html`<a class="nav-${n.place}" href="${n.href}"${current ? raw(' aria-current="page"') : ""}>${ICONS[n.id]}<span>${n.label}</span></a>`;
+  })}</nav>`;
+
+/**
+ * The brand slot. The shell and the sign-in pages both get their mark from here and nowhere else, so the logo can be
+ * swapped in this one function.
+ */
+export const brand = () =>
+  html`<a class="brand" href="/admin" aria-label="Baked in Chelsea admin"><img class="brand__mark" src="/assets/brand/mark-small.svg" width="28" height="28" alt=""><img class="brand__word" src="/assets/brand/wordmark.svg" width="656" height="96" alt=""></a>`;
 
 /** Messages a redirect can ask for with `?m=`. A fixed set, so a link can't make the admin say anything else. */
 const FLASH = {
   saved: "Saved.",
   moved: "Order updated.",
-  stale: "That order had already changed. Here is how it stands now.",
+  undone: "Undone.",
+  stale: "That order had already changed. This is how it stands now.",
   quoted: "Quote sent. The customer has an email with the payment link.",
   declined: "Request declined.",
   added: "Cake added to the menu.",
@@ -71,7 +89,9 @@ const HEAD = html`<meta charset="utf-8">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="same-origin">
 <meta name="theme-color" content="#faf7f0">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap" rel="stylesheet">
@@ -79,28 +99,29 @@ const HEAD = html`<meta charset="utf-8">
 <script src="/js/admin/admin.js" defer></script>`;
 
 /**
- * A signed-in page.
- * @param {{ title: string, section: Section, url: URL, body: Html | Html[], error?: string }} p
+ * A signed-in page. `flash` replaces the message `?m=` asks for, when a page has something better to say; null
+ * means the page says it somewhere else.
+ * @param {{ title: string, section: Section, url: URL, body: Html | Html[], error?: FormError, flash?: Html | null }} p
  * @param {ResponseInit} [init]
  */
-export function adminPage({ title, section, url, body, error }, init) {
-  const flash = flashFor(url);
+export function adminPage({ title, section, url, body, error, flash }, init) {
+  const notice = flash === undefined ? flashFor(url) : flash;
   return page(
     html`<html lang="en"><head>${HEAD}<title>${title} · Baked in Chelsea</title></head>
 <body class="admin">
-<header class="topbar">
-  <a class="brand" href="/admin">Baked in Chelsea</a>
-  <nav class="nav" aria-label="Sections">
-    ${NAV.map(
-      (n) =>
-        html`<a href="${n.href}"${n.id === section ? raw(' aria-current="page"') : ""}>${n.icon}<span>${n.label}</span></a>`,
-    )}
-  </nav>
-  <form method="post" action="/admin/logout"><button class="link">Sign out</button></form>
+<a class="skip" href="#main">Skip to content</a>
+<header class="side">
+  ${brand()}
+  ${nav(section)}
+  <form class="signout" method="post" action="/admin/logout"><button class="btn quiet">Sign out</button></form>
 </header>
-<main class="main">
-  ${flash ? html`<p class="flash" role="status">${flash}</p>` : ""}
-  ${error ? html`<p class="flash error" role="alert">${error}</p>` : ""}
+<main class="main" id="main">
+  ${notice ? html`<div class="flash" role="status">${notice}</div>` : ""}
+  ${
+    error
+      ? html`<p class="flash error" role="alert">${error.field ? html`<a href="#f-${error.field}">${error.error}</a>` : error.error}</p>`
+      : ""
+  }
   ${body}
 </main>
 </body></html>`,
@@ -113,7 +134,7 @@ export function signinPage(title, body, init) {
   return page(
     html`<html lang="en"><head>${HEAD}<title>${title} · Baked in Chelsea</title></head>
 <body class="admin signin"><main class="signin-card">
-<p class="brand">Baked in Chelsea</p>
+${brand()}
 ${body}
 </main></body></html>`,
     init,
@@ -125,9 +146,9 @@ export const loginPage = () =>
     "Sign in",
     html`<h1>Sign in</h1>
 <form method="post" action="/admin/login" class="stack">
-  <label class="field"><span>Your email</span>
-    <input type="email" name="email" required autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false">
-  </label>
+  <div class="field"><label for="f-email">Your email</label>
+    <input type="email" id="f-email" name="email" required autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com">
+  </div>
   <button class="btn primary">Email me a sign-in link</button>
 </form>`,
   );
@@ -171,6 +192,17 @@ export const signinEmail = (link) => ({
 
 // ---- Shared bits ----
 
+/** What each status is called in the admin: what Marina does next, not the database's word for it. @type {Record<Status, string>} */
+export const STATUS_LABEL = {
+  pending_payment: "Waiting for payment",
+  paid: "To bake",
+  baking: "Baking",
+  ready: "Ready",
+  collected: "Collected",
+  expired: "Not paid in time",
+  cancelled: "Cancelled",
+};
+
 /** @type {Record<Status, string>} */
 const TONE = {
   pending_payment: "wait",
@@ -183,7 +215,7 @@ const TONE = {
 };
 
 /** @param {Status} status */
-export const pill = (status) => html`<span class="pill ${TONE[status]}">${STATUSES[status].label}</span>`;
+export const pill = (status) => html`<span class="pill ${TONE[status]}">${STATUS_LABEL[status]}</span>`;
 
 const dayFormat = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
@@ -211,9 +243,47 @@ export const slotLabel = (settings, id) => settings.slots.find((s) => s.id === i
 /** @param {string} phone */
 export const whatsapp = (phone) => `https://wa.me/${phone.replace(/\D/g, "")}`;
 
-/** Phone with a WhatsApp button. @param {string} phone */
-export const contact = (phone) =>
-  html`<span class="phone"><a href="tel:${phone}">${phone}</a> <a class="chip wa" href="${whatsapp(phone)}" target="_blank" rel="noopener">WhatsApp</a></span>`;
+/**
+ * WhatsApp, call and email as three buttons, with the details written out below for reading aloud. Either can be
+ * empty once the retention job has removed a customer's details.
+ * @param {{ phone: string, email: string }} who
+ */
+export const contact = ({ phone, email }) =>
+  phone || email
+    ? html`<div class="contact">
+  ${phone ? html`<a class="btn wa" href="${whatsapp(phone)}" target="_blank" rel="noopener">${ICONS.whatsapp}WhatsApp</a>` : ""}
+  ${phone ? html`<a class="btn soft" href="tel:${phone}">${ICONS.phone}Call</a>` : ""}
+  ${email ? html`<a class="btn soft" href="mailto:${email}">${ICONS.mail}Email</a>` : ""}
+</div>
+<p class="muted break">${[phone, email].filter(Boolean).join(" · ")}</p>`
+    : html`<p class="muted">Contact details removed.</p>`;
+
+/**
+ * A labelled control with its hint and its error. `control` gets the attributes that tie the three together.
+ * @param {{ label: string, name: string, hint?: string, error?: FormError, cls?: string, control: (attrs: Html) => Html }} f
+ */
+export function formField({ label, name, hint, error, cls = "", control }) {
+  const bad = error?.field === name;
+  const describedBy = [hint ? `h-${name}` : "", bad ? `e-${name}` : ""].filter(Boolean).join(" ");
+  const attrs = html` id="f-${name}" name="${name}"${describedBy ? html` aria-describedby="${describedBy}"` : ""}${bad ? raw(' aria-invalid="true" autofocus') : ""}`;
+  return html`<div class="field ${cls}">
+  <label for="f-${name}">${label}</label>
+  ${hint ? html`<p class="hint" id="h-${name}">${hint}</p>` : ""}
+  ${control(attrs)}
+  ${fieldError(error, name)}
+</div>`;
+}
+
+/** @param {FormError | undefined} error @param {string} name */
+export const fieldError = (error, name) =>
+  error?.field === name ? html`<p class="field-error" id="e-${name}">${error.error}</p>` : "";
+
+/** An amount in ringgit, with the currency shown beside the box so the label doesn't have to say it. @param {Html} attrs @param {string} value */
+export const moneyInput = (attrs, value) =>
+  html`<span class="money"><span aria-hidden="true">RM</span><input type="text" inputmode="decimal" autocomplete="off"${attrs} value="${value}"></span>`;
+
+/** "1 cake", "3 cakes". @param {number} n @param {string} one @param {string} [many] */
+export const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** A POSTed form's redirect target, kept inside the admin. @param {string} value @param {string} fallback */
 export function returnPath(value, fallback) {
@@ -236,9 +306,9 @@ export const notFound = (url) =>
   adminPage(
     {
       title: "Not found",
-      section: "orders",
+      section: "today",
       url,
-      body: html`<h1>Not found</h1><p>That page doesn't exist. <a class="tap" href="/admin">Back to orders</a></p>`,
+      body: html`<h1>Page not found</h1><p>That page doesn't exist. <a class="tap" href="/admin">Go to Today</a></p>`,
     },
     { status: 404 },
   );

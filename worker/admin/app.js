@@ -17,6 +17,7 @@ import { menuRoutes } from "./menu.js";
 import { orderRoutes } from "./orders.js";
 import { requestRoutes } from "./requests.js";
 import { settingsRoutes } from "./settings.js";
+import { todayRoutes } from "./today.js";
 import { checkEmailPage, confirmSigninPage, linkExpiredPage, loginPage, notFound, signinEmail } from "./ui.js";
 
 /** @typedef {import("../env.js").Env} Env */
@@ -43,7 +44,7 @@ import { checkEmailPage, confirmSigninPage, linkExpiredPage, loginPage, notFound
 
 /** @typedef {{ method: "GET" | "POST", path: RegExp, handle: (c: Ctx) => Promise<Response> }} Route */
 
-const ROUTES = [...orderRoutes, ...calendarRoutes, ...menuRoutes, ...requestRoutes, ...settingsRoutes];
+const ROUTES = [...todayRoutes, ...orderRoutes, ...calendarRoutes, ...menuRoutes, ...requestRoutes, ...settingsRoutes];
 
 /** @param {Request} request */
 async function formOf(request) {
