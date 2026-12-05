@@ -148,6 +148,44 @@ The Worker redirects `www.bakedinchelsea.com` to `bakedinchelsea.com` for the pa
 - When `Hostname` equals `www.bakedinchelsea.com`.
 - Dynamic redirect to `concat("https://bakedinchelsea.com", http.request.uri.path)`, status 301, preserving the query string.
 
+## Backups and restore
+
+D1 keeps its own history (Time Travel). It is always on and free. The database can be restored to any minute within the last 7 days on the Workers Free plan, or 30 days on Workers Paid. There's nothing to schedule. Which plan this account is on decides the window: `[Marina to confirm]` whether 7 days is enough, or whether the Paid plan is worth it for 30.
+
+A restore overwrites the whole database in place. Every order, payment and change made after the restore point is lost, including orders customers have already paid for. Restore only for real damage, such as a bad migration or a mistaken bulk change. Never restore to undo one wrong order: fix that in the admin.
+
+To restore production:
+
+1. Pause ordering in `/admin` settings, so nothing new is written during the restore.
+2. Note the current bookmark. This is the undo point if the restore makes things worse.
+
+   ```bash
+   npx cf d1 time-travel get-bookmark <database id>
+   ```
+
+3. Save the orders made after the restore point, so they can be re-entered afterwards:
+
+   ```bash
+   npx cf d1 query <database id> --sql "SELECT * FROM orders WHERE updated_at >= '<restore point, ISO time>'" > orders-after-restore-point.json
+   ```
+
+   Do the same for `order_items` and `custom_requests`. These files contain customer details, so keep them off shared drives and delete them when done.
+4. Find the bookmark for the moment before the damage, then restore to it:
+
+   ```bash
+   npx cf d1 time-travel get-bookmark <database id> --timestamp <ISO time>
+   npx cf d1 time-travel restore <database id> --bookmark <bookmark>
+   ```
+
+   Run the restore with `--dry-run` first to see what it will do.
+5. Check `/api/health`, then open recent orders in the admin.
+6. Re-enter the saved orders. Compare paid purchases in the CHIP dashboard from the restore point onwards with the admin. The payment check can't confirm an order the restore removed.
+7. Turn ordering back on.
+
+The database id is in `cloudflare.config.ts`. Use the staging id with `--mode staging` to rehearse. Rehearse once on staging after the staging database is created, because its id in the config is still a placeholder.
+
+Time Travel doesn't reach back more than 30 days, and the privacy notice keeps paid orders for seven years. A copy outside D1 is only needed if the account itself is at risk (closed, compromised or handed over). For that, export the tables with `cf d1 query` before the handover, or ask for an automatic export to R2 to be built.
+
 ## Runbooks
 
 ### A customer paid but has no confirmation
