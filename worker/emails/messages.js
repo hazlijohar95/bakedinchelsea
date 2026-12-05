@@ -285,6 +285,32 @@ export function newOrderForMarina(order, ctx, late) {
   });
 }
 
+/** A customer paid for an order that was already cancelled. @param {Order} order @param {Context} ctx @returns {Rendered} */
+export function paidAfterCancelForMarina(order, ctx) {
+  return renderEmail({
+    subject: `Payment received for cancelled order ${order.id} · ${rm(order.totalSen)}`,
+    preheader: "The customer paid after the order was cancelled. Refund them or reinstate the cake.",
+    heading: `${order.name} paid for a cancelled order`,
+    blocks: [
+      {
+        kind: "note",
+        text: "This order was cancelled, but the payment went through. Refund it in the CHIP portal, or contact the customer to bake it after all.",
+      },
+      {
+        kind: "facts",
+        rows: [
+          when(ctx.settings, order),
+          { label: "Order", value: order.id },
+          { label: "Email", value: order.email, href: `mailto:${order.email}` },
+          { label: "Phone", value: order.phone, href: whatsapp(order.phone) },
+        ],
+      },
+      items(order, { prices: true }),
+      { kind: "button", label: "Open in admin", href: `${ctx.siteUrl}/admin/orders/${order.id}` },
+    ],
+  });
+}
+
 /** @param {CustomRequest} request @param {string} siteUrl @returns {Rendered} */
 export function newRequestForMarina(request, siteUrl) {
   return renderEmail({
@@ -360,6 +386,16 @@ export function newOrderTelegram(order, ctx, late) {
   ]
     .filter((line) => line !== null)
     .join("\n");
+}
+
+/** @param {Order} order @param {Context} ctx */
+export function paidAfterCancelTelegram(order, ctx) {
+  return [
+    html`⚠️ <b>Paid after cancellation: ${order.id}</b> · ${rm(order.totalSen)}`,
+    html`${order.name} · ${order.phone}`,
+    html`Refund in the CHIP portal, or contact them to bake it after all.`,
+    html`${ctx.siteUrl}/admin/orders/${order.id}`,
+  ].join("\n");
 }
 
 /** @param {CustomRequest} request @param {string} siteUrl */

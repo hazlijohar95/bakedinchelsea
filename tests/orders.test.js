@@ -46,8 +46,8 @@ async function firstOpenDay() {
   return days.days.find((/** @type {{status: string}} */ d) => d.status === "open").date;
 }
 
-/** @param {object} overrides */
-async function order(overrides = {}) {
+/** @param {object} overrides @param {string} [ip] */
+async function order(overrides = {}, ip) {
   const body = {
     lines: [{ slug: "black-forest", size: "6in", qty: 1, priceSen: 1 }],
     pickupDate: await firstOpenDay(),
@@ -58,7 +58,8 @@ async function order(overrides = {}) {
     note: "",
     ...overrides,
   };
-  return call("/api/orders", { method: "POST", body: JSON.stringify(body), headers: { origin: ORIGIN } });
+  const headers = { origin: ORIGIN, ...(ip ? { "cf-connecting-ip": ip } : {}) };
+  return call("/api/orders", { method: "POST", body: JSON.stringify(body), headers });
 }
 
 const telegrams = () => logs.filter((l) => l.includes("[telegram]"));
@@ -85,12 +86,24 @@ test("an order is priced from the menu, holds its cakes, and goes to payment", a
 
 test("a day can't be oversold", async () => {
   const date = await firstOpenDay();
-  const big = await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "8in", qty: 5 }] });
+  const big = await order({
+    pickupDate: date,
+    lines: [{ slug: "black-forest", size: "8in", qty: 5 }],
+    email: "a@example.com",
+  });
   assert.equal(big.status, 200);
-  const tooMany = await order({ pickupDate: date, lines: [{ slug: "mango-cream", size: "6in", qty: 2 }] });
+  const tooMany = await order({
+    pickupDate: date,
+    lines: [{ slug: "mango-cream", size: "6in", qty: 2 }],
+    email: "b@example.com",
+  });
   assert.equal(tooMany.status, 409);
   assert.match((await tooMany.json()).error, /1 more cake/);
-  const fits = await order({ pickupDate: date, lines: [{ slug: "mango-cream", size: "6in", qty: 1 }] });
+  const fits = await order({
+    pickupDate: date,
+    lines: [{ slug: "mango-cream", size: "6in", qty: 1 }],
+    email: "c@example.com",
+  });
   assert.equal(fits.status, 200);
 });
 
@@ -180,4 +193,57 @@ test("a custom request becomes a payable order with a quote email", async () => 
   assert.match(saved?.paymentUrl ?? "", /\/dev\/pay\//);
   assert.equal((await db.getRequest(d1, "REQ-ABC234")).status, "quoted");
   assert.ok(logs.some((l) => l.includes("Your cake quote: RM480")));
+});
+
+test("checking out again replaces your earlier checkout instead of holding two days", async () => {
+  const date = await firstOpenDay();
+  const first = await (
+    await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "6in", qty: 5 }] })
+  ).json();
+  const again = await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "6in", qty: 5 }] });
+  assert.equal(again.status, 200);
+  assert.equal((await db.getOrder(d1, first.orderId))?.status, "cancelled");
+});
+
+test("one connection can't hold more than two open checkouts", async () => {
+  const ip = "2001:db8:1:2::abcd";
+  assert.equal((await order({ email: "one@example.com" }, ip)).status, 200);
+  assert.equal((await order({ email: "two@example.com" }, "2001:db8:1:2::ffff")).status, 200);
+  const third = await order({ email: "three@example.com" }, ip);
+  assert.equal(third.status, 429);
+  assert.equal((await order({ email: "four@example.com" }, "203.0.113.9")).status, 200);
+});
+
+test("paying for a cancelled order alerts Marina once and leaves it cancelled", async () => {
+  const { orderId } = await (await order()).json();
+  assert.equal(await updateStatus(env, orderId, "cancelled", "marina@example.com"), true);
+  await confirmPayment(env, orderId, "payment");
+  await confirmPayment(env, orderId, "payment");
+  const saved = await db.getOrder(d1, orderId);
+  assert.equal(saved?.status, "cancelled");
+  assert.equal(saved?.events.filter((e) => e.actor.includes("after cancellation")).length, 1);
+  assert.equal(telegrams().filter((l) => l.includes("Paid after cancellation")).length, 1);
+});
+
+test("a quote can only be sent once per request", async () => {
+  await db.insertRequest(d1, {
+    id: "REQ-DUP234",
+    name: "Lee Mei",
+    email: "mei@example.com",
+    phone: "0198765432",
+    wantedDate: "2027-01-20",
+    servings: "30",
+    flavour: "Chocolate",
+    design: "Two tiers",
+    budget: "RM500",
+    createdAt: new Date().toISOString(),
+  });
+  const quote = { totalSen: 48000, pickupDate: "2027-01-20", pickupSlot: "14-16", description: "Two-tier chocolate" };
+  const [a, b] = await Promise.all([
+    quoteRequest(env, "REQ-DUP234", quote, "marina@example.com"),
+    quoteRequest(env, "REQ-DUP234", quote, "marina@example.com"),
+  ]);
+  assert.equal([a, b].filter((r) => r.ok).length, 1);
+  const orders = d1.sqlite.prepare("SELECT COUNT(*) AS n FROM orders WHERE request_id = 'REQ-DUP234'").get();
+  assert.equal(orders?.n, 1);
 });

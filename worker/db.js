@@ -222,6 +222,7 @@ export async function bookedByDay(db, from, to, now) {
  * @property {number} totalSen
  * @property {string} holdUntil
  * @property {string | null} requestId
+ * @property {string | null} clientKey  Hash of the visitor's network while the checkout is unpaid.
  * @property {OrderLine[]} lines
  */
 
@@ -240,8 +241,8 @@ export async function insertOrderIfRoom(db, o, capacity, now, actor) {
     db
       .prepare(
         `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes,
-           total_sen, hold_until, request_id, created_at, updated_at)
-         SELECT ?, ?, ?, 'pending_payment', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+           total_sen, hold_until, request_id, client_key, created_at, updated_at)
+         SELECT ?, ?, ?, 'pending_payment', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          WHERE ? - (SELECT COALESCE(SUM(cakes), 0) FROM orders WHERE pickup_date = ? AND ${HOLDING}) >= ?`,
       )
       .bind(
@@ -258,6 +259,7 @@ export async function insertOrderIfRoom(db, o, capacity, now, actor) {
         o.totalSen,
         o.holdUntil,
         o.requestId,
+        o.clientKey,
         at,
         at,
         capacity,
@@ -372,7 +374,8 @@ export async function moveOrder(db, id, from, to, actor, now) {
   const [updated] = await db.batch([
     db
       .prepare(
-        `UPDATE orders SET status = ?, updated_at = ?, paid_at = CASE WHEN ? = 'paid' AND paid_at IS NULL THEN ? ELSE paid_at END
+        `UPDATE orders SET status = ?, updated_at = ?, client_key = NULL,
+           paid_at = CASE WHEN ? = 'paid' AND paid_at IS NULL THEN ? ELSE paid_at END
          WHERE id = ? AND status IN (${placeholders})`,
       )
       .bind(to, at, to, at, id, ...from),
@@ -436,6 +439,35 @@ export async function expiredHolds(db, now) {
   return results.map((r) => text(r.id));
 }
 
+/**
+ * Unpaid checkouts still holding cakes, opened by this email or from this network.
+ * @param {D1Database} db @param {{ email: string, clientKey: string | null }} who @param {Date} now
+ * @returns {Promise<{ id: string, email: string, clientKey: string | null, paymentId: string | null }[]>}
+ */
+export async function liveHolds(db, { email, clientKey }, now) {
+  const { results } = await db
+    .prepare(
+      `SELECT id, email, client_key, payment_id FROM orders
+       WHERE status = 'pending_payment' AND hold_until > ? AND kind = 'menu' AND (email = ? OR client_key = ?)`,
+    )
+    .bind(now.toISOString(), email, clientKey)
+    .all();
+  return results.map((r) => ({
+    id: text(r.id),
+    email: text(r.email),
+    clientKey: nullable(r.client_key),
+    paymentId: nullable(r.payment_id),
+  }));
+}
+
+/** An event that records something without changing status, such as a payment for a cancelled order. @param {D1Database} db @param {string} id @param {Status} status @param {string} actor @param {Date} now */
+export async function addEvent(db, id, status, actor, now) {
+  await db
+    .prepare("INSERT INTO order_events (order_id, at, status, actor) VALUES (?, ?, ?, ?)")
+    .bind(id, now.toISOString(), status, actor)
+    .run();
+}
+
 // ---- Custom requests ----
 
 /** @param {Record<string, unknown>} r @returns {CustomRequest} */
@@ -481,6 +513,18 @@ export async function listRequests(db) {
 export async function getRequest(db, id) {
   const row = await db.prepare(`${REQUEST_SELECT} WHERE r.id = ?`).bind(id).first();
   return row ? toRequest(row) : null;
+}
+
+/**
+ * Mark a new request quoted. Returns false if it was already quoted or declined, so a double-submitted quote stops here.
+ * @param {D1Database} db @param {string} id
+ */
+export async function claimRequest(db, id) {
+  const { meta } = await db
+    .prepare("UPDATE custom_requests SET status = 'quoted' WHERE id = ? AND status = 'new'")
+    .bind(id)
+    .run();
+  return meta.changes === 1;
 }
 
 /** @param {D1Database} db @param {string} id @param {"new" | "quoted" | "declined"} status */

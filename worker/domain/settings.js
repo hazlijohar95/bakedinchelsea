@@ -33,7 +33,7 @@ export const DEFAULT_SETTINGS = {
     { id: "16-18", label: "4–6pm" },
   ],
   plaquePriceSen: 1000,
-  holdMinutes: 30,
+  holdMinutes: 20,
   quoteDays: 3,
   pickupAddress: "",
   pickupArea: "Kuala Lumpur",
