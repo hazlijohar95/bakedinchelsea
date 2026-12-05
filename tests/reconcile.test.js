@@ -4,7 +4,7 @@ import { localD1 } from "../tools/d1-local.mjs";
 import * as db from "../worker/db.js";
 import worker from "../worker/index.js";
 import { notifyOps } from "../worker/notify.js";
-import { expireHolds, orderApi, reconcilePayments, updateStatus } from "../worker/orders.js";
+import { expireHolds, handleChipCallback, orderApi, reconcilePayments, updateStatus } from "../worker/orders.js";
 
 const ORIGIN = "https://bakedinchelsea.com";
 const realFetch = globalThis.fetch;
@@ -54,7 +54,10 @@ beforeEach(() => {
       return Response.json({});
     }
     const get = url.match(/\/purchases\/([^/]+)\/$/);
-    if (get) return Response.json({ status: chip.get(decodeURIComponent(get[1])) ?? "unknown" });
+    if (get) {
+      const known = chip.get(decodeURIComponent(get[1]));
+      return known ? Response.json({ status: known }) : new Response("not found", { status: 404 });
+    }
     throw new Error(`unexpected fetch ${url}`);
   };
   env = {
@@ -288,3 +291,124 @@ async function d1Expire(orderId, markExpired = true) {
   logs = [];
   telegrams = [];
 }
+
+/** Count CHIP status lookups made while `run` executes. */
+async function lookupsDuring(run) {
+  const lookups = [];
+  const fetchBefore = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    if (/\/purchases\/[^/]+\/$/.test(String(input)) && !init?.method) lookups.push(String(input));
+    return fetchBefore(input, init);
+  };
+  try {
+    await run();
+  } finally {
+    globalThis.fetch = fetchBefore;
+  }
+  return lookups;
+}
+
+test("cancelling an order that was already paid never looks like a new payment", async () => {
+  const { orderId, paymentId } = await placeOrder();
+  chip.set(paymentId, "paid");
+  await reconcilePayments(env, new Date());
+  await updateStatus(env, orderId, "cancelled", "marina@example.com");
+  telegrams = [];
+  emails = [];
+  const lookups = await lookupsDuring(() => reconcilePayments(env, new Date()));
+  assert.deepEqual(lookups, [], "a paid order is never checked again");
+  assert.ok(!telegrams.some((t) => t.includes("Paid after cancellation")));
+  const order = await db.getOrder(env.DB, orderId);
+  assert.ok(!order?.events.some((e) => e.actor.includes("after cancellation")));
+});
+
+test("purchases CHIP has closed drop out, so a paid order can't be crowded out", async () => {
+  const { orderId: paidId, paymentId: paidPurchase } = await placeOrder("first@example.com");
+  for (let i = 0; i < 26; i++) {
+    const { paymentId } = await placeOrder(`abandoned${i}@example.com`);
+    chip.set(paymentId, i % 2 ? "expired" : "cancelled");
+  }
+  chip.set(paidPurchase, "paid");
+  await reconcilePayments(env, new Date());
+  await reconcilePayments(env, new Date());
+  assert.equal(await status(paidId), "paid");
+  const later = await lookupsDuring(() => reconcilePayments(env, new Date()));
+  assert.deepEqual(later, [], "closed and paid purchases are not polled again");
+});
+
+test("a card payment CHIP already reports as cleared or settled is confirmed", async () => {
+  const a = await placeOrder("a@example.com");
+  const b = await placeOrder("b@example.com");
+  chip.set(a.paymentId, "cleared");
+  chip.set(b.paymentId, "settled");
+  await reconcilePayments(env, new Date());
+  assert.equal(await status(a.orderId), "paid");
+  assert.equal(await status(b.orderId), "paid");
+});
+
+test("a purchase CHIP doesn't know is skipped, not taken as CHIP being down", async () => {
+  for (let i = 0; i < 3; i++) await placeOrder(`ghost${i}@example.com`);
+  const { orderId, paymentId } = await placeOrder("real@example.com");
+  for (const [id] of chip) if (id !== paymentId) chip.delete(id);
+  chip.set(paymentId, "paid");
+  await reconcilePayments(env, new Date());
+  assert.equal(await status(orderId), "paid");
+  assert.ok(!telegrams.some((t) => t.includes("CHIP isn't answering")));
+  assert.equal(events().filter((e) => e.event === "payment_check_failed" && e.status === 404).length, 3);
+});
+
+test("one order failing to confirm doesn't stop the others or hold expiry", async () => {
+  const first = await placeOrder("first@example.com");
+  const second = await placeOrder("second@example.com");
+  const stale = await placeOrder("stale@example.com");
+  await d1Expire(stale.orderId, false);
+  chip.set(first.paymentId, "paid");
+  chip.set(second.paymentId, "paid");
+  const real = env.DB;
+  let broke = false;
+  env.DB = {
+    prepare: (sql) => {
+      if (!broke && sql.startsWith("SELECT * FROM orders WHERE id")) {
+        broke = true;
+        throw new Error("D1 hiccup");
+      }
+      return real.prepare(sql);
+    },
+    batch: (statements) => real.batch(statements),
+  };
+  await worker.scheduled({ scheduledTime: Date.now(), cron: "*/10 * * * *" }, env, ctx);
+  await Promise.all(pending);
+  const statuses = [await status(first.orderId), await status(second.orderId)];
+  assert.equal(statuses.filter((s) => s === "paid").length, 1, "the other order still confirmed");
+  assert.equal(await status(stale.orderId), "expired", "hold expiry still ran");
+  const failed = events().find((e) => e.event === "payment_check_failed");
+  assert.equal(failed?.error, "Error");
+  assert.match(failed?.where ?? "", /at /);
+});
+
+test("when CHIP is unreachable a callback answers 502 without an error page alert", async () => {
+  const { paymentId } = await placeOrder();
+  chipDown = true;
+  const url = new URL(`${ORIGIN}/api/chip/callback`);
+  const request = new Request(url, { method: "POST", body: JSON.stringify({ id: paymentId }) });
+  const response = await handleChipCallback(request, env, ctx, url);
+  assert.equal(response?.status, 502);
+  assert.deepEqual(telegrams, []);
+});
+
+test("a failed scheduled job names the job and where it failed", async () => {
+  const real = env.DB;
+  env.DB = {
+    prepare: (sql) =>
+      sql.includes("FROM orders")
+        ? { bind: () => ({ all: () => Promise.reject(new Error("D1")) }) }
+        : real.prepare(sql),
+    batch: (statements) => real.batch(statements),
+  };
+  await worker.scheduled({ scheduledTime: Date.now(), cron: "*/10 * * * *" }, env, ctx);
+  await Promise.all(pending);
+  const failed = events().filter((e) => e.event === "cron_failed");
+  const jobs = failed.map((e) => e.job);
+  assert.ok(jobs.includes("payment check") && jobs.includes("hold expiry"), jobs.join(", "));
+  assert.ok(failed.every((e) => e.where.startsWith("at ")));
+});

@@ -1,7 +1,7 @@
 // @ts-check
 // Placing, paying for and moving orders. The only code that changes an order's status.
 
-import { cancelPurchase, createPurchase, isFake, purchaseStatus } from "./chip.js";
+import { ChipError, cancelPurchase, createPurchase, isClosed, isFake, isPaid, purchaseStatus } from "./chip.js";
 import * as db from "./db.js";
 import { addDays, bookableDays, capacityOn, isDate, todayInMalaysia } from "./domain/calendar.js";
 import { rm } from "./domain/money.js";
@@ -19,7 +19,7 @@ import {
   notifyReminder,
   notifyStatus,
 } from "./notify.js";
-import { logEvent } from "./security/log.js";
+import { errorFrames, errorName, logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */
 /** @typedef {import("./domain/order.js").Status} Status */
@@ -83,7 +83,7 @@ export async function orderApi(request, env, _ctx, url) {
     // A redirect is not proof of payment, so ask CHIP. The callback usually got there first.
     if (order.paymentId && acceptsPayment(order.status) && !isFake(env)) {
       const status = await purchaseStatus(env, order.paymentId).catch(() => "unknown");
-      if (status === "paid") await confirmPayment(env, order.id, "payment");
+      if (isPaid(status)) await confirmPayment(env, order.id, "payment");
     }
     return redirect(`/order/${order.id}?k=${order.accessKey}`);
   }
@@ -231,8 +231,10 @@ export async function handleChipCallback(request, env, _ctx, url) {
   if (!purchaseId) return json({ error: "missing id" }, { status: 400 });
   const orderId = await db.orderIdForPayment(env.DB, purchaseId);
   if (!orderId) return json({ ok: true });
-  const status = await purchaseStatus(env, purchaseId);
-  if (status === "paid") await confirmPayment(env, orderId, "payment");
+  // CHIP retries a failed callback and the payment check catches up, so an unreachable CHIP is a 502, not an error page.
+  const status = await purchaseStatus(env, purchaseId).catch(() => null);
+  if (status === null) return json({ error: "could not check the purchase" }, { status: 502 });
+  if (isPaid(status)) await confirmPayment(env, orderId, "payment");
   return json({ ok: true });
 }
 
@@ -251,7 +253,8 @@ const RECONCILE = { lookbackMs: 24 * 60 * 60_000, batch: 25, downAfter: 3 };
 /**
  * Cron: ask CHIP about recent orders we haven't seen paid. A callback lost to an outage or a bug would otherwise leave
  * a paying customer unconfirmed until someone noticed. confirmPayment is idempotent, so a callback that arrives at the
- * same moment is harmless, and a payment on a cancelled order still reaches Marina.
+ * same moment is harmless, and a payment on a cancelled order still reaches Marina. Purchases CHIP has closed drop out,
+ * so the batch only ever holds live ones. One order's failure doesn't stop the others.
  * @param {Env} env @param {Date} now
  */
 export async function reconcilePayments(env, now) {
@@ -265,15 +268,28 @@ export async function reconcilePayments(env, now) {
       status = await purchaseStatus(env, paymentId);
       failedInARow = 0;
     } catch (error) {
+      if (error instanceof ChipError && error.status === 404) {
+        logEvent("payment_check_failed", { orderId: id, purchaseId: paymentId, status: 404 });
+        continue;
+      }
       failedInARow++;
       if (failedInARow < RECONCILE.downAfter && failedInARow < purchases.length) continue;
-      logEvent("chip_unreachable", { error: error instanceof Error ? error.name : typeof error });
+      logEvent("chip_unreachable", {
+        error: errorName(error),
+        status: error instanceof ChipError ? error.status : undefined,
+      });
       await notifyOps(env, { kind: "chip_unreachable" }, now);
       return;
     }
-    if (status === "paid") {
-      logEvent("payment_reconciled", { orderId: id, purchaseId: paymentId });
-      await confirmPayment(env, id, "payment check");
+    try {
+      if (isPaid(status)) {
+        logEvent("payment_reconciled", { orderId: id, purchaseId: paymentId });
+        await confirmPayment(env, id, "payment check");
+      } else if (isClosed(status)) {
+        await db.closePaymentCheck(env.DB, id, now);
+      }
+    } catch (error) {
+      logEvent("payment_check_failed", { orderId: id, error: errorName(error), where: errorFrames(error) });
     }
   }
 }

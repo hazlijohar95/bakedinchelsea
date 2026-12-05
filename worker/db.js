@@ -440,8 +440,9 @@ export async function expiredHolds(db, now) {
 }
 
 /**
- * Orders with a CHIP purchase that we haven't seen paid, newest first: unpaid, lapsed, or cancelled since `since`.
- * The cron asks CHIP about each, so a lost callback can't leave a paid order unconfirmed.
+ * Orders with a live CHIP purchase that we haven't seen paid, newest first: unpaid, lapsed, or cancelled since
+ * `since`. The cron asks CHIP about each, so a lost callback can't leave a paid order unconfirmed. Orders already paid
+ * (and perhaps cancelled since) and purchases CHIP has closed are left out.
  * @param {D1Database} db @param {string} since  ISO time; older holds are left alone. @param {number} limit
  * @returns {Promise<{ id: string, paymentId: string }[]>}
  */
@@ -450,11 +451,17 @@ export async function unconfirmedPayments(db, since, limit) {
     .prepare(
       `SELECT id, payment_id FROM orders
        WHERE status IN ('pending_payment', 'expired', 'cancelled') AND payment_id IS NOT NULL AND hold_until > ?
+         AND paid_at IS NULL AND payment_closed_at IS NULL
        ORDER BY hold_until DESC LIMIT ?`,
     )
     .bind(since, limit)
     .all();
   return results.map((r) => ({ id: text(r.id), paymentId: text(r.payment_id) }));
+}
+
+/** CHIP says this purchase can never be paid; stop checking it. @param {D1Database} db @param {string} id @param {Date} now */
+export async function closePaymentCheck(db, id, now) {
+  await db.prepare("UPDATE orders SET payment_closed_at = ? WHERE id = ?").bind(now.toISOString(), id).run();
 }
 
 /**

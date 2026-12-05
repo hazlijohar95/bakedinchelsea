@@ -3,7 +3,7 @@
 // request form, security headers, and a generic error page. Route handlers never see a request that fails these.
 
 import { html, json, page } from "./http.js";
-import { logEvent } from "./security/log.js";
+import { errorFrames, errorName, logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */
 
@@ -231,19 +231,6 @@ async function turnstileToken(body, contentType) {
     return "";
   }
 }
-
-/** Error names and code locations only: messages can carry customer details echoed back by CHIP. @param {unknown} error */
-const errorName = (error) => (error instanceof Error ? error.name : typeof error);
-/** @param {unknown} error */
-const errorFrames = (error) =>
-  error instanceof Error && error.stack
-    ? error.stack
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line.startsWith("at "))
-        .slice(0, 5)
-        .join(" | ")
-    : "";
 
 /** @param {Uint8Array} body */
 function purchaseIdIn(body) {

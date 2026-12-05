@@ -5,7 +5,7 @@
 
 import { claim, release } from "./emails/ledger.js";
 import * as messages from "./emails/messages.js";
-import { logEvent } from "./security/log.js";
+import { errorName, logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */
 /** @typedef {Omit<import("./db.js").Order, "events">} Order */
@@ -74,9 +74,6 @@ const email = (env, kind, ref, to, rendered) =>
 /** @param {Env} env @param {Kind} kind @param {string} ref @param {string} text */
 const alert = (env, kind, ref, text) => once(env, { kind, ref, recipient: "telegram" }, () => telegram(env, text));
 
-/** @param {unknown} error */
-const errorName = (error) => (error instanceof Error ? error.name : typeof error);
-
 /**
  * Run every send; log failures instead of throwing. `ref` is the order id, request id or digest date they belong to.
  * @param {string} ref @param {Promise<unknown>[]} sends
@@ -103,10 +100,11 @@ function opsRef(alert, now) {
  * @param {Env} env @param {messages.OpsAlert} problem @param {Date} now
  */
 export async function notifyOps(env, problem, now) {
+  const ref = opsRef(problem, now);
   try {
-    await alert(env, "ops", opsRef(problem, now), messages.opsAlertTelegram(problem, env.SITE_URL));
+    await alert(env, "ops", ref, messages.opsAlertTelegram(problem, env.SITE_URL));
   } catch (error) {
-    logEvent("ops_alert_failed", { error: errorName(error) });
+    logEvent("ops_alert_failed", { ref, error: errorName(error) });
   }
 }
 

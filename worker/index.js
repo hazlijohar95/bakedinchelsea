@@ -7,7 +7,7 @@ import { guard } from "./guard.js";
 import { notifyOps } from "./notify.js";
 import { devPayRoutes, expireHolds, handleChipCallback, orderApi, reconcilePayments, runSchedules } from "./orders.js";
 import { healthRoute } from "./security/health.js";
-import { logEvent } from "./security/log.js";
+import { errorFrames, errorName, logEvent } from "./security/log.js";
 import { shopRoutes } from "./shop/routes.js";
 
 /** @typedef {import("./env.js").Env} Env */
@@ -42,17 +42,20 @@ export default {
   /** Every 10 minutes. @param {ScheduledController} controller @param {Env} env @param {ExecutionContext} ctx */
   async scheduled(controller, env, ctx) {
     const now = new Date(controller.scheduledTime);
-    // Payments are checked before holds expire, so a paid order is confirmed rather than expired first.
-    const jobs = [reconcilePayments(env, now).then(() => expireHolds(env)), runSchedules(env, now)];
+    /** @param {string} job */
+    const report = (job) => async (/** @type {unknown} */ error) => {
+      logEvent("cron_failed", { job, error: errorName(error), where: errorFrames(error) });
+      await notifyOps(env, { kind: "cron_failed" }, now);
+    };
+    // Payments are checked first, so a paid order found this run is confirmed rather than expired. Hold expiry runs
+    // whether or not the check succeeded.
     ctx.waitUntil(
-      Promise.all(
-        jobs.map((job) =>
-          job.catch(async (error) => {
-            logEvent("cron_failed", { error: error instanceof Error ? error.name : typeof error });
-            await notifyOps(env, { kind: "cron_failed" }, now);
-          }),
-        ),
-      ),
+      Promise.all([
+        reconcilePayments(env, now)
+          .catch(report("payment check"))
+          .then(() => expireHolds(env).catch(report("hold expiry"))),
+        runSchedules(env, now).catch(report("digest and reminders")),
+      ]),
     );
   },
 };

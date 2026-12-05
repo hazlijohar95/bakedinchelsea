@@ -9,6 +9,25 @@ import { logEvent } from "./security/log.js";
 
 const API = "https://gate.chip-in.asia/api/v1";
 
+/** A status check that doesn't answer in time is treated like CHIP being down, rather than holding up the cron. */
+const STATUS_TIMEOUT_MS = 10_000;
+
+/** CHIP answered with an error status. `status` tells a missing purchase (404) from CHIP being unwell. */
+export class ChipError extends Error {
+  /** @param {string} message @param {number} status */
+  constructor(message, status) {
+    super(message);
+    this.name = "ChipError";
+    this.status = status;
+  }
+}
+
+/** Some card payments move on from "paid" to "cleared" and then "settled"; all three mean the money arrived. @param {string} status */
+export const isPaid = (status) => status === "paid" || status === "cleared" || status === "settled";
+
+/** Statuses after which a purchase can never be paid. @param {string} status */
+export const isClosed = (status) => status === "cancelled" || status === "expired" || status === "refunded";
+
 /** Without a CHIP key in dev, checkout goes to a local fake pay page instead. @param {Env} env */
 export const isFake = (env) => env.DEV === "1" && !env.CHIP_SECRET_KEY;
 
@@ -66,8 +85,9 @@ export async function createPurchase(env, { orderId, accessKey, customer, produc
 export async function purchaseStatus(env, purchaseId) {
   const response = await fetch(`${API}/purchases/${encodeURIComponent(purchaseId)}/`, {
     headers: { authorization: `Bearer ${env.CHIP_SECRET_KEY}` },
+    signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
   });
-  if (!response.ok) throw new Error(`CHIP get purchase failed: ${response.status}`);
+  if (!response.ok) throw new ChipError(`CHIP get purchase failed: ${response.status}`, response.status);
   const body = /** @type {{ status?: unknown }} */ (await response.json());
   return typeof body.status === "string" ? body.status : "unknown";
 }
