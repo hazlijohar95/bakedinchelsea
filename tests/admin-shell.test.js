@@ -267,7 +267,12 @@ class Node {
     return name in this.attrs;
   }
 }
-class Form extends Node {}
+class Form extends Node {
+  method = "get";
+  action = "";
+  target = "";
+}
+class Button extends Node {}
 
 /** Runs site/js/admin/admin.js on a page at `href`. @param {{ href: string, live?: boolean, flash?: Node }} p */
 function adminJs({ href, live = false, flash }) {
@@ -279,7 +284,15 @@ function adminJs({ href, live = false, flash }) {
   const body = new Node("body");
   if (live) body.setAttribute("data-live", "");
   let now = 0;
-  const state = { reloads: 0, href, visibility: "visible", sending: /** @type {Node | null} */ (null) };
+  const state = {
+    reloads: 0,
+    href,
+    visibility: "visible",
+    sending: /** @type {Node | null} */ (null),
+    /** @type {{ url: string, init: { method: string, body: unknown } }[]} */
+    posts: [],
+  };
+  Object.assign(body, { matches: (/** @type {string} */ s) => s === ".admin:not(.signin)" });
   const on = (/** @type {string} */ type, /** @type {(event: object) => void} */ fn) => {
     listeners[type] = [...(listeners[type] ?? []), fn];
   };
@@ -301,6 +314,9 @@ function adminJs({ href, live = false, flash }) {
       get href() {
         return state.href;
       },
+      get origin() {
+        return new URL(state.href).origin;
+      },
       reload: () => state.reloads++,
     },
     history: {
@@ -314,6 +330,16 @@ function adminJs({ href, live = false, flash }) {
     URL,
     Element: Node,
     HTMLFormElement: Form,
+    HTMLButtonElement: Button,
+    FormData: class {
+      constructor(/** @type {Form} */ form, /** @type {Node | null} */ submitter) {
+        Object.assign(this, { form, submitter });
+      }
+    },
+    fetch: (/** @type {string} */ url, /** @type {{ method: string, body: unknown }} */ init) => {
+      state.posts.push({ url, init });
+      return new Promise(() => {});
+    },
   });
   const fire = (/** @type {string} */ type, /** @type {object} */ event = {}) => {
     for (const fn of listeners[type] ?? []) fn(event);
@@ -358,22 +384,47 @@ test("the flash is announced without its Undo button, and the address drops it s
 });
 
 test("a sent form shows it's busy and ignores a second tap; forms a script handles are left alone", () => {
-  const page = adminJs({ href: `${ORIGIN}/admin` });
+  const page = adminJs({ href: `${ORIGIN}/admin/orders?show=past` });
   const form = new Form("form");
-  const button = new Node("button");
+  form.action = `${ORIGIN}/admin/orders`;
+  const button = new Button("button");
   let prevented = 0;
   const submit = (/** @type {boolean} */ defaultPrevented = false) =>
     page.fire("submit", { target: form, submitter: button, defaultPrevented, preventDefault: () => prevented++ });
   submit();
   assert.equal(form.dataset.sending, "1");
   assert.equal(button.attrs["aria-busy"], "true");
-  assert.equal(prevented, 0);
+  assert.equal(prevented, 0, "a search (GET) is the browser's own navigation");
   submit();
   assert.equal(prevented, 1, "the second tap is not sent");
 
   const door = new Form("form");
-  page.fire("submit", { target: door, submitter: new Node("button"), defaultPrevented: true, preventDefault() {} });
+  page.fire("submit", { target: door, submitter: new Button("button"), defaultPrevented: true, preventDefault() {} });
   assert.equal(door.dataset.sending, undefined);
+});
+
+test("an admin post is sent in place, with the button pressed; sign-in and sign-out keep the browser's submit", () => {
+  const page = adminJs({ href: `${ORIGIN}/admin` });
+  /** @param {string} path */
+  const post = (path) => {
+    const form = new Form("form");
+    form.method = "post";
+    form.action = `${ORIGIN}${path}`;
+    const button = new Button("button");
+    let prevented = false;
+    page.fire("submit", { target: form, submitter: button, preventDefault: () => (prevented = true) });
+    return { prevented, form, button };
+  };
+  const move = post("/admin/orders/BIC-ABC234/move");
+  assert.equal(move.prevented, true);
+  assert.equal(page.state.posts.length, 1);
+  assert.equal(page.state.posts[0].url, `${ORIGIN}/admin/orders/BIC-ABC234/move`);
+  assert.equal(page.state.posts[0].init.method, "POST");
+  const body = /** @type {{ form: Form, submitter: Button }} */ (page.state.posts[0].init.body);
+  assert.equal(body.form, move.form);
+  assert.equal(body.submitter, move.button, "the pressed button's name and value go with the form");
+  for (const path of ["/admin/logout", "/admin/login", "/admin/auth"]) assert.equal(post(path).prevented, false, path);
+  assert.equal(page.state.posts.length, 1);
 });
 
 test("a live page fetches again only after a minute away, and never once she has typed", () => {
