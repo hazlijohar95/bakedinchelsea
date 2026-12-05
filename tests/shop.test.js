@@ -17,12 +17,22 @@ import {
   toCartLines,
 } from "../site/js/shop/box.js";
 import { monthGrid, monthsOf } from "../site/js/shop/calendar.js";
+import {
+  detailsError,
+  forgetDetails,
+  loadDetails,
+  loadDraft,
+  saveDetails,
+  saveDraft,
+  suggestEmail,
+} from "../site/js/shop/details.js";
 import { localD1 } from "../tools/d1-local.mjs";
 import { getOrder, insertOrderIfRoom, moveOrder, saveSettings } from "../worker/db.js";
 import * as catalog from "../worker/domain/catalog.js";
 import { rm as serverRm } from "../worker/domain/money.js";
 import { priceCart } from "../worker/domain/order.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
+import { isEmail, normalisePhone } from "../worker/http.js";
 import { cakeCard } from "../worker/shop/menu.js";
 import { orderStage } from "../worker/shop/order.js";
 import { matchRoute, sameSecret, shopRoutes } from "../worker/shop/routes.js";
@@ -153,6 +163,50 @@ test("a paid order page empties only the box that became that order", () => {
   assert.deepEqual(loadBox(storage), []);
   saveBox(storage, [line()]);
   assert.equal(clearIfPlaced(storage, "BIC-AAAAAA"), false, "revisiting the order later leaves a new box alone");
+});
+
+test("checkout's details checks agree with the server's", () => {
+  assert.equal(detailsError("name", "  "), "Add your name.");
+  assert.equal(detailsError("name", "Mia"), "");
+  for (const email of ["mia@gmail.com", "a.b+c@sub.example.my", "a@b", "a b@c.com", "mia@", ""]) {
+    assert.equal(detailsError("email", email) === "", isEmail(email), email);
+  }
+  for (const phone of ["012 345 6789", "+60 12-345 6789", "0123456789", "+447911123456", "12345", ""]) {
+    assert.equal(detailsError("phone", phone) === "", normalisePhone(phone) !== null, phone);
+  }
+});
+
+test("a slip in a common email domain is caught, and real domains are left alone", () => {
+  assert.equal(suggestEmail("mia@gmial.com"), "mia@gmail.com");
+  assert.equal(suggestEmail("Mia.Tan@Gmail.con"), "Mia.Tan@gmail.com");
+  assert.equal(suggestEmail("mia@hotmial.com"), "mia@hotmail.com");
+  assert.equal(suggestEmail("mia@yahoo.com.mu"), "mia@yahoo.com.my");
+  assert.equal(suggestEmail("mia@gmail.com"), null);
+  assert.equal(suggestEmail("mia@cynco.io"), null);
+  assert.equal(suggestEmail("mia@company.com.my"), null);
+  assert.equal(suggestEmail("not an email"), null);
+});
+
+test("details are remembered after an order and forgotten on request; the draft survives bad storage", () => {
+  const storage = memoryStorage();
+  assert.equal(loadDetails(storage), null);
+  saveDetails(storage, { name: "Mia", email: "mia@gmail.com", phone: "0123456789" });
+  assert.deepEqual(loadDetails(storage), { name: "Mia", email: "mia@gmail.com", phone: "0123456789" });
+  forgetDetails(storage);
+  assert.equal(loadDetails(storage), null);
+  storage.setItem("bic.details", "{not json");
+  assert.equal(loadDetails(storage), null);
+
+  const empty = { date: "", slot: "", name: "", email: "", phone: "", note: "" };
+  assert.deepEqual(loadDraft(hostile), empty);
+  assert.deepEqual(loadDraft(undefined), empty);
+  saveDraft(hostile, { ...empty, name: "Mia" });
+  saveDraft(storage, { ...empty, date: "2026-12-12", slot: "11-13", note: "No nuts" });
+  assert.deepEqual(loadDraft(storage), { ...empty, date: "2026-12-12", slot: "11-13", note: "No nuts" });
+  storage.setItem("bic.checkout", JSON.stringify({ date: "12/12/2026", slot: 4 }));
+  assert.deepEqual(loadDraft(storage), empty, "a malformed draft starts afresh");
+  saveDraft(storage, null);
+  assert.equal(storage.getItem("bic.checkout"), null);
 });
 
 test("the calendar starts weeks on Monday and marks days the box won't fit", () => {
@@ -288,9 +342,25 @@ test("the menu lists every cake on sale, filters by collection and leaves other 
   assert.equal(all.text.includes("Mango &amp; Cream"), false, "hidden cakes stay off the menu");
   assert.ok(all.text.includes('href="/custom"'));
   const fruit = await get("/shop?c=fruit");
-  assert.ok(fruit.text.includes("Red Velvet Rose"));
-  assert.equal(fruit.text.includes("Triple Chocolate"), false);
+  /** @param {string} slug */
+  const card = (slug) =>
+    fruit.text.match(new RegExp(`<li class="card"[^>]*>(?:(?!</li>)[\\s\\S])*href="/shop/${slug}"`))?.[0] ?? "";
+  assert.ok(card("red-velvet-rose") && !card("red-velvet-rose").includes(" hidden>"), "the collection's cakes show");
+  assert.ok(card("triple-chocolate").includes(" hidden>"), "other cakes are in the page, hidden, for the chips");
+  assert.ok(fruit.text.includes('aria-current="page">Fruit'));
   assert.equal((await get("/admin")).response, null);
+});
+
+test("checkout carries its collection days in the page, safe inside the script element", async () => {
+  const { db, get } = setup();
+  await saveSettings(db, { ...DEFAULT_SETTINGS, pickupArea: "</script><b>KL" });
+  const page = await get("/checkout");
+  assert.equal(page.response?.status, 200);
+  const json = page.text.match(/<script type="application\/json" id="days-data">([\s\S]*?)<\/script>/)?.[1] ?? "";
+  const days = JSON.parse(json);
+  assert.ok(Array.isArray(days.days) && days.days.length > 0, "the days are there");
+  assert.ok(Array.isArray(days.slots) && days.slots.length > 0, "and the slots");
+  assert.equal(json.includes("<"), false, "nothing in the data can close the element");
 });
 
 test("a cake page shows sizes and prices, and hidden or missing cakes are 404", async () => {

@@ -1,12 +1,16 @@
 // @ts-check
-// Checkout: pick a collection day and slot from /api/days, add details, then pay through POST /api/orders.
+// Checkout: pick a collection day and slot, add details, then pay through POST /api/orders. The days arrive inlined
+// in the page; /api/days is asked again only to retry, recheck or refresh after a conflict.
 
 import { orderLink, saveOrder, summarise } from "../app/orders.js";
 import { boxTotals, browserStorage, markPlaced, rm, toCartLines } from "./box.js";
 import { addMonths, longDate, monthGrid, monthLabel, monthsOf } from "./calendar.js";
+import { loadDraft, saveDraft, sessionStore } from "./details.js";
+import { detailsForm, goTo } from "./details-form.js";
 import { currentBox, openBox } from "./shell.js";
 
 /** @typedef {import("./calendar.js").Day} Day */
+/** @typedef {import("./details-form.js").Next} Next */
 /**
  * @typedef {object} Availability  GET /api/days
  * @property {boolean} ordersOpen
@@ -21,7 +25,11 @@ const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.get
 const form = /** @type {HTMLFormElement} */ ($("checkout-form"));
 const pay = /** @type {HTMLButtonElement} */ ($("pay"));
 const slotsGroup = /** @type {HTMLFieldSetElement} */ ($("slots-group"));
-const field = (/** @type {string} */ id) => /** @type {HTMLInputElement} */ ($(id));
+const noteFold = /** @type {HTMLDetailsElement} */ ($("note-fold"));
+const note = /** @type {HTMLTextAreaElement} */ ($("note"));
+const storage = browserStorage();
+const session = sessionStore();
+const smooth = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
 /**
  * offline: the browser lost its connection, or the days came from the service worker's saved copy. Either way they
@@ -92,9 +100,26 @@ function renderSlots() {
     .join("");
 }
 
+/** The box at the top of a phone screen: a glance at what's being bought, and the way to change it. */
+function renderStrip() {
+  const lines = currentBox();
+  const { cakes: count, subtotalSen } = boxTotals(lines);
+  const what = lines.length === 1 ? `${lines[0].name}, ${lines[0].sizeLabel}` : `${count} cakes`;
+  $("strip-thumbs").innerHTML = lines
+    .slice(0, 3)
+    .map((l) =>
+      l.image ? `<img src="/assets/img/${esc(l.image)}_s.webp" width="44" height="44" alt="">` : "<span></span>",
+    )
+    .join("");
+  $("strip-text").innerHTML =
+    `<strong>${esc(what)}${lines.length === 1 && count > 1 ? ` × ${count}` : ""}</strong><span>${rm(subtotalSen)}</span>`;
+  $("order-strip").setAttribute("aria-label", `Your order: ${what}, ${rm(subtotalSen)}. Edit your box`);
+}
+
 function renderSummary() {
   const lines = currentBox();
   const api = state.api;
+  const total = rm(boxTotals(lines).subtotalSen);
   $("summary-lines").innerHTML = lines
     .map(
       (l) => `<li>
@@ -106,23 +131,27 @@ function renderSummary() {
   const slot = api?.slots.find((s) => s.id === state.slot)?.label;
   $("summary-when").textContent = state.date ? `${longDate(state.date)}${slot ? `, ${slot}` : ""}` : "Choose a day";
   $("summary-where").textContent = api ? `${api.pickupArea}. We send the exact address once you’ve paid.` : "";
-  $("summary-total").textContent = rm(boxTotals(lines).subtotalSen);
+  $("summary-total").textContent = total;
+  $("bar-total").textContent = total;
+  const next = missing();
   pay.textContent = state.submitting
     ? "Taking you to payment…"
     : state.offline
       ? navigator.onLine
         ? "Can’t reach the shop"
         : "You’re offline"
-      : (missing()?.label ?? `Pay ${rm(boxTotals(lines).subtotalSen)}`);
+      : (next?.label ?? `Pay ${total}`);
   pay.disabled = state.submitting || state.offline;
   $("pay-offline").hidden = !state.offline;
-  pay.classList.toggle("is-waiting", Boolean(missing()));
+  pay.classList.toggle("is-waiting", Boolean(next));
 }
+
+const LABELS = { name: "Add your name", email: "Add your email", phone: "Add your phone number" };
 
 /**
  * The next thing the customer has to do, in page order. `label` goes on the pay button; `error` is shown beside the
  * step or field once they press it anyway.
- * @returns {{ label: string, error: string, input?: "name" | "email" | "phone", focus: () => Element | null } | null}
+ * @returns {(Next & { label: string }) | null}
  */
 function missing() {
   if (!state.date)
@@ -137,34 +166,17 @@ function missing() {
       error: "Choose a collection time.",
       focus: () => $("slots").querySelector("input"),
     };
-  const input = (
-    /** @type {"name" | "email" | "phone"} */ id,
-    /** @type {string} */ label,
-    /** @type {string} */ error,
-  ) => ({
-    label,
-    error,
-    input: id,
-    focus: () => field(id),
-  });
-  if (!field("name").value.trim()) return input("name", "Add your name", "Add your name.");
-  if (!field("email").value.trim()) return input("email", "Add your email", "Add your email address.");
-  if (!field("email").checkValidity())
-    return input("email", "Add your email", "Check your email address, for example name@example.com.");
-  if (!field("phone").value.trim()) return input("phone", "Add your phone number", "Add your phone number.");
-  if (field("phone").value.replace(/\D/g, "").length < 9)
-    return input("phone", "Add your phone number", "Check your phone number, for example 012 345 6789.");
-  return null;
+  const problem = details.firstProblem();
+  return problem && { ...problem, label: LABELS[problem.input] };
 }
 
-/** Mark a details field as wrong, or clear it with an empty message. @param {string} id @param {string} message */
-function flag(id, message) {
-  const error = $(`${id}-error`);
-  error.textContent = message;
-  error.hidden = !message;
-  if (message) field(id).setAttribute("aria-invalid", "true");
-  else field(id).removeAttribute("aria-invalid");
-}
+const details = detailsForm(form, {
+  missing,
+  onChange: () => {
+    keepDraft();
+    renderSummary();
+  },
+});
 
 function render() {
   if (!currentBox().length) return show("empty");
@@ -172,10 +184,23 @@ function render() {
   if (!state.api.ordersOpen) return show("paused");
   show("ready");
   if (state.date && !selectable(state.date)) state.date = "";
+  if (state.slot && !state.api.slots.some((s) => s.id === state.slot)) state.slot = "";
   renderHint();
   renderCalendar();
   renderSlots();
+  renderStrip();
   renderSummary();
+}
+
+/** @param {Availability} api @param {boolean} offline */
+function setDays(api, offline) {
+  state.api = api;
+  state.offline = offline;
+  const months = monthsOf(api.days);
+  const wanted = state.date.slice(0, 7);
+  const firstOpen = api.days.find((d) => d.status === "open" && d.remaining >= cakes())?.date.slice(0, 7);
+  if (months.includes(wanted)) state.month = wanted;
+  else if (!months.includes(state.month)) state.month = firstOpen ?? months[0] ?? new Date().toISOString().slice(0, 7);
 }
 
 /** @param {boolean} [wait]  Ask the service worker to wait for the network rather than time out to its copy. */
@@ -183,12 +208,17 @@ async function loadDays(wait = false) {
   const headers = { accept: "application/json", ...(wait ? { "x-bic-wait": "1" } : {}) };
   const response = await fetch("/api/days", { headers });
   if (!response.ok) throw new Error(`days ${response.status}`);
-  const api = /** @type {Availability} */ (await response.json());
-  state.api = api;
-  state.offline = response.headers.get("x-bic-stale") === "1";
-  const months = monthsOf(api.days);
-  const firstOpen = api.days.find((d) => d.status === "open")?.date.slice(0, 7);
-  if (!months.includes(state.month)) state.month = firstOpen ?? months[0] ?? new Date().toISOString().slice(0, 7);
+  setDays(/** @type {Availability} */ (await response.json()), response.headers.get("x-bic-stale") === "1");
+}
+
+/** The days the server put in the page, if they're there and readable. @returns {Availability | null} */
+function inlineDays() {
+  try {
+    const api = JSON.parse($("days-data")?.textContent ?? "null");
+    return api && Array.isArray(api.days) && Array.isArray(api.slots) ? api : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Say why every day is struck through when the box is bigger than any open day can take. */
@@ -214,16 +244,38 @@ async function recheck() {
   if (focused) (state.offline ? button : pay).focus();
 }
 
+/* ---------- what the customer has typed, kept for this tab and remembered after an order ---------- */
+
+function keepDraft() {
+  saveDraft(session, { date: state.date, slot: state.slot, ...details.values(), note: note.value });
+}
+
+/** Put back the checkout as it was left in this tab, else the details from the last order on this device. */
+function restore() {
+  const draft = loadDraft(session);
+  state.date = draft.date;
+  state.slot = draft.slot;
+  details.restore(draft);
+  note.value = draft.note;
+  noteFold.open = Boolean(draft.note);
+}
+
 async function start() {
   if (!currentBox().length) return show("empty");
-  show("loading");
-  try {
-    await loadDays();
-  } catch {
-    return show("error");
+  const api = inlineDays();
+  if (api) setDays(api, false);
+  else {
+    show("loading");
+    try {
+      await loadDays();
+    } catch {
+      return show("error");
+    }
   }
   render();
 }
+
+/* ---------- moving through the steps ---------- */
 
 $("cal").addEventListener("click", (event) => {
   const button = /** @type {HTMLElement} */ (event.target).closest("button");
@@ -241,22 +293,30 @@ $("cal").addEventListener("click", (event) => {
     state.date = button.dataset.date;
     $("day-error").textContent = "";
     render();
+    keepDraft();
     /** @type {HTMLElement | null} */ ($("cal").querySelector(`[data-date="${state.date}"]`))?.focus();
+    // The times sit under the calendar, often below a phone's fold; show them without taking focus off the day.
+    if (!state.slot) slotsGroup.scrollIntoView({ block: "nearest", behavior: smooth() });
   }
 });
 
 form.addEventListener("change", (event) => {
   const target = /** @type {HTMLInputElement} */ (event.target);
   if (target.name === "slot") {
+    const first = !state.slot;
     state.slot = target.value;
     $("day-error").textContent = "";
+    // Choosing a time for the first time leads straight on to the details, if they still need filling in.
+    const next = missing();
+    if (first && next?.input && !details.field(next.input).value) goTo(next.focus());
   }
+  keepDraft();
   renderSummary();
 });
-form.addEventListener("input", (event) => {
+
+form.addEventListener("input", () => {
   $("pay-error").textContent = "";
-  const { id } = /** @type {HTMLElement} */ (event.target);
-  if (id === "name" || id === "email" || id === "phone") flag(id, "");
+  keepDraft();
   renderSummary();
 });
 
@@ -265,9 +325,9 @@ form.addEventListener("submit", async (event) => {
   if (state.submitting || state.offline) return;
   const next = missing();
   if (next) {
-    if (next.input) flag(next.input, next.error);
+    if (next.input) details.flag(next.input, next.error);
     else $("day-error").textContent = next.error;
-    /** @type {HTMLElement | null} */ (next.focus())?.focus();
+    goTo(next.focus());
     return;
   }
   state.submitting = true;
@@ -281,21 +341,21 @@ form.addEventListener("submit", async (event) => {
         lines: toCartLines(currentBox()),
         pickupDate: state.date,
         pickupSlot: state.slot,
-        name: field("name").value.trim(),
-        email: field("email").value.trim(),
-        phone: field("phone").value.trim(),
-        note: field("note").value.trim(),
+        ...details.values(),
+        note: note.value.trim(),
       }),
     });
     const data = /** @type {{ url?: string, orderId?: string, orderUrl?: string, error?: string }} */ (
       await response.json().catch(() => ({}))
     );
     if (response.ok && data.url) {
-      if (data.orderId) markPlaced(browserStorage(), data.orderId);
+      details.remember();
+      saveDraft(session, null);
+      if (data.orderId) markPlaced(storage, data.orderId);
       const key = data.orderUrl ? new URL(data.orderUrl, location.origin).searchParams.get("k") : null;
       const url = data.orderId && key ? orderLink(data.orderId, key) : null;
       if (data.orderId && url)
-        saveOrder(browserStorage(), {
+        saveOrder(storage, {
           id: data.orderId,
           url,
           date: state.date,
@@ -312,7 +372,7 @@ form.addEventListener("submit", async (event) => {
       await loadDays().catch(() => {});
       state.submitting = false;
       render();
-      $("step-day").scrollIntoView({ block: "start" });
+      $("step-day").scrollIntoView({ block: "start", behavior: smooth() });
       /** @type {HTMLElement | null} */ (missing()?.focus())?.focus({ preventScroll: true });
       return;
     }
@@ -337,6 +397,7 @@ navigator.serviceWorker?.addEventListener("message", (event) => {
   if (event.data?.type === "days-fresh" && state.offline) recheck();
 });
 $("edit-box").addEventListener("click", openBox);
+$("order-strip").addEventListener("click", openBox);
 // Editing the box can re-render whatever opened it, so give focus a place to land.
 $("box").addEventListener("close", () => {
   if (document.activeElement === document.body) $("edit-box").focus();
@@ -345,11 +406,16 @@ $("day-hint").addEventListener("click", (event) => {
   if (/** @type {HTMLElement} */ (event.target).closest("[data-edit-box]")) openBox();
 });
 document.addEventListener("box:change", render);
-// A page restored from the back/forward cache after visiting the payment page must not stay stuck on "Taking you to payment".
+// A page restored from the back/forward cache, say after the payment page, must not stay stuck on "Taking you to
+// payment", and its days may have changed while it was away.
 window.addEventListener("pageshow", (event) => {
   if (!event.persisted) return;
   state.submitting = false;
   render();
+  loadDays()
+    .then(render)
+    .catch(() => {});
 });
 
+restore();
 start();

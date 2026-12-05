@@ -2,6 +2,8 @@
 // The pop-up page: choose slices within the per-person limit, pick a collection time, then pay through
 // POST /api/popup-orders. The counts refresh from /api/popups/:id while the page is open.
 
+import { detailsForm, goTo } from "./details-form.js";
+
 const $ = (/** @type {string} */ id) => document.getElementById(id);
 const form = /** @type {HTMLFormElement | null} */ ($("pop-form"));
 
@@ -30,13 +32,36 @@ if (form) {
       Number.parseInt(r.querySelector("[data-left]")?.textContent ?? "", 10) || 0,
     ]),
   );
-  let selling = !pay.hidden;
+  let selling = !(/** @type {HTMLElement} */ (pay.closest(".pay-bar")).hidden);
   let submitting = false;
   const rm = (/** @type {number} */ sen) => `RM${(sen / 100).toFixed(sen % 100 ? 2 : 0)}`;
   const total = () => [...qty.values()].reduce((a, b) => a + b, 0);
   const windowsGroup = $("pop-windows");
   const chosenWindow = () =>
     /** @type {HTMLInputElement | null} */ (form.querySelector('input[name="windowId"]:checked'))?.value ?? "";
+
+  const LABELS = { name: "Add the name for the pass", email: "Add your email", phone: "Add your phone number" };
+
+  /**
+   * What still stands between the customer and paying, in page order.
+   * @returns {(import("./details-form.js").Next & { label: string }) | null}
+   */
+  const missing = () => {
+    if (total() === 0)
+      return {
+        label: "Choose a slice",
+        error: "Choose a slice.",
+        focus: () => form.querySelector('.pop-flavour [data-step="1"]:not(:disabled)'),
+      };
+    if (windowsGroup && !chosenWindow())
+      return {
+        label: "Choose a time to collect",
+        error: "Choose a time to collect.",
+        focus: () => windowsGroup.querySelector("input:not(:disabled)"),
+      };
+    const problem = details.firstProblem();
+    return problem && { ...problem, label: LABELS[problem.input] };
+  };
 
   const render = () => {
     const n = total();
@@ -54,20 +79,16 @@ if (form) {
     }
     const limit = $("pop-limit");
     limit?.classList.toggle("is-reached", n >= max);
-    if (submitting) {
-      pay.disabled = true;
-      pay.textContent = "Taking you to payment…";
-    } else if (n === 0) {
-      pay.disabled = true;
-      pay.textContent = "Choose a slice";
-    } else if (windowsGroup && !chosenWindow()) {
-      pay.disabled = false;
-      pay.textContent = "Choose a time to collect";
-    } else {
-      pay.disabled = false;
-      pay.textContent = `Pay ${rm(n * price)} for ${n} slice${n === 1 ? "" : "s"}`;
-    }
+    const next = missing();
+    pay.disabled = submitting;
+    pay.textContent = submitting ? "Taking you to payment…" : (next?.label ?? `Pay ${rm(n * price)}`);
+    pay.classList.toggle("is-waiting", Boolean(next));
+    /** @type {HTMLElement} */ ($("pop-count")).textContent = `${n} slice${n === 1 ? "" : "s"}`;
+    /** @type {HTMLElement} */ ($("pop-total")).textContent = rm(n * price);
   };
+
+  const details = detailsForm(form, { missing, onChange: render });
+  if (selling) details.restore();
 
   form.addEventListener("click", (event) => {
     const button = /** @type {HTMLElement} */ (event.target).closest("[data-step]");
@@ -78,7 +99,17 @@ if (form) {
     error.hidden = true;
     render();
   });
-  form.addEventListener("change", render);
+  form.addEventListener("input", () => {
+    error.hidden = true;
+    render();
+  });
+  form.addEventListener("change", (event) => {
+    // Choosing a time for the first time leads straight on to the details, if they still need filling in.
+    const target = /** @type {HTMLInputElement} */ (event.target);
+    render();
+    const next = missing();
+    if (target.name === "windowId" && next?.input && !details.field(next.input).value) goTo(next.focus());
+  });
 
   /** @param {Live} live */
   const apply = (live) => {
@@ -124,7 +155,6 @@ if (form) {
     if (!document.hidden) refresh();
   });
 
-  const field = (/** @type {string} */ name) => /** @type {HTMLInputElement} */ (form.elements.namedItem(name));
   const token = () =>
     /** @type {HTMLInputElement | null} */ (form.querySelector('input[name="cf-turnstile-response"]'))?.value ?? "";
   const resetTurnstile = () => {
@@ -133,35 +163,21 @@ if (form) {
     if (widget && typeof widget === "object" && "reset" in widget && typeof widget.reset === "function") widget.reset();
   };
 
-  /** @param {string} message @param {HTMLElement} [focus] */
-  const fail = (message, focus) => {
+  /** The error sits beside Pay, which on a phone is pinned in view. @param {string} message */
+  const fail = (message) => {
     error.textContent = message;
     error.hidden = false;
-    (focus ?? error).focus?.();
-    if (!focus) error.scrollIntoView({ block: "center" });
   };
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (submitting || total() === 0) return;
-    if (windowsGroup && !chosenWindow()) {
-      /** @type {HTMLInputElement | null} */ (windowsGroup.querySelector("input:not(:disabled)"))?.focus();
-      return fail("Choose a time to collect.");
-    }
-    for (const name of ["name", "email", "phone"]) {
-      const input = field(name);
-      input.setAttribute("aria-invalid", String(!input.value.trim() || !input.checkValidity()));
-      if (!input.value.trim() || !input.checkValidity()) {
-        return fail(
-          name === "name"
-            ? "Add the name for the pass."
-            : name === "email"
-              ? "Check your email address."
-              : "Add your phone number.",
-          input,
-        );
-      }
-      input.removeAttribute("aria-invalid");
+    if (submitting) return;
+    const next = missing();
+    if (next) {
+      if (next.input) details.flag(next.input, next.error);
+      else fail(next.error);
+      goTo(next.focus());
+      return;
     }
     submitting = true;
     error.hidden = true;
@@ -174,14 +190,13 @@ if (form) {
           popupId,
           lines: [...qty].filter(([, q]) => q > 0).map(([slug, q]) => ({ slug, qty: q })),
           windowId: chosenWindow() || "any",
-          name: field("name").value.trim(),
-          email: field("email").value.trim(),
-          phone: field("phone").value.trim(),
+          ...details.values(),
           "cf-turnstile-response": token(),
         }),
       });
       const data = /** @type {{ url?: string, error?: string }} */ (await response.json().catch(() => ({})));
       if (response.ok && data.url) {
+        details.remember();
         location.href = data.url;
         return;
       }

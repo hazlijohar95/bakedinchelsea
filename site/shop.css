@@ -1,5 +1,11 @@
 /* The storefront. Tokens, buttons, nav and footer come from styles.css; this adds the shop's own pieces. */
 
+:root {
+  /* Where a page's fixed action bar sits: on the screen's edge, or above the installed app's tab bar (app.css). */
+  --bar-bottom: 0px;
+  --bar-safe: env(safe-area-inset-bottom, 0px);
+}
+
 .btn--block {
   width: 100%;
 }
@@ -625,6 +631,34 @@
   font: 400 13px / 1.3 var(--mono);
   color: var(--ink-2);
 }
+.plaque__ideas {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -16px 10px;
+  padding: 0 16px;
+}
+.plaque__ideas::-webkit-scrollbar {
+  display: none;
+}
+.idea {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--paper);
+  font: 500 14px / 1 var(--sans);
+  color: var(--ink);
+  cursor: pointer;
+  transition:
+    background-color var(--t-state),
+    transform var(--press);
+}
+.idea:active {
+  transform: scale(0.97);
+}
 
 .input {
   width: 100%;
@@ -944,10 +978,21 @@ textarea.input {
   font: 500 20px / 1.2 var(--sans);
   font-variant-numeric: tabular-nums;
 }
+.box__added::before {
+  content: "✓ ";
+  font-weight: 700;
+}
 .box__note {
   margin: 0 0 14px;
   font-size: 14px;
   color: var(--ink-2);
+}
+.box__more {
+  margin-top: 10px;
+}
+.shop--checkout .box__note,
+.shop--checkout .box__more {
+  display: none;
 }
 .box__empty {
   padding: 32px 0 40px;
@@ -1219,8 +1264,57 @@ textarea.input {
   content: "! ";
   font-weight: 700;
 }
-.field__optional {
-  font-weight: 400;
+.field__suggest {
+  margin: 6px 0 0;
+  font-size: 15px;
+}
+.field__suggest .link-btn {
+  min-height: 44px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.saved {
+  margin: -6px 0 16px;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+.saved .link-btn {
+  min-height: 44px;
+  color: var(--ink);
+}
+.note-fold summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+.note-fold summary::-webkit-details-marker {
+  display: none;
+}
+.note-fold summary::before {
+  content: "+";
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--oat);
+  font-size: 18px;
+  line-height: 1;
+}
+.note-fold[open] summary::before {
+  content: "−";
+}
+
+/* The box at the top of checkout on a phone; the summary alongside the steps does this job on a wide screen */
+.order-strip {
+  display: none;
+}
+.pay-bar__total {
+  display: none;
 }
 
 .summary {
@@ -1512,6 +1606,7 @@ textarea.input {
     transform: translateX(3px);
   }
   .chip:hover:not([aria-current]),
+  .idea:hover,
   .box-btn:hover,
   .box__close:hover,
   .cal__nav:not(:disabled):hover,
@@ -1539,7 +1634,7 @@ textarea.input {
   }
   .pdp,
   .checkout__grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .gallery-strip,
   .summary {
@@ -1556,23 +1651,132 @@ textarea.input {
   }
 }
 @media (max-width: 760px) {
-  html:has(.shop--pdp) {
-    scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  /* --bar-h is the bar's measured height (shell.js), which grows when it carries an error or the offline note */
+  html:has(.has-bar) {
+    scroll-padding-bottom: calc(var(--bar-h, 80px) + var(--bar-bottom) + 16px);
   }
-  .shop--pdp {
-    padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  .shop.has-bar {
+    padding-bottom: calc(var(--bar-h, 80px) + var(--bar-bottom));
+  }
+  .shop.has-bar .app-dock {
+    bottom: calc(var(--bar-h, 80px) + var(--bar-bottom) + 8px);
   }
   .buy__bar {
     position: fixed;
     z-index: 15;
     left: 0;
     right: 0;
-    bottom: 0;
-    padding: 12px var(--gutter-r) max(12px, env(safe-area-inset-bottom, 0px)) var(--gutter-l);
+    bottom: var(--bar-bottom);
+    padding: 12px var(--gutter-r) max(12px, var(--bar-safe)) var(--gutter-l);
     background: rgba(250, 247, 240, 0.94);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
     box-shadow: 0 -10px 28px -14px rgba(60, 30, 20, 0.22);
+  }
+  .order-strip {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 64px;
+    padding: 10px 14px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--card);
+    box-shadow: var(--lift-1);
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: transform var(--press);
+  }
+  .order-strip:active {
+    transform: scale(0.99);
+  }
+  .order-strip__thumbs {
+    display: flex;
+    flex: none;
+  }
+  .order-strip__thumbs > * {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--r-xs);
+    border: 2px solid var(--card);
+    background: var(--photo);
+    object-fit: cover;
+  }
+  .order-strip__thumbs > * + * {
+    margin-left: -18px;
+  }
+  .order-strip__text {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    font-size: 14px;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .order-strip__text strong {
+    font-weight: 500;
+    font-size: 15px;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .order-strip__edit {
+    flex: none;
+    font-size: 15px;
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  /* Pay follows the customer down the page with the total beside it, and names the next thing to do */
+  .pay-bar {
+    position: fixed;
+    z-index: 15;
+    left: 0;
+    right: 0;
+    bottom: var(--bar-bottom);
+    padding: 10px var(--gutter-r) max(10px, var(--bar-safe)) var(--gutter-l);
+    background: rgba(250, 247, 240, 0.94);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 -10px 28px -14px rgba(60, 30, 20, 0.22);
+  }
+  .pay-bar__row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .pay-bar__total {
+    display: grid;
+    flex: none;
+    margin: 0;
+    font-size: 13px;
+    color: var(--ink-2);
+    line-height: 1.2;
+  }
+  .pay-bar__total strong {
+    font: 500 19px / 1.2 var(--sans);
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .pay-bar .summary__pay {
+    flex: 1;
+    min-height: 52px;
+    padding-inline: 12px;
+  }
+  .pay-bar .step__error {
+    margin: 0 0 8px;
+  }
+  .pay-bar .notice--offline {
+    margin: 0 0 8px;
+    padding: 10px 14px;
+    font-size: 14px;
+  }
+  .summary {
+    padding: 20px;
   }
   .how__steps {
     grid-template-columns: 1fr;
@@ -1659,16 +1863,75 @@ textarea.input {
   .box-btn__label {
     display: none;
   }
-  .cards:not(.cards--row) {
-    grid-template-columns: 1fr;
-  }
-  .cards--row {
+  /* Two cakes a row: the photo, the name and the price are enough to choose from, and the menu is a third as long */
+  .cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 24px 12px;
+    gap: 22px 12px;
   }
-  .cards--row .card__tagline,
-  .cards--row .card__stat {
+  .card__tile {
+    border-radius: var(--r-md);
+    margin-bottom: 10px;
+  }
+  .card__badge,
+  .card__tagline,
+  .card__stat,
+  .card__arrow {
     display: none;
+  }
+  .card__name {
+    font-size: 18px;
+    margin: 0;
+  }
+  .card__price {
+    margin: 4px 0 0;
+    font-size: 16px;
+  }
+  .card__price span {
+    font-size: 14px;
+  }
+  /* The whole card stays the link's hit area; the words are still announced */
+  .card__link {
+    min-height: 0;
+    font-size: 0;
+  }
+  .card--custom {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    column-gap: 16px;
+    align-items: center;
+    padding: 14px;
+    border-radius: var(--r-md);
+    background: var(--berry-soft);
+  }
+  .card--custom .card__tile--custom {
+    grid-row: span 3;
+    margin: 0;
+    padding: 6px;
+  }
+  .card--custom .card__tagline {
+    display: block;
+    margin: 4px 0 10px;
+    font-size: 14px;
+  }
+  .card--custom .card__link {
+    min-height: 44px;
+    font-size: 15px;
+  }
+  .shop-hero__jump {
+    display: none;
+  }
+  .shop-hero .actions {
+    margin: 0;
+  }
+  .shop-hero .shop-lede {
+    margin-bottom: 18px;
+  }
+  .shop-hero__photo {
+    margin-top: 18px;
+  }
+  .shop-hero__photo img {
+    aspect-ratio: 2 / 1;
   }
   .panel-note,
   .custom--sent {
@@ -1681,10 +1944,61 @@ textarea.input {
     width: 150px;
   }
 }
-@media (max-width: 480px) {
-  .box,
+@media (max-width: 640px) {
+  /* On a phone the box rises from the bottom as a sheet, sized to what's in it, and can be swiped back down */
+  .box {
+    inset: auto 0 0;
+    margin: 0;
+    width: 100vw;
+    height: auto;
+    max-height: calc(100dvh - 48px);
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+  }
+  .box__head {
+    position: relative;
+    padding-top: 26px;
+    touch-action: none;
+  }
+  .box__head::before {
+    content: "";
+    position: absolute;
+    top: 9px;
+    left: 50%;
+    width: 40px;
+    height: 5px;
+    margin-left: -20px;
+    border-radius: 3px;
+    background: var(--line-strong);
+  }
   .box__foot {
     border-radius: 0;
+  }
+  .box__empty {
+    padding: 8px 0 28px;
+  }
+  .box__empty-art {
+    width: 140px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .box[open] {
+    animation: box-in var(--t-enter);
+  }
+  @media (max-width: 640px) {
+    .box[open] {
+      animation-name: sheet-in;
+    }
+  }
+}
+@keyframes box-in {
+  from {
+    transform: translateX(32px);
+    opacity: 0;
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(40%);
   }
 }
 @media (max-width: 359px) {

@@ -11,7 +11,7 @@ import { html, raw } from "../http.js";
 /** @typedef {import("../domain/catalog.js").Product} Product */
 
 const FONTS =
-  "https://fonts.googleapis.com/css2?family=Caveat:wght@500&family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:ital,opsz,wght,SOFT@0,9..144,400..800,100;1,9..144,400..800,100&display=swap";
+  "https://fonts.googleapis.com/css2?family=Caveat:wght@500&family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:ital,opsz,wght,SOFT@0,9..144,400..600,100;1,9..144,400,100&display=swap";
 
 /**
  * @param {object} p
@@ -161,7 +161,8 @@ function drawer() {
   <div class="box__foot" id="box-foot" hidden>
     <p class="box__total"><span>Subtotal</span><span id="box-subtotal"></span></p>
     <p class="box__note">Choose a collection day and pay on the next page.</p>
-    <a class="btn btn--ink btn--block" href="/checkout">Choose a collection day</a>
+    <a class="btn btn--ink btn--block" href="/checkout" id="box-checkout">Choose a collection day</a>
+    <form method="dialog"><button class="btn btn--card btn--block box__more" type="submit">Keep browsing</button></form>
   </div>
 </dialog>`;
 }

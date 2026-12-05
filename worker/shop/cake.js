@@ -13,6 +13,9 @@ import { cakeCard, paused } from "./menu.js";
 
 export const POPULAR_SIZE = "6in";
 
+/** One tap starts the message; the customer adds a name after it. */
+const PLAQUE_IDEAS = ["Happy birthday", "Happy anniversary", "Congratulations", "Thank you"];
+
 /**
  * @param {object} p
  * @param {Product} p.product
@@ -93,6 +96,9 @@ ${settings.ordersOpen ? "" : paused()}
         </label>
         <div class="plaque__field">
           <label class="field__label" for="message">Your message</label>
+          <div class="plaque__ideas" role="group" aria-label="Start your message with">
+            ${PLAQUE_IDEAS.map((idea) => html`<button class="idea" type="button" data-idea="${idea}">${idea}</button>`)}
+          </div>
           <input class="input" id="message" name="message" maxlength="${MESSAGE_MAX}" autocomplete="off" placeholder="Happy birthday, Aisha" aria-describedby="message-count">
           <p class="plaque__count" id="message-count"><span id="message-used">0</span>/${MESSAGE_MAX} characters</p>
         </div>
@@ -145,7 +151,7 @@ ${
     ? html`<section class="related" aria-labelledby="related-title">
   <div class="related__rule" aria-hidden="true">${raw(motifs.cherryRule())}</div>
   <h2 class="related__title" id="related-title">More from the menu</h2>
-  <ul class="cards cards--row">${related.map(cakeCard)}</ul>
+  <ul class="cards cards--row">${related.map((p) => cakeCard(p))}</ul>
 </section>`
     : ""
 }`;
