@@ -1,29 +1,40 @@
 // @ts-check
 // Shop settings: taking orders, lead time, capacity, collection days and times, plaque price and where to collect.
 
-import { getSettings, saveSettings } from "../db.js";
+import { getSettings, saveSettings, slotBookings } from "../db.js";
+import { todayInMalaysia } from "../domain/calendar.js";
 import { parseRm } from "../domain/money.js";
-import { parseSettings } from "../domain/settings.js";
+import { BOUNDS, parseSettings, sameTime } from "../domain/settings.js";
 import { field, html, redirect } from "../http.js";
-import { adminPage, fieldError, formField, moneyInput, withFlash } from "./ui.js";
+import { adminPage, count, formField, moneyInput, withFlash } from "./ui.js";
 
 /** @typedef {import("./app.js").Route} Route */
 /** @typedef {import("./app.js").Ctx} Ctx */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {import("../domain/settings.js").Slot} Slot */
 /** @typedef {import("./ui.js").FormError} FormError */
+/** @typedef {Awaited<ReturnType<typeof slotBookings>>} SlotBookings */
 
 /**
- * The form as typed.
+ * A row of the times list as typed. `id` "" is a new time; a row with an id and no label is a time being removed,
+ * kept so a mistaken clear can be typed back with the same id.
+ * @typedef {{ id: string, label: string }} SlotRow
+ */
+
+/**
+ * The form as typed. Taking orders has its own form, so it isn't here.
  * @typedef {object} SettingsDraft
- * @property {boolean} ordersOpen
  * @property {string} leadDays
  * @property {string} dailyCapacity
  * @property {number[]} pickupWeekdays
- * @property {Slot[]} slots
+ * @property {SlotRow[]} slots
+ * @property {number} blankRows  Empty boxes for new times; "Add another time" asks for one more.
  * @property {string} plaquePrice  Ringgit.
  * @property {string} pickupArea
  * @property {string} pickupAddress
+ * @property {string} windowDays
+ * @property {string} holdMinutes
+ * @property {string} quoteDays
  */
 
 /** Monday first, the way a week reads in Malaysia. 0 is Sunday. @type {[number, string][]} */
@@ -37,19 +48,66 @@ const WEEK = [
   [0, "Sun"],
 ];
 const SLOT_ID = /^[\w-]{1,20}$/;
-const BLANK_SLOTS = 2;
+const MAX_BLANK_ROWS = 6;
+/** Enough removed times to cover a season of changes; older ones have no upcoming orders left to match. */
+const MAX_RETIRED = 30;
 
 /** @param {Settings} s @returns {SettingsDraft} */
 export const settingsDraft = (s) => ({
-  ordersOpen: s.ordersOpen,
   leadDays: String(s.leadDays),
   dailyCapacity: String(s.dailyCapacity),
   pickupWeekdays: s.pickupWeekdays,
   slots: s.slots,
+  blankRows: 1,
   plaquePrice: (s.plaquePriceSen / 100).toFixed(s.plaquePriceSen % 100 === 0 ? 0 : 2),
   pickupArea: s.pickupArea,
   pickupAddress: s.pickupAddress,
+  windowDays: String(s.windowDays),
+  holdMinutes: String(s.holdMinutes),
+  quoteDays: String(s.quoteDays),
 });
+
+/** @param {FormData} form @returns {SettingsDraft} */
+export function settingsDraftFromForm(form) {
+  const ids = form.getAll("slotId");
+  const labels = form.getAll("slotLabel");
+  const text = (/** @type {FormDataEntryValue | undefined} */ v, /** @type {number} */ max) =>
+    typeof v === "string" ? v.trim().slice(0, max) : "";
+  const rows = labels.map((label, i) => ({ id: text(ids[i], 20), label: text(label, 60) }));
+  return {
+    leadDays: field(form, "leadDays", 5),
+    dailyCapacity: field(form, "dailyCapacity", 5),
+    pickupWeekdays: form
+      .getAll("weekday")
+      .map(Number)
+      .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6),
+    slots: rows.filter((s) => s.id || s.label),
+    blankRows: rows.filter((s) => !s.id && !s.label).length,
+    plaquePrice: field(form, "plaquePrice", 20),
+    pickupArea: field(form, "pickupArea", 100),
+    pickupAddress: field(form, "pickupAddress", 400),
+    windowDays: field(form, "windowDays", 5),
+    holdMinutes: field(form, "holdMinutes", 5),
+    quoteDays: field(form, "quoteDays", 5),
+  };
+}
+
+/**
+ * "Add another time" and the up and down buttons change the form without saving it.
+ * @param {SettingsDraft} d @param {string} edit  "add", "up:2" or "down:0".
+ * @returns {SettingsDraft | null}  null when `edit` isn't one of these.
+ */
+export function editDraft(d, edit) {
+  if (edit === "add") return { ...d, blankRows: Math.min(MAX_BLANK_ROWS, d.blankRows + 1) };
+  const move = /^(up|down):(\d{1,2})$/.exec(edit);
+  if (!move) return null;
+  const from = Number(move[2]);
+  const to = move[1] === "up" ? from - 1 : from + 1;
+  if (from >= d.slots.length || to < 0 || to >= d.slots.length) return d;
+  const slots = [...d.slots];
+  [slots[from], slots[to]] = [slots[to], slots[from]];
+  return { ...d, slots };
+}
 
 /**
  * A collection time's code is what orders store, so Marina never types one. A new time gets a code made from its
@@ -68,79 +126,87 @@ function slotId(label, taken) {
   return id;
 }
 
-/** @param {FormData} form @returns {SettingsDraft} */
-export function settingsDraftFromForm(form) {
-  const ids = form.getAll("slotId");
-  const labels = form.getAll("slotLabel");
-  const text = (/** @type {FormDataEntryValue | undefined} */ v) =>
-    typeof v === "string" ? v.trim().slice(0, 60) : "";
-  // A row with its label cleared is a time removed.
-  const rows = labels.map((label, i) => ({ id: text(ids[i]), label: text(label) })).filter((s) => s.label);
-  const taken = new Set(rows.map((s) => s.id).filter(Boolean));
-  const slots = rows.map((s) => {
-    if (s.id) return s;
-    const id = slotId(s.label, taken);
-    taken.add(id);
-    return { id, label: s.label };
-  });
-  return {
-    ordersOpen: form.get("ordersOpen") === "on",
-    leadDays: field(form, "leadDays", 5),
-    dailyCapacity: field(form, "dailyCapacity", 5),
-    pickupWeekdays: form
-      .getAll("weekday")
-      .map(Number)
-      .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6),
-    slots,
-    plaquePrice: field(form, "plaquePrice", 20),
-    pickupArea: field(form, "pickupArea", 100),
-    pickupAddress: field(form, "pickupAddress", 400),
-  };
-}
-
-/** @param {string} value @param {number} max */
-const wholeNumber = (value, max) => {
+/** @param {string} value @param {keyof typeof BOUNDS} key */
+const bounded = (value, key) => {
   const n = Number(value);
-  return value !== "" && Number.isInteger(n) && n >= 0 && n <= max ? n : null;
+  const { min, max } = BOUNDS[key];
+  return value !== "" && Number.isInteger(n) && n >= min && n <= max ? n : null;
 };
+
+/** A free plaque is typed as 0; parseRm only reads positive amounts. */
+const ZERO = /^\s*(rm)?\s*0+(\.0{1,2})?\s*$/i;
 
 /**
  * Validate the draft and merge it over the stored settings, so fields the form doesn't show keep their values.
+ * Every problem comes back at once, in the order the form shows them.
  * @param {SettingsDraft} d @param {Settings} current
- * @returns {{ ok: true, settings: Settings } | { ok: false, error: string, field: string }}
+ * @returns {{ ok: true, settings: Settings } | { ok: false, errors: FormError[] }}
  */
 export function settingsFromDraft(d, current) {
-  const leadDays = wholeNumber(d.leadDays, 30);
-  if (leadDays === null) return { ok: false, field: "leadDays", error: "Days' notice is a whole number from 0 to 30." };
-  const dailyCapacity = wholeNumber(d.dailyCapacity, 100);
-  if (dailyCapacity === null)
-    return { ok: false, field: "dailyCapacity", error: "Cakes a day is a whole number from 0 to 100." };
-  if (d.slots.length === 0) return { ok: false, field: "slots", error: "Add at least one collection time." };
-  for (const slot of d.slots) {
-    if (!slot.id || !slot.label || !SLOT_ID.test(slot.id))
-      return { ok: false, field: "slots", error: "Write each collection time the way customers should read it." };
-    if (slot.label.length > 40)
-      return { ok: false, field: "slots", error: `Keep "${slot.label}" under 40 characters.` };
+  /** @type {FormError[]} */
+  const errors = [];
+  const need = (/** @type {string} */ name, /** @type {string} */ error) => void errors.push({ field: name, error });
+  /** @param {keyof typeof BOUNDS} key @param {string} what */
+  const number = (key, what) => {
+    const n = bounded(d[key], key);
+    if (n === null) need(key, `${what} is a whole number from ${BOUNDS[key].min} to ${BOUNDS[key].max}.`);
+    return n;
+  };
+
+  const dailyCapacity = number("dailyCapacity", "Cakes a day");
+  const leadDays = number("leadDays", "Days' notice");
+
+  const live = d.slots.map((s, i) => ({ ...s, field: `slot-${i}` })).filter((s) => s.label);
+  if (live.length === 0) need("slot-0", "Add at least one collection time.");
+  /** @type {Map<string, string>} */
+  const seen = new Map();
+  const ids = new Set();
+  for (const s of live) {
+    if (s.id && (!SLOT_ID.test(s.id) || ids.has(s.id)))
+      need(s.field, "Write each collection time the way customers should read it.");
+    else if (s.label.length > 40) need(s.field, `Keep "${s.label}" under 40 characters.`);
+    else if (seen.has(sameTime(s.label))) need(s.field, `"${s.label}" is listed twice. Change or clear one.`);
+    seen.set(sameTime(s.label), s.field);
+    ids.add(s.id);
   }
-  if (new Set(d.slots.map((s) => s.id)).size !== d.slots.length) {
-    return { ok: false, field: "slots", error: "Two collection times are the same. Change one of them." };
-  }
-  const plaquePriceSen = /^\s*(rm)?\s*0*(\.0*)?\s*$/i.test(d.plaquePrice) ? 0 : parseRm(d.plaquePrice);
+
+  const plaquePriceSen = ZERO.test(d.plaquePrice) ? 0 : parseRm(d.plaquePrice);
+  if (!d.pickupArea) need("pickupArea", "Add the area customers see before paying.");
+  else if (d.pickupArea.length > 80) need("pickupArea", "Keep the area under 80 characters.");
+  if (d.pickupAddress.length > 300) need("pickupAddress", "Keep the address under 300 characters.");
   if (plaquePriceSen === null || plaquePriceSen > 100_000)
-    return { ok: false, field: "plaquePrice", error: "Enter the plaque price, like 10 or 10.50." };
-  if (!d.pickupArea) return { ok: false, field: "pickupArea", error: "Add the area customers see before paying." };
-  if (d.pickupArea.length > 80) return { ok: false, field: "pickupArea", error: "Keep the area under 80 characters." };
-  if (d.pickupAddress.length > 300)
-    return { ok: false, field: "pickupAddress", error: "Keep the address under 300 characters." };
+    need("plaquePrice", "Enter the plaque price, like 10 or 10.50. Use 0 to make it free.");
+
+  const windowDays = number("windowDays", "Booking window");
+  if (windowDays !== null && leadDays !== null && windowDays <= leadDays)
+    need("windowDays", "The booking window has to be longer than the days' notice.");
+  const holdMinutes = number("holdMinutes", "Checkout hold");
+  const quoteDays = number("quoteDays", "Quote lasts");
+
+  if (
+    errors.length ||
+    dailyCapacity === null ||
+    leadDays === null ||
+    windowDays === null ||
+    holdMinutes === null ||
+    quoteDays === null ||
+    plaquePriceSen === null
+  )
+    return { ok: false, errors };
+
+  const { slots, retiredSlots } = assignSlotIds(d.slots, current);
   return {
     ok: true,
     settings: parseSettings({
       ...current,
-      ordersOpen: d.ordersOpen,
       leadDays,
       dailyCapacity,
+      windowDays,
+      holdMinutes,
+      quoteDays,
       pickupWeekdays: [...new Set(d.pickupWeekdays)].sort(),
-      slots: d.slots,
+      slots,
+      retiredSlots,
       plaquePriceSen,
       pickupArea: d.pickupArea,
       pickupAddress: d.pickupAddress,
@@ -148,37 +214,153 @@ export function settingsFromDraft(d, current) {
   };
 }
 
-/** @param {SettingsDraft} d @param {FormError} [error] */
-export function settingsBody(d, error) {
-  const rows = [...d.slots, ...Array.from({ length: BLANK_SLOTS }, () => ({ id: "", label: "" }))];
-  const slotsError = error?.field === "slots";
+/**
+ * Give new times a code, reusing the code of a removed time typed back in, and remember the times removed now.
+ * @param {SlotRow[]} rows @param {Settings} current
+ */
+function assignSlotIds(rows, current) {
+  const labelOf = new Map(current.slots.map((s) => [s.id, s.label]));
+  const removed = rows
+    .filter((s) => s.id && !s.label && labelOf.has(s.id))
+    .map((s) => ({ id: s.id, label: labelOf.get(s.id) ?? "" }));
+  const retired = [...removed, ...current.retiredSlots];
+  const taken = new Set([...rows.map((s) => s.id), ...retired.map((s) => s.id)].filter(Boolean));
+  /** @type {Set<string>} */
+  const used = new Set();
+  /** @type {Slot[]} */
+  const slots = [];
+  for (const row of rows) {
+    if (!row.label) continue;
+    if (row.id) {
+      used.add(row.id);
+      slots.push(row);
+      continue;
+    }
+    const back = retired.find((r) => sameTime(r.label) === sameTime(row.label) && !used.has(r.id));
+    const id = back?.id ?? slotId(row.label, taken);
+    taken.add(id);
+    used.add(id);
+    slots.push({ id, label: row.label });
+  }
+  const retiredSlots = retired
+    .filter((r, i) => !used.has(r.id) && retired.findIndex((o) => o.id === r.id) === i)
+    .slice(0, MAX_RETIRED);
+  return { slots, retiredSlots };
+}
+
+/**
+ * What Marina should know about the settings as they stand: they're saved, but customers or orders feel them.
+ * @param {Settings} s @param {SlotBookings} bookings
+ * @returns {string[]}
+ */
+export function settingsNotices(s, bookings) {
+  const notices = [];
+  if (s.pickupWeekdays.length === 0)
+    notices.push("No collection days are ticked, so customers can only book days you open in the Calendar.");
+  if (!s.pickupAddress) notices.push("The full address is empty, so paid customers aren't told where to collect.");
+  for (const b of bookings) {
+    const now = s.slots.find((slot) => slot.id === b.slot);
+    const booked = b.label ?? s.retiredSlots.find((r) => r.id === b.slot)?.label ?? b.slot;
+    if (!now) {
+      notices.push(
+        `${count(b.orders, "upcoming order")} ${b.orders === 1 ? "is" : "are"} booked for ${booked}, a time you removed. They keep that time.`,
+      );
+    } else if (b.label !== null && sameTime(b.label) !== sameTime(now.label)) {
+      notices.push(
+        `${count(b.orders, "upcoming order")} ${b.orders === 1 ? "was" : "were"} booked for ${b.label}, now called ${now.label}. They keep ${b.label}.`,
+      );
+    }
+  }
+  return notices;
+}
+
+/** @param {FormError[]} errors */
+const errorSummary = (errors) =>
+  errors.length
+    ? html`<div class="flash error setup-errors" role="alert"><p>${
+        errors.length === 1 ? "One thing to fix before saving:" : `${errors.length} things to fix before saving:`
+      }</p><ul>${errors.map((e) => html`<li><a href="#f-${e.field}">${e.error}</a></li>`)}</ul></div>`
+    : "";
+
+/** @param {boolean} open */
+export const ordersSwitch = (open) =>
+  html`<form method="post" action="/admin/settings/orders" class="card setup-switch${open ? "" : " paused"}">
+  <input type="hidden" name="open" value="${open ? "0" : "1"}">
+  <p class="setup-state">${
+    open
+      ? html`<strong>Taking orders.</strong> Customers can check out.`
+      : html`<strong>Orders paused.</strong> The menu stays up, but nobody can check out.`
+  }</p>
+  <button class="btn${open ? " soft" : " primary"}">${open ? "Pause orders" : "Resume orders"}</button>
+</form>`;
+
+/**
+ * @typedef {object} SettingsView
+ * @property {SettingsDraft} draft
+ * @property {boolean} ordersOpen
+ * @property {string[]} notices
+ * @property {Map<string, number>} upcoming  Upcoming orders per collection time.
+ * @property {FormError[]} [errors]
+ * @property {boolean} [unsaved]  The form came back from "Add another time" or a move.
+ */
+
+/** @param {SettingsView} v */
+export function settingsBody({ draft: d, ordersOpen, notices, upcoming, errors = [], unsaved }) {
+  const errorFor = (/** @type {string} */ name) => errors.find((e) => e.field === name);
+  const advancedError = errors.some((e) => ["windowDays", "holdMinutes", "quoteDays"].includes(e.field ?? ""));
+  const last = d.slots.length - 1;
+  const slotRow = (/** @type {SlotRow} */ s, /** @type {number} */ i) => {
+    const name = `slot-${i}`;
+    const error = errorFor(name);
+    const booked = s.id ? (upcoming.get(s.id) ?? 0) : 0;
+    const label = s.label || `Time ${i + 1}`;
+    return html`<li class="setup-slot">
+      <input type="hidden" name="slotId" value="${s.id}">
+      <input type="text" name="slotLabel" id="f-${name}" maxlength="40" aria-label="Collection time ${i + 1}"${
+        error ? html` aria-invalid="true" aria-describedby="e-${name}" autofocus` : ""
+      } placeholder="${s.id && !s.label ? "Removed. Type a time to keep it." : ""}" value="${s.label}">
+      <span class="setup-moves">
+        <button class="btn small soft" name="edit" value="up:${i}" formaction="/admin/settings#times" aria-label="Move ${label} earlier"${i === 0 ? html` disabled` : ""}>↑</button>
+        <button class="btn small soft" name="edit" value="down:${i}" formaction="/admin/settings#times" aria-label="Move ${label} later"${i === last ? html` disabled` : ""}>↓</button>
+      </span>
+      ${booked ? html`<span class="hint">${count(booked, "upcoming order")} at this time.</span>` : ""}
+      ${error ? html`<p class="field-error" id="e-${name}">${error.error}</p>` : ""}
+    </li>`;
+  };
+  const blank = (/** @type {number} */ n) => {
+    const i = d.slots.length + n;
+    const name = `slot-${i}`;
+    const error = errorFor(name);
+    return html`<li class="setup-slot">
+      <input type="hidden" name="slotId" value="">
+      <input type="text" name="slotLabel" id="f-${name}" maxlength="40" aria-label="New collection time" placeholder="e.g. 6–8pm" value=""${
+        error ? html` aria-invalid="true" aria-describedby="e-${name}" autofocus` : ""
+      }>
+      ${error ? html`<p class="field-error" id="e-${name}">${error.error}</p>` : ""}
+    </li>`;
+  };
+  const number = (/** @type {{ label: string, name: keyof typeof BOUNDS, hint: string }} */ f) =>
+    formField({
+      label: f.label,
+      name: f.name,
+      cls: "narrow",
+      hint: f.hint,
+      error: errorFor(f.name),
+      control: (a) =>
+        html`<input type="number" min="${BOUNDS[f.name].min}" max="${BOUNDS[f.name].max}" inputmode="numeric" required${a} value="${d[f.name]}">`,
+    });
+
   return html`<h1>Settings</h1>
-<form method="post" action="/admin/settings" class="stack">
-  <section class="card">
-    <label class="toggle big"><input type="checkbox" name="ordersOpen"${d.ordersOpen ? html` checked` : ""}>
-      <span>Taking orders <span class="hint">Turn off to pause checkout. The menu stays up.</span></span></label>
-  </section>
+${ordersSwitch(ordersOpen)}
+${notices.map((n) => html`<p class="notice">${n}</p>`)}
+${errorSummary(errors)}
+<form method="post" action="/admin/settings" class="stack" novalidate>
+  <button class="sr-only" tabindex="-1" aria-hidden="true">Save settings</button>
   <section class="card stack">
     <h2>How much you take on</h2>
     <div class="row top">
-      ${formField({
-        label: "Cakes a day",
-        name: "dailyCapacity",
-        cls: "narrow",
-        hint: "Change a single day in the Calendar.",
-        error,
-        control: (a) =>
-          html`<input type="number" min="0" max="100" inputmode="numeric" required${a} value="${d.dailyCapacity}">`,
-      })}
-      ${formField({
-        label: "Days' notice",
-        name: "leadDays",
-        cls: "narrow",
-        hint: "The soonest a customer can collect.",
-        error,
-        control: (a) =>
-          html`<input type="number" min="0" max="30" inputmode="numeric" required${a} value="${d.leadDays}">`,
-      })}
+      ${number({ label: "Cakes a day", name: "dailyCapacity", hint: "Change a single day in the Calendar." })}
+      ${number({ label: "Days' notice", name: "leadDays", hint: "The soonest a customer can collect." })}
     </div>
   </section>
   <section class="card stack">
@@ -189,13 +371,10 @@ export function settingsBody(d, error) {
           html`<label class="choice"><input type="checkbox" name="weekday" value="${n}"${d.pickupWeekdays.includes(n) ? html` checked` : ""}> <span>${label}</span></label>`,
       )}</div>
     </fieldset>
-    <fieldset class="field" id="f-slots"${slotsError ? html` aria-describedby="e-slots"` : ""}><legend>Times</legend>
-      <p class="hint">Written the way customers read them. Clear a box to remove that time; the empty boxes add new ones.</p>
-      <div class="slots">${rows.map(
-        (s, i) => html`<input type="hidden" name="slotId" value="${s.id}">
-        <input type="text" name="slotLabel" maxlength="40" aria-label="${s.id ? `Collection time ${i + 1}` : "New collection time"}" placeholder="${s.id ? "" : "6–8pm"}" value="${s.label}">`,
-      )}</div>
-      ${fieldError(error, "slots")}
+    <fieldset class="field" id="times"><legend>Times</legend>
+      <p class="hint">Written the way customers read them, in the order of the day. Clear a box to remove that time.</p>
+      <ol class="setup-slots">${d.slots.map(slotRow)}${Array.from({ length: Math.max(1, d.blankRows) }, (_, n) => blank(n))}</ol>
+      <button class="btn small soft setup-add" name="edit" value="add" formaction="/admin/settings#times">Add another time</button>
     </fieldset>
   </section>
   <section class="card stack">
@@ -204,14 +383,14 @@ export function settingsBody(d, error) {
       label: "Area",
       name: "pickupArea",
       hint: "Shown before paying.",
-      error,
+      error: errorFor("pickupArea"),
       control: (a) => html`<input type="text" maxlength="80" required${a} value="${d.pickupArea}">`,
     })}
     ${formField({
       label: "Full address",
       name: "pickupAddress",
       hint: "Sent only once the customer has paid.",
-      error,
+      error: errorFor("pickupAddress"),
       control: (a) => html`<textarea rows="3" maxlength="300"${a}>${d.pickupAddress}</textarea>`,
     })}
   </section>
@@ -222,36 +401,75 @@ export function settingsBody(d, error) {
       name: "plaquePrice",
       cls: "narrow",
       hint: "Use 0 to make it free.",
-      error,
+      error: errorFor("plaquePrice"),
       control: (a) => moneyInput(a, d.plaquePrice),
     })}
   </section>
-  <button class="btn primary big">Save settings</button>
+  <details class="card fold stack"${advancedError ? html` open` : ""}>
+    <summary>Advanced</summary>
+    ${number({ label: "Booking window, in days", name: "windowDays", hint: "How far ahead customers can book." })}
+    ${number({
+      label: "Checkout hold, in minutes",
+      name: "holdMinutes",
+      hint: "How long an unpaid checkout keeps its cakes counted against the day.",
+    })}
+    ${number({ label: "Quote lasts, in days", name: "quoteDays", hint: "How long a custom-cake quote stays payable." })}
+  </details>
+  <div class="save-bar">${unsaved ? html`<p>Not saved yet.</p>` : ""}<button class="btn primary big">Save settings</button></div>
 </form>`;
+}
+
+/** @param {Ctx} c @param {Settings} settings @param {{ draft: SettingsDraft, errors?: FormError[], unsaved?: boolean }} v @param {ResponseInit} [init] */
+async function settingsPage(c, settings, v, init) {
+  const bookings = await slotBookings(c.env.DB, todayInMalaysia(c.now), c.now);
+  /** @type {Map<string, number>} */
+  const upcoming = new Map();
+  for (const b of bookings) upcoming.set(b.slot, (upcoming.get(b.slot) ?? 0) + b.orders);
+  return adminPage(
+    {
+      title: "Settings",
+      section: "settings",
+      url: c.url,
+      body: settingsBody({
+        ...v,
+        ordersOpen: settings.ordersOpen,
+        notices: settingsNotices(settings, bookings),
+        upcoming,
+      }),
+    },
+    init,
+  );
 }
 
 /** @param {Ctx} c */
 async function show(c) {
   const settings = await getSettings(c.env.DB);
-  return adminPage({ title: "Settings", section: "settings", url: c.url, body: settingsBody(settingsDraft(settings)) });
+  return settingsPage(c, settings, { draft: settingsDraft(settings) });
 }
 
 /** @param {Ctx} c */
 async function save(c) {
   const draft = settingsDraftFromForm(c.form);
-  const parsed = settingsFromDraft(draft, await getSettings(c.env.DB));
-  if (!parsed.ok) {
-    return adminPage(
-      { title: "Settings", section: "settings", url: c.url, error: parsed, body: settingsBody(draft, parsed) },
-      { status: 400 },
-    );
-  }
+  const current = await getSettings(c.env.DB);
+  const edited = editDraft(draft, field(c.form, "edit", 10));
+  if (edited) return settingsPage(c, current, { draft: edited, unsaved: true });
+  const parsed = settingsFromDraft(draft, current);
+  if (!parsed.ok) return settingsPage(c, current, { draft, errors: parsed.errors }, { status: 400 });
   await saveSettings(c.env.DB, parsed.settings);
   return redirect(withFlash("/admin/settings", "saved"));
+}
+
+/** Pause or resume checkout in one tap, apart from the long form. @param {Ctx} c */
+async function setOrdersOpen(c) {
+  const open = field(c.form, "open", 1) === "1";
+  const current = await getSettings(c.env.DB);
+  await saveSettings(c.env.DB, { ...current, ordersOpen: open });
+  return redirect(withFlash("/admin/settings", open ? "orders_resumed" : "orders_paused"));
 }
 
 /** @type {Route[]} */
 export const settingsRoutes = [
   { method: "GET", path: /^\/admin\/settings$/, handle: show },
   { method: "POST", path: /^\/admin\/settings$/, handle: save },
+  { method: "POST", path: /^\/admin\/settings\/orders$/, handle: setOrdersOpen },
 ];
