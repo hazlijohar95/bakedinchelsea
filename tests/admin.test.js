@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sqliteD1 } from "../tools/sqlite-d1.js";
+import { localD1 } from "../tools/d1-local.mjs";
 import { createAdminRoutes } from "../worker/admin/app.js";
 import { bakingList, calendarDay, dayStatus, parseDayForm } from "../worker/admin/calendar.js";
 import { productFromDraft, slugify } from "../worker/admin/menu.js";
@@ -52,7 +52,7 @@ const order = (over = {}) => ({
 });
 
 function harness() {
-  const db = sqliteD1();
+  const db = localD1();
   const env = { DB: db, ADMIN_EMAILS: ` ${ADMIN.toUpperCase()} ,other@example.com`, SITE_URL: ORIGIN, DEV: "1" };
   const mails = [];
   const moves = [];

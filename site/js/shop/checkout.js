@@ -1,0 +1,265 @@
+// @ts-check
+// Checkout: pick a collection day and slot from /api/days, add details, then pay through POST /api/orders.
+
+import { boxTotals, browserStorage, markPlaced, rm, toCartLines } from "./box.js";
+import { addMonths, longDate, monthGrid, monthLabel, monthsOf } from "./calendar.js";
+import { currentBox, openBox } from "./shell.js";
+
+/** @typedef {import("./calendar.js").Day} Day */
+/**
+ * @typedef {object} Availability  GET /api/days
+ * @property {boolean} ordersOpen
+ * @property {number} leadDays
+ * @property {{ id: string, label: string }[]} slots
+ * @property {Day[]} days
+ * @property {string} pickupArea
+ * @property {number} plaquePriceSen
+ */
+
+const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
+const form = /** @type {HTMLFormElement} */ ($("checkout-form"));
+const pay = /** @type {HTMLButtonElement} */ ($("pay"));
+const slotsGroup = /** @type {HTMLFieldSetElement} */ ($("slots-group"));
+const field = (/** @type {string} */ id) => /** @type {HTMLInputElement} */ ($(id));
+
+/** @type {{ api: Availability | null, month: string, date: string, slot: string, submitting: boolean }} */
+const state = { api: null, month: "", date: "", slot: "", submitting: false };
+
+/** @param {string} s */
+const esc = (s) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
+
+/** @param {"loading" | "empty" | "paused" | "error" | "ready"} phase */
+function show(phase) {
+  for (const el of document.querySelectorAll("[data-show]")) {
+    /** @type {HTMLElement} */ (el).hidden = /** @type {HTMLElement} */ (el).dataset.show !== phase;
+  }
+}
+
+const cakes = () => boxTotals(currentBox()).cakes;
+const dayMap = () => new Map((state.api?.days ?? []).map((d) => [d.date, d]));
+
+/** @param {string} date */
+function selectable(date) {
+  const day = dayMap().get(date);
+  return day?.status === "open" && day.remaining >= cakes();
+}
+
+const STATUS_TEXT = { open: "available", full: "full", closed: "closed", short: "not enough room for your box" };
+
+function renderCalendar() {
+  const api = /** @type {Availability} */ (state.api);
+  const months = monthsOf(api.days);
+  const index = months.indexOf(state.month);
+  const weeks = monthGrid(state.month, dayMap(), cakes());
+  const head = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => `<th scope="col">${d}</th>`);
+  const rows = weeks.map(
+    (week) =>
+      `<tr>${week
+        .map((cell) => {
+          if (!cell) return "<td></td>";
+          const chosen = cell.date === state.date;
+          const can = cell.status === "open";
+          const label = `${longDate(cell.date)}, ${chosen ? "selected" : STATUS_TEXT[cell.status]}`;
+          return `<td><button class="day day--${cell.status}${chosen ? " is-chosen" : ""}" type="button" data-date="${cell.date}" aria-label="${label}" aria-pressed="${chosen}" ${can ? "" : "disabled"}><span>${cell.day}</span>${cell.status === "full" ? '<small aria-hidden="true">full</small>' : ""}</button></td>`;
+        })
+        .join("")}</tr>`,
+  );
+  $("cal").innerHTML = `
+  <div class="cal__head">
+    <button class="cal__nav" type="button" data-month="-1" aria-label="Previous month" ${index <= 0 ? "disabled" : ""}>←</button>
+    <h3 class="cal__month" aria-live="polite">${monthLabel(state.month)}</h3>
+    <button class="cal__nav" type="button" data-month="1" aria-label="Next month" ${index >= months.length - 1 ? "disabled" : ""}>→</button>
+  </div>
+  <table class="cal__grid"><caption class="visually-hidden">Collection days in ${monthLabel(state.month)}</caption>
+    <thead><tr>${head.join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>
+  <p class="cal__key"><span class="key key--open">Available</span><span class="key key--full">Full</span><span class="key key--closed">Closed</span></p>`;
+}
+
+function renderSlots() {
+  const api = /** @type {Availability} */ (state.api);
+  slotsGroup.disabled = !state.date;
+  $("slots").innerHTML = api.slots
+    .map(
+      (s) =>
+        `<label class="slot"><input type="radio" name="slot" value="${esc(s.id)}" ${s.id === state.slot ? "checked" : ""}><span>${esc(s.label)}</span></label>`,
+    )
+    .join("");
+}
+
+function renderSummary() {
+  const lines = currentBox();
+  const api = state.api;
+  $("summary-lines").innerHTML = lines
+    .map(
+      (l) => `<li>
+    <span>${l.qty} × ${esc(l.name)} <span class="muted">${esc(l.sizeLabel)}</span>${l.message ? `<span class="summary__plaque">Plaque: “${esc(l.message)}”</span>` : ""}</span>
+    <span>${rm(l.unitPriceSen * l.qty)}</span>
+  </li>`,
+    )
+    .join("");
+  const slot = api?.slots.find((s) => s.id === state.slot)?.label;
+  $("summary-when").textContent = state.date ? `${longDate(state.date)}${slot ? `, ${slot}` : ""}` : "Choose a day";
+  $("summary-where").textContent = api ? `${api.pickupArea}. Exact address sent once you’ve paid.` : "";
+  $("summary-total").textContent = rm(boxTotals(lines).subtotalSen);
+  pay.textContent = state.submitting
+    ? "Taking you to payment…"
+    : (missing()?.label ?? `Pay ${rm(boxTotals(lines).subtotalSen)}`);
+  pay.disabled = state.submitting;
+  pay.classList.toggle("is-waiting", Boolean(missing()));
+}
+
+/** The next thing the customer has to do, in page order. */
+function missing() {
+  if (!state.date)
+    return { label: "Choose a collection day", focus: () => $("cal").querySelector("button.day:not(:disabled)") };
+  if (!state.slot) return { label: "Choose a collection time", focus: () => $("slots").querySelector("input") };
+  if (!field("name").value.trim()) return { label: "Add your name", focus: () => field("name") };
+  if (!field("email").checkValidity() || !field("email").value)
+    return { label: "Add your email", focus: () => field("email") };
+  if (field("phone").value.replace(/\D/g, "").length < 9)
+    return { label: "Add your phone number", focus: () => field("phone") };
+  return null;
+}
+
+function render() {
+  if (!currentBox().length) return show("empty");
+  if (!state.api) return;
+  if (!state.api.ordersOpen) return show("paused");
+  show("ready");
+  if (state.date && !selectable(state.date)) state.date = "";
+  renderHint();
+  renderCalendar();
+  renderSlots();
+  renderSummary();
+}
+
+async function loadDays() {
+  const response = await fetch("/api/days", { headers: { accept: "application/json" } });
+  if (!response.ok) throw new Error(`days ${response.status}`);
+  const api = /** @type {Availability} */ (await response.json());
+  state.api = api;
+  const months = monthsOf(api.days);
+  const firstOpen = api.days.find((d) => d.status === "open")?.date.slice(0, 7);
+  if (!months.includes(state.month)) state.month = firstOpen ?? months[0] ?? new Date().toISOString().slice(0, 7);
+}
+
+/** Say why every day is struck through when the box is bigger than any open day can take. */
+function renderHint() {
+  const api = /** @type {Availability} */ (state.api);
+  const fits = api.days.some((d) => d.status === "open" && d.remaining >= cakes());
+  const anyOpen = api.days.some((d) => d.status === "open");
+  $("day-hint").innerHTML =
+    fits || !anyOpen
+      ? `Orders need ${api.leadDays} days’ notice. Collect in ${esc(api.pickupArea)}.`
+      : `<strong>Your box has ${cakes()} cakes, more than we can bake for any open day.</strong> <button class="link-btn" type="button" data-edit-box>Edit your box</button> or <a href="/custom">send a custom request</a>.`;
+}
+
+async function start() {
+  if (!currentBox().length) return show("empty");
+  show("loading");
+  try {
+    await loadDays();
+  } catch {
+    return show("error");
+  }
+  render();
+}
+
+$("cal").addEventListener("click", (event) => {
+  const button = /** @type {HTMLElement} */ (event.target).closest("button");
+  if (!button || button.disabled) return;
+  if (button.dataset.month) {
+    state.month = addMonths(state.month, Number(button.dataset.month));
+    renderCalendar();
+    /** @type {HTMLElement | null} */ (
+      $("cal").querySelector(`[data-month="${button.dataset.month}"]:not(:disabled)`)
+    )?.focus();
+    return;
+  }
+  if (button.dataset.date) {
+    state.date = button.dataset.date;
+    $("day-error").textContent = "";
+    render();
+    /** @type {HTMLElement | null} */ ($("cal").querySelector(`[data-date="${state.date}"]`))?.focus();
+  }
+});
+
+form.addEventListener("change", (event) => {
+  const target = /** @type {HTMLInputElement} */ (event.target);
+  if (target.name === "slot") state.slot = target.value;
+  renderSummary();
+});
+form.addEventListener("input", () => {
+  $("pay-error").textContent = "";
+  renderSummary();
+});
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (state.submitting) return;
+  const next = missing();
+  if (next) {
+    /** @type {HTMLElement | null} */ (next.focus())?.focus();
+    return;
+  }
+  state.submitting = true;
+  $("pay-error").textContent = "";
+  renderSummary();
+  try {
+    const response = await fetch("/api/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        lines: toCartLines(currentBox()),
+        pickupDate: state.date,
+        pickupSlot: state.slot,
+        name: field("name").value.trim(),
+        email: field("email").value.trim(),
+        phone: field("phone").value.trim(),
+        note: field("note").value.trim(),
+      }),
+    });
+    const data = /** @type {{ url?: string, orderId?: string, error?: string }} */ (
+      await response.json().catch(() => ({}))
+    );
+    if (response.ok && data.url) {
+      if (data.orderId) markPlaced(browserStorage(), data.orderId);
+      location.href = data.url;
+      return;
+    }
+    const message = data.error ?? "Something went wrong. Please try again.";
+    $("pay-error").textContent = message;
+    if (response.status === 409) {
+      $("day-error").textContent = message;
+      await loadDays().catch(() => {});
+      state.submitting = false;
+      render();
+      $("step-day").scrollIntoView({ block: "start" });
+      return;
+    }
+  } catch {
+    $("pay-error").textContent = "We couldn’t reach the shop. Check your connection and try again.";
+  }
+  state.submitting = false;
+  renderSummary();
+});
+
+$("retry").addEventListener("click", start);
+$("edit-box").addEventListener("click", openBox);
+// Editing the box can re-render whatever opened it, so give focus a place to land.
+$("box").addEventListener("close", () => {
+  if (document.activeElement === document.body) $("edit-box").focus();
+});
+$("day-hint").addEventListener("click", (event) => {
+  if (/** @type {HTMLElement} */ (event.target).closest("[data-edit-box]")) openBox();
+});
+document.addEventListener("box:change", render);
+// A page restored from the back/forward cache after visiting the payment page must not stay stuck on "Taking you to payment".
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted) return;
+  state.submitting = false;
+  render();
+});
+
+start();

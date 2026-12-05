@@ -27,7 +27,7 @@ export async function availability(env, now) {
 }
 
 /** @type {Routes} */
-export async function orderApi(request, env, ctx, url) {
+export async function orderApi(request, env, _ctx, url) {
   if (url.pathname === "/api/days" && request.method === "GET") {
     const { settings, days } = await availability(env, new Date());
     return json({
@@ -50,7 +50,7 @@ export async function orderApi(request, env, ctx, url) {
     // A redirect is not proof of payment, so ask CHIP. The callback usually got there first.
     if (order.paymentId && acceptsPayment(order.status) && !isFake(env)) {
       const status = await purchaseStatus(env, order.paymentId).catch(() => "unknown");
-      if (status === "paid") ctx.waitUntil(confirmPayment(env, order.id, "payment"));
+      if (status === "paid") await confirmPayment(env, order.id, "payment");
     }
     return redirect(`/order/${order.id}?k=${order.accessKey}`);
   }

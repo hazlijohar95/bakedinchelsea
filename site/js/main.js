@@ -252,8 +252,13 @@ function renderPress() {
 
 function renderContact() {
   const links = [];
-  if (SITE.orderUrl)
-    links.push(`<a class="btn btn--berry" href="${escapeHtml(SITE.orderUrl)}" ${external}>Order a cake ↗</a>`);
+  if (SITE.orderUrl) {
+    const url = escapeHtml(SITE.orderUrl);
+    const away = /^https?:/.test(SITE.orderUrl);
+    links.push(`<a class="btn btn--berry" href="${url}" ${away ? external : ""}>Order a cake${away ? " ↗" : ""}</a>`);
+    if (!away)
+      $(".hero .actions").insertAdjacentHTML("afterbegin", `<a class="btn btn--berry" href="${url}">Order a cake</a>`);
+  }
   if (SITE.contact.whatsapp) {
     links.push(
       `<a class="btn btn--light" href="https://wa.me/${escapeHtml(SITE.contact.whatsapp)}" ${external}>WhatsApp ↗</a>`,

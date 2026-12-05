@@ -4,11 +4,14 @@
 /** @typedef {"6in" | "8in"} SizeId */
 /** @typedef {"chocolate" | "fruit" | "caramel"} CollectionId */
 
-/** @type {Record<SizeId, { label: string, serves: string }>} */
+/** @type {Record<SizeId, { label: string, servesMin: number, servesMax: number }>} */
 export const SIZES = {
-  "6in": { label: '6"', serves: "Serves 8–10" },
-  "8in": { label: '8"', serves: "Serves 14–18" },
+  "6in": { label: '6"', servesMin: 8, servesMax: 10 },
+  "8in": { label: '8"', servesMin: 14, servesMax: 18 },
 };
+
+/** "Serves 8–10". @param {SizeId} size */
+export const serves = (size) => `Serves ${SIZES[size].servesMin}–${SIZES[size].servesMax}`;
 
 /** @type {Record<CollectionId, { label: string, blurb: string }>} */
 export const COLLECTIONS = {

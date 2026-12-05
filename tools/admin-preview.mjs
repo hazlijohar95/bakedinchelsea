@@ -16,7 +16,7 @@ import {
 } from "../worker/db.js";
 import { addDays, todayInMalaysia } from "../worker/domain/calendar.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
-import { sqliteD1 } from "./sqlite-d1.js";
+import { localD1 } from "./d1-local.mjs";
 
 const SITE = new URL("../site/", import.meta.url).pathname;
 const ADMIN = "marina@example.com";
@@ -183,7 +183,7 @@ async function seed(db) {
 }
 
 export async function previewEnv() {
-  const db = sqliteD1();
+  const db = localD1();
   const today = await seed(db);
   const env = { DB: db, ADMIN_EMAILS: `${ADMIN}, other@example.com`, SITE_URL: "http://127.0.0.1:8788", DEV: "1" };
   return { env, today };

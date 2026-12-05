@@ -45,7 +45,7 @@ export const SITE = {
     email: "",
     whatsapp: "",
   },
-  orderUrl: "",
+  orderUrl: "/shop",
 };
 
 // The site shows the next pop-up, marks it "Open now" while it runs and lists it under Past afterwards.

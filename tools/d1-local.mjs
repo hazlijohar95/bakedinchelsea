@@ -4,10 +4,12 @@ import { DatabaseSync } from "node:sqlite";
 
 const migrations = new URL("../migrations/", import.meta.url);
 const READS = /^\s*(select|with)\b/i;
+const RETURNING = /\breturning\b/i;
 
 export function localD1() {
   const sqlite = new DatabaseSync(":memory:");
-  for (const file of readdirSync(migrations).filter((f) => f.endsWith(".sql")).sort()) {
+  const files = readdirSync(migrations).filter((f) => f.endsWith(".sql"));
+  for (const file of files.sort()) {
     sqlite.exec(readFileSync(new URL(file, migrations), "utf8"));
   }
 
@@ -18,6 +20,10 @@ export function localD1() {
     exec() {
       const stmt = sqlite.prepare(sql);
       if (READS.test(sql)) return { results: stmt.all(...params).map((r) => ({ ...r })), meta: { changes: 0 } };
+      if (RETURNING.test(sql)) {
+        const results = stmt.all(...params).map((r) => ({ ...r }));
+        return { results, meta: { changes: results.length } };
+      }
       const { changes } = stmt.run(...params);
       return { results: [], meta: { changes: Number(changes) } };
     },

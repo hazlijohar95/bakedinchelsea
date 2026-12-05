@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sqliteD1 } from "../tools/sqlite-d1.js";
+import { localD1 } from "../tools/d1-local.mjs";
 import {
   createSession,
   deleteSession,
@@ -46,7 +46,7 @@ test("the session cookie is __Host- and Secure in production, plain over local h
 });
 
 test("a sign-in token is stored hashed and works once", async () => {
-  const db = sqliteD1();
+  const db = localD1();
   const token = await issueLoginToken(db, "marina@example.com", at(0));
   assert.ok(token);
   const stored = await db.prepare("SELECT token_hash FROM login_tokens").first("token_hash");
@@ -57,13 +57,13 @@ test("a sign-in token is stored hashed and works once", async () => {
 });
 
 test("a sign-in token expires after 15 minutes", async () => {
-  const db = sqliteD1();
+  const db = localD1();
   const token = await issueLoginToken(db, "marina@example.com", at(0));
   assert.equal(await redeemLoginToken(db, token, at(15 * MIN)), null);
 });
 
 test("only one sign-in email per minute per address", async () => {
-  const db = sqliteD1();
+  const db = localD1();
   assert.ok(await issueLoginToken(db, "marina@example.com", at(0)));
   assert.equal(await issueLoginToken(db, "marina@example.com", at(59_000)), null);
   assert.ok(await issueLoginToken(db, "other@example.com", at(59_000)), "other addresses are not throttled");
@@ -71,7 +71,7 @@ test("only one sign-in email per minute per address", async () => {
 });
 
 test("sessions last 30 days and end on sign-out", async () => {
-  const db = sqliteD1();
+  const db = localD1();
   const id = await createSession(db, "marina@example.com", at(0));
   assert.equal(await sessionEmail(db, id, at(29 * 24 * 60 * MIN)), "marina@example.com");
   assert.equal(await sessionEmail(db, id, at(30 * 24 * 60 * MIN)), null);
@@ -82,7 +82,7 @@ test("sessions last 30 days and end on sign-out", async () => {
 });
 
 test("purgeExpired removes only expired tokens and sessions", async () => {
-  const db = sqliteD1();
+  const db = localD1();
   await issueLoginToken(db, "old@example.com", at(0));
   await createSession(db, "old@example.com", at(0));
   const fresh = await createSession(db, "new@example.com", at(29 * 24 * 60 * MIN));
