@@ -39,7 +39,7 @@ const FORM = /** @type {const} */ (["GET", "HEAD", "POST"]);
 const POLICIES = {
   "/api/days": { methods: READ },
   "/api/health": { methods: READ },
-  "/api/orders": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 16 * KB } },
+  "/api/orders": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 16 * KB, turnstile: true } },
   // CHIP retries failed callbacks and sends them all from a few addresses, so this limit is effectively global.
   "/api/chip/callback": { methods: ["POST"], post: { limiter: "CHIP_LIMITER", maxBytes: 256 * KB } },
   "/custom": { methods: FORM, post: { limiter: "CUSTOM_LIMITER", maxBytes: 32 * KB, turnstile: true } },
@@ -212,9 +212,18 @@ export async function verifyTurnstile(secret, token, ip) {
   }
 }
 
-/** @param {Uint8Array} body @param {string} contentType */
+/**
+ * The widget names its hidden input `cf-turnstile-response`. Forms post it as is; checkout sends JSON, so it carries
+ * the token under the same key.
+ * @param {Uint8Array} body @param {string} contentType
+ */
 async function turnstileToken(body, contentType) {
   try {
+    if (contentType.includes("application/json")) {
+      const parsed = JSON.parse(new TextDecoder().decode(body));
+      const token = parsed !== null && typeof parsed === "object" ? parsed["cf-turnstile-response"] : undefined;
+      return typeof token === "string" ? token : "";
+    }
     const form = await new Response(body, { headers: { "content-type": contentType } }).formData();
     const token = form.get("cf-turnstile-response");
     return typeof token === "string" ? token : "";
@@ -300,7 +309,7 @@ async function screen(request, env, ctx, next) {
     if (verdict === "unavailable") logEvent("turnstile_unavailable", { path });
     if (verdict === "fail") {
       logEvent("turnstile_rejected", { path });
-      return refuse(url, 403, "We couldn't confirm you're not a robot. Please go back, tick the check and send again.");
+      return refuse(url, 403, "We couldn't confirm you're not a robot. Please tick the check and try again.");
     }
   }
 

@@ -302,6 +302,21 @@ test("with Turnstile on, custom requests need a valid token", async () => {
   assert.match(seen[0].body, /cf-turnstile-response=good/, "the route still gets the whole form");
 });
 
+test("with Turnstile on, checkout needs a valid token in its JSON body", async () => {
+  env.TURNSTILE_SECRET = "secret";
+  env.TURNSTILE_SITE_KEY = "site-key";
+  globalThis.fetch = async (_url, init) =>
+    Response.json({ success: /** @type {FormData} */ (init.body).get("response") === "good" });
+  const order = { name: "Aisyah", lines: [] };
+  const blocked = await call("/api/orders", json(order));
+  assert.equal(blocked.status, 403);
+  assert.match((await blocked.json()).error, /not a robot/);
+  assert.equal((await call("/api/orders", json({ ...order, "cf-turnstile-response": "bad" }))).status, 403);
+  assert.equal((await call("/api/orders", json({ ...order, "cf-turnstile-response": "good" }))).status, 200);
+  assert.equal(seen.length, 1);
+  assert.deepEqual(JSON.parse(seen[0].body), { ...order, "cf-turnstile-response": "good" });
+});
+
 test("if Turnstile itself is down, custom requests go through and the outage is logged", async () => {
   env.TURNSTILE_SECRET = "secret";
   env.TURNSTILE_SITE_KEY = "site-key";
