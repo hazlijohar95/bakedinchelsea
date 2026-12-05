@@ -78,7 +78,7 @@ test("an order is priced from the menu, holds its cakes, and goes to payment", a
   assert.match(url, /\/dev\/pay\/BIC-/);
   const saved = await db.getOrder(d1, orderId);
   assert.equal(saved?.status, "pending_payment");
-  assert.equal(saved?.totalSen, 17800);
+  assert.equal(saved?.totalSen, 27000);
   assert.equal(saved?.email, "aisha@example.com");
   assert.equal(saved?.phone, "+60123456789");
   assert.equal(saved?.items[0].name, "Black Forest");

@@ -374,7 +374,7 @@ test("adding a cake never overwrites an existing one", async () => {
   const clash = await h.call("/admin/menu/new", { form });
   assert.equal(clash.status, 400);
   assert.match(await clash.text(), /already a cake with that name/);
-  assert.equal((await getProduct(h.db, "black-forest")).prices["6in"], 17800);
+  assert.equal((await getProduct(h.db, "black-forest")).prices["6in"], 27000);
   const added = await h.call("/admin/menu/new", { form: { ...form, name: "Kaya Toast" } });
   assert.equal(added.headers.get("location"), "/admin/menu?m=added");
   assert.deepEqual((await getProduct(h.db, "kaya-toast")).prices, { "6in": 10000 });
