@@ -1,0 +1,334 @@
+// @ts-check
+// Runs in front of every route: canonical host, allowed methods, rate limits, body caps, Turnstile on the custom
+// request form, security headers, and a generic error page. Route handlers never see a request that fails these.
+
+import { html, json, page } from "./http.js";
+import { logEvent } from "./security/log.js";
+
+/** @typedef {import("./env.js").Env} Env */
+
+/** @typedef {{ limit(options: { key: string }): Promise<{ success: boolean }> }} RateLimiter */
+/** @typedef {"ORDER_LIMITER" | "CUSTOM_LIMITER" | "LOGIN_LIMITER" | "CHIP_LIMITER"} LimiterName */
+
+/**
+ * Bindings this module adds on top of Env. They are declared in cloudflare.config.ts.
+ * @typedef {Env & {
+ *   ORDER_LIMITER?: RateLimiter,
+ *   CUSTOM_LIMITER?: RateLimiter,
+ *   LOGIN_LIMITER?: RateLimiter,
+ *   CHIP_LIMITER?: RateLimiter,
+ *   TURNSTILE_SECRET?: string,
+ *   TURNSTILE_SITE_KEY?: string,
+ *   CF_VERSION_METADATA?: { id: string, tag: string, timestamp: string },
+ * }} GuardEnv
+ */
+
+/** @typedef {(request: Request, env: GuardEnv, ctx: ExecutionContext) => Promise<Response>} Handler */
+
+/**
+ * What a POST to a path may do. Limits are per client IP, and the limit itself lives on the binding.
+ * @typedef {{ limiter?: LimiterName, maxBytes: number, turnstile?: boolean }} PostPolicy
+ * @typedef {{ methods: readonly string[], post?: PostPolicy }} Policy
+ */
+
+const KB = 1024;
+const READ = /** @type {const} */ (["GET", "HEAD"]);
+const FORM = /** @type {const} */ (["GET", "HEAD", "POST"]);
+
+/** Exact paths first; anything else the Worker serves falls back to DEFAULT. @type {Record<string, Policy>} */
+const POLICIES = {
+  "/api/days": { methods: READ },
+  "/api/health": { methods: READ },
+  "/api/orders": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 16 * KB } },
+  // CHIP retries failed callbacks and sends them all from a few addresses, so this limit is effectively global.
+  "/api/chip/callback": { methods: ["POST"], post: { limiter: "CHIP_LIMITER", maxBytes: 256 * KB } },
+  "/custom": { methods: FORM, post: { limiter: "CUSTOM_LIMITER", maxBytes: 32 * KB, turnstile: true } },
+  "/admin/login": { methods: FORM, post: { limiter: "LOGIN_LIMITER", maxBytes: 4 * KB } },
+  "/admin/auth": { methods: FORM, post: { limiter: "LOGIN_LIMITER", maxBytes: 4 * KB } },
+};
+const DEFAULT = /** @type {Policy} */ ({ methods: FORM, post: { maxBytes: 64 * KB } });
+
+/** The routes ignore trailing slashes, so a policy must too. @param {string} pathname */
+const normalisePath = (pathname) => pathname.replace(/\/+$/, "") || "/";
+
+/** Shared with site/_headers, which applies the same policy to static files; a test keeps the two equal. */
+export const CSP = [
+  "default-src 'self'",
+  "script-src 'self' https://challenges.cloudflare.com",
+  "style-src 'self' https://fonts.googleapis.com",
+  "style-src-attr 'unsafe-inline'",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data:",
+  "connect-src 'self'",
+  "frame-src https://challenges.cloudflare.com",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join("; ");
+
+export const SECURITY_HEADERS = {
+  "content-security-policy": CSP,
+  "strict-transport-security": "max-age=31536000",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+};
+
+/** @param {Response} response */
+function withSecurityHeaders(response) {
+  const out = new Response(response.body, response);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) out.headers.set(name, value);
+  return out;
+}
+
+/** @param {URL} url @param {number} status @param {string} message @param {HeadersInit} [headers] */
+function refuse(url, status, message, headers) {
+  if (url.pathname.startsWith("/api/")) return json({ error: message }, { status, headers });
+  return page(
+    html`<html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Baked in Chelsea</title>
+      </head>
+      <body>
+        <main>
+          <h1>Baked in Chelsea</h1>
+          <p>${message}</p>
+          <p><a href="/">Back to the home page</a></p>
+        </main>
+      </body>
+    </html>`,
+    { status, headers },
+  );
+}
+
+/**
+ * www and the apex both reach this Worker. Send readers to the apex, built from SITE_URL rather than the Host header
+ * so the redirect can never point anywhere else. Only GET and HEAD move: a redirected POST would fail sameOrigin.
+ * @param {URL} url @param {string} method @param {GuardEnv} env
+ */
+function canonicalRedirect(url, method, env) {
+  if (method !== "GET" && method !== "HEAD") return null;
+  const canonical = new URL(env.SITE_URL);
+  if (url.hostname !== `www.${canonical.hostname}`) return null;
+  return new Response(null, { status: 301, headers: { location: `${canonical.origin}${url.pathname}${url.search}` } });
+}
+
+/** @param {Request} request */
+const clientIp = (request) => request.headers.get("cf-connecting-ip") ?? "unknown";
+
+/**
+ * One IPv6 client usually owns a whole /64, so counting each address separately would let it rotate past any limit.
+ * @param {string} ip
+ */
+export function limitKey(ip) {
+  if (!ip.includes(":")) return ip;
+  const [head, tail] = ip.toLowerCase().split("::");
+  const front = head ? head.split(":") : [];
+  const back = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? front : [...front, ...Array(8 - front.length - back.length).fill("0"), ...back];
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.replace(/^0+(?=.)/, ""))
+    .join(":")}::/64`;
+}
+
+/**
+ * Over the limit returns false. A missing binding or a failing limiter lets the request through: an outage in rate
+ * limiting must not stop people paying.
+ * @param {GuardEnv} env @param {LimiterName} name @param {string} key
+ */
+async function withinLimit(env, name, key) {
+  const limiter = env[name];
+  if (!limiter) {
+    logEvent("rate_limit_unavailable", { limiter: name, error: "binding missing" });
+    return true;
+  }
+  try {
+    return (await limiter.limit({ key })).success;
+  } catch (error) {
+    logEvent("rate_limit_unavailable", { limiter: name, error: errorName(error) });
+    return true;
+  }
+}
+
+/**
+ * Read at most `maxBytes` of the body. A content-length can lie or be absent (chunked), so the cap is enforced on
+ * the bytes actually read. Returns null when the body is too big.
+ * @param {Request} request @param {number} maxBytes
+ */
+export async function readCapped(request, maxBytes) {
+  const declared = Number(request.headers.get("content-length"));
+  if (declared > maxBytes) return null;
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  /** @type {Uint8Array[]} */
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
+const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+
+/**
+ * Check a Turnstile token with Cloudflare. "unavailable" means Cloudflare didn't answer properly; the caller decides
+ * whether to let the request through.
+ * @param {string} secret @param {string} token @param {string} ip
+ * @returns {Promise<"pass" | "fail" | "unavailable">}
+ */
+export async function verifyTurnstile(secret, token, ip) {
+  if (!token) return "fail";
+  const body = new FormData();
+  body.set("secret", secret);
+  body.set("response", token);
+  if (ip !== "unknown") body.set("remoteip", ip);
+  try {
+    const response = await fetch(SITEVERIFY, { method: "POST", body, signal: AbortSignal.timeout(5000) });
+    if (response.status >= 500) return "unavailable";
+    if (!response.ok) return "fail";
+    const result = /** @type {{ success?: unknown }} */ (await response.json());
+    return result.success === true ? "pass" : "fail";
+  } catch {
+    return "unavailable";
+  }
+}
+
+/** @param {Uint8Array} body @param {string} contentType */
+async function turnstileToken(body, contentType) {
+  try {
+    const form = await new Response(body, { headers: { "content-type": contentType } }).formData();
+    const token = form.get("cf-turnstile-response");
+    return typeof token === "string" ? token : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Error names and code locations only: messages can carry customer details echoed back by CHIP. @param {unknown} error */
+const errorName = (error) => (error instanceof Error ? error.name : typeof error);
+/** @param {unknown} error */
+const errorFrames = (error) =>
+  error instanceof Error && error.stack
+    ? error.stack
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line.startsWith("at "))
+        .slice(0, 5)
+        .join(" | ")
+    : "";
+
+/** @param {Uint8Array} body */
+function purchaseIdIn(body) {
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(body));
+    return parsed !== null && typeof parsed === "object" && typeof parsed.id === "string"
+      ? parsed.id.slice(0, 64)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** An order that reached CHIP is the one key event visible from the router. @param {string} path @param {Response} response */
+async function logOrderPlaced(path, response) {
+  if (path !== "/api/orders" || !response.ok) return;
+  const placed = /** @type {{ orderId?: unknown }} */ (
+    await response
+      .clone()
+      .json()
+      .catch(() => ({}))
+  );
+  if (typeof placed.orderId === "string") logEvent("order_placed", { orderId: placed.orderId });
+}
+
+/** @param {Request} request @param {GuardEnv} env @param {ExecutionContext} ctx @param {Handler} next */
+async function screen(request, env, ctx, next) {
+  const url = new URL(request.url);
+  const method = request.method;
+
+  const redirect = canonicalRedirect(url, method, env);
+  if (redirect) return redirect;
+
+  const path = normalisePath(url.pathname);
+  const policy = POLICIES[path] ?? DEFAULT;
+  if (!policy.methods.includes(method)) {
+    return refuse(url, 405, "That isn't something this page can do.", { allow: policy.methods.join(", ") });
+  }
+
+  if (method === "HEAD") {
+    const response = await next(new Request(request, { method: "GET" }), env, ctx);
+    return new Response(null, response);
+  }
+  if (method !== "POST" || !policy.post) return next(request, env, ctx);
+
+  const post = policy.post;
+  const ip = clientIp(request);
+  if (post.limiter && !(await withinLimit(env, post.limiter, limitKey(ip)))) {
+    logEvent("rate_limited", { limiter: post.limiter, path });
+    return refuse(url, 429, "Too many attempts in a short time. Please wait a minute and try again.", {
+      "retry-after": "60",
+    });
+  }
+
+  const body = await readCapped(request, post.maxBytes);
+  if (!body) return refuse(url, 413, "That's more than we can accept in one go. Please shorten it and try again.");
+
+  // The site key is the switch: the form renders the widget only when it is set, so enforcing without it would
+  // refuse every request. The secret alone can't be the switch because deploy requires it to exist.
+  if (post.turnstile && env.TURNSTILE_SECRET && env.TURNSTILE_SITE_KEY) {
+    const token = await turnstileToken(body, request.headers.get("content-type") ?? "");
+    const verdict = await verifyTurnstile(env.TURNSTILE_SECRET, token, ip);
+    if (verdict === "unavailable") logEvent("turnstile_unavailable", { path });
+    if (verdict === "fail") {
+      logEvent("turnstile_rejected", { path });
+      return refuse(url, 403, "We couldn't confirm you're not a robot. Please go back, tick the check and send again.");
+    }
+  }
+
+  const callback = path === "/api/chip/callback";
+  try {
+    const response = await next(new Request(request, { body }), env, ctx);
+    if (callback && !response.ok)
+      logEvent("payment_callback_failed", { status: response.status, purchaseId: purchaseIdIn(body) });
+    await logOrderPlaced(path, response);
+    return response;
+  } catch (error) {
+    if (callback)
+      logEvent("payment_callback_failed", { status: 500, purchaseId: purchaseIdIn(body), error: errorName(error) });
+    throw error;
+  }
+}
+
+/**
+ * The Worker's fetch handler: screen the request, run the routes, and put security headers on whatever comes back.
+ * No error detail reaches the visitor.
+ * @param {Request} request @param {GuardEnv} env @param {ExecutionContext} ctx @param {Handler} next
+ */
+export async function guard(request, env, ctx, next) {
+  const url = new URL(request.url);
+  try {
+    return withSecurityHeaders(await screen(request, env, ctx, next));
+  } catch (error) {
+    logEvent("request_failed", { path: url.pathname, error: errorName(error), where: errorFrames(error) });
+    return withSecurityHeaders(refuse(url, 500, "Something went wrong. Please try again."));
+  }
+}
