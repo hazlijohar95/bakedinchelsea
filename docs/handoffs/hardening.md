@@ -145,6 +145,63 @@ Findings, most serious first:
 
 8. **Not checked:** whether Workers Logs invocation logs record request headers such as `Cookie`, which carries the admin session. Check one invocation log entry after the first deploy.
 
+## Follow-up after merge into `ordering`
+
+- **Turnstile on checkout** (`ecea045`). `POST /api/orders` now gets the same check as the custom form. The guard reads the token from a `cf-turnstile-response` field in the JSON body. The site key still switches both checks on together. The shop session must render the widget on both pages first. `site/js/shop/checkout.js` must also send the token and call `turnstile.reset()` before a retry, because each token works once. The steps are in `docs/operations.md`.
+- **Review of `661ef80`** (the checkout-hold fix in `orders.js`). Two issues for its owner:
+  1. **Anyone who knows a customer's email can cancel their unpaid checkout.** Replacement is keyed on email alone, so submitting a checkout with that email cancels the hold and the CHIP purchase, even while the customer is on CHIP's payment page. Fix: replace only when the email and the network hash (`client_key`) both match. Otherwise, count the earlier checkout against the network cap.
+  2. **A rejected re-checkout still loses the original.** The earlier checkout is cancelled before the new day is validated. If the new day is full or closed, the customer loses the original hold and gets no new one. Fix: cancel the earlier checkout only after the new order is inserted.
+- **Admin auth review** (`worker/admin/auth.js`, `worker/admin/app.js`). No findings. The cookie is `__Host-`, `HttpOnly`, `Secure` and `SameSite=Lax`, and admin POSTs are origin-checked. Sign-in tokens are 256-bit, stored hashed, valid for 15 minutes, single-use and redeemed atomically. A GET confirm page keeps email link scanners from using them up. Sessions are 256-bit, stored hashed, expire after a fixed 30 days and are deleted on logout. `ADMIN_EMAILS` is re-checked on every request. Optional: a shorter session life, such as 14 days, would limit the damage of a lost phone. `[Marina to confirm]`
+- **The `logEvent` call sites** are now in, in `04463d7`. `chip_cancel_failed` goes through `logEvent` too.
+
+## Payment checks and alerts (`04463d7`, `8dba14a`)
+
+These touch `worker/orders.js`, `worker/notify.js`, `worker/chip.js`, `worker/db.js`, `worker/emails/*` and the `scheduled` block, at the user's direct request. Expect merge overlap with whoever else edits those files.
+
+- **Payment check.** Every ten minutes, the cron asks CHIP about orders from the last 24 hours that have a live purchase and were never paid, and confirms the paid ones through `confirmPayment`. `paid`, `cleared` and `settled` all count as paid. Purchases CHIP reports `cancelled`, `expired` or `refunded` drop out, through the new `payment_closed_at` column in `migrations/0005_payment_checks.sql`. A 404 skips one purchase. Three failures in a row mean CHIP is down. The check runs before hold expiry, and hold expiry runs even if the check fails.
+- **Alerts.** Marina gets one Telegram message per problem, recorded in the notifications ledger under kind `ops`: CHIP unreachable (at most hourly), a failed customer confirmation or quote email (once per order), a failed scheduled job (at most hourly) and error pages (hourly per section). Alerts carry order ids only, and `notifyOps` never throws.
+- **Events.** `payment_confirmed`, `hold_expired`, `email_failed` (by ref), `payment_reconciled`, `payment_check_failed`, `chip_unreachable`, `chip_cancel_failed` and `cron_failed` (by job, with stack frames) are now emitted. That closes item 1 under "Needs a decision or an action".
+- **Callback.** It now answers 502 when CHIP can't be reached, rather than throwing. CHIP retries it, the payment check catches up, and Marina gets one alert, not two.
+- **Verified.**
+  - 20 tests in `tests/reconcile.test.js` run real orders through the API against a stubbed CHIP, Telegram and email binding. In all, 143 pass and Biome is clean.
+  - Strict `tsc` reports nothing in the changed files.
+  - Seven mutations were each caught: the cron job order, the email-failure alert, hourly deduplication, the CHIP-down alert, and the three review fixes.
+  - An independent reviewer found three medium problems, all fixed in `8dba14a`: a false paid-after-cancel alert for orders paid and then cancelled, the batch never draining, and `cleared`/`settled` not counting as paid.
+- **Not verified:**
+  - The cron in real workerd. Under the Vite plugin, the local explorer's scheduled trigger returned "ok" without running the handler.
+  - Whether this CHIP account uses `cleared`/`settled` at all.
+  - The plan's subrequest limit. A catch-up run makes up to 25 CHIP calls, plus Telegram and email per confirmation, in the same invocation as the digest and reminders.
+- **Low items left:**
+  - A simultaneous callback and payment check on a cancelled-but-paid order can both write the history entry. The ledger still stops a duplicate alert.
+  - `createPurchase` has no timeout.
+  - Without Telegram configured, alerts reach only the logs.
+  - When D1 is down, no alert can be recorded, so pair `/api/health` with an external uptime monitor.
+
+## Backups and data retention
+
+- **Backups.** `docs/operations.md` now has a "Backups and restore" runbook built on D1 Time Travel. Time Travel is always on, so nothing new is deployed.
+  - `[Marina to confirm]` whether the Free plan's 7-day window is enough, or whether 30 days on Workers Paid is worth it.
+  - `cf` has no export command, so the runbook saves the post-restore-point rows with `cf d1 query`.
+  - **Not rehearsed.** The staging database id in `cloudflare.config.ts` is still a placeholder, and a restore is remote and destructive. Rehearse on staging once that database exists.
+- **Retention.** `worker/retention.js` enforces the privacy page's three periods once a day, at the 3am Malaysia cron. It blanks records rather than deleting them. All the periods are in one `RETENTION` block.
+  - **Unpaid checkouts** go after 80 days. The page promises within 90, and the 10-day `marginDays` covers failed nights and the batch cap.
+  - **Custom requests** go after about 11 months 20 days, unless an order made from one is live or took money. A lapsed quote doesn't hold its request back.
+  - **Paid orders** go on 1 January, seven full years after the year of payment or collection, whichever is later. **That is later than the page's "seven years", by up to nearly a year.** `[Marina to confirm]` with her accountant. The page line needs rewording by whoever owns `site/privacy/`.
+  - **New pieces.** `migrations/0006_retention.sql`, a `personal_data_removed` event (counts only), and its own `report("data retention")` branch in `scheduled`.
+  - **It starts removing data on the first deploy.** Unpaid checkouts older than 80 days go that night. Confirm the periods with Marina before deploying, or raise them in `RETENTION`.
+  - **Paid-after-cancel orders count as paid.** `confirmPayment` records them only as an order event and leaves `paid_at` null, so a `paid_at` check alone would have wiped the details Marina needs for a refund. Making that path set `paid_at` would be cleaner. That is the ordering session's call, because it changes what the admin and reports treat as paid.
+  - **Blanked records.** `email()` in `notify.js` skips an empty address, so a status change on a blanked order sends nothing and raises no alert. `quoteRequest` refuses a blanked request, so no order or CHIP purchase is built from empty details. A blanked request's admin page shows an empty heading, which is a cosmetic item for the admin owner.
+- **Verified.**
+  - 6 tests in `tests/retention.test.js` seed every personal field with a marker, run the job, and search every table for the markers on each side of every boundary. They also render a blanked order and request, and try to quote and email them. 154 tests pass and Biome is clean.
+  - Strict `tsc` reports nothing in the changed files.
+  - Eight mutations were each caught: the paid-after-cancel check, the collection-year anchor, the margin, the lapsed-quote rule, the request-follows-live-orders rule, `client_key`, `servings` and the quote guard.
+  - The SQL ran against real D1 in workerd through Miniflare (`node_modules/miniflare`, a scratch script). The first run blanked an 81-day unpaid checkout, a 2018 paid order and an old request, and left a paid-after-cancel order and a December 2018 order collected in January 2019. The second run blanked nothing.
+- **Not verified.** The cron trigger itself in workerd, for the same reason as the payment check.
+- **For the shop session.** Checkout and the custom-cake form collect personal data but link to the privacy notice only from the footer. PDPA expects the notice at the point of collection, so a line such as "We use these details for your order. See our privacy notice." belongs next to the submit button. I haven't changed those files.
+- **Left open.**
+  - Copies the job can't reach: Time Travel history, Telegram chat history, Marina's inbox, CHIP's records and restore exports. These are listed in the operations doc and marked `[Marina to confirm]`.
+  - Customer deletion requests are handled by hand. There is no admin button.
+
 ## Commit
 
-The code is commit `e23bfcd` on `ordering-hardening`, on top of `4ae9a47`. This file is committed separately on top of `e23bfcd`. Run `git log --oneline -3` to see all three.
+The first round is `4ae9a47` and `e23bfcd`, and `ordering` has merged it. The follow-ups are `ecea045` (Turnstile on checkout), `04463d7` and `8dba14a` (payment checks and alerts), on `ordering-hardening` after a fast-forward to `ordering`'s `661ef80`. This file is committed on top of `8dba14a`. Backups and retention follow on top of the merge of `ordering` (`2b2a595`).
