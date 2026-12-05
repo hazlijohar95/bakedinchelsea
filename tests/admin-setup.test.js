@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
 import { createAdminRoutes } from "../worker/admin/app.js";
-import { getSettings, insertOrderIfRoom, listOrders } from "../worker/db.js";
+import { getProduct, getSettings, insertOrderIfRoom, listOrders, listProducts } from "../worker/db.js";
 import { addDays, todayInMalaysia } from "../worker/domain/calendar.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 
@@ -49,6 +49,23 @@ function harness() {
 }
 
 const today = () => todayInMalaysia(new Date());
+const getProductOf = (h, slug) => getProduct(h.db, slug);
+const listProductsOf = (h) => listProducts(h.db, { includeHidden: true });
+
+/** A stored cake as its edit form would post it. */
+const formOf = (p) => ({
+  name: p.name,
+  tagline: p.tagline,
+  description: p.description,
+  inside: p.inside,
+  allergens: p.allergens,
+  collection: p.collection,
+  photo: p.images,
+  cover: p.images[0] ?? "",
+  price_6in: p.prices["6in"] === undefined ? "" : String(p.prices["6in"] / 100),
+  price_8in: p.prices["8in"] === undefined ? "" : String(p.prices["8in"] / 100),
+  active: p.active ? "on" : "",
+});
 
 /** Book a paid-up order straight into the database. */
 async function book(db, { id, date, slot, label = null, status = "paid", cakes = 1, items, note = "" }) {
@@ -470,4 +487,163 @@ test("To bake leaves out cakes already made, and the print sheet has a block per
   assert.deepEqual(blocks, ["11am–1pm · Customer BIC-BBB234", "2–4pm · Customer BIC-AAA234"]);
   assert.match(sheet, /plaque: <mark>Happy 7th Sara<\/mark>/);
   assert.match(sheet, /<p class="note">Nut allergy<\/p>/);
+});
+
+// ---- Menu ----
+
+const cakeForm = (over = {}) => ({
+  name: "Kaya Toast",
+  collection: "caramel",
+  photo: "11_november17",
+  cover: "11_november17",
+  price_6in: "120",
+  price_8in: "",
+  active: "on",
+  ...over,
+});
+
+test("the photo list matches site/assets/img, so a new photo can't be forgotten", async () => {
+  const { PHOTOS } = await import("../worker/admin/photos.js");
+  const { photoStems } = await import("../tools/photo-stems.mjs");
+  assert.deepEqual(PHOTOS, photoStems(), "run node tools/photo-stems.mjs");
+});
+
+test("a cake can't use a photo that isn't on file, and the form says which one", async () => {
+  const h = harness();
+  await h.signIn();
+  const response = await h.call("/admin/menu/new", { form: cakeForm({ photo: ["11_november17", "13_nowhere"] }) });
+  assert.equal(response.status, 400);
+  const page = await response.text();
+  assert.match(
+    page,
+    /&quot;13_nowhere&quot; isn&#39;t in site\/assets\/img in both sizes\. Untick it, or add the files\./,
+  );
+  assert.match(page, /Missing: 13_nowhere/);
+  assert.match(page, /id="f-images" checked autofocus/);
+  assert.equal(await getProductOf(h, "kaya-toast"), null);
+});
+
+test("the photo picker offers every photo on file and saving untouched keeps the photos and their order", async () => {
+  const h = harness();
+  await h.signIn();
+  const before = await getProductOf(h, "caramel-walnut");
+  const page = await (await h.call("/admin/menu/caramel-walnut")).text();
+  for (const stem of ["01_december01_editorial", "12_november17_studio"])
+    assert.match(page, new RegExp(`name="photo" value="${stem}"`));
+  const ticked = [...page.matchAll(/name="photo" value="([^"]+)"(?: id="f-images")? checked/g)].map((m) => m[1]);
+  assert.deepEqual(ticked, before.images);
+  assert.match(page, new RegExp(`name="cover" value="${before.images[0]}" checked`));
+  assert.match(
+    page,
+    /<img src="\/assets\/img\/[\w-]+_s\.webp" alt="" width="96" height="96" loading="lazy" decoding="async">/,
+  );
+
+  const saved = await h.call("/admin/menu/caramel-walnut", {
+    form: {
+      ...formOf(before),
+      photo: ticked,
+      cover: before.images[0],
+    },
+  });
+  assert.equal(saved.headers.get("location"), "/admin/menu/caramel-walnut?m=saved", "back on the cake, with Saved.");
+  assert.deepEqual((await getProductOf(h, "caramel-walnut")).images, before.images);
+
+  await h.call("/admin/menu/caramel-walnut", {
+    form: { ...formOf(before), photo: [before.images[1]], cover: before.images[1] },
+  });
+  assert.deepEqual((await getProductOf(h, "caramel-walnut")).images, [before.images[1]]);
+});
+
+test("names without Latin letters, the name New, and repeated names each get a fitting answer", async () => {
+  const h = harness();
+  await h.signIn();
+  const mango = await h.call("/admin/menu/new", { form: cakeForm({ name: "芒果蛋糕" }) });
+  assert.equal(mango.headers.get("location"), "/admin/menu/cake?m=added");
+  assert.equal((await getProductOf(h, "cake")).name, "芒果蛋糕");
+  const second = await h.call("/admin/menu/new", { form: cakeForm({ name: "草莓蛋糕" }) });
+  assert.equal(second.headers.get("location"), "/admin/menu/cake-2?m=added");
+  const fresh = await h.call("/admin/menu/new", { form: cakeForm({ name: "New" }) });
+  assert.equal(fresh.headers.get("location"), "/admin/menu/new-cake?m=added");
+  const twin = await h.call("/admin/menu/new", { form: cakeForm({ name: "  black forest " }) });
+  assert.equal(twin.status, 400);
+  assert.match(await twin.text(), /There&#39;s already a cake called Black Forest\. Pick a different name\./);
+});
+
+test("a hidden cake is saved as hidden, not added to the menu, and lands on its own page", async () => {
+  const h = harness();
+  await h.signIn();
+  const hidden = await h.call("/admin/menu/new", { form: cakeForm({ active: "" }) });
+  assert.equal(hidden.headers.get("location"), "/admin/menu/kaya-toast?m=added_hidden");
+  const page = await (await h.call(hidden.headers.get("location"))).text();
+  assert.match(page, /Cake saved\. It stays hidden until you turn on Show on the menu\./);
+  assert.doesNotMatch(page, /Cake added to the menu/);
+  assert.equal((await getProductOf(h, "kaya-toast")).active, false);
+});
+
+test("the arrows on the menu list reorder what customers see", async () => {
+  const h = harness();
+  await h.signIn();
+  const order = async () => (await listProductsOf(h)).filter((p) => p.active).map((p) => p.slug);
+  const before = await order();
+  const list = await (await h.call("/admin/menu")).text();
+  assert.match(
+    list,
+    new RegExp(`action="/admin/menu/${before[0]}/move"[\\s\\S]*?value="up" aria-label="Move [^"]+ up" disabled`),
+  );
+  assert.doesNotMatch(list, /name="sort"|Position on the menu/);
+  const moved = await h.call(`/admin/menu/${before[1]}/move`, { form: { dir: "up" } });
+  assert.equal(moved.headers.get("location"), `/admin/menu#p-${before[1]}`);
+  assert.deepEqual(await order(), [before[1], before[0], ...before.slice(2)]);
+  await h.call(`/admin/menu/${before.at(-1)}/move`, { form: { dir: "down" } });
+  assert.deepEqual((await order()).at(-1), before.at(-1), "the last cake stays last");
+  await h.call(`/admin/menu/${before[1]}`, { form: { ...formOf(await getProductOf(h, before[1])) } });
+  assert.equal((await order())[0], before[1], "saving a cake keeps its place");
+});
+
+test("a hidden cake nobody ordered can be deleted after a confirmation; others can't", async () => {
+  const h = harness();
+  await h.signIn();
+  await h.call("/admin/menu/new", { form: cakeForm({ active: "" }) });
+  const edit = await (await h.call("/admin/menu/kaya-toast")).text();
+  assert.match(edit, /href="\/admin\/menu\/kaya-toast\/delete">Delete this cake/);
+  assert.match(
+    await (await h.call("/admin/menu/kaya-toast/delete")).text(),
+    /This can&#39;t be undone|This can't be undone/,
+  );
+  assert.ok(await getProductOf(h, "kaya-toast"), "the confirmation page changes nothing");
+  const deleted = await h.call("/admin/menu/kaya-toast/delete", { form: {} });
+  assert.equal(deleted.headers.get("location"), "/admin/menu?m=cake_deleted");
+  assert.equal(await getProductOf(h, "kaya-toast"), null);
+
+  assert.match(await (await h.call("/admin/menu/black-forest")).text(), /To delete this cake, hide it first\./);
+  await h.call("/admin/menu/black-forest/delete", { form: {} });
+  assert.ok(await getProductOf(h, "black-forest"), "a cake on the menu isn't deleted");
+
+  const bf = await getProductOf(h, "black-forest");
+  await h.call("/admin/menu/black-forest", { form: { ...formOf(bf), active: "" } });
+  await book(h.db, { id: "BIC-SOLD23", date: addDays(today(), 4), slot: "11-13" });
+  assert.match(await (await h.call("/admin/menu/black-forest")).text(), /This cake has been ordered/);
+  await h.call("/admin/menu/black-forest/delete", { form: {} });
+  assert.ok(await getProductOf(h, "black-forest"), "a cake that was sold stays");
+});
+
+test("Duplicate starts a new hidden cake with the copy, prices and photos filled in", async () => {
+  const h = harness();
+  await h.signIn();
+  const page = await (await h.call("/admin/menu/new?from=black-forest")).text();
+  const bf = await getProductOf(h, "black-forest");
+  assert.match(page, /Copied from Black Forest/);
+  assert.match(page, /id="f-name" name="name"[^>]*value=""/);
+  assert.match(page, new RegExp(`name="price_6in"[^>]*value="${bf.prices["6in"] / 100}"`));
+  assert.match(page, new RegExp(`name="cover" value="${bf.images[0]}" checked`));
+  assert.doesNotMatch(page, /name="active" checked/);
+});
+
+test("menu thumbnails load lazily at their display size", async () => {
+  const h = harness();
+  await h.signIn();
+  const list = await (await h.call("/admin/menu")).text();
+  const thumbs = list.match(/<img src="\/assets\/img\/[^"]+_s\.webp"[^>]*>/g);
+  assert.ok(thumbs.length > 0);
+  for (const t of thumbs) assert.match(t, /width="56" height="56" loading="lazy" decoding="async"/);
 });

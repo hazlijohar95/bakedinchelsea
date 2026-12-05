@@ -1,10 +1,11 @@
 // @ts-check
 // The menu: every cake, shown or hidden, with its copy, photos and prices.
 
-import { getProduct, listProducts, saveProduct } from "../db.js";
+import { deleteUnorderedProduct, getProduct, listProducts, productOrdered, saveProduct, setMenuOrder } from "../db.js";
 import { COLLECTIONS, isCollectionId, SIZES } from "../domain/catalog.js";
 import { parseRm, rm } from "../domain/money.js";
 import { field, html, redirect } from "../http.js";
+import { PHOTOS } from "./photos.js";
 import { adminPage, formField, ICONS, moneyInput, notFound, withFlash } from "./ui.js";
 
 /** @typedef {import("./app.js").Route} Route */
@@ -22,14 +23,15 @@ import { adminPage, formField, ICONS, moneyInput, notFound, withFlash } from "./
  * @property {string} inside
  * @property {string} allergens
  * @property {string} collection
- * @property {string} images  Comma-separated stems.
+ * @property {string[]} images  Photo stems; the first is the cover.
  * @property {Record<SizeId, string>} prices  Ringgit as typed; empty means not offered.
  * @property {boolean} active
- * @property {string} sort
  */
 
 const SIZE_IDS = /** @type {SizeId[]} */ (Object.keys(SIZES));
-const STEM = /^[\w-]{1,80}$/;
+const ON_FILE = new Set(PHOTOS);
+/** "new" is the add-a-cake page, so no cake can live there. */
+const RESERVED = new Set(["new"]);
 
 /** "Mango & Passionfruit!" to "mango-passionfruit". @param {string} name */
 export const slugify = (name) =>
@@ -42,8 +44,26 @@ export const slugify = (name) =>
     .slice(0, 60)
     .replace(/-+$/, "");
 
+/** Two names are the same cake when they differ only in case and spacing. @param {string} name */
+const sameName = (name) => name.toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * The web address for a new cake. A name with no Latin letters, such as 芒果蛋糕, still gets one; a name that
+ * shares an address with another cake gets a number on the end.
+ * @param {string} name @param {Set<string>} taken
+ */
+export function newSlug(name, taken) {
+  const made = slugify(name).slice(0, 56).replace(/-+$/, "") || "cake";
+  const base = RESERVED.has(made) ? `${made}-cake` : made;
+  let slug = base;
+  for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`;
+  return slug;
+}
+
 /** @param {number} sen */
 const ringgit = (sen) => (sen / 100).toFixed(sen % 100 === 0 ? 0 : 2);
+
+const blankPrices = () => /** @type {Record<SizeId, string>} */ (Object.fromEntries(SIZE_IDS.map((id) => [id, ""])));
 
 /** @param {Product} p @returns {ProductDraft} */
 export const draftOf = (p) => ({
@@ -53,48 +73,49 @@ export const draftOf = (p) => ({
   inside: p.inside,
   allergens: p.allergens,
   collection: p.collection,
-  images: p.images.join(", "),
+  images: p.images,
   prices: /** @type {Record<SizeId, string>} */ (
     Object.fromEntries(SIZE_IDS.map((id) => [id, p.prices[id] === undefined ? "" : ringgit(p.prices[id])]))
   ),
   active: p.active,
-  sort: String(p.sort),
 });
-
-/** @param {FormData} form @returns {ProductDraft} */
-export const draftFromForm = (form) => ({
-  name: field(form, "name", 80),
-  tagline: field(form, "tagline", 160),
-  description: field(form, "description", 2000),
-  inside: field(form, "inside", 1000),
-  allergens: field(form, "allergens", 300),
-  collection: field(form, "collection", 20),
-  images: field(form, "images", 1000),
-  prices: /** @type {Record<SizeId, string>} */ (
-    Object.fromEntries(SIZE_IDS.map((id) => [id, field(form, `price_${id}`, 20)]))
-  ),
-  active: form.get("active") === "on",
-  sort: field(form, "sort", 6),
-});
-
-/** @param {string} images */
-export const stemsOf = (images) =>
-  images
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
 
 /**
- * @param {ProductDraft} d @param {string} slug
+ * The cover is a radio and the rest are ticks, so picking a cover also uses that photo.
+ * @param {FormData} form @returns {ProductDraft}
+ */
+export function draftFromForm(form) {
+  const picked = [
+    ...new Set(
+      form
+        .getAll("photo")
+        .filter((v) => typeof v === "string")
+        .map((v) => v.slice(0, 80)),
+    ),
+  ];
+  const cover = field(form, "cover", 80);
+  return {
+    name: field(form, "name", 80),
+    tagline: field(form, "tagline", 160),
+    description: field(form, "description", 2000),
+    inside: field(form, "inside", 1000),
+    allergens: field(form, "allergens", 300),
+    collection: field(form, "collection", 20),
+    images: cover ? [cover, ...picked.filter((s) => s !== cover)] : picked,
+    prices: /** @type {Record<SizeId, string>} */ (
+      Object.fromEntries(SIZE_IDS.map((id) => [id, field(form, `price_${id}`, 20)]))
+    ),
+    active: form.get("active") === "on",
+  };
+}
+
+/**
+ * @param {ProductDraft} d @param {string} slug @param {number} sort  Where it sits on the menu; the list's arrows move it.
  * @returns {{ ok: true, product: Product } | { ok: false, error: string, field: string }}
  */
-export function productFromDraft(d, slug) {
+export function productFromDraft(d, slug, sort) {
   if (!d.name) return { ok: false, field: "name", error: "Give the cake a name." };
   if (!isCollectionId(d.collection)) return { ok: false, field: "collection", error: "Choose a collection." };
-  const images = stemsOf(d.images);
-  const badStem = images.find((s) => !STEM.test(s));
-  if (badStem)
-    return { ok: false, field: "images", error: `"${badStem}" isn't a photo name. Use names like 11_november17.` };
   /** @type {Product["prices"]} */
   const prices = {};
   for (const id of SIZE_IDS) {
@@ -110,11 +131,15 @@ export function productFromDraft(d, slug) {
   }
   if (d.active && Object.keys(prices).length === 0)
     return { ok: false, field: `price_${SIZE_IDS[0]}`, error: "A cake on the menu needs at least one price." };
-  if (d.active && images.length === 0)
+  const missing = d.images.filter((s) => !ON_FILE.has(s));
+  if (missing.length)
+    return {
+      ok: false,
+      field: "images",
+      error: `${missing.map((s) => `"${s}"`).join(", ")} ${missing.length === 1 ? "isn't" : "aren't"} in site/assets/img in both sizes. Untick ${missing.length === 1 ? "it" : "them"}, or add the files.`,
+    };
+  if (d.active && d.images.length === 0)
     return { ok: false, field: "images", error: "A cake on the menu needs at least one photo." };
-  const sort = d.sort === "" ? 0 : Number(d.sort);
-  if (!Number.isInteger(sort) || sort < 0 || sort > 9999)
-    return { ok: false, field: "sort", error: "Position on the menu is a whole number." };
   return {
     ok: true,
     product: {
@@ -125,7 +150,7 @@ export function productFromDraft(d, slug) {
       inside: d.inside,
       allergens: d.allergens,
       collection: d.collection,
-      images,
+      images: d.images,
       prices,
       active: d.active,
       sort,
@@ -133,8 +158,9 @@ export function productFromDraft(d, slug) {
   };
 }
 
-/** @param {string} stem */
-const thumb = (stem) => html`<img src="/assets/img/${stem}_s.webp" alt="" width="64" height="64" loading="lazy">`;
+/** The small photo is 3:4; the box crops it square. @param {string} stem @param {number} [size] */
+const thumb = (stem, size = 56) =>
+  html`<img src="/assets/img/${stem}_s.webp" alt="" width="${size}" height="${size}" loading="lazy" decoding="async">`;
 
 /** "6" RM168 · 8" RM248". @param {Product} p */
 const priceLine = (p) =>
@@ -145,11 +171,18 @@ const priceLine = (p) =>
 /** @param {Product[]} products */
 const productRows = (products) =>
   html`<ul class="rows card">${products.map(
-    (p) => html`<li><a class="row-link" href="/admin/menu/${p.slug}">
+    (p, i) => html`<li class="setup-menu-row" id="p-${p.slug}"><a class="row-link" href="/admin/menu/${p.slug}">
   ${p.images[0] ? thumb(p.images[0]) : html`<span class="thumb-empty"></span>`}
   <span class="row-text"><strong>${p.name}</strong><span class="muted">${priceLine(p)}</span></span>
   ${ICONS.chevron}
-</a></li>`,
+</a>${
+      products.length > 1
+        ? html`<form method="post" action="/admin/menu/${p.slug}/move" class="setup-moves">
+  <button class="btn small soft" name="dir" value="up" aria-label="Move ${p.name} up"${i === 0 ? html` disabled` : ""}>↑</button>
+  <button class="btn small soft" name="dir" value="down" aria-label="Move ${p.name} down"${i === products.length - 1 ? html` disabled` : ""}>↓</button>
+</form>`
+        : ""
+    }</li>`,
   )}</ul>`;
 
 /** @param {Product[]} products */
@@ -161,7 +194,7 @@ ${
   products.length === 0
     ? html`<p class="calm">No cakes yet. Add the first one to open the shop.</p>`
     : html`<h2 class="section-head">On the menu <span class="muted">${shown.length}</span></h2>
-${shown.length ? productRows(shown) : html`<p class="calm">Every cake is hidden, so customers see an empty menu.</p>`}
+${shown.length ? html`<p class="hint">In the order customers see them. Use the arrows to move a cake.</p>${productRows(shown)}` : html`<p class="calm">Every cake is hidden, so customers see an empty menu.</p>`}
 ${hidden.length ? html`<h2 class="section-head">Hidden <span class="muted">${hidden.length}</span></h2>${productRows(hidden)}` : ""}`
 }`;
 }
@@ -181,11 +214,40 @@ const textField = ({ label, name, value, rows, max = 160, hint, error }) =>
         : html`<input type="text" maxlength="${max}"${a} value="${value}">`,
   });
 
-/** @param {{ draft: ProductDraft, action: string, title: string, isNew: boolean, error?: FormError }} v */
-export function productFormBody({ draft, action, title, isNew, error }) {
-  const stems = stemsOf(draft.images);
+/**
+ * The cake's photos as tiles, in their order, then every other photo on file folded away. Saving untouched keeps
+ * the photos and their order. A photo the cake uses that isn't on file shows as missing, ticked, until she unticks it.
+ * @param {string[]} images @param {FormError} [error]
+ */
+function photoPicker(images, error) {
+  const bad = error?.field === "images";
+  const rest = PHOTOS.filter((s) => !images.includes(s));
+  const tile = (/** @type {string} */ stem, /** @type {boolean} */ first) => {
+    const missing = !ON_FILE.has(stem);
+    return html`<li class="${missing ? "missing" : ""}">
+    ${missing ? html`<span class="thumb-empty"></span><span class="setup-photo-name">Missing: ${stem}</span>` : thumb(stem, 96)}
+    <label><input type="checkbox" name="photo" value="${stem}"${first ? html` id="f-images"` : ""}${images.includes(stem) ? html` checked` : ""}${first && bad ? html` autofocus` : ""}> Use<span class="sr-only"> ${stem}</span></label>
+    <label><input type="radio" name="cover" value="${stem}"${images[0] === stem ? html` checked` : ""}> Cover<span class="sr-only"> ${stem}</span></label>
+  </li>`;
+  };
+  return html`<fieldset class="field" aria-describedby="h-images${bad ? " e-images" : ""}"><legend>Photos</legend>
+  <p class="hint" id="h-images">Tick the photos to use and choose one as the cover.</p>
+  ${bad ? html`<p class="field-error" id="e-images">${error.error}</p>` : ""}
+  ${images.length ? html`<ul class="setup-photos">${images.map((s, i) => tile(s, i === 0))}</ul>` : ""}
+  <details class="setup-library"${images.length ? "" : html` open`}>
+    <summary>${images.length ? "More photos" : "Choose photos"} <span class="muted">${rest.length}</span></summary>
+    <ul class="setup-photos">${rest.map((s, i) => tile(s, i === 0 && images.length === 0))}</ul>
+  </details>
+</fieldset>`;
+}
+
+/**
+ * @param {{ draft: ProductDraft, action: string, title: string, isNew: boolean, error?: FormError, copiedFrom?: string, removable?: { slug: string } | { why: string }, slug?: string }} v
+ */
+export function productFormBody({ draft, action, title, isNew, error, copiedFrom, removable, slug }) {
   return html`<p class="crumb"><a href="/admin/menu">Menu</a></p>
 <h1>${title}</h1>
+${copiedFrom ? html`<p class="lede">Copied from ${copiedFrom}. Give it its own name; it stays hidden until you turn it on.</p>` : ""}
 <form method="post" action="${action}" class="stack">
   <section class="card stack">
     ${formField({
@@ -232,30 +294,26 @@ export function productFormBody({ draft, action, title, isNew, error }) {
     ${textField({ label: "Allergens", name: "allergens", value: draft.allergens, max: 300 })}
   </section>
   <section class="card stack">
-    <h2>Photos</h2>
-    ${stems.length ? html`<div class="thumbs">${stems.map(thumb)}</div>` : ""}
-    ${formField({
-      label: "Photo names",
-      name: "images",
-      hint: "Separate them with commas. The first one is the cover.",
-      error,
-      control: (a) =>
-        html`<input type="text" maxlength="1000" autocapitalize="off" spellcheck="false"${a} value="${draft.images}">`,
-    })}
+    ${photoPicker(draft.images, error)}
   </section>
-  <details class="card fold"${error?.field === "sort" ? html` open` : ""}>
-    <summary>Position on the menu</summary>
-    ${formField({
-      label: "Position",
-      name: "sort",
-      cls: "narrow",
-      hint: "Lower numbers come first.",
-      error,
-      control: (a) => html`<input type="number" min="0" max="9999" inputmode="numeric"${a} value="${draft.sort}">`,
-    })}
-  </details>
-  <button class="btn primary big">${isNew ? "Add cake" : "Save"}</button>
-</form>`;
+  <div class="save-bar"><button class="btn primary big">${isNew ? "Add cake" : "Save"}</button></div>
+</form>
+${
+  isNew || !slug
+    ? ""
+    : html`<section class="card stack no-print">
+  <h2>More</h2>
+  <p><a class="btn soft" href="/admin/menu/new?from=${slug}">Duplicate</a>
+  <span class="hint">Starts a new hidden cake with this one's copy, prices and photos.</span></p>
+  ${
+    removable && "slug" in removable
+      ? html`<p><a class="btn danger" href="/admin/menu/${removable.slug}/delete">Delete this cake</a></p>`
+      : removable
+        ? html`<p class="hint">${removable.why}</p>`
+        : ""
+  }
+</section>`
+}`;
 }
 
 /** @param {Ctx} c */
@@ -264,58 +322,80 @@ async function list(c) {
   return adminPage({ title: "Menu", section: "menu", url: c.url, body: menuBody(products) });
 }
 
-/** @param {Ctx} c @param {{ draft: ProductDraft, action: string, title: string, isNew: boolean }} v @param {FormError} [error] */
-const formPage = (c, v, error) =>
+/** @param {Ctx} c @param {Parameters<typeof productFormBody>[0]} v */
+const formPage = (c, v) =>
   adminPage(
-    { title: v.title, section: "menu", url: c.url, error, body: productFormBody({ ...v, error }) },
-    error ? { status: 400 } : undefined,
+    { title: v.title, section: "menu", url: c.url, error: v.error, body: productFormBody(v) },
+    v.error ? { status: 400 } : undefined,
   );
+
+const NEW = { action: "/admin/menu/new", title: "Add a cake", isNew: true };
 
 /** @param {Ctx} c */
 async function newForm(c) {
-  const products = await listProducts(c.env.DB, { includeHidden: true });
-  const sort = String(Math.max(0, ...products.map((p) => p.sort)) + 1);
+  const from = c.url.searchParams.get("from");
+  const source = from ? await getProduct(c.env.DB, from) : null;
   /** @type {ProductDraft} */
-  const draft = {
-    name: "",
-    tagline: "",
-    description: "",
-    inside: "",
-    allergens: "",
-    collection: "",
-    images: "",
-    prices: /** @type {Record<SizeId, string>} */ (Object.fromEntries(SIZE_IDS.map((id) => [id, ""]))),
-    active: false,
-    sort,
-  };
-  return formPage(c, { draft, action: "/admin/menu/new", title: "Add a cake", isNew: true });
+  const draft = source
+    ? { ...draftOf(source), name: "", active: false }
+    : {
+        name: "",
+        tagline: "",
+        description: "",
+        inside: "",
+        allergens: "",
+        collection: "",
+        images: [],
+        prices: blankPrices(),
+        active: false,
+      };
+  return formPage(c, { ...NEW, draft, copiedFrom: source?.name });
 }
 
 /** @param {Ctx} c */
 async function create(c) {
   const draft = draftFromForm(c.form);
-  const view = { draft, action: "/admin/menu/new", title: "Add a cake", isNew: true };
-  const slug = slugify(draft.name);
-  if (!slug) return formPage(c, view, { field: "name", error: "Give the cake a name with some letters in it." });
-  if (slug === "new" || (await getProduct(c.env.DB, slug))) {
-    return formPage(c, view, { field: "name", error: "There's already a cake with that name. Pick a different one." });
+  const products = await listProducts(c.env.DB, { includeHidden: true });
+  const view = { ...NEW, draft };
+  const twin = products.find((p) => sameName(p.name) === sameName(draft.name));
+  if (draft.name && twin) {
+    return formPage(c, {
+      ...view,
+      error: { field: "name", error: `There's already a cake called ${twin.name}. Pick a different name.` },
+    });
   }
-  const parsed = productFromDraft(draft, slug);
-  if (!parsed.ok) return formPage(c, view, parsed);
+  const slug = newSlug(draft.name, new Set(products.map((p) => p.slug)));
+  const parsed = productFromDraft(draft, slug, Math.max(0, ...products.map((p) => p.sort)) + 1);
+  if (!parsed.ok) return formPage(c, { ...view, error: parsed });
   await saveProduct(c.env.DB, parsed.product);
-  return redirect(withFlash("/admin/menu", "added"));
+  return redirect(withFlash(`/admin/menu/${slug}`, parsed.product.active ? "added" : "added_hidden"));
 }
+
+/** @param {Ctx} c @param {Product} product */
+async function removableOf(c, product) {
+  if (product.active) return { why: "To delete this cake, hide it first." };
+  if (await productOrdered(c.env.DB, product.slug))
+    return { why: "This cake has been ordered, so it stays in the menu's records. Hide it instead." };
+  return { slug: product.slug };
+}
+
+/** @param {Ctx} c @param {Product} product @param {ProductDraft} draft @param {FormError} [error] */
+const editPage = async (c, product, draft, error) =>
+  formPage(c, {
+    draft,
+    action: `/admin/menu/${product.slug}`,
+    title: product.name,
+    isNew: false,
+    error,
+    slug: product.slug,
+    removable: await removableOf(c, product),
+  });
 
 /** @param {Ctx} c */
 async function editForm(c) {
   const product = await getProduct(c.env.DB, c.params[0]);
   if (!product) return notFound(c.url);
-  return formPage(c, {
-    draft: draftOf(product),
-    action: `/admin/menu/${product.slug}`,
-    title: product.name,
-    isNew: false,
-  });
+  return editPage(c, product, draftOf(product));
 }
 
 /** @param {Ctx} c */
@@ -323,19 +403,72 @@ async function update(c) {
   const product = await getProduct(c.env.DB, c.params[0]);
   if (!product) return notFound(c.url);
   const draft = draftFromForm(c.form);
-  const parsed = productFromDraft(draft, product.slug);
-  if (!parsed.ok) {
-    return formPage(c, { draft, action: `/admin/menu/${product.slug}`, title: product.name, isNew: false }, parsed);
-  }
+  const parsed = productFromDraft(draft, product.slug, product.sort);
+  if (!parsed.ok) return editPage(c, product, draft, parsed);
   await saveProduct(c.env.DB, parsed.product);
-  return redirect(withFlash("/admin/menu", "saved"));
+  return redirect(withFlash(`/admin/menu/${product.slug}`, "saved"));
 }
+
+/** Swap a cake with its neighbour among the shown, or the hidden, cakes. @param {Ctx} c */
+async function move(c) {
+  const slug = c.params[0];
+  const products = await listProducts(c.env.DB, { includeHidden: true });
+  const at = products.findIndex((p) => p.slug === slug);
+  if (at === -1) return notFound(c.url);
+  const step = field(c.form, "dir", 4) === "up" ? -1 : 1;
+  let to = at + step;
+  while (to >= 0 && to < products.length && products[to].active !== products[at].active) to += step;
+  if (to >= 0 && to < products.length) {
+    const order = [...products];
+    [order[at], order[to]] = [order[to], order[at]];
+    await setMenuOrder(
+      c.env.DB,
+      order.map((p) => p.slug),
+    );
+  }
+  return redirect(`/admin/menu#p-${slug}`);
+}
+
+/** @param {Ctx} c */
+async function confirmDelete(c) {
+  const product = await getProduct(c.env.DB, c.params[0]);
+  if (!product) return notFound(c.url);
+  const removable = await removableOf(c, product);
+  return adminPage({
+    title: `Delete ${product.name}`,
+    section: "menu",
+    url: c.url,
+    body: html`<p class="crumb"><a href="/admin/menu/${product.slug}">${product.name}</a></p>
+<h1>Delete ${product.name}?</h1>
+${
+  "slug" in removable
+    ? html`<p>It's hidden and nobody has ordered it. Deleting removes its copy, prices and photo choices. This can't be undone.</p>
+<form method="post" action="/admin/menu/${product.slug}/delete" class="row">
+  <button class="btn danger solid">Delete cake</button>
+  <a class="btn soft" href="/admin/menu/${product.slug}">Keep it</a>
+</form>`
+    : html`<p>${removable.why}</p><p><a class="btn soft" href="/admin/menu/${product.slug}">Back to ${product.name}</a></p>`
+}`,
+  });
+}
+
+/** @param {Ctx} c */
+async function remove(c) {
+  const slug = c.params[0];
+  if (await deleteUnorderedProduct(c.env.DB, slug)) return redirect(withFlash("/admin/menu", "cake_deleted"));
+  return (await getProduct(c.env.DB, slug)) ? redirect(`/admin/menu/${slug}/delete`) : notFound(c.url);
+}
+
+const SLUG = "([a-z0-9-]{1,60})";
 
 /** @type {Route[]} */
 export const menuRoutes = [
   { method: "GET", path: /^\/admin\/menu$/, handle: list },
   { method: "GET", path: /^\/admin\/menu\/new$/, handle: newForm },
   { method: "POST", path: /^\/admin\/menu\/new$/, handle: create },
-  { method: "GET", path: /^\/admin\/menu\/([a-z0-9-]{1,60})$/, handle: editForm },
-  { method: "POST", path: /^\/admin\/menu\/([a-z0-9-]{1,60})$/, handle: update },
+  { method: "GET", path: new RegExp(`^/admin/menu/${SLUG}$`), handle: editForm },
+  { method: "POST", path: new RegExp(`^/admin/menu/${SLUG}$`), handle: update },
+  { method: "POST", path: new RegExp(`^/admin/menu/${SLUG}/move$`), handle: move },
+  { method: "GET", path: new RegExp(`^/admin/menu/${SLUG}/delete$`), handle: confirmDelete },
+  { method: "POST", path: new RegExp(`^/admin/menu/${SLUG}/delete$`), handle: remove },
 ];

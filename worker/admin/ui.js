@@ -81,6 +81,8 @@ const FLASH = {
   quoted: "Quote sent. The customer has an email with the payment link.",
   declined: "Request declined.",
   added: "Cake added to the menu.",
+  added_hidden: "Cake saved. It stays hidden until you turn on Show on the menu.",
+  cake_deleted: "Cake deleted.",
   popup_created: "Pop-up saved as a draft.",
   published: "Published. The pop-up is on the website.",
   unpublished: "Back to draft. The pop-up is off the website.",

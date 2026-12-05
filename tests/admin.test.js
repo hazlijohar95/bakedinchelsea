@@ -521,27 +521,26 @@ const draft = (over = {}) => ({
   inside: "",
   allergens: "",
   collection: "fruit",
-  images: "05_december01, 06_december01",
+  images: ["05_december01", "06_december01"],
   prices: { "6in": "168.50", "8in": "" },
   active: true,
-  sort: "5",
   ...over,
 });
 
 test("a product draft becomes a product; an empty price means that size isn't sold", () => {
-  const result = productFromDraft(draft(), "mango-sticky-rice");
+  const result = productFromDraft(draft(), "mango-sticky-rice", 5);
   assert.ok(result.ok);
   assert.deepEqual(result.product.prices, { "6in": 16850 });
   assert.deepEqual(result.product.images, ["05_december01", "06_december01"]);
-  assert.equal(productFromDraft(draft({ prices: { "6in": "abc", "8in": "" } }), "x").ok, false);
+  assert.equal(productFromDraft(draft({ prices: { "6in": "abc", "8in": "" } }), "x", 1).ok, false);
   assert.equal(
-    productFromDraft(draft({ prices: { "6in": "", "8in": "" } }), "x").ok,
+    productFromDraft(draft({ prices: { "6in": "", "8in": "" } }), "x", 1).ok,
     false,
     "shown cakes need a price",
   );
-  assert.equal(productFromDraft(draft({ prices: { "6in": "", "8in": "" }, active: false }), "x").ok, true);
-  assert.equal(productFromDraft(draft({ collection: "savoury" }), "x").ok, false);
-  assert.equal(productFromDraft(draft({ images: "../../etc/passwd" }), "x").ok, false);
+  assert.equal(productFromDraft(draft({ prices: { "6in": "", "8in": "" }, active: false }), "x", 1).ok, true);
+  assert.equal(productFromDraft(draft({ collection: "savoury" }), "x", 1).ok, false);
+  assert.equal(productFromDraft(draft({ images: ["../../etc/passwd"] }), "x", 1).ok, false);
 });
 
 test("slugs come from the name", () => {
@@ -556,18 +555,17 @@ test("adding a cake never overwrites an existing one", async () => {
   const form = {
     name: "Black Forest",
     collection: "chocolate",
-    images: "x",
+    photo: "11_november17",
     price_6in: "100",
     price_8in: "",
-    sort: "1",
     active: "on",
   };
   const clash = await h.call("/admin/menu/new", { form });
   assert.equal(clash.status, 400);
-  assert.match(await clash.text(), /already a cake with that name/);
+  assert.match(await clash.text(), /already a cake called Black Forest/);
   assert.equal((await getProduct(h.db, "black-forest")).prices["6in"], 27000);
   const added = await h.call("/admin/menu/new", { form: { ...form, name: "Kaya Toast" } });
-  assert.equal(added.headers.get("location"), "/admin/menu?m=added");
+  assert.equal(added.headers.get("location"), "/admin/menu/kaya-toast?m=added");
   assert.deepEqual((await getProduct(h.db, "kaya-toast")).prices, { "6in": 10000 });
 });
 

@@ -1756,3 +1756,64 @@ input[type="radio"] {
     display: block;
   }
 }
+.setup-menu-row {
+  display: flex;
+  align-items: center;
+}
+.setup-menu-row .row-link {
+  flex: 1;
+  min-width: 0;
+}
+.setup-menu-row .setup-moves {
+  flex-direction: column;
+  margin: 0;
+  padding: 4px 12px 4px 0;
+}
+.setup-menu-row .setup-moves .btn {
+  min-height: 44px;
+  min-width: 44px;
+}
+.setup-photos {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+}
+.setup-photos li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.setup-photos img,
+.setup-photos .thumb-empty {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: var(--r-xs);
+  object-fit: cover;
+  background: var(--oat);
+}
+.setup-photos label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+}
+.setup-photo-name {
+  font-size: 0.875rem;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.setup-photos .missing .setup-photo-name {
+  color: var(--cherry);
+}
+.setup-library summary {
+  padding: 12px 0;
+  font-weight: 500;
+}
+.setup-library[open] summary {
+  margin-bottom: 8px;
+}
