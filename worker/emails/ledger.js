@@ -3,7 +3,7 @@
 
 /**
  * @typedef {"confirmed" | "new_order" | "ready" | "cancelled" | "thank_you" | "request_received" | "new_request"
- *   | "quote" | "reminder" | "digest"} Kind
+ *   | "quote" | "quote_reminder" | "reminder" | "digest"} Kind
  * @typedef {{ kind: Kind, ref: string, recipient: string }} Delivery
  */
 

@@ -360,3 +360,83 @@ test("Marina's phone links open WhatsApp in international format, however the cu
   const [request] = to("marina@example.com");
   assert.ok(request.html.includes('href="https://wa.me/60198765432"'));
 });
+
+/** An unpaid custom quote. @param {string} created @param {number} days @param {string} [email] */
+async function quoted(created, days, email = "mei@example.com") {
+  const id = `BIC-Q${String(++seq).padStart(5, "0")}`;
+  const createdAt = new Date(created);
+  await db.insertOrderIfRoom(
+    d1,
+    {
+      id,
+      accessKey: "KEY",
+      kind: "custom",
+      name: "Lee Mei Ling",
+      email,
+      phone: "+60198765432",
+      note: "",
+      pickupDate: "2027-01-20",
+      pickupSlot: "14-16",
+      cakes: 1,
+      totalSen: 48000,
+      holdUntil: new Date(createdAt.getTime() + days * 24 * 60 * 60 * 1000).toISOString(),
+      requestId: null,
+      lines: [
+        {
+          slug: "custom",
+          name: "Two-tier chocolate",
+          size: "custom",
+          sizeLabel: "Custom",
+          qty: 1,
+          message: "",
+          unitPriceSen: 48000,
+        },
+      ],
+    },
+    Number.MAX_SAFE_INTEGER,
+    createdAt,
+    "marina@example.com",
+  );
+  await db.setPayment(d1, id, `pur_${id}`, `https://gate.chip-in.asia/p/${id}/`);
+  return id;
+}
+
+test("an unpaid quote gets one reminder a day before it expires, with the pay link", async () => {
+  // Quoted at 11am MYT on the 5th, payable for three days.
+  const id = await quoted("2026-12-05T03:00:00Z", 3);
+  await runSchedules(env, new Date("2026-12-07T02:50:00Z"));
+  assert.equal(sent.length, 0, "not before the last day");
+  await runSchedules(env, new Date("2026-12-07T03:00:00Z"));
+  await runSchedules(env, new Date("2026-12-07T03:10:00Z"));
+  const [reminder] = to("mei@example.com");
+  assert.equal(to("mei@example.com").length, 1);
+  assert.equal(reminder.subject, "Your cake quote is held until Tuesday 8 December, 11:00 am");
+  assert.ok(reminder.text.includes(`Pay RM480: https://gate.chip-in.asia/p/${id}/`));
+});
+
+test("a one-day quote is reminded halfway, outside the night, and never in its last half hour", async () => {
+  // Quoted at 11am MYT; halfway is 11pm, so the reminder waits for 9am, still 2 hours before it expires.
+  await quoted("2026-12-05T03:00:00Z", 1);
+  await runSchedules(env, new Date("2026-12-05T15:00:00Z"));
+  await runSchedules(env, new Date("2026-12-05T22:00:00Z"));
+  assert.equal(sent.length, 0, "quiet between 9pm and 9am MYT");
+  await runSchedules(env, new Date("2026-12-06T01:00:00Z"));
+  assert.equal(to("mei@example.com").length, 1);
+
+  await quoted("2026-12-05T03:00:00Z", 1, "late@example.com");
+  await runSchedules(env, new Date("2026-12-06T02:40:00Z"));
+  assert.equal(to("late@example.com").length, 0, "too close to expiry");
+});
+
+test("paid, expired and menu checkouts get no quote reminder", async () => {
+  const paid = await quoted("2026-12-05T03:00:00Z", 1, "paid@example.com");
+  await db.moveOrder(d1, paid, ["pending_payment"], "paid", "payment", new Date("2026-12-05T04:00:00Z"));
+  const expired = await quoted("2026-12-05T03:00:00Z", 1, "expired@example.com");
+  await db.moveOrder(d1, expired, ["pending_payment"], "expired", "system", new Date("2026-12-05T04:00:00Z"));
+  await paidOrder({ status: "pending_payment", email: "checkout@example.com" });
+  await runSchedules(env, new Date("2026-12-06T01:00:00Z"));
+  assert.deepEqual(
+    sent.filter((m) => m.subject.includes("quote")).map((m) => m.to),
+    [],
+  );
+});

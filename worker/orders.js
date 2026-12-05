@@ -7,9 +7,9 @@ import { addDays, bookableDays, capacityOn, isDate, todayInMalaysia } from "./do
 import { rm } from "./domain/money.js";
 import { acceptsPayment, canMove, newAccessKey, newOrderId, priceCart } from "./domain/order.js";
 import { buildDigest } from "./emails/digest.js";
-import { dueNow, getsReminder, UPCOMING } from "./emails/schedule.js";
+import { dueNow, getsReminder, quoteReminderDue, UPCOMING } from "./emails/schedule.js";
 import { html, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "./http.js";
-import { notifyDigest, notifyPaid, notifyQuote, notifyReminder, notifyStatus } from "./notify.js";
+import { notifyDigest, notifyPaid, notifyQuote, notifyQuoteReminder, notifyReminder, notifyStatus } from "./notify.js";
 
 /** @typedef {import("./env.js").Env} Env */
 /** @typedef {import("./domain/order.js").Status} Status */
@@ -188,14 +188,15 @@ export async function expireHolds(env) {
 }
 
 /**
- * Cron: Marina's morning digest and customers' collection reminders, by Malaysia time. Safe to run as often as the cron
+ * Cron: Marina's morning digest, customers' collection reminders and quote reminders, by Malaysia time. Safe to run as often as the cron
  * fires, overlapping or repeated: every send is recorded first.
  * @param {Env} env @param {Date} now
  */
 export async function runSchedules(env, now) {
   const due = dueNow(now);
-  if (!due.digest && !due.reminder) return;
   const settings = await db.getSettings(env.DB);
+  const unpaid = await db.listOrders(env.DB, { statuses: ["pending_payment"] });
+  for (const order of unpaid.filter((o) => quoteReminderDue(o, now))) await notifyQuoteReminder(env, order, settings);
   if (due.digest) {
     const [today, tomorrow] = due.digest.dates;
     const orders = await db.listOrders(env.DB, { from: today, to: tomorrow, statuses: UPCOMING });

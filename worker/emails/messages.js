@@ -252,6 +252,29 @@ export function quote(order, ctx) {
   });
 }
 
+/** @param {Order} order @param {Context} ctx @returns {Rendered} */
+export function quoteReminder(order, ctx) {
+  const payBy = order.holdUntil ? moment(order.holdUntil) : "";
+  return renderEmail({
+    subject: `Your cake quote is held until ${payBy}`,
+    preheader: `Pay ${rm(order.totalSen)} to book ${longDate(order.pickupDate)}.`,
+    heading: `Your quote is still waiting, ${order.name}.`,
+    blocks: [
+      {
+        kind: "text",
+        text: `We're holding ${longDate(order.pickupDate)} for your cake until ${payBy}. After that the payment link stops working and the date is released.`,
+      },
+      items(order, { prices: true }),
+      { kind: "facts", rows: [when(ctx.settings, order), { label: "Pay by", value: payBy }] },
+      { kind: "button", label: `Pay ${rm(order.totalSen)}`, href: order.paymentUrl ?? orderLink(ctx, order) },
+      {
+        kind: "text",
+        text: "Need a little longer, or want to change something? Reply to this email. [Marina to confirm]",
+      },
+    ],
+  });
+}
+
 // ---- Emails to Marina ----
 
 /** WhatsApp for a number we can make international, a plain call link otherwise. @param {string} phone */
