@@ -1702,3 +1702,102 @@ body:has(.door) .main {
   border-radius: var(--r-sm);
   background: var(--oat);
 }
+.nowrap {
+  white-space: nowrap;
+}
+.table-scroll {
+  overflow-x: auto;
+}
+.field-warn {
+  margin: 6px 0 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--cherry);
+}
+.popup-flavours__error {
+  grid-column: 1 / -1;
+  margin: -4px 0 4px;
+}
+.popup-flavours input[aria-invalid="true"] {
+  border-color: var(--cherry);
+}
+.covers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 8px;
+}
+.cover-card {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: var(--r-sm);
+  background: var(--oat);
+  cursor: pointer;
+}
+.cover-card input {
+  position: absolute;
+  opacity: 0;
+}
+.cover-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cover-card--none span {
+  padding: 4px;
+  font-size: 0.875rem;
+  text-align: center;
+}
+.cover-card:has(input:checked) {
+  border-color: var(--ink);
+}
+.cover-card:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.popup-edit > summary {
+  list-style: none;
+  width: fit-content;
+}
+.popup-edit > summary::-webkit-details-marker {
+  display: none;
+}
+.popup-edit[open] > summary {
+  margin-bottom: 12px;
+}
+.passes-filter {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.passes-filter input {
+  flex: 1 1 180px;
+  width: auto;
+}
+.passes-filter select {
+  flex: 0 1 auto;
+  width: auto;
+}
+.passes-table .contact {
+  margin-top: 6px;
+}
+.refunded summary {
+  cursor: pointer;
+  font-weight: 500;
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+}
+.prep-tick {
+  width: 32px;
+}
+@media print {
+  .prep {
+    break-inside: avoid;
+  }
+  .prep-tick {
+    border: 1px solid var(--ink);
+  }
+}

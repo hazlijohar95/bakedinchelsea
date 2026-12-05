@@ -529,3 +529,288 @@ test("requests: the quote form shows what is booked on the collection day, and C
   assert.match(checked, /name="amount"[^>]*value="500"/, "what she typed comes back");
   assert.match(checked, /formmethod="get"[^>]*>Check day/);
 });
+
+// ---- The pop-up pages ----
+
+/** The editor's form for a pop-up, as the admin page posts it. @param {import("../worker/domain/popup.js").Popup} p */
+function editForm(p, over = {}) {
+  const parts = (/** @type {string} */ iso) => {
+    const local = new Date(Date.parse(iso) + 8 * HOUR).toISOString();
+    return { date: local.slice(0, 10), time: local.slice(11, 16) };
+  };
+  return {
+    title: p.title,
+    venue: p.venue,
+    area: p.area,
+    mapsQuery: p.mapsQuery,
+    date: parts(p.startsAt).date,
+    start: parts(p.startsAt).time,
+    end: parts(p.endsAt).time,
+    price: String(p.priceSen / 100),
+    perPersonMax: String(p.perPersonMax),
+    walkinReserve: String(p.walkinReserve),
+    earlyHours: String(p.earlyHours),
+    windowMinutes: String(p.windowMinutes),
+    windowCapacity: String(p.windowCapacity || 1),
+    flavourSlug: p.flavours.map((f) => f.slug),
+    flavourName: p.flavours.map((f) => f.name),
+    flavourStock: p.flavours.map((f) => String(f.stock)),
+    ...over,
+  };
+}
+
+/** A pop-up that already happened. @param {string} id @param {number} daysAgo */
+async function pastPopup(id, daysAgo, over = {}) {
+  const start = hourFrom(Date.now() - daysAgo * DAY);
+  assert.ok(
+    await insertPopup(
+      env.DB,
+      id,
+      fields({ startsAt: myt(start), endsAt: myt(start + 3 * HOUR), ...over }),
+      new Date(start - 5 * DAY),
+    ),
+  );
+  env.DB.sqlite
+    .prepare("UPDATE popups SET status = 'published', published_at = ? WHERE id = ?")
+    .run(myt(start - 5 * DAY), id);
+}
+
+/** @param {string} popupId @param {string} slug @param {"walkin" | "replacement"} kind */
+const tallyRow = (popupId, slug, kind = "walkin") =>
+  env.DB.sqlite
+    .prepare("INSERT INTO popup_tally (id, popup_id, slug, kind, order_id, at, actor) VALUES (?, ?, ?, ?, NULL, ?, ?)")
+    .run(uid(), popupId, slug, kind, new Date().toISOString(), ADMIN);
+
+test("editor: a flavour with slices sold can't be renamed, and a new row gets its own flavour", async () => {
+  const popup = await createPopup("popup-02");
+  await pass("popup-02", { lines: [{ slug: "black-forest", name: "Black Forest", qty: 2 }] });
+  const a = admin();
+  await a.signIn();
+  const renamed = await a.call("/admin/popups/popup-02", {
+    form: editForm(popup, { flavourName: ["Pandan", "Mango & Cream"] }),
+  });
+  assert.equal(renamed.status, 400);
+  const page = await renamed.text();
+  assert.match(
+    page,
+    /<p class="field-error popup-flavours__error" id="e-flavour-0">Black Forest can&#39;t be renamed: 2 slices are already sold or held\./,
+  );
+  assert.match(page, /<a href="#f-flavour-0">Black Forest can&#39;t be renamed/);
+  assert.equal((await getPopup(env.DB, "popup-02"))?.flavours[0].name, "Black Forest");
+
+  const added = await a.call("/admin/popups/popup-02", {
+    form: editForm(popup, {
+      flavourSlug: [...popup.flavours.map((f) => f.slug), ""],
+      flavourName: [...popup.flavours.map((f) => f.name), "Pandan"],
+      flavourStock: ["6", "6", "4"],
+    }),
+  });
+  assert.equal(added.status, 303);
+  assert.deepEqual(
+    (await getPopup(env.DB, "popup-02"))?.flavours.map((f) => [f.slug, f.name]),
+    [
+      ["black-forest", "Black Forest"],
+      ["mango", "Mango & Cream"],
+      ["pandan", "Pandan"],
+    ],
+  );
+});
+
+test("editor: errors sit beside their fields, tied to them, and the top message links to the first", async () => {
+  const popup = await createPopup("popup-02", {}, { publish: false });
+  const a = admin();
+  await a.signIn();
+  const response = await a.call("/admin/popups/popup-02", {
+    form: editForm(popup, { title: "", flavourStock: ["6", "lots"] }),
+  });
+  assert.equal(response.status, 400);
+  const page = await response.text();
+  assert.match(page, /<a href="#f-title">Required\. And 1 more below\.<\/a>/);
+  assert.match(page, /id="f-title" name="title" aria-describedby="e-title" aria-invalid="true"/);
+  assert.match(page, /<p class="field-error" id="e-title">Required\.<\/p>/);
+  assert.match(page, /id="f-flavour-1"[^>]*aria-describedby="e-flavour-1" aria-invalid="true"/);
+  assert.match(page, /id="e-flavour-1">Mango &amp; Cream: slices must be a whole number/);
+});
+
+test("editor: delete sits at the foot, unpublish asks first, and early access says when it's off", async () => {
+  await createPopup("draft-1", { earlyHours: 24 }, { publish: false });
+  await createPopup("live-1", { earlyHours: 24 });
+  const a = admin();
+  await a.signIn();
+  const draft = await a.text("/admin/popups/draft-1");
+  assert.ok(
+    draft.indexOf("Delete draft") > draft.indexOf("Create draft") ||
+      draft.indexOf("Delete draft") > draft.indexOf(">Save<"),
+  );
+  assert.ok(draft.indexOf("Delete draft") > draft.indexOf("Publish"), "delete is nowhere near Publish");
+  assert.match(draft, /class="other-actions"[\s\S]*Delete draft/);
+  assert.match(draft, /Off for now: set when pre-orders open to use it\./);
+  const live = await a.text("/admin/popups/live-1");
+  assert.match(live, /data-confirm="Take Pop-up №2 off the website\? It goes back to a draft\.">Unpublish/);
+});
+
+test("editor: on a published pop-up it folds behind Edit details; a cancelled one shows a summary instead", async () => {
+  const popup = await createPopup("popup-02");
+  await createPopup("gone-1");
+  env.DB.sqlite
+    .prepare("UPDATE popups SET status = 'cancelled', cancelled_at = ? WHERE id = 'gone-1'")
+    .run(new Date().toISOString());
+  const a = admin();
+  await a.signIn();
+  const page = await a.text("/admin/popups/popup-02");
+  assert.match(page, /<details class="popup-edit"><summary class="btn">Edit details<\/summary>/);
+  const refused = await (await a.call("/admin/popups/popup-02", { form: editForm(popup, { title: "" }) })).text();
+  assert.match(refused, /<details class="popup-edit" open>/, "a refused save shows its own errors");
+  const cancelled = await a.text("/admin/popups/gone-1");
+  assert.doesNotMatch(cancelled, /popup-editor/);
+  assert.match(cancelled, /<h2>Details<\/h2>/);
+});
+
+test("editor: cover photos are small lazy thumbnails to tap", async () => {
+  await createPopup("popup-02", { cover: "01_december01" }, { publish: false });
+  const a = admin();
+  await a.signIn();
+  const page = await a.text("/admin/popups/popup-02");
+  assert.match(
+    page,
+    /<input type="radio" name="cover" value="01_december01" checked><img src="\/assets\/img\/01_december01_s\.webp"[^>]*loading="lazy"/,
+  );
+  assert.doesNotMatch(page, /<option value="01_december01"/);
+});
+
+test("passes: by window then name, codes on one line, with a search and a not-collected list to message", async () => {
+  await createPopup("popup-02", { windowMinutes: 20, windowCapacity: 5 });
+  await pass("popup-02", { name: "Zara", windowId: "20" });
+  await pass("popup-02", { name: "Yusuf", windowId: "0" });
+  await pass("popup-02", { name: "Adam", windowId: "20", status: "collected" });
+  await pass("popup-02", { name: "Bella", windowId: "100" });
+  const a = admin();
+  await a.signIn();
+  const page = await a.text("/admin/popups/popup-02");
+  const order = ["Yusuf", "Adam", "Zara", "Bella"].map((n) => page.indexOf(`<td>${n}`));
+  assert.ok(order.every((i) => i > 0));
+  assert.deepEqual(
+    [...order].sort((x, y) => x - y),
+    order,
+    "window 0, then 20 by name, then 100",
+  );
+  assert.match(page, /<td class="nowrap"><a href="\/pass\/BIC-/);
+  const waiting = await a.text("/admin/popups/popup-02?show=waiting");
+  assert.doesNotMatch(waiting, /<td>Adam/);
+  assert.match(waiting, /<td>Zara<div class="contact">[\s\S]*?wa\.me/);
+  const found = await a.text("/admin/popups/popup-02?q=bel");
+  assert.match(found, /<td>Bella/);
+  assert.doesNotMatch(found, /<td>Zara/);
+});
+
+test("refunds: each can be marked done, and done ones fold away from what's still owed", async () => {
+  await createPopup("popup-02");
+  const first = await pass("popup-02", { name: "Owed One" });
+  const second = await pass("popup-02", { name: "Owed Two" });
+  env.DB.sqlite.prepare("UPDATE orders SET status = 'cancelled' WHERE popup_id = 'popup-02'").run();
+  const a = admin();
+  await a.signIn();
+  assert.match(await a.text("/admin/popups/popup-02"), /<h2>Refunds to make<\/h2><strong>RM60(\.00)?<\/strong>/);
+  const done = await a.call("/admin/popups/popup-02/refunded", { form: { order: first } });
+  assert.equal(done.headers.get("location"), "/admin/popups/popup-02?m=refunded");
+  assert.ok(env.DB.sqlite.prepare("SELECT refunded_at FROM orders WHERE id = ?").get(first).refunded_at);
+  const page = await a.text("/admin/popups/popup-02");
+  assert.match(page, /<h2>Refunds to make<\/h2><strong>RM30(\.00)?<\/strong>/);
+  assert.match(page, /<summary>Refunded \(1\)<\/summary>[\s\S]*Owed One/);
+  assert.match(page, new RegExp(`name="order" value="${second}"`));
+  assert.doesNotMatch(page, new RegExp(`name="order" value="${first}"`));
+});
+
+test("end of day: collected, no-shows, walk-ins at the slice price, swaps and takings", async () => {
+  await pastPopup("last-week", 7);
+  await pass("last-week", { status: "collected", lines: [{ slug: "black-forest", name: "Black Forest", qty: 2 }] });
+  await pass("last-week", { status: "paid" });
+  tallyRow("last-week", "mango");
+  tallyRow("last-week", "mango");
+  tallyRow("last-week", "black-forest");
+  tallyRow("last-week", "mango", "replacement");
+  const a = admin();
+  await a.signIn();
+  const page = await a.text("/admin/popups/last-week");
+  assert.match(page, /<h2>How the day went<\/h2>/);
+  assert.match(page, /Pre-orders collected<\/dt><dd>1 of 2 passes, 2 slices/);
+  assert.match(page, /No-shows<\/dt><dd>1 pass, 1 slice/);
+  assert.match(page, /Walk-ins<\/dt><dd>3 slices × RM30(\.00)? = RM90(\.00)?/);
+  assert.match(page, /Swapped for damage<\/dt><dd>1 slice/);
+  assert.match(page, /Takings<\/dt><dd><strong>RM180(\.00)?<\/strong>/);
+  await createPopup("next-week");
+  assert.doesNotMatch(await a.text("/admin/popups/next-week"), /How the day went|So far today/);
+});
+
+test("duplicate: a new draft with the same details and stock, weeks later on the same weekday", async () => {
+  await pastPopup("last-week", 9, { windowMinutes: 20, windowCapacity: 4, walkinReserve: 2, perPersonMax: 3 });
+  await pass("last-week", { status: "collected" });
+  const original = await getPopup(env.DB, "last-week");
+  const a = admin();
+  await a.signIn();
+  const response = await a.call("/admin/popups/last-week/duplicate", { form: {} });
+  const id = (response.headers.get("location") ?? "").match(/^\/admin\/popups\/([a-z0-9-]+)\?m=duplicated$/)?.[1];
+  assert.ok(id, response.headers.get("location") ?? "");
+  const copy = await getPopup(env.DB, id);
+  assert.ok(copy && original);
+  assert.equal(copy.status, "draft");
+  assert.deepEqual(copy.flavours, original.flavours);
+  for (const key of /** @type {const} */ ([
+    "venue",
+    "area",
+    "priceSen",
+    "perPersonMax",
+    "walkinReserve",
+    "windowMinutes",
+    "windowCapacity",
+    "notes",
+  ]))
+    assert.deepEqual(copy[key], original[key], key);
+  const shift = Date.parse(copy.startsAt) - Date.parse(original.startsAt);
+  assert.equal(shift % (7 * DAY), 0, "whole weeks");
+  assert.ok(Date.parse(copy.startsAt) > Date.now(), "in the future");
+  assert.equal(Date.parse(copy.endsAt) - Date.parse(copy.startsAt), 3 * HOUR);
+  assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM orders WHERE popup_id = ?").get(id).n, 0);
+});
+
+test("prep list: slices to set aside per flavour, and each window's passes", async () => {
+  await createPopup("popup-02", { windowMinutes: 20, windowCapacity: 5 });
+  await pass("popup-02", {
+    name: "Early Bird",
+    windowId: "0",
+    lines: [{ slug: "mango", name: "Mango & Cream", qty: 2 }],
+  });
+  await pass("popup-02", {
+    name: "Late One",
+    windowId: "40",
+    lines: [{ slug: "black-forest", name: "Black Forest", qty: 1 }],
+  });
+  await pass("popup-02", { name: "Not Paid", windowId: "40", status: "pending_payment" });
+  const a = admin();
+  await a.signIn();
+  const page = await a.text("/admin/popups/popup-02/prep");
+  assert.match(page, /<th scope="row">Mango &amp; Cream<\/th><td class="num"><strong>2<\/strong>/);
+  assert.match(page, /<th scope="row">Black Forest<\/th><td class="num"><strong>1<\/strong>/);
+  assert.match(page, /data-print/);
+  assert.ok(page.indexOf("Early Bird") < page.indexOf("Late One"));
+  assert.doesNotMatch(page, /Not Paid/);
+});
+
+test("list: only the last ten past pop-ups, with a link to the rest", async () => {
+  for (let i = 1; i <= 12; i++) await pastPopup(`past-${String(i).padStart(2, "0")}`, i * 7, { title: `Past ${i}` });
+  await createPopup("next-1", { title: "Coming up" });
+  const a = admin();
+  await a.signIn();
+  const page = await a.text("/admin/popups");
+  const past = page.slice(page.indexOf(">Past</h2>"));
+  assert.match(page.slice(0, page.indexOf(">Past</h2>")), /Coming up/);
+  assert.equal((past.match(/class="row-link"/g) ?? []).length, 10);
+  assert.match(past, /Past 1</);
+  assert.doesNotMatch(past, /Past 12</);
+  const total = env.DB.sqlite
+    .prepare("SELECT COUNT(*) AS n FROM popups WHERE status = 'published' AND ends_at < ?")
+    .get(myt(Date.now())).n;
+  assert.ok(total >= 12);
+  assert.match(past, new RegExp(`href="/admin/popups\\?past=all">Show all ${total} past pop-ups`));
+  assert.match(await a.text("/admin/popups?past=all"), /Past 12</);
+});

@@ -117,16 +117,76 @@ export async function listPopups(db, { statuses, endedAfter } = {}) {
     where.push("julianday(ends_at) > julianday(?)");
     binds.push(endedAfter);
   }
+  const filter = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const [rows, flavours] = await db.batch([
+    db.prepare(`SELECT * FROM popups ${filter} ORDER BY julianday(starts_at)`).bind(...binds),
     db
-      .prepare(
-        `SELECT * FROM popups ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY julianday(starts_at)`,
-      )
+      .prepare(`SELECT * FROM popup_flavours WHERE popup_id IN (SELECT id FROM popups ${filter}) ORDER BY sort, name`)
       .bind(...binds),
-    db.prepare("SELECT * FROM popup_flavours ORDER BY sort, name"),
   ]);
   const flavourRows = /** @type {Record<string, unknown>[]} */ (flavours.results);
   return /** @type {Record<string, unknown>[]} */ (rows.results).map((r) => toPopup(r, flavourRows));
+}
+
+/** A pop-up that is a draft, or published and not over yet. `?1` must be bound to now. @param {string} alias */
+const CURRENT = (alias) =>
+  `(${alias}.status = 'draft' OR (${alias}.status = 'published' AND julianday(${alias}.ends_at) > julianday(?1)))`;
+
+/**
+ * The admin's list in one batch: current pop-ups with what they hold, so their phase can be worked out, and the most
+ * recent past or cancelled ones, which need nothing more because their phase follows from status and the clock.
+ * @param {D1Database} db @param {Date} now @param {number} pastLimit
+ * @returns {Promise<{ current: { popup: Popup, usage: Usage }[], past: Popup[], pastTotal: number }>}
+ */
+export async function popupsForList(db, now, pastLimit) {
+  const [current, past, pastTotal, flavours, perFlavour, totals] = await db.batch([
+    db.prepare(`SELECT * FROM popups p WHERE ${CURRENT("p")} ORDER BY julianday(p.starts_at)`).bind(now.toISOString()),
+    db
+      .prepare(`SELECT * FROM popups p WHERE NOT ${CURRENT("p")} ORDER BY julianday(p.starts_at) DESC LIMIT ?2`)
+      .bind(now.toISOString(), pastLimit),
+    db.prepare(`SELECT COUNT(*) AS n FROM popups p WHERE NOT ${CURRENT("p")}`).bind(now.toISOString()),
+    db
+      .prepare(
+        `SELECT f.* FROM popup_flavours f JOIN popups p ON p.id = f.popup_id WHERE ${CURRENT("p")} ORDER BY f.sort, f.name`,
+      )
+      .bind(now.toISOString()),
+    db
+      .prepare(
+        `SELECT f.popup_id, f.slug, ${HELD_OF_FLAVOUR} AS held, ${TALLY_OF_FLAVOUR} AS tally
+         FROM popup_flavours f JOIN popups p ON p.id = f.popup_id WHERE ${CURRENT("p")}`,
+      )
+      .bind(now.toISOString()),
+    db
+      .prepare(
+        `SELECT o.popup_id, COALESCE(SUM(o.cakes), 0) AS held, COUNT(*) AS passes FROM orders o
+         JOIN popups p ON p.id = o.popup_id WHERE ${CURRENT("p")} AND ${holding("o")} GROUP BY o.popup_id`,
+      )
+      .bind(now.toISOString()),
+  ]);
+  const flavourRows = rowsOf(flavours);
+  const used = rowsOf(perFlavour);
+  const held = new Map(rowsOf(totals).map((r) => [text(r.popup_id), r]));
+  return {
+    current: rowsOf(current).map((r) => {
+      const popup = toPopup(r, flavourRows);
+      const total = held.get(popup.id) ?? {};
+      return {
+        popup,
+        usage: {
+          flavours: new Map(
+            used
+              .filter((u) => u.popup_id === popup.id)
+              .map((u) => [text(u.slug), { held: num(u.held), tally: num(u.tally) }]),
+          ),
+          held: num(total.held),
+          passes: num(total.passes),
+          windows: new Map(),
+        },
+      };
+    }),
+    past: rowsOf(past).map((r) => toPopup(r, [])),
+    pastTotal: num(rowsOf(pastTotal)[0]?.n),
+  };
 }
 
 /** @param {D1Database} db @param {string} id @returns {Promise<Popup | null>} */
@@ -200,14 +260,14 @@ export async function insertPopup(db, id, f, now) {
 }
 
 /**
- * Save Marina's edit. `notify` bumps the revision, which sends pass holders a change notice. The stock check is
- * repeated inside the statement against live counts, so a pass bought while she was editing can't be edited away.
- * Returns false if the stock no longer fits.
+ * Save Marina's edit. `notify` bumps the revision, which sends pass holders a change notice. The stock and name checks
+ * are repeated inside the statement against live counts, so a pass bought while she was editing can't be edited away
+ * or renamed. Returns false if the stock no longer fits.
  * @param {D1Database} db @param {string} id @param {PopupFields} f @param {{ notify: boolean }} options @param {Date} now
  */
 export async function updatePopup(db, id, f, { notify }, now) {
   const at = now.toISOString();
-  const lines = JSON.stringify(f.flavours.map((fl) => ({ slug: fl.slug, stock: fl.stock })));
+  const lines = JSON.stringify(f.flavours.map((fl) => ({ slug: fl.slug, name: fl.name, stock: fl.stock })));
   const stock = f.flavours.reduce((n, fl) => n + fl.stock, 0);
   const token = crypto.randomUUID();
   const [updated] = await db.batch([
@@ -221,8 +281,12 @@ export async function updatePopup(db, id, f, { notify }, now) {
            AND ?22 - ?13 >= (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?21 AND ${holding("o")})
            AND NOT EXISTS (
              SELECT 1 FROM popup_flavours f
-             WHERE f.popup_id = ?21 AND (${HELD_OF_FLAVOUR} + ${TALLY_OF_FLAVOUR}) > COALESCE(
-               (SELECT json_extract(j.value, '$.stock') FROM json_each(?23) j WHERE json_extract(j.value, '$.slug') = f.slug), 0)
+             WHERE f.popup_id = ?21 AND (${HELD_OF_FLAVOUR} + ${TALLY_OF_FLAVOUR}) > 0 AND (
+               (${HELD_OF_FLAVOUR} + ${TALLY_OF_FLAVOUR}) > COALESCE(
+                 (SELECT json_extract(j.value, '$.stock') FROM json_each(?23) j WHERE json_extract(j.value, '$.slug') = f.slug), 0)
+               OR f.name <> COALESCE(
+                 (SELECT json_extract(j.value, '$.name') FROM json_each(?23) j WHERE json_extract(j.value, '$.slug') = f.slug), '')
+             )
            )`,
       )
       .bind(at, ...fieldValues(f), at, notify ? 1 : 0, id, stock, lines, token),
@@ -419,6 +483,7 @@ export async function openCheckouts(db, { emailKey, clientKey }, now) {
  * @property {string | null} collectedAt  The first hand-over, from the order history.
  * @property {number} handovers  Hand-overs recorded. More than one means two devices handed it over offline.
  * @property {boolean} paidAfterCancel
+ * @property {string | null} refundedAt  When Marina recorded refunding it in CHIP.
  */
 
 /** @param {Record<string, unknown>} r @param {Record<string, unknown>[]} items @returns {Pass} */
@@ -444,6 +509,7 @@ function toPass(r, items) {
     collectedAt: nullable(r.collected_at),
     handovers: num(r.handovers),
     paidAfterCancel: num(r.paid_after_cancel) > 0,
+    refundedAt: nullable(r.refunded_at),
   };
 }
 
@@ -478,6 +544,20 @@ export async function passesOf(db, popupId, now) {
   ]);
   const itemRows = /** @type {Record<string, unknown>[]} */ (items.results);
   return /** @type {Record<string, unknown>[]} */ (rows.results).map((r) => toPass(r, itemRows));
+}
+
+/**
+ * Record that Marina refunded a cancelled pass in CHIP. Only a cancelled pass of this pop-up, once.
+ * @param {D1Database} db @param {string} popupId @param {string} orderId @param {Date} now
+ */
+export async function markRefunded(db, popupId, orderId, now) {
+  const { meta } = await db
+    .prepare(
+      "UPDATE orders SET refunded_at = ? WHERE id = ? AND popup_id = ? AND status = 'cancelled' AND refunded_at IS NULL",
+    )
+    .bind(now.toISOString(), orderId, popupId)
+    .run();
+  return meta.changes === 1;
 }
 
 /** One pass with its pop-up id, or null if it isn't a pass. @param {D1Database} db @param {string} id */

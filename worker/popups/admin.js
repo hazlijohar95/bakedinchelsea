@@ -1,19 +1,25 @@
 // @ts-check
-// Pop-ups in the admin: create, edit, preview, publish, unpublish, cancel, and see what's sold.
+// Pop-ups in the admin: create, edit, preview, publish, unpublish, cancel, duplicate, and see what's sold, what's
+// owed back and how the day went.
 
 import { CAKES } from "../../site/content.js";
 import { timeRange } from "../../site/js/schedule.js";
-import { ICONS as ADMIN_ICONS, adminPage, contact, dateTime, notFound, withFlash } from "../admin/ui.js";
+import { ICONS as ADMIN_ICONS, adminPage, contact, dateTime, formField, notFound, withFlash } from "../admin/ui.js";
 import { listProducts, moveOrder } from "../db.js";
 import { rm } from "../domain/money.js";
 import {
+  asMyt,
   DOOR_GRACE_MS,
   editProblem,
+  eventDate,
   ICONS,
   ID,
+  inventory,
   mytParts,
   parsePopupForm,
+  phaseOf,
   scheduleChanged,
+  slicesText,
   slugify,
   windowsOf,
 } from "../domain/popup.js";
@@ -28,20 +34,25 @@ import {
   deleteDraft,
   getPopup,
   insertPopup,
-  listPopups,
+  markRefunded,
   passesOf,
+  popupsForList,
   setPopupStatus,
+  tallyCounts,
   updatePopup,
   usageOf,
 } from "./store.js";
 
 /** @typedef {import("../admin/app.js").Route} Route */
 /** @typedef {import("../admin/app.js").Ctx} Ctx */
+/** @typedef {import("../admin/ui.js").FormError} FormError */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
+/** @typedef {import("../domain/popup.js").PopupFields} PopupFields */
 /** @typedef {import("../domain/popup.js").Phase} Phase */
 /** @typedef {import("./store.js").Pass} Pass */
 /** @typedef {import("./live.js").Live} Live */
 /** @typedef {import("../http.js").Html} Html */
+/** @typedef {Awaited<ReturnType<typeof tallyCounts>>} Tally */
 
 /** @type {Record<Phase, { label: string, tone: string }>} */
 const PHASES = {
@@ -73,25 +84,44 @@ const passStatus = (p) =>
 
 // ---- List ----
 
+/** Past pop-ups shown before "Show all". */
+const PAST_SHOWN = 10;
+
 /** @param {Ctx} c */
 async function list(c) {
-  const popups = await listPopups(c.env.DB);
-  const lives = await Promise.all(popups.map((p) => liveState(c.env.DB, p, c.now)));
-  const upcoming = lives.filter((l) => l.phase !== "done" && l.phase !== "cancelled");
-  const past = lives.filter((l) => l.phase === "done" || l.phase === "cancelled").reverse();
-  /** @param {Live} l */
-  const row = (l) => html`<li><a class="row-link" href="/admin/popups/${l.popup.id}">
+  const all = c.url.searchParams.get("past") === "all";
+  const { current, past, pastTotal } = await popupsForList(c.env.DB, c.now, all ? 1000 : PAST_SHOWN);
+  const lives = current.map(({ popup, usage }) => {
+    const inv = inventory(popup, usage);
+    return { popup, usage, inv, phase: phaseOf(popup, inv, c.now) };
+  });
+  /** @param {Popup} p @param {Phase} phase @param {Html | string} extra */
+  const row = (p, phase, extra) => html`<li><a class="row-link" href="/admin/popups/${p.id}">
     <span class="row-icon">${ADMIN_ICONS.popups}</span>
-    <span class="row-text"><strong>${l.popup.title}</strong><span class="muted">${whenText(l.popup)} · ${l.popup.venue}</span>${l.inv.stock && l.phase !== "done" && l.phase !== "cancelled" ? html`<span class="muted">${l.usage.held} of ${l.inv.stock - l.popup.walkinReserve} pre-ordered</span>` : ""}</span>
-    ${phasePill(l.phase)}${ADMIN_ICONS.chevron}
+    <span class="row-text"><strong>${p.title}</strong><span class="muted">${whenText(p)} · ${p.venue}</span>${extra}</span>
+    ${phasePill(phase)}${ADMIN_ICONS.chevron}
   </a></li>`;
+  /** @param {Live} l */
+  const currentRow = (l) =>
+    row(
+      l.popup,
+      l.phase,
+      l.inv.stock
+        ? html`<span class="muted">${l.usage.held} of ${l.inv.stock - l.popup.walkinReserve} pre-ordered</span>`
+        : "",
+    );
   return adminPage({
     title: "Pop-ups",
     section: "popups",
     url: c.url,
     body: html`<header class="page-head"><h1>Pop-ups</h1><a class="btn primary" href="/admin/popups/new">New pop-up</a></header>
-${upcoming.length ? html`<ul class="rows card">${upcoming.map(row)}</ul>` : html`<p class="muted">Nothing coming up. Start a new pop-up as a draft.</p>`}
-${past.length ? html`<h2 class="section-head">Past</h2><ul class="rows card">${past.map(row)}</ul>` : ""}`,
+${lives.length ? html`<ul class="rows card">${lives.map(currentRow)}</ul>` : html`<p class="muted">Nothing coming up. Start a new pop-up as a draft.</p>`}
+${
+  past.length
+    ? html`<h2 class="section-head">Past</h2><ul class="rows card">${past.map((p) => row(p, p.status === "cancelled" ? "cancelled" : "done", ""))}</ul>
+${!all && pastTotal > past.length ? html`<p><a class="tap" href="/admin/popups?past=all">Show all ${pastTotal} past pop-ups</a></p>` : ""}`
+    : ""
+}`,
   });
 }
 
@@ -165,81 +195,168 @@ const many = (d, key) => {
 /** @param {Draft} d @param {string} key @param {number} i */
 const at = (d, key, i) => many(d, key)[i] ?? "";
 
+/**
+ * The editor's fields in page order, so the message at the top links to the first one that needs a look.
+ * Flavour rows are "flavour-<row>".
+ * @param {Draft} d
+ */
+const fieldOrder = (d) => [
+  "id",
+  "title",
+  "venue",
+  "area",
+  "mapsQuery",
+  "date",
+  "start",
+  "end",
+  "cover",
+  "partners",
+  ...many(d, "flavourName").map((_, i) => `flavour-${i}`),
+  "walkinReserve",
+  "price",
+  "perPersonMax",
+  "opens",
+  "cutoff",
+  "earlyHours",
+  "windowMinutes",
+  "windowCapacity",
+];
+
+/** The one message at the top: the first problem, linked to its field. @param {Draft} d @param {Record<string, string>} errors @returns {FormError} */
+function topError(d, errors) {
+  const keys = Object.keys(errors);
+  const first = fieldOrder(d).find((k) => errors[k]) ?? keys[0];
+  const more = keys.length - 1;
+  return { error: `${errors[first]}${more ? ` And ${more} more below.` : ""}`, field: first };
+}
+
+/** A problem from editProblem, keyed to the row of the flavour it names. @param {Draft} d @param {{ error: string, field: string }} problem */
+function problemErrors(d, { error, field }) {
+  if (!field.startsWith("flavour:")) return { [field]: error };
+  const slug = field.slice("flavour:".length);
+  const row = many(d, "flavourSlug").findIndex(
+    (s, i) => (s || slugify(at(d, "flavourName", i))) === slug && (s || at(d, "flavourName", i)),
+  );
+  return { [row >= 0 ? `flavour-${row}` : "flavour-0"]: error };
+}
+
+/** @param {Record<string, string>} errors @param {string} key @returns {FormError | undefined} */
+const errorOf = (errors, key) => (errors[key] ? { error: errors[key], field: key } : undefined);
+
+/** Ties a hand-built control to its error, as formField does. @param {Record<string, string>} errors @param {string} key */
+const invalid = (errors, key) => (errors[key] ? raw(` aria-describedby="e-${key}" aria-invalid="true"`) : "");
+
 /** @param {Record<string, string>} errors @param {string} key */
-const err = (errors, key) => (errors[key] ? html`<span class="field-error">${errors[key]}</span>` : "");
+const errorText = (errors, key) => (errors[key] ? html`<p class="field-error" id="e-${key}">${errors[key]}</p>` : "");
 
 /** @param {string} name @param {string} value */
 const iconSelect = (name, value) =>
   html`<select name="${name}" aria-label="Icon">${ICONS.map((i) => html`<option${i === value ? raw(" selected") : ""}>${i}</option>`)}</select>`;
 
 /**
- * @param {{ draft: Draft, action: string, isNew: boolean, errors: Record<string, string>, covers: string[], flavourNames: string[], locked: boolean }} v
+ * @param {{ draft: Draft, action: string, isNew: boolean, errors: Record<string, string>, covers: string[], flavourNames: string[] }} v
  */
-function editorForm({ draft: d, action, isNew, errors, covers, flavourNames, locked }) {
+function editorForm({ draft: d, action, isNew, errors, covers, flavourNames }) {
   const flavourCount = Math.max(many(d, "flavourName").length + 3, 6);
-  const text = (/** @type {string} */ key, /** @type {string} */ label, /** @type {object} */ attrs = {}) =>
-    html`<label class="field"><span>${label}</span><input type="text" name="${key}" value="${one(d, key)}" ${raw(
-      Object.entries(attrs)
-        .map(([k, v]) => `${k}="${v}"`)
-        .join(" "),
-    )}>${err(errors, key)}</label>`;
+  /** @param {string} key @param {string} label @param {Html} extra @param {string} [hint] */
+  const text = (key, label, extra, hint) =>
+    formField({
+      label,
+      name: key,
+      hint,
+      error: errorOf(errors, key),
+      control: (a) => html`<input type="text"${a} value="${one(d, key)}"${extra}>`,
+    });
+  /** @param {string} key @param {string} label @param {number} min @param {number} max */
+  const number = (key, label, min, max) =>
+    formField({
+      label,
+      name: key,
+      cls: "price",
+      error: errorOf(errors, key),
+      control: (a) =>
+        html`<input type="number" inputmode="numeric" min="${min}" max="${max}" required${a} value="${one(d, key)}">`,
+    });
+  const earlyOff = Number(one(d, "earlyHours")) > 0 && !one(d, "opensDate");
   return html`<form method="post" action="${action}" class="stack popup-editor">
-  <fieldset class="card stack" ${locked ? raw("disabled") : ""}>
+  <fieldset class="card stack">
     <legend class="popup-legend">The pop-up</legend>
-    ${isNew ? html`<label class="field"><span>Web address <span class="muted">(bakedinchelsea.com/popups/…, can't change later; leave empty to make one from the title)</span></span><input type="text" name="id" value="${one(d, "id")}" pattern="[a-z0-9][a-z0-9-]{1,39}" autocapitalize="off" spellcheck="false">${err(errors, "id")}</label>` : ""}
-    ${text("title", "Title", { required: "", maxlength: "80", placeholder: "Pop-up №2" })}
-    ${text("venue", "Venue", { required: "", maxlength: "120" })}
-    ${text("area", "Area", { required: "", maxlength: "120", placeholder: "Bangsar, Kuala Lumpur" })}
-    ${text("mapsQuery", "What to search on Google Maps", { maxlength: "200" })}
+    ${isNew ? text("id", "Web address", html` pattern="[a-z0-9][a-z0-9-]{1,39}" autocapitalize="off" spellcheck="false"`, "bakedinchelsea.com/popups/…. It can't change later. Leave it empty to make one from the title.") : ""}
+    ${text("title", "Title", html` required maxlength="80" placeholder="Pop-up №2"`)}
+    ${text("venue", "Venue", html` required maxlength="120"`)}
+    ${text("area", "Area", html` required maxlength="120" placeholder="Bangsar, Kuala Lumpur"`)}
+    ${text("mapsQuery", "What to search on Google Maps", html` maxlength="200"`)}
     <div class="row popup-when">
-      <label class="field"><span>Date</span><input type="date" name="date" required value="${one(d, "date")}"></label>
-      <label class="field"><span>Starts</span><input type="time" name="start" required value="${one(d, "start")}">${err(errors, "start")}</label>
-      <label class="field"><span>Ends</span><input type="time" name="end" required value="${one(d, "end")}">${err(errors, "end")}</label>
+      ${formField({ label: "Date", name: "date", error: errorOf(errors, "date"), control: (a) => html`<input type="date" required${a} value="${one(d, "date")}">` })}
+      ${formField({ label: "Starts", name: "start", error: errorOf(errors, "start"), control: (a) => html`<input type="time" required${a} value="${one(d, "start")}">` })}
+      ${formField({ label: "Ends", name: "end", error: errorOf(errors, "end"), control: (a) => html`<input type="time" required${a} value="${one(d, "end")}">` })}
     </div>
     <p class="muted">Malaysia time. An end time earlier than the start means it ends after midnight.</p>
-    <label class="field"><span>Cover photo <span class="muted">(optional)</span></span>
-      <select name="cover"><option value="">No photo, show the date</option>${covers.map((s) => html`<option value="${s}"${s === one(d, "cover") ? raw(" selected") : ""}>${s}</option>`)}</select>${err(errors, "cover")}
-    </label>
+    <fieldset class="field cover-picker" id="f-cover"${invalid(errors, "cover")}><legend>Cover photo <span class="muted">(optional)</span></legend>
+      <div class="covers">
+        <label class="cover-card cover-card--none"><input type="radio" name="cover" value=""${one(d, "cover") ? "" : raw(" checked")}><span>No photo, show the date</span></label>
+        ${covers.map((s) => html`<label class="cover-card"><input type="radio" name="cover" value="${s}"${s === one(d, "cover") ? raw(" checked") : ""}><img src="/assets/img/${s}_s.webp" alt="${s}" width="80" height="100" loading="lazy" decoding="async"></label>`)}
+      </div>
+      ${errorText(errors, "cover")}
+    </fieldset>
     <fieldset class="field"><legend>Notes <span class="muted">(short lines with an icon)</span></legend>
       ${[0, 1, 2].map((i) => html`<div class="row popup-pair">${iconSelect("noteIcon", at(d, "noteIcon", i) || "slice")}<input type="text" name="noteText" maxlength="80" value="${at(d, "noteText", i)}" aria-label="Note ${i + 1}"></div>`)}
     </fieldset>
-    <fieldset class="field"><legend>Partners <span class="muted">(coffee, gelato…)</span></legend>
+    <fieldset class="field" id="f-partners"${invalid(errors, "partners")}><legend>Partners <span class="muted">(coffee, gelato…)</span></legend>
       ${[0, 1, 2].map((i) => html`<div class="row popup-pair">${iconSelect("partnerIcon", at(d, "partnerIcon", i) || "coffee")}<input type="text" name="partnerLabel" maxlength="30" placeholder="Coffee by" value="${at(d, "partnerLabel", i)}" aria-label="Partner ${i + 1} label"><input type="text" name="partnerHandle" maxlength="40" placeholder="Instagram handle" value="${at(d, "partnerHandle", i)}" aria-label="Partner ${i + 1} handle"><input type="text" name="partnerUrl" maxlength="200" placeholder="https://… (optional)" value="${at(d, "partnerUrl", i)}" aria-label="Partner ${i + 1} link"></div>`)}
-      ${err(errors, "partners")}
+      ${errorText(errors, "partners")}
     </fieldset>
   </fieldset>
 
-  <fieldset class="card stack" ${locked ? raw("disabled") : ""}>
+  <fieldset class="card stack">
     <legend class="popup-legend">Pre-orders</legend>
-    <p class="muted">List the slices you'll cut of each flavour. Leave every flavour empty for a walk-in-only pop-up.</p>
+    <p class="muted">List the slices you'll cut of each flavour. Leave every flavour empty for a walk-in-only pop-up. A flavour with slices sold keeps its name.</p>
     <div class="popup-flavours">
       <span class="slot-head">Flavour</span><span class="slot-head">Slices</span>
-      ${Array.from({ length: flavourCount }, (_, i) => html`<input type="hidden" name="flavourSlug" value="${at(d, "flavourSlug", i)}"><input type="text" name="flavourName" list="flavour-names" maxlength="60" value="${at(d, "flavourName", i)}" aria-label="Flavour ${i + 1}"><input type="number" name="flavourStock" min="0" max="2000" inputmode="numeric" value="${at(d, "flavourStock", i)}" aria-label="Slices of flavour ${i + 1}">`)}
+      ${Array.from({ length: flavourCount }, (_, i) => {
+        const key = `flavour-${i}`;
+        return html`<input type="hidden" name="flavourSlug" value="${at(d, "flavourSlug", i)}"><input type="text" name="flavourName" id="f-${key}" list="flavour-names" maxlength="60" value="${at(d, "flavourName", i)}" aria-label="Flavour ${i + 1}"${invalid(errors, key)}><input type="number" name="flavourStock" min="0" max="2000" inputmode="numeric" value="${at(d, "flavourStock", i)}" aria-label="Slices of flavour ${i + 1}"${invalid(errors, key)}>${errors[key] ? html`<p class="field-error popup-flavours__error" id="e-${key}">${errors[key]}</p>` : ""}`;
+      })}
     </div>
     <datalist id="flavour-names">${flavourNames.map((n) => html`<option value="${n}">`)}</datalist>
-    ${err(errors, "flavours")}
     <div class="row popup-numbers">
-      <label class="field price"><span>Price a slice (RM)</span><input type="text" name="price" inputmode="decimal" required value="${one(d, "price")}">${err(errors, "price")}</label>
-      <label class="field price"><span>Most slices per person</span><input type="number" name="perPersonMax" min="1" max="20" required value="${one(d, "perPersonMax")}">${err(errors, "perPersonMax")}</label>
-      <label class="field price"><span>Keep back for walk-ins</span><input type="number" name="walkinReserve" min="0" max="2000" required value="${one(d, "walkinReserve")}">${err(errors, "walkinReserve")}</label>
+      ${formField({ label: "Price a slice (RM)", name: "price", cls: "price", error: errorOf(errors, "price"), control: (a) => html`<input type="text" inputmode="decimal" required${a} value="${one(d, "price")}">` })}
+      ${number("perPersonMax", "Most slices per person", 1, 20)}
+      ${number("walkinReserve", "Keep back for walk-ins", 0, 2000)}
     </div>
     <div class="row popup-when">
-      <label class="field"><span>Pre-orders open <span class="muted">(empty: when you publish)</span></span><span class="row"><input type="date" name="opensDate" value="${one(d, "opensDate")}" aria-label="Opening date"><input type="time" name="opensTime" value="${one(d, "opensTime")}" aria-label="Opening time"></span>${err(errors, "opens")}</label>
-      <label class="field"><span>Cut-off <span class="muted">(empty: at the start)</span></span><span class="row"><input type="date" name="cutoffDate" value="${one(d, "cutoffDate")}" aria-label="Cut-off date"><input type="time" name="cutoffTime" value="${one(d, "cutoffTime")}" aria-label="Cut-off time"></span>${err(errors, "cutoff")}</label>
+      <div class="field"><label for="f-opens">Pre-orders open <span class="muted">(empty: when you publish)</span></label><span class="row"><input type="date" id="f-opens" name="opensDate" value="${one(d, "opensDate")}" aria-label="Opening date"${invalid(errors, "opens")}><input type="time" name="opensTime" value="${one(d, "opensTime")}" aria-label="Opening time"></span>${errorText(errors, "opens")}</div>
+      <div class="field"><label for="f-cutoff">Cut-off <span class="muted">(empty: at the start)</span></label><span class="row"><input type="date" id="f-cutoff" name="cutoffDate" value="${one(d, "cutoffDate")}" aria-label="Cut-off date"${invalid(errors, "cutoff")}><input type="time" name="cutoffTime" value="${one(d, "cutoffTime")}" aria-label="Cut-off time"></span>${errorText(errors, "cutoff")}</div>
     </div>
-    <label class="field narrow"><span>Passport early access, hours before opening <span class="muted">(0 for none; needs an opening time)</span></span><input type="number" name="earlyHours" min="0" max="168" value="${one(d, "earlyHours")}">${err(errors, "earlyHours")}</label>
+    ${formField({
+      label: "Passport early access, hours before opening",
+      name: "earlyHours",
+      cls: "narrow",
+      hint: "Five-stamp passport holders can order this long before everyone else. It needs an opening time above; without one, early access is off. 0 turns it off.",
+      error: errorOf(errors, "earlyHours"),
+      control: (a) =>
+        html`<input type="number" min="0" max="168" inputmode="numeric"${a} value="${one(d, "earlyHours")}">${earlyOff ? html`<p class="field-warn">Off for now: set when pre-orders open to use it.</p>` : ""}`,
+    })}
     <div class="row popup-numbers">
-      <label class="field price"><span>Collection windows</span><select name="windowMinutes">${[
-        ["0", "None, any time"],
-        ["15", "Every 15 minutes"],
-        ["20", "Every 20 minutes"],
-      ].map(
-        ([v, l]) => html`<option value="${v}"${v === one(d, "windowMinutes") ? raw(" selected") : ""}>${l}</option>`,
-      )}</select></label>
-      <label class="field price"><span>Passes per window</span><input type="number" name="windowCapacity" min="1" max="500" value="${one(d, "windowCapacity")}">${err(errors, "windowCapacity")}</label>
+      ${formField({
+        label: "Collection windows",
+        name: "windowMinutes",
+        cls: "price",
+        error: errorOf(errors, "windowMinutes"),
+        control: (a) =>
+          html`<select${a}>${[
+            ["0", "None, any time"],
+            ["15", "Every 15 minutes"],
+            ["20", "Every 20 minutes"],
+          ].map(
+            ([v, l]) =>
+              html`<option value="${v}"${v === one(d, "windowMinutes") ? raw(" selected") : ""}>${l}</option>`,
+          )}</select>`,
+      })}
+      ${number("windowCapacity", "Passes per window", 1, 500)}
     </div>
   </fieldset>
-  ${locked ? "" : html`<button class="btn primary big">${isNew ? "Create draft" : "Save"}</button>`}
+  <button class="btn primary big">${isNew ? "Create draft" : "Save"}</button>
 </form>`;
 }
 
@@ -287,33 +404,112 @@ function summary(l, passes) {
 </section>`;
 }
 
-/** @param {Popup} p @param {Pass[]} passes */
-function passList(p, passes) {
-  const live = passes.filter((x) => x.status !== "cancelled");
-  if (!live.length) return "";
+/**
+ * How the day went, once it has started: passes collected and not, walk-ins at the slice price, swaps and takings.
+ * Walk-ins are counted at the pre-order price, which is what the table charges.
+ * @param {Live} l @param {Pass[]} passes @param {Tally} tally @param {Date} now
+ */
+function dayEnd(l, passes, tally, now) {
+  const p = l.popup;
+  if (p.status !== "published" || Date.parse(p.startsAt) > now.getTime()) return "";
+  const over = l.phase === "done";
+  const paid = passes.filter((x) => x.status === "paid" || x.status === "collected");
+  const collected = paid.filter((x) => x.status === "collected");
+  const waiting = paid.filter((x) => x.status === "paid");
+  const sum = (/** @type {Pass[]} */ xs) => xs.reduce((n, x) => n + x.slices, 0);
+  const walkins = tally.filter((t) => t.kind === "walkin").reduce((n, t) => n + t.count, 0);
+  const swaps = tally.filter((t) => t.kind === "replacement").reduce((n, t) => n + t.count, 0);
+  const preorderSen = paid.reduce((n, x) => n + x.totalSen, 0);
+  const walkinSen = walkins * p.priceSen;
   return html`<section class="card stack">
-  <h2>Passes</h2>
-  <table class="popup-table">
-    <thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">Slices</th>${p.windowMinutes ? html`<th scope="col">Window</th>` : ""}<th scope="col">Status</th></tr></thead>
-    <tbody>${live.map(
-      (x) =>
-        html`<tr><td><a href="/pass/${x.id}?k=${x.accessKey}" target="_blank" rel="noopener">${x.id}</a></td><td>${x.name}<br>${contact(x)}</td><td>${x.lines.map((l) => `${l.qty} ${l.name}`).join(", ")}</td>${p.windowMinutes ? html`<td>${windowText(p, x.windowId) ?? ""}</td>` : ""}<td>${passStatus(x)}</td></tr>`,
-    )}</tbody>
-  </table>
+  <h2>${over ? "How the day went" : "So far today"}</h2>
+  <dl class="facts">
+    <div><dt>Pre-orders collected</dt><dd>${collected.length} of ${paid.length} passes, ${slicesText(sum(collected))}</dd></div>
+    <div><dt>${over ? "No-shows" : "Not collected yet"}</dt><dd>${waiting.length} pass${waiting.length === 1 ? "" : "es"}, ${slicesText(sum(waiting))}</dd></div>
+    <div><dt>Walk-ins</dt><dd>${slicesText(walkins)} × ${rm(p.priceSen)} = ${rm(walkinSen)}</dd></div>
+    <div><dt>Swapped for damage</dt><dd>${slicesText(swaps)}</dd></div>
+    <div><dt>Takings</dt><dd><strong>${rm(preorderSen + walkinSen)}</strong> <span class="muted">(${rm(preorderSen)} pre-orders, ${rm(walkinSen)} walk-ins)</span></dd></div>
+  </dl>
+  ${waiting.length ? html`<p><a class="tap" href="/admin/popups/${p.id}?show=waiting#passes">See who hasn't collected</a></p>` : ""}
 </section>`;
 }
 
-/** @param {Pass[]} passes */
-function refundList(passes) {
+/** Window order, then name: the order Marina meets them at the table. @param {Pass} a @param {Pass} b */
+const tableOrder = (a, b) =>
+  (a.windowId === "any" ? -1 : Number(a.windowId)) - (b.windowId === "any" ? -1 : Number(b.windowId)) ||
+  a.name.localeCompare(b.name);
+
+/**
+ * Passes, filtered by a search and by "not collected yet". The filters are a GET form, so they work without JS.
+ * @param {Popup} p @param {Pass[]} passes @param {URL} url
+ */
+function passList(p, passes, url) {
+  const live = passes.filter((x) => x.status !== "cancelled");
+  if (!live.length) return "";
+  const q = (url.searchParams.get("q") ?? "").trim().slice(0, 60);
+  const waitingOnly = url.searchParams.get("show") === "waiting";
+  const lower = q.toLowerCase();
+  const digits = q.replace(/\D/g, "");
+  const shown = live
+    .filter((x) => !waitingOnly || x.status === "paid")
+    .filter(
+      (x) =>
+        !q ||
+        x.name.toLowerCase().includes(lower) ||
+        x.id.toLowerCase().includes(lower) ||
+        (digits.length >= 4 && x.phone.replace(/\D/g, "").includes(digits)),
+    )
+    .sort(tableOrder);
+  return html`<section class="card stack" id="passes">
+  <div class="row spread"><h2>Passes</h2><span class="muted">${shown.length} of ${live.length}</span></div>
+  <form method="get" action="/admin/popups/${p.id}#passes" class="row passes-filter" role="search">
+    <input type="search" name="q" value="${q}" placeholder="Name, code or phone" aria-label="Find a pass">
+    <select name="show" aria-label="Which passes"><option value="">All passes</option><option value="waiting"${waitingOnly ? raw(" selected") : ""}>Not collected yet</option></select>
+    <button class="btn">Show</button>
+  </form>
+  ${
+    shown.length
+      ? html`<div class="table-scroll"><table class="popup-table passes-table">
+    <thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">Slices</th>${p.windowMinutes ? html`<th scope="col">Window</th>` : ""}<th scope="col">Status</th></tr></thead>
+    <tbody>${shown.map(
+      (x) =>
+        html`<tr><td class="nowrap"><a href="/pass/${x.id}?k=${x.accessKey}" target="_blank" rel="noopener">${x.id}</a></td><td>${x.name}${waitingOnly ? contact(x) : html`<br><span class="muted nowrap">${x.phone}</span>`}</td><td>${x.lines.map((l) => `${l.qty} ${l.name}`).join(", ")}</td>${p.windowMinutes ? html`<td class="nowrap">${windowText(p, x.windowId) ?? ""}</td>` : ""}<td>${passStatus(x)}</td></tr>`,
+    )}</tbody>
+  </table></div>`
+      : html`<p class="muted">No pass matches.${q || waitingOnly ? html` <a class="tap" href="/admin/popups/${p.id}#passes">Show all</a>` : ""}</p>`
+  }
+</section>`;
+}
+
+/** @param {Popup} p @param {Pass[]} passes */
+function refundList(p, passes) {
   const owed = passes.filter((x) => x.status === "cancelled" && (x.paidAt || x.paidAfterCancel));
   if (!owed.length) return "";
+  const toDo = owed.filter((x) => !x.refundedAt);
+  const done = owed.filter((x) => x.refundedAt);
+  /** @param {Pass} x */
+  const purchase = (x) =>
+    html`<code class="nowrap">${x.paymentId ?? ""}</code>${x.paidAfterCancel && !x.paidAt ? html`<br><span class="muted">Paid after cancelling</span>` : ""}`;
   return html`<section class="card stack">
-  <div class="row spread"><h2>Refunds to make</h2><strong>${rm(owed.reduce((n, x) => n + x.totalSen, 0))}</strong></div>
-  <p class="muted">Refund each one in the CHIP portal by its purchase id. Customers have been emailed.</p>
-  <table class="popup-table">
-    <thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">CHIP purchase</th><th scope="col">Amount</th></tr></thead>
-    <tbody>${owed.map((x) => html`<tr><td>${x.id}</td><td>${x.name}<br>${contact(x)}</td><td><code>${x.paymentId ?? ""}</code>${x.paidAfterCancel && !x.paidAt ? html`<br><span class="muted">Paid after cancelling</span>` : ""}</td><td>${rm(x.totalSen)}</td></tr>`)}</tbody>
-  </table>
+  <div class="row spread"><h2>Refunds to make</h2><strong>${rm(toDo.reduce((n, x) => n + x.totalSen, 0))}</strong></div>
+  ${
+    toDo.length
+      ? html`<p class="muted">Refund each one in the CHIP portal by its purchase id, then mark it here. Customers have been emailed.</p>
+  <div class="table-scroll"><table class="popup-table">
+    <thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">CHIP purchase</th><th scope="col">Amount</th><th scope="col"><span class="sr-only">Done</span></th></tr></thead>
+    <tbody>${toDo.map((x) => html`<tr><td class="nowrap">${x.id}</td><td>${x.name}<br><span class="muted nowrap">${x.phone}</span></td><td>${purchase(x)}</td><td class="nowrap">${rm(x.totalSen)}</td><td><form method="post" action="/admin/popups/${p.id}/refunded"><input type="hidden" name="order" value="${x.id}"><button class="btn small">Mark refunded</button></form></td></tr>`)}</tbody>
+  </table></div>`
+      : html`<p class="calm">${ADMIN_ICONS.check}Every refund is done.</p>`
+  }
+  ${
+    done.length
+      ? html`<details class="refunded"><summary>Refunded (${done.length})</summary>
+    <div class="table-scroll"><table class="popup-table">
+      <tbody>${done.map((x) => html`<tr><td class="nowrap">${x.id}</td><td>${x.name}</td><td class="nowrap">${rm(x.totalSen)}</td><td class="muted">${x.refundedAt ? dateTime(x.refundedAt) : ""}</td></tr>`)}</tbody>
+    </table></div>
+  </details>`
+      : ""
+  }
 </section>`;
 }
 
@@ -330,49 +526,100 @@ function actions(l, passes, now) {
   ${doorOpen ? html`<a class="btn primary" href="/admin/popups/${p.id}/door">Door mode</a>` : ""}
   <a class="btn quiet" href="/admin/popups/${p.id}/preview">Preview</a>
   ${p.status !== "draft" ? html`<a class="btn quiet" href="/popups/${p.id}" target="_blank" rel="noopener">View on site ↗</a>` : ""}
-  ${p.status === "published" && !holding ? button("unpublish", "Unpublish", "quiet") : ""}
-  ${p.status === "published" && l.phase !== "done" ? button("cancel", "Cancel pop-up", "danger", `Cancel ${p.title}? Every pass holder is emailed that it's off and they'll be refunded. This can't be undone.`) : ""}
-  ${p.status === "draft" && !passes.length ? button("delete", "Delete draft", "danger", `Delete the draft ${p.title}?`) : ""}
+  ${p.flavours.length && p.status !== "draft" ? html`<a class="btn quiet" href="/admin/popups/${p.id}/prep">Prep list</a>` : ""}
+  ${button("duplicate", "Duplicate", "quiet")}
 </div>
 ${p.status === "published" && holding ? html`<p class="muted">It can't be unpublished now that passes are sold. Cancel it instead, which emails everyone and lists their refunds.</p>` : ""}`;
 }
 
+/** The rarer, riskier buttons, at the foot of the page away from Publish. @param {Live} l @param {Pass[]} passes */
+function otherActions(l, passes) {
+  const p = l.popup;
+  const holding = passes.some((x) => x.status === "paid" || x.status === "collected" || x.status === "pending_payment");
+  /** @param {string} action @param {string} label @param {string} cls @param {string} confirm */
+  const button = (action, label, cls, confirm) =>
+    html`<form method="post" action="/admin/popups/${p.id}/${action}"><button class="btn ${cls}" data-confirm="${confirm}">${label}</button></form>`;
+  const buttons = [
+    p.status === "published" && !holding
+      ? button("unpublish", "Unpublish", "quiet", `Take ${p.title} off the website? It goes back to a draft.`)
+      : "",
+    p.status === "published" && l.phase !== "done"
+      ? button(
+          "cancel",
+          "Cancel pop-up",
+          "danger",
+          `Cancel ${p.title}? Every pass holder is emailed that it's off and they'll be refunded. This can't be undone.`,
+        )
+      : "",
+    p.status === "draft" && !passes.length
+      ? button("delete", "Delete draft", "danger", `Delete the draft ${p.title}?`)
+      : "",
+  ].filter(Boolean);
+  return buttons.length ? html`<div class="other-actions">${buttons}</div>` : "";
+}
+
+/** What a cancelled pop-up was, in place of a form that can't be used. @param {Popup} p */
+const cancelledDetails = (p) => html`<section class="card stack">
+  <h2>Details</h2>
+  <dl class="facts">
+    <div><dt>When</dt><dd>${whenText(p)}</dd></div>
+    <div><dt>Where</dt><dd>${p.venue}, ${p.area}</dd></div>
+    <div><dt>Price a slice</dt><dd>${rm(p.priceSen)}</dd></div>
+    ${p.cancelledAt ? html`<div><dt>Cancelled</dt><dd>${dateTime(p.cancelledAt)}</dd></div>` : ""}
+  </dl>
+</section>`;
+
 /**
- * @param {Ctx} c @param {{ popup: Popup | null, draft: Draft, errors?: Record<string, string>, error?: string }} v
+ * @param {Ctx} c @param {{ popup: Popup | null, draft: Draft, errors?: Record<string, string> }} v
  */
-async function editorPage(c, { popup, draft, errors = {}, error }) {
-  const choices = await coverChoices(c);
+async function editorPage(c, { popup, draft, errors = {} }) {
+  const error = Object.keys(errors).length ? topError(draft, errors) : undefined;
+  const init = error ? { status: 400 } : undefined;
   if (!popup) {
+    const choices = await coverChoices(c);
     return adminPage(
       {
         title: "New pop-up",
         section: "popups",
         url: c.url,
-        error: error ? { error } : undefined,
+        error,
         body: html`<p class="crumb"><a href="/admin/popups">Pop-ups</a></p><header class="page-head"><h1>New pop-up</h1></header>
-${editorForm({ draft, action: "/admin/popups/new", isNew: true, errors, ...choices, locked: false })}`,
+${editorForm({ draft, action: "/admin/popups/new", isNew: true, errors, ...choices })}`,
       },
-      error ? { status: 400 } : undefined,
+      init,
     );
   }
-  const l = await liveState(c.env.DB, popup, c.now);
-  const passes = await passesOf(c.env.DB, popup.id, c.now);
+  const [choices, l, passes, tally] = await Promise.all([
+    coverChoices(c),
+    liveState(c.env.DB, popup, c.now),
+    passesOf(c.env.DB, popup.id, c.now),
+    tallyCounts(c.env.DB, popup.id),
+  ]);
+  const form = editorForm({ draft, action: `/admin/popups/${popup.id}`, isNew: false, errors, ...choices });
+  const editor =
+    popup.status === "cancelled"
+      ? cancelledDetails(popup)
+      : popup.status === "published"
+        ? html`<details class="popup-edit"${error ? raw(" open") : ""}><summary class="btn">Edit details</summary>${form}</details>`
+        : form;
   return adminPage(
     {
       title: popup.title,
       section: "popups",
       url: c.url,
-      error: error ? { error } : undefined,
+      error,
       body: html`<p class="crumb"><a href="/admin/popups">Pop-ups</a></p>
 <header class="page-head"><h1>${popup.title}</h1></header>
 ${actions(l, passes, c.now)}
+${dayEnd(l, passes, tally, c.now)}
 ${popup.status === "draft" ? "" : summary(l, passes)}
-${refundList(passes)}
-${passList(popup, passes)}
-${editorForm({ draft, action: `/admin/popups/${popup.id}`, isNew: false, errors, ...choices, locked: popup.status === "cancelled" })}
-${popup.status === "published" && popup.changedAt ? html`<p class="muted">Time or place last changed ${dateTime(popup.changedAt)}. Pass holders get a change notice about 10 minutes after your last edit.</p>` : ""}`,
+${refundList(popup, passes)}
+${passList(popup, passes, c.url)}
+${editor}
+${popup.status === "published" && popup.changedAt ? html`<p class="muted">Time or place last changed ${dateTime(popup.changedAt)}. Pass holders get a change notice about 10 minutes after your last edit.</p>` : ""}
+${otherActions(l, passes)}`,
     },
-    error ? { status: 400 } : undefined,
+    init,
   );
 }
 
@@ -406,15 +653,9 @@ async function create(c) {
   /** @type {Record<string, string>} */
   const errors = parsed.ok ? {} : { ...parsed.errors };
   if (!ID.test(id) || id === "new") errors.id = "Use lower-case letters, numbers and dashes, like popup-02.";
-  if (!parsed.ok || Object.keys(errors).length)
-    return editorPage(c, { popup: null, draft, errors, error: "Some fields need a look." });
+  if (!parsed.ok || Object.keys(errors).length) return editorPage(c, { popup: null, draft, errors });
   if (!(await insertPopup(c.env.DB, id, parsed.value, c.now)))
-    return editorPage(c, {
-      popup: null,
-      draft,
-      errors: { id: "That address is taken." },
-      error: "Some fields need a look.",
-    });
+    return editorPage(c, { popup: null, draft, errors: { id: "That address is taken." } });
   return redirect(withFlash(`/admin/popups/${id}`, "popup_created"));
 }
 
@@ -430,15 +671,13 @@ async function save(c) {
   const popup = await getPopup(c.env.DB, c.params[0]);
   if (!popup) return notFound(c.url);
   const draft = draftFromForm(c.form);
-  if (popup.status === "cancelled")
-    return editorPage(c, { popup, draft, error: "A cancelled pop-up can't be edited." });
+  if (popup.status === "cancelled") return redirect(`/admin/popups/${popup.id}`);
   const { read, readAll } = readers(draft);
   const parsed = parsePopupForm(read, readAll);
-  if (!parsed.ok) return editorPage(c, { popup, draft, errors: parsed.errors, error: "Some fields need a look." });
-  const usage = await usageOf(c.env.DB, popup.id, c.now);
+  if (!parsed.ok) return editorPage(c, { popup, draft, errors: parsed.errors });
+  const [usage, passes] = await Promise.all([usageOf(c.env.DB, popup.id, c.now), passesOf(c.env.DB, popup.id, c.now)]);
   const problem = editProblem(popup, parsed.value, usage);
-  if (problem) return editorPage(c, { popup, draft, error: problem });
-  const passes = await passesOf(c.env.DB, popup.id, c.now);
+  if (problem) return editorPage(c, { popup, draft, errors: problemErrors(draft, problem) });
   const notify =
     popup.status === "published" &&
     Date.parse(popup.endsAt) > c.now.getTime() &&
@@ -448,7 +687,10 @@ async function save(c) {
     return editorPage(c, {
       popup,
       draft,
-      error: "Slices sold while you were editing, so that stock no longer fits. Check the numbers and save again.",
+      errors: {
+        "flavour-0":
+          "Slices sold while you were editing, so that stock or name no longer fits. Check the flavours and save again.",
+      },
     });
   return redirect(withFlash(`/admin/popups/${popup.id}`, "saved"));
 }
@@ -461,7 +703,7 @@ async function publish(c) {
     return editorPage(c, {
       popup,
       draft: draftOf(popup),
-      error: "That pop-up's time has passed. Change the date first.",
+      errors: { date: "That pop-up's time has passed. Change the date first, save, then publish." },
     });
   await setPopupStatus(c.env.DB, popup.id, ["draft"], "published", c.now);
   return redirect(withFlash(`/admin/popups/${popup.id}`, "published"));
@@ -472,11 +714,16 @@ async function unpublish(c) {
   const popup = await getPopup(c.env.DB, c.params[0]);
   if (!popup) return notFound(c.url);
   if (!(await setPopupStatus(c.env.DB, popup.id, ["published"], "draft", c.now)))
-    return editorPage(c, {
-      popup,
-      draft: draftOf(popup),
-      error: "Passes are sold, so it can't be unpublished. Cancel it instead.",
-    });
+    return adminPage(
+      {
+        title: popup.title,
+        section: "popups",
+        url: c.url,
+        error: { error: "Passes are sold, so it can't be unpublished. Cancel it instead." },
+        body: html`<p><a class="tap" href="/admin/popups/${popup.id}">Back to ${popup.title}</a></p>`,
+      },
+      { status: 400 },
+    );
   return redirect(withFlash(`/admin/popups/${popup.id}`, "unpublished"));
 }
 
@@ -502,6 +749,114 @@ async function cancel(c) {
 async function remove(c) {
   if (!(await deleteDraft(c.env.DB, c.params[0]))) return redirect(`/admin/popups/${c.params[0]}`);
   return redirect(withFlash("/admin/popups", "deleted"));
+}
+
+/** @param {Ctx} c */
+async function refunded(c) {
+  const order = c.form.get("order");
+  if (typeof order === "string") await markRefunded(c.env.DB, c.params[0], order, c.now);
+  return redirect(withFlash(`/admin/popups/${c.params[0]}`, "refunded"));
+}
+
+/**
+ * The same pop-up again as a new draft, a whole number of weeks later so the weekday and times stay: at least a
+ * week on, and never in the past. Passes and sales stay with the original.
+ * @param {Popup} p @param {Date} now @returns {PopupFields}
+ */
+export function duplicateFields(p, now) {
+  const week = 7 * 24 * 60 * 60_000;
+  const weeks = Math.max(1, Math.ceil((now.getTime() - Date.parse(p.startsAt)) / week));
+  const shift = (/** @type {string} */ iso) => asMyt(new Date(Date.parse(iso) + weeks * week).toISOString());
+  return {
+    title: p.title,
+    venue: p.venue,
+    area: p.area,
+    mapsQuery: p.mapsQuery,
+    startsAt: shift(p.startsAt),
+    endsAt: shift(p.endsAt),
+    notes: p.notes,
+    partners: p.partners,
+    cover: p.cover,
+    priceSen: p.priceSen,
+    perPersonMax: p.perPersonMax,
+    walkinReserve: p.walkinReserve,
+    opensAt: p.opensAt ? shift(p.opensAt) : null,
+    cutoffAt: p.cutoffAt ? shift(p.cutoffAt) : null,
+    earlyHours: p.earlyHours,
+    windowMinutes: p.windowMinutes,
+    windowCapacity: p.windowCapacity,
+    flavours: p.flavours,
+  };
+}
+
+/** @param {Ctx} c */
+async function duplicate(c) {
+  const popup = await getPopup(c.env.DB, c.params[0]);
+  if (!popup) return notFound(c.url);
+  const fields = duplicateFields(popup, c.now);
+  const base = `${slugify(`${popup.title} ${eventDate(fields)}`).slice(0, 36)}`.replace(/-+$/, "");
+  for (let n = 1; n <= 20; n++) {
+    const id = n === 1 ? base : `${base}-${n}`;
+    if (ID.test(id) && (await insertPopup(c.env.DB, id, fields, c.now)))
+      return redirect(withFlash(`/admin/popups/${id}`, "duplicated"));
+  }
+  return redirect(`/admin/popups/${popup.id}`);
+}
+
+/**
+ * The prep list, to print: slices to set aside per flavour, and with collection windows, each window's passes.
+ * @param {Ctx} c
+ */
+async function prep(c) {
+  const popup = await getPopup(c.env.DB, c.params[0]);
+  if (!popup) return notFound(c.url);
+  const [l, all] = await Promise.all([liveState(c.env.DB, popup, c.now), passesOf(c.env.DB, popup.id, c.now)]);
+  const passes = all.filter((x) => x.status === "paid" || x.status === "collected").sort(tableOrder);
+  const windows = windowsOf(popup);
+  /** @param {Pass[]} xs */
+  const byFlavour = (xs) =>
+    popup.flavours
+      .map((f) => ({
+        name: f.name,
+        qty: xs.reduce((n, x) => n + x.lines.filter((li) => li.slug === f.slug).reduce((m, li) => m + li.qty, 0), 0),
+      }))
+      .filter((f) => f.qty);
+  /** @param {Pass[]} xs */
+  const passRows = (xs) =>
+    html`<table class="popup-table prep-table"><tbody>${xs.map((x) => html`<tr><td class="nowrap">${x.id}</td><td>${x.name}</td><td>${x.lines.map((li) => `${li.qty} ${li.name}`).join(", ")}</td><td class="prep-tick" aria-hidden="true"></td></tr>`)}</tbody></table>`;
+  return adminPage({
+    title: `Prep list · ${popup.title}`,
+    section: "popups",
+    url: c.url,
+    body: html`<p class="crumb"><a href="/admin/popups/${popup.id}">${popup.title}</a></p>
+<header class="page-head"><h1>Prep list</h1><button class="btn" type="button" data-print hidden>Print</button></header>
+<p class="lede">${popup.title} · ${whenText(popup)} · ${popup.venue}</p>
+<section class="card stack prep">
+  <h2>By flavour</h2>
+  <table class="popup-table">
+    <thead><tr><th scope="col">Flavour</th><th scope="col" class="num">On passes</th><th scope="col" class="num">Cut</th><th scope="col" class="num">For walk-ins</th></tr></thead>
+    <tbody>${l.inv.flavours.map((f) => html`<tr><th scope="row">${f.name}</th><td class="num"><strong>${byFlavour(passes).find((b) => b.name === f.name)?.qty ?? 0}</strong></td><td class="num">${f.stock}</td><td class="num">${f.left}</td></tr>`)}</tbody>
+  </table>
+</section>
+${
+  windows.length
+    ? windows.map((w) => {
+        const xs = passes.filter((x) => x.windowId === w.id);
+        return xs.length
+          ? html`<section class="card stack prep">
+  <h2>${timeRange({ startAt: new Date(w.startsAt), endAt: new Date(w.endsAt) })}</h2>
+  <p class="muted">${byFlavour(xs)
+    .map((f) => `${f.qty} ${f.name}`)
+    .join(" · ")}</p>
+  ${passRows(xs)}
+</section>`
+          : "";
+      })
+    : passes.length
+      ? html`<section class="card stack prep"><h2>Passes</h2>${passRows(passes)}</section>`
+      : html`<p class="muted">No passes yet.</p>`
+}`,
+  });
 }
 
 /** The public page as it will look, with the form switched off. @param {Ctx} c */
@@ -535,5 +890,8 @@ export const popupAdminRoutes = [
   { method: "POST", path: new RegExp(`^/admin/popups/${POPUP}/unpublish$`), handle: unpublish },
   { method: "POST", path: new RegExp(`^/admin/popups/${POPUP}/cancel$`), handle: cancel },
   { method: "POST", path: new RegExp(`^/admin/popups/${POPUP}/delete$`), handle: remove },
+  { method: "POST", path: new RegExp(`^/admin/popups/${POPUP}/refunded$`), handle: refunded },
+  { method: "POST", path: new RegExp(`^/admin/popups/${POPUP}/duplicate$`), handle: duplicate },
+  { method: "GET", path: new RegExp(`^/admin/popups/${POPUP}/prep$`), handle: prep },
   { method: "GET", path: new RegExp(`^/admin/popups/${POPUP}/preview$`), handle: preview },
 ];

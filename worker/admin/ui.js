@@ -86,6 +86,8 @@ const FLASH = {
   unpublished: "Back to draft. The pop-up is off the website.",
   popup_cancelled: "Pop-up cancelled. Pass holders are being emailed.",
   deleted: "Draft deleted.",
+  refunded: "Marked as refunded.",
+  duplicated: "Copied into a new draft a week or more later. Check the date, then publish.",
 };
 
 /** @param {URL} url */
