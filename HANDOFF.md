@@ -1,0 +1,150 @@
+# Handoff: hardening
+
+Branch `ordering-hardening`. The commit is named at the end of this file.
+
+## Built
+
+- **`worker/guard.js`** wraps every Worker request. `worker/index.js` now does `guard(request, env, ctx, route)`. Its `scheduled` block is unchanged. One policy table maps each path to its allowed methods, its rate limiter, its body cap and whether Turnstile applies. In order, the guard:
+  1. Redirects `www.` to the apex (301) for GET and HEAD. The target is built from `SITE_URL`, never from the Host header.
+  2. Returns 405 with an `Allow` header for any other method, and for GETs to POST-only endpoints.
+  3. Answers HEAD by running the GET route and dropping the body.
+  4. Rate limits POSTs per `cf-connecting-ip`, keyed per /64 for IPv6 so one client can't rotate addresses.
+  5. Reads POST bodies up to a cap and returns 413 beyond it. This works without a `content-length` header too.
+  6. Checks Turnstile on `POST /custom` once both `TURNSTILE_SECRET` and `TURNSTILE_SITE_KEY` are set.
+  7. Puts the security headers on every response, including refusals, redirects and asset-binding responses.
+  8. Turns any thrown error into a generic 500 with no message or stack.
+- **Rate limits** use Workers Rate Limiting bindings declared in `cloudflare.config.ts`. Staging has its own namespaces, so its counters stay separate.
+
+  | Binding | Posts | Limit per IP per minute |
+  | --- | --- | --- |
+  | `ORDER_LIMITER` | `/api/orders` | 8 |
+  | `CUSTOM_LIMITER` | `/custom` | 3 |
+  | `LOGIN_LIMITER` | `/admin/login` and `/admin/auth`, shared | 5 |
+  | `CHIP_LIMITER` | `/api/chip/callback` | 300 |
+
+  The 429 is JSON under `/api/` and a small HTML page elsewhere, both with `Retry-After: 60`. A missing or failing limiter lets the request through and logs `rate_limit_unavailable`.
+- **Security headers.** The same set goes on every response:
+  - The CSP, with no nonces or hashes because the site has no inline script.
+  - HSTS: `max-age=31536000`.
+  - Referrer-Policy: `strict-origin-when-cross-origin`.
+  - Permissions-Policy.
+  - `nosniff` and `X-Frame-Options: DENY`.
+
+  `site/_headers` applies them to static files, and a test keeps it equal to `SECURITY_HEADERS` in `guard.js`. The CSP allows:
+  - Google Fonts: `fonts.googleapis.com` for styles and `fonts.gstatic.com` for fonts.
+  - `data:` images, for the SVG noise background in `styles.css`.
+  - `challenges.cloudflare.com` for Turnstile's script and frame.
+  - `style` attributes, through `style-src-attr 'unsafe-inline'`. The admin calendar meter and the dev pay page use them. `<style>` elements stay blocked.
+- **Body caps.** `/api/orders` 16 KB, `/custom` 32 KB, admin sign-in 4 KB, CHIP callback 256 KB, any other POST 64 KB.
+- **Turnstile.** I judged it worth adding. `notifyRequest` emails whatever address the visitor types, so a bot can use the custom form to send mail from bakedinchelsea.com to strangers, and per-IP limits don't stop a distributed bot.
+  - `verifyTurnstile()` lives in `guard.js`, and the guard enforces it on `POST /custom`. The shop code needs no change beyond rendering the widget.
+  - `TURNSTILE_SITE_KEY` is the switch. It is a text binding, `""` until the shop renders the widget. The secret can't be the switch because `cf deploy` refuses to run until a declared secret exists.
+  - If siteverify is down (5xx, network error, or no answer within 5 seconds), the request goes through and `turnstile_unavailable` is logged. A 4xx counts as a failed check.
+  - The widget markup and the order of rollout steps are in `docs/operations.md`.
+- **Observability.**
+  - Workers Logs and invocation logs are on, with `redactQueryString: true`. Order links carry `?k=<access key>` and admin sign-in links carry `?t=<token>`, so both would otherwise be logged.
+  - `worker/security/log.js` has `logEvent(name, fields)`. It writes one JSON line per event, and its fields are typed so they hold ids only.
+  - The router emits `order_placed`, `payment_callback_failed` (with the CHIP purchase id), `rate_limited`, `turnstile_*` and `request_failed`. `request_failed` carries the error name and the `at …` stack frames, never the message, even a multi-line one.
+- **`GET /api/health`** (`worker/security/health.js`) runs a D1 query and returns `CF_VERSION_METADATA`. It answers 503 when D1 fails.
+- **`docs/operations.md`** covers:
+  - Tailing logs with `cf observability tail`, which I found with `cf cli search`.
+  - The event table and the limits.
+  - Turnstile rollout and the www redirect.
+  - Runbooks for a paid order without a confirmation, CHIP being down, and the email domain not being onboarded.
+
+## Verified
+
+- **Tests.** `npm test` passes all 58 tests, 23 of them new in `tests/guard.test.js`. They cover:
+  - Headers on every kind of response, and `_headers` matching the Worker.
+  - The CSP shape, 405s and `Allow`, and HEAD.
+  - Per-IP limits (per /64 for IPv6), 429s in JSON and HTML, the trailing-slash bypass, and generous CHIP limits.
+  - Failing open when a limiter is missing or throws.
+  - 413s with and without a declared length, and bodies reaching the route intact.
+  - The www redirect, including that other hosts aren't redirected.
+  - No message or PII in error pages or logs.
+  - The order and callback events.
+  - Turnstile off (no secret, or a secret without a site key), failing, passing, unavailable, and refused by siteverify.
+  - Health OK and failing.
+
+  I mutation-checked five core behaviours. The headers, body cap, limiter, method table and redirect each fail tests when broken.
+- **Types.** `tsc` with `checkJs` and `strict` passes over all of `worker/` and `cloudflare.config.ts`. I ran it against types from `cf workers types`, generated in a scratch copy with stub shop and admin modules.
+- **Live, in workerd.** I ran `cf dev` in that scratch copy:
+  - `/api/health` returned D1 ok plus version metadata.
+  - HEAD `/api/days` returned 200.
+  - `DELETE /api/orders` returned 405 `Allow: POST`.
+  - A 20 KB order post returned 413.
+  - The real rate-limit binding gave 429 on the ninth order post in a minute. The earlier 413 counted toward the limit.
+  - Worker 404s carried the CSP.
+- **Build.** `vite build` emits `_headers` into the assets output. The built Worker config has the four limiters, the Turnstile bindings, version metadata and observability with redaction. Under `vite preview`, static `/` and `/js/main.js` are served with the headers.
+- **Independent review.** A separate reviewer audited the first commit and ran body re-wrapping and HEAD in real workerd. It found that the declared `TURNSTILE_SECRET` blocks deploy until set, which made "off until the secret is set" impossible. It also found an IPv6 rotation bypass, a siteverify 4xx passing as an outage, multi-line error messages reaching the logs, and a doc contradiction. All five are fixed in the second commit.
+- **Browser.** I used `browse` against the preview.
+  - **Static site.** No CSP violations. Google Fonts load, all 22 inline SVGs render, and the music box plays. Chrome flagged `browsing-topics` as an unknown Permissions-Policy feature, so I removed it.
+  - **Turnstile page.** I used a scratch-only stub `/custom` page with the documented snippet. The widget loaded under the CSP and issued a token, and the guard verified it against the real siteverify (always-pass test secret). The post reached the route. With the always-fail test secret, the response was 403 and `turnstile_rejected` was logged.
+- **Not verified:**
+  - Live production: nothing was deployed.
+  - `cf observability tail`: only `--dry-run`.
+  - The Turnstile widget inside the real shop form, which isn't on this branch.
+
+## Needs a decision or an action
+
+1. **Event call sites in files I don't own.** `payment_confirmed`, `hold_expired` and `email_failed` happen inside `worker/orders.js`, `worker/notify.js` and the `scheduled` path, so they aren't emitted yet. Their owner should add:
+
+   ```js
+   // worker/orders.js
+   import { logEvent } from "./security/log.js";
+
+   // confirmPayment, after `if (!changed) return;`
+   logEvent("payment_confirmed", { orderId, late: before.status === "expired" });
+
+   // expireHolds, replacing the loop body
+   if (await db.moveOrder(env.DB, id, ["pending_payment"], "expired", "system", now)) logEvent("hold_expired", { orderId: id });
+   ```
+
+   ```js
+   // worker/notify.js: give settle the order id and log by error name, not message
+   import { logEvent } from "./security/log.js";
+   async function settle(sends, orderId) {
+     for (const result of await Promise.allSettled(sends)) {
+       if (result.status === "rejected")
+         logEvent("email_failed", { orderId, error: result.reason instanceof Error ? result.reason.name : typeof result.reason });
+     }
+   }
+   // callers: settle([...], order.id); notifyRequest has no order yet: settle([...], request.id)
+   ```
+
+2. **Static pages under www aren't redirected.** The assets layer serves them without running the Worker, and `_redirects` can't redirect by host. Add the zone Redirect Rule described in `docs/operations.md`. The alternative is `runWorkerFirst: true`, which runs the Worker on every asset request.
+3. **Secrets block deploy until they are set.** `bindings.secret()` compiles to required secrets, and `cf deploy` refuses to run while any is missing. That now includes `TURNSTILE_SECRET`, and was already true of `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, which `Env` calls optional. Set every secret before the first deploy.
+4. **Turnstile rollout (shop session).** Render the widget in `worker/shop/custom.js` when `env.TURNSTILE_SITE_KEY` isn't empty, which means passing `env` through to the page. Then put the site key in `cloudflare.config.ts`. The steps are in `docs/operations.md`.
+5. **Pre-existing lint failures.** `npx biome check .` fails on files I don't own: six `noUnsafeOptionalChaining` errors in `tests/orders.test.js` and one formatting error in `tools/d1-local.mjs`. Both are unchanged from `e1c229c`. Every file I touched passes. I committed anyway, because the rule against touching other owners' files and the lint rule conflict here. Their owner should run `npm run format` and fix the six optional chains.
+6. **HSTS has no `includeSubDomains` and no `preload`.** I don't know what else runs on bakedinchelsea.com subdomains. Add both once that's confirmed.
+7. **IP keys.** Cloudflare's docs advise against keying rate limits on IP because of shared NATs. The brief asked for IP, and anonymous posts have nothing better. Malaysian mobile carriers commonly use CGNAT, so if customers hit 429s, raise `ORDER_LIMITER`.
+8. **Duplicate headers.** `http.js` `page()` still sets `x-content-type-options`, `referrer-policy` and `x-frame-options`. The guard overrides them with the same values, so they are harmless, and the owner can drop them.
+9. **Env typing.** The new bindings are typed as `GuardEnv` in `guard.js` because `env.js` isn't mine. They could move into `Env`.
+
+## Security review: `orders.js`, `chip.js`, `db.js`
+
+I edited none of these files.
+
+- **No SQL injection.** Every value is bound. The only interpolations are constant status lists (`HOLDING`), a constant `WHERE active = 1`, and generated `?` placeholder lists.
+- **No open redirects.** CHIP redirect URLs and the `/order/:id/return` redirect are built from `SITE_URL` or our own order id and key.
+- **CHIP trust is sound.** The callback uses only `body.id`, re-fetches the status from CHIP with our secret key, and maps purchase to order through `payment_id`, which we stored ourselves. A forged callback can only trigger a re-check. The new per-IP limit caps re-check amplification. CHIP's callback signature isn't verified. Verifying it would let us skip the re-fetch, but the re-fetch is already the stronger check.
+- **Races are handled.** `insertOrderIfRoom` checks capacity and inserts in one D1 batch. `moveOrder` is compare-and-set, so repeated callbacks and the callback-versus-return race confirm exactly once.
+
+Findings, most serious first:
+
+1. **Capacity can be held without paying (medium).** `POST /api/orders` creates a `pending_payment` hold that counts against the day for `holdMinutes` (30 by default) with no payment. A few IPs can fill every bookable day for half an hour at a time, and repeat. The per-IP limit slows this but doesn't stop a distributed attempt. Options:
+   - Turnstile on checkout as well.
+   - Cap open holds per email or phone.
+   - A shorter `holdMinutes`. `[Marina to confirm]` how long a checkout should hold cakes.
+2. **A paid order that Marina already cancelled is ignored silently (medium).** Marina can cancel an order while it is `pending_payment`, and the CHIP purchase stays payable until its due time. If the customer then pays, `confirmPayment` sees `cancelled`, returns, and nobody is told: money arrives for an order the system calls cancelled. Fix in `orders.js`: when CHIP says paid but `acceptsPayment` is false, alert Marina and log an event. Better still, cancel the CHIP purchase when the order is cancelled.
+3. **PII can reach the logs (low to medium).** `placeOrder` and `quoteRequest` call `console.error(error)` on CHIP failures. That error's message includes CHIP's response body, which can echo the customer's email and phone. Log the status code and error name instead.
+4. **Double-submitted quotes create two orders (low).** `quoteRequest` doesn't compare-and-set the request status, so a double-submitted quote creates two orders and emails two payment links. It also accepts already-quoted or declined requests. Make `setRequestStatus` conditional (`WHERE status = 'new'`) and run it before creating the order.
+5. **Access-key comparisons aren't constant-time (low).** `orderApi` (return route) and `devPayRoutes` compare with `!==`. The key is 24 random characters, so remote timing attacks aren't practical. The shop already has `sameSecret`. Use it here too for consistency.
+6. **The order JSON endpoint ignores content type (low).** `placeOrder` parses the body as JSON whatever its content type, and `sameOrigin` allows a missing Origin. Modern browsers send Origin on cross-site POSTs, so this matters only for old browsers. Requiring `content-type: application/json` would close it.
+7. **Order-id collisions surface as a 500 (low).** Order ids have 6 random characters. A primary-key collision on insert throws, and the customer gets a 500 instead of a retry. It's rare at bakery volume.
+
+10. **Not checked:** whether Workers Logs invocation logs record request headers such as `Cookie`, which carries the admin session. Check one invocation log entry after the first deploy.
+
+## Commit
+
+The code is commit `e23bfcd` on `ordering-hardening`, on top of `4ae9a47`. This file is committed separately on top of `e23bfcd`. Run `git log --oneline -3` to see all three.
