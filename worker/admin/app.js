@@ -13,6 +13,7 @@ import {
   linkSentCookie,
   purgeExpired,
   redeemLoginToken,
+  renewSession,
   sessionCookie,
 } from "./auth.js";
 import { calendarRoutes } from "./calendar.js";
@@ -151,7 +152,9 @@ export function createAdminRoutes(deps) {
           waitUntil: (work) => ctx.waitUntil(work),
         })
       : notFound(url);
-    if (!sessionId || !session?.renewed) return response;
+    if (!sessionId || !session?.renew) return response;
+    // Renewed only here, where the cookie goes out with it, so the row and the browser never disagree.
+    await renewSession(env.DB, sessionId, now);
     const renewed = new Response(response.body, response);
     renewed.headers.append("set-cookie", cookie.set(sessionId));
     return renewed;

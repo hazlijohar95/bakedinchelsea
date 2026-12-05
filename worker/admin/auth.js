@@ -119,25 +119,26 @@ export async function createSession(db, email, now) {
 }
 
 /**
- * The signed-in email for a session id, or null. A session lasts SESSION_TTL_MS from its last renewal: once less than
- * half is left it is renewed, and `renewed` tells the caller to send the cookie again. One read on every page; the
- * write happens about once a fortnight.
+ * The signed-in email for a session id, or null. A session lasts SESSION_TTL_MS from its last renewal; `renew` says
+ * less than half is left, so the caller should renewSession and send the cookie again in the same response.
  * @param {D1Database} db @param {string} id @param {Date} now
- * @returns {Promise<{ email: string, renewed: boolean } | null>}
+ * @returns {Promise<{ email: string, renew: boolean } | null>}
  */
 export async function checkSession(db, id, now) {
-  const idHash = await sha256Hex(id);
   const row = await db
     .prepare("SELECT email, expires_at FROM sessions WHERE id_hash = ? AND expires_at > ?")
-    .bind(idHash, now.toISOString())
+    .bind(await sha256Hex(id), now.toISOString())
     .first();
   if (!row || typeof row.email !== "string" || typeof row.expires_at !== "string") return null;
-  if (Date.parse(row.expires_at) - now.getTime() >= SESSION_TTL_MS / 2) return { email: row.email, renewed: false };
+  return { email: row.email, renew: Date.parse(row.expires_at) - now.getTime() < SESSION_TTL_MS / 2 };
+}
+
+/** About once a fortnight of use. @param {D1Database} db @param {string} id @param {Date} now */
+export async function renewSession(db, id, now) {
   await db
     .prepare("UPDATE sessions SET expires_at = ? WHERE id_hash = ?")
-    .bind(later(now, SESSION_TTL_MS), idHash)
+    .bind(later(now, SESSION_TTL_MS), await sha256Hex(id))
     .run();
-  return { email: row.email, renewed: true };
 }
 
 /** @param {D1Database} db @param {string} id */

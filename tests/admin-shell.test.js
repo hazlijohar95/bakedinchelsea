@@ -180,6 +180,11 @@ test("a session she keeps using doesn't end 30 days after sign-in", async () => 
   assert.equal(await expiry(), before);
 
   await setExpiry(10 * DAY);
+  const due = await expiry();
+  const login = await call("/admin/login");
+  assert.equal(login.status, 303, "signed in, the login page sends her on");
+  assert.equal(login.headers.get("set-cookie"), null);
+  assert.equal(await expiry(), due, "no renewal on a response that can't carry the cookie");
   const renewed = await call("/admin");
   assert.equal(renewed.status, 200);
   assert.equal(
