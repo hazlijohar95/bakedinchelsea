@@ -1,13 +1,13 @@
 /* Latin subsets of the Google Fonts originals, variable in optical size and weight. Licences sit beside the files. */
 @font-face {
   font-family: "DM Sans";
-  src: url("/assets/fonts/dm-sans-latin.woff2") format("woff2");
+  src: url("/assets/fonts/dm-sans-latin.woff2?v=9a8a3a93db") format("woff2");
   font-weight: 400 700;
   font-display: swap;
 }
 @font-face {
   font-family: "Fraunces";
-  src: url("/assets/fonts/fraunces-latin.woff2") format("woff2");
+  src: url("/assets/fonts/fraunces-latin.woff2?v=a1975d29d5") format("woff2");
   font-weight: 500 600;
   font-display: swap;
 }

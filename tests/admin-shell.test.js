@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
+import { immutablePaths, stamped } from "../tools/asset-version.mjs";
 import { localD1 } from "../tools/d1-local.mjs";
 import { createAdminRoutes } from "../worker/admin/app.js";
+import { SESSION_TTL_MS } from "../worker/admin/auth.js";
 import { adminPage, navBadges } from "../worker/admin/ui.js";
 import { insertRequest, setRequestStatus } from "../worker/db.js";
 import { CSP } from "../worker/guard.js";
@@ -12,6 +14,8 @@ const ORIGIN = "http://localhost:8787";
 const ADMIN = "marina@example.com";
 const site = new URL("../site/", import.meta.url);
 const read = (/** @type {string} */ path) => readFileSync(new URL(path, site), "utf8");
+const DAY = 24 * 60 * 60_000;
+
 function harness() {
   const db = localD1();
   const env = { DB: db, ADMIN_EMAILS: `${ADMIN},other@example.com`, SITE_URL: ORIGIN, DEV: "1" };
@@ -54,6 +58,8 @@ function harness() {
 const render = (over = {}) =>
   adminPage({ title: "T", section: "menu", url: new URL(`${ORIGIN}/admin/menu`), body: [], ...over }).text();
 
+/* ---------- speed: fonts and caching ---------- */
+
 test("admin pages load their fonts from the site, preloaded at the URL the stylesheet asks for", async () => {
   const page = await render();
   assert.doesNotMatch(page, /fonts\.googleapis|fonts\.gstatic/);
@@ -74,6 +80,31 @@ test("admin pages load their fonts from the site, preloaded at the URL the style
   // The shop still loads Google Fonts, and static files and Worker pages share one policy.
   assert.match(CSP, /font-src 'self' https:\/\/fonts\.gstatic\.com/);
 });
+
+test("admin files are kept for a year and every page asks for them by their content hash", async () => {
+  const stale = stamped();
+  assert.deepEqual(
+    stale.map((s) => s.file),
+    [],
+    "Admin CSS, JS or fonts changed. Run: node tools/asset-version.mjs",
+  );
+  const lines = read("_headers").split("\n");
+  for (const path of ["/admin.css", "/js/admin/admin.js", "/assets/fonts/*"]) {
+    const at = lines.indexOf(path);
+    assert.ok(at >= 0 && at < lines.indexOf("/*"), `${path} has a rule before /*`);
+    assert.equal(lines[at + 1], "  Cache-Control: public, max-age=31536000, immutable", path);
+  }
+  const page = await render();
+  for (const path of immutablePaths()) {
+    if (!page.includes(path)) continue;
+    assert.match(page, new RegExp(`${path.replaceAll(".", "\\.")}\\?v=[0-9a-f]{10}"`), path);
+  }
+  // The shop's pages load the logo unversioned, so it may not be immutable.
+  assert.ok(!immutablePaths().some((p) => p.startsWith("/assets/brand/")));
+  assert.equal(lines[lines.indexOf("/assets/brand/*") + 1], "  Cache-Control: public, max-age=86400");
+});
+
+/* ---------- the frame ---------- */
 
 test("the admin can't be installed as the shop app", async () => {
   const page = await render();
@@ -127,6 +158,58 @@ test("More and Custom requests show how many requests wait for a quote", async (
   assert.match(page, /href="\/admin\/more">.*?More<span class="nav-badge">.*?2.*?<\/span><\/span><\/a>/);
   assert.doesNotMatch(await render({ section: "today", badges: { requests: 0 } }), /nav-badge/);
 });
+
+/* ---------- sign-in ---------- */
+
+test("a session she keeps using doesn't end 30 days after sign-in", async () => {
+  const { db, call, signIn } = harness();
+  const cookie = await signIn();
+  const setExpiry = (/** @type {number} */ ms) =>
+    db
+      .prepare("UPDATE sessions SET expires_at = ?")
+      .bind(new Date(Date.now() + ms).toISOString())
+      .run();
+  const expiry = async () =>
+    Date.parse(String(await db.prepare("SELECT expires_at FROM sessions").first("expires_at")));
+
+  await setExpiry(20 * DAY);
+  const before = await expiry();
+  const fresh = await call("/admin");
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.headers.get("set-cookie"), null, "more than half left: no write, no cookie");
+  assert.equal(await expiry(), before);
+
+  await setExpiry(10 * DAY);
+  const renewed = await call("/admin");
+  assert.equal(renewed.status, 200);
+  assert.equal(
+    renewed.headers.get("set-cookie"),
+    `${cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_MS / 1000}`,
+  );
+  assert.ok(Math.abs((await expiry()) - (Date.now() + SESSION_TTL_MS)) < 60_000, "extended to 30 days from now");
+});
+
+test("a second link request within a minute says one was just sent, the same whoever asks", async () => {
+  const { call, mails } = harness();
+  for (const email of [ADMIN, "stranger@example.com"]) {
+    const first = await call("/admin/login", { form: { email } });
+    assert.equal(first.headers.get("location"), "/admin/login?sent=1");
+    const remembered = (first.headers.get("set-cookie") ?? "").split(";")[0];
+    const again = await call("/admin/login", { form: { email }, cookie: remembered });
+    assert.equal(again.headers.get("location"), "/admin/login?sent=again", email);
+    assert.equal(again.headers.get("set-cookie"), null, "the minute isn't restarted");
+    const other = await call("/admin/login", { form: { email: "other@example.com" }, cookie: remembered });
+    assert.equal(other.headers.get("location"), "/admin/login?sent=1", "another address is a new request");
+  }
+  assert.deepEqual(
+    mails.map((m) => m.to),
+    [ADMIN, "other@example.com"],
+  );
+  const page = await (await call("/admin/login?sent=again", { cookie: "" })).text();
+  assert.match(page, /We sent a link a moment ago\. Use that one, or try again in a minute\./);
+});
+
+/* ---------- admin.js, against a small stand-in for the page ---------- */
 
 class Node {
   /** @param {string} tag @param {string} [text] @param {Node[]} [children] */
@@ -304,6 +387,8 @@ test("a live page fetches again only after a minute away, and never once she has
   still.away(5 * 60_000);
   assert.equal(still.state.reloads, 0, "pages without data-live never reload");
 });
+
+/* ---------- consistency ---------- */
 
 test("admin.css uses the colour tokens and the type scale", () => {
   const css = read("admin.css");

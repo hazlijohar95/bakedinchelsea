@@ -380,7 +380,7 @@ async function render(dir) {
     );
     if (response?.status !== 200) throw new Error(`${path} returned ${response?.status}`);
     const html = (await response.text())
-      .replace('<link rel="stylesheet" href="/admin.css">', `<style>${css}</style>`)
+      .replace(/<link rel="stylesheet" href="\/admin\.css[^"]*">/, `<style>${css}</style>`)
       .replaceAll('src="/assets/', `src="file://${SITE}assets/`);
     writeFileSync(join(dir, `${name}.html`), html);
     console.log(`${name}.html  ${path}`);
