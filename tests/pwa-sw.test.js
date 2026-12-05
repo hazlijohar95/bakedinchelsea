@@ -39,13 +39,21 @@ test("each path gets the strategy the brief sets out", () => {
 });
 
 test("order pages, admin, dev, payments and posts are never cached", () => {
+  for (const url of [
+    "/admin",
+    "/admin/",
+    "/admin/orders/BIC-7K2M9Q",
+    "/admin/auth?t=token",
+    "/admin.css?v=0123456789",
+    "/js/admin/admin.js",
+    "/assets/fonts/dm-sans-latin.woff2",
+  ])
+    assert.equal(route(url).strategy, "admin", url);
+  assert.equal(route("/administrator").strategy, "network");
   const never = [
     "/order/BIC-7K2M9Q",
     "/order/BIC-7K2M9Q?k=ABCDEFGHJKMNPQRSTUVWXYZ2",
     "/order/BIC-7K2M9Q/return?k=ABCDEFGHJKMNPQRSTUVWXYZ2",
-    "/admin",
-    "/admin/orders/BIC-7K2M9Q",
-    "/admin/auth?t=token",
     "/dev/pay/BIC-7K2M9Q?k=x",
     "/api/orders",
     "/api/chip/callback",
@@ -232,6 +240,28 @@ test("a cake taken off the menu stops opening from the saved copy", async () => 
   });
   assert.equal(await (await h.get("/shop/retired"))?.text(), "<title>Retired</title>");
   assert.equal((await h.get("/shop/retired"))?.status, 404);
+});
+
+test("the admin offline shows its own note, and its files go straight to the network", async () => {
+  /** @type {string[]} */
+  const fetched = [];
+  const h = harness({
+    fetch: async (request) => {
+      fetched.push(String(request.url ?? request));
+      throw new TypeError("offline");
+    },
+    seed: { [`bic-shell-${sw.VERSION}`]: { "/offline": answer("<title>Shop offline</title>") } },
+  });
+  const page = await h.get("/admin/orders");
+  assert.equal(page?.status, 503);
+  const text = (await page?.text()) ?? "";
+  assert.match(text, /You're offline/);
+  assert.match(text, /Orders will show when you're back online\./);
+  assert.doesNotMatch(text, /Shop offline/);
+  for (const path of ["/admin.css?v=0123456789", "/js/admin/admin.js", "/assets/fonts/fraunces-latin.woff2"])
+    assert.equal(await h.get(path, { mode: "no-cors" }), undefined, `${path} is left to the browser`);
+  assert.equal(await h.get("/admin/orders", { mode: "cors" }), undefined, "admin fetches are left to the browser");
+  assert.equal(fetched.length, 1);
 });
 
 test("pages that forbid storing, order links and checkout are never saved", async () => {
