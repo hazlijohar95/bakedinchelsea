@@ -15,10 +15,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const RETENTION = {
   /** Expired or cancelled checkouts that never took money, counted from when the checkout opened. */
   unpaidDays: 90,
-  /** Custom requests, from when they arrived, once no kept order still points at them. */
+  /** Custom requests, from when they arrived, unless an order made from one is still live or took money. */
   requestMonths: 12,
   /** Orders that took money: tax records, kept until seven full years after the year of payment or collection. */
   paidYears: 7,
+  /** The page promises "within" the first two periods, so they start this much early to absorb failed nights and the batch cap. */
+  marginDays: 10,
   /** Once a day, at this hour in Malaysia: every query here scans its table. */
   hour: 3,
   /** Records per table per run, so a backlog clears over a few days rather than in one long transaction. */
@@ -28,26 +30,29 @@ export const RETENTION = {
 /** When money was received: `paid_at`, or the event logged when a cancelled order was paid anyway. */
 const MONEY_AT = `COALESCE(o.paid_at, (SELECT MIN(e.at) FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1))`;
 
+const LAPSED = `(o.status IN ('expired', 'cancelled') AND ${MONEY_AT} IS NULL)`;
+
 const DUE_ORDERS = `
   SELECT o.id FROM orders o
   WHERE o.redacted_at IS NULL AND (
-    (o.status IN ('expired', 'cancelled') AND ${MONEY_AT} IS NULL AND o.created_at < ?2)
+    (${LAPSED} AND o.created_at < ?2)
     OR (${MONEY_AT} IS NOT NULL AND MAX(${MONEY_AT}, o.pickup_date) < ?3)
   )
   ORDER BY o.id LIMIT ?4`;
 
 const DUE_REQUESTS = `
   SELECT r.id FROM custom_requests r
-  WHERE r.redacted_at IS NULL AND r.created_at < ?1
-    AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.request_id = r.id AND o.redacted_at IS NULL)
-  ORDER BY r.id LIMIT ?2`;
+  WHERE r.redacted_at IS NULL AND r.created_at < ?2
+    AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.request_id = r.id AND o.redacted_at IS NULL AND NOT ${LAPSED})
+  ORDER BY r.id LIMIT ?3`;
 
 /** @param {Date} now */
 function cutoffs(now) {
-  const request = new Date(now);
+  const early = new Date(now.getTime() + RETENTION.marginDays * DAY_MS);
+  const request = new Date(early);
   request.setUTCMonth(request.getUTCMonth() - RETENTION.requestMonths);
   return {
-    unpaid: new Date(now.getTime() - RETENTION.unpaidDays * DAY_MS).toISOString(),
+    unpaid: new Date(early.getTime() - RETENTION.unpaidDays * DAY_MS).toISOString(),
     request: request.toISOString(),
     paid: `${now.getUTCFullYear() - RETENTION.paidYears}-01-01`,
   };
@@ -85,8 +90,8 @@ export async function removePersonalData(db, now) {
   ]);
   const [markedRequests] = await db.batch([
     db
-      .prepare(`UPDATE custom_requests SET redacted_at = ?3 WHERE id IN (${DUE_REQUESTS})`)
-      .bind(cut.request, RETENTION.batch, at),
+      .prepare(`UPDATE custom_requests SET redacted_at = ?4 WHERE id IN (${DUE_REQUESTS})`)
+      .bind(PAID_AFTER_CANCEL, cut.request, RETENTION.batch, at),
     db
       .prepare(
         `DELETE FROM notifications WHERE recipient <> 'telegram'
@@ -95,7 +100,8 @@ export async function removePersonalData(db, now) {
       .bind(at),
     db
       .prepare(
-        `UPDATE custom_requests SET name = '', email = '', phone = '', flavour = '', design = '' WHERE redacted_at = ?1`,
+        `UPDATE custom_requests SET name = '', email = '', phone = '', servings = '', flavour = '', design = '', budget = ''
+         WHERE redacted_at = ?1`,
       )
       .bind(at),
   ]);

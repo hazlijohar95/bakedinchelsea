@@ -347,6 +347,8 @@ export async function updateStatus(env, orderId, to, actor) {
 export async function quoteRequest(env, requestId, quote, actor) {
   const [request, settings] = await Promise.all([db.getRequest(env.DB, requestId), db.getSettings(env.DB)]);
   if (!request) return { ok: false, error: "Request not found." };
+  if (!request.email)
+    return { ok: false, error: "This request's contact details were removed under the retention policy." };
   if (!Number.isInteger(quote.totalSen) || quote.totalSen < 100)
     return { ok: false, error: "Enter an amount of at least RM1." };
   if (!isDate(quote.pickupDate)) return { ok: false, error: "Choose a collection date." };

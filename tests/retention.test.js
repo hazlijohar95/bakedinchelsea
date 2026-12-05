@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
 import { orderDetailBody } from "../worker/admin/orders.js";
+import { requestBody, requestsBody } from "../worker/admin/requests.js";
 import * as db from "../worker/db.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { notifyStatus } from "../worker/notify.js";
-import { PAID_AFTER_CANCEL } from "../worker/orders.js";
+import { PAID_AFTER_CANCEL, quoteRequest } from "../worker/orders.js";
 import { enforceRetention, removePersonalData } from "../worker/retention.js";
 import { orderPage } from "../worker/shop/order.js";
 
@@ -71,15 +72,17 @@ function seedRequest(/** @type {string} */ id, /** @type {string} */ createdAt) 
   d1.sqlite
     .prepare(
       `INSERT INTO custom_requests (id, status, name, email, phone, wanted_date, servings, flavour, design, budget,
-         created_at) VALUES (?, 'new', ?, ?, ?, '2026-01-20', '30', ?, ?, 'RM500', ?)`,
+         created_at) VALUES (?, 'new', ?, ?, ?, '2026-01-20', ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
       `name-${id}`,
       `${id.toLowerCase()}@example.com`,
       `phone-${id}`,
+      `servings-${id}`,
       `flavour-${id}`,
       `design-${id}`,
+      `budget-${id}`,
       createdAt,
     );
   d1.sqlite
@@ -98,14 +101,14 @@ const everything = () =>
 const traces = (id) => {
   const all = everything();
   const key = id.toLowerCase();
-  return ["name", "phone", "note", "message", "client", "flavour", "design", "email"].filter((field) =>
-    all.includes(field === "email" ? `${key}@example.com` : `${field}-${key}`),
+  return ["name", "phone", "note", "message", "client", "servings", "flavour", "design", "budget", "email"].filter(
+    (field) => all.includes(field === "email" ? `${key}@example.com` : `${field}-${key}`),
   );
 };
 
 test("personal data goes when its period ends, and stays until then", async () => {
-  seedOrder("UNPAID-OLD", { status: "expired", createdAt: ago(91) });
-  seedOrder("UNPAID-NEW", { status: "cancelled", createdAt: ago(89) });
+  seedOrder("UNPAID-OLD", { status: "expired", createdAt: ago(81) });
+  seedOrder("UNPAID-NEW", { status: "cancelled", createdAt: ago(79) });
   seedOrder("PAID-AFTER-CANCEL", { status: "cancelled", createdAt: ago(400) });
   d1.sqlite
     .prepare("INSERT INTO order_events (order_id, at, status, actor) VALUES ('PAID-AFTER-CANCEL', ?, 'cancelled', ?)")
@@ -124,12 +127,15 @@ test("personal data goes when its period ends, and stays until then", async () =
     pickupDate: "2019-01-05",
   });
   seedOrder("PAID-RECENT", { status: "collected", createdAt: ago(100), paidAt: ago(100) });
-  seedRequest("REQ-OLD", ago(400));
-  seedRequest("REQ-NEW", ago(300));
+  seedRequest("REQ-OLD", ago(360));
+  seedRequest("REQ-NEW", ago(350));
   seedRequest("REQ-PAID", ago(400));
+  seedRequest("REQ-LIVE", ago(400));
   seedRequest("REQ-LAPSED", ago(400));
   d1.sqlite.prepare("UPDATE orders SET request_id = 'REQ-PAID' WHERE id = 'PAID-RECENT'").run();
-  d1.sqlite.prepare("UPDATE orders SET request_id = 'REQ-LAPSED' WHERE id = 'UNPAID-OLD'").run();
+  d1.sqlite.prepare("UPDATE orders SET request_id = 'REQ-LIVE' WHERE id = 'PENDING-OLD'").run();
+  // A quote that lapsed unpaid keeps its own copy for 90 days; the request it came from doesn't wait for it.
+  d1.sqlite.prepare("UPDATE orders SET request_id = 'REQ-LAPSED' WHERE id = 'UNPAID-NEW'").run();
 
   assert.deepEqual(await removePersonalData(d1, NOW), { orders: 2, requests: 2 });
 
@@ -137,8 +143,8 @@ test("personal data goes when its period ends, and stays until then", async () =
   for (const kept of ["UNPAID-NEW", "PAID-AFTER-CANCEL", "PENDING-OLD", "PAID-YEAR-END", "PAID-RECENT"]) {
     assert.deepEqual(traces(kept), ["name", "phone", "note", "message", "client", "email"], kept);
   }
-  for (const kept of ["REQ-NEW", "REQ-PAID"])
-    assert.deepEqual(traces(kept), ["name", "phone", "flavour", "design", "email"], kept);
+  for (const kept of ["REQ-NEW", "REQ-PAID", "REQ-LIVE"])
+    assert.deepEqual(traces(kept), ["name", "phone", "servings", "flavour", "design", "budget", "email"], kept);
 
   const custom = await db.getOrder(d1, "PAID-2018");
   assert.equal(custom?.items[0].name, "Custom cake", "Marina's quote description can name the customer");
@@ -148,14 +154,14 @@ test("personal data goes when its period ends, and stays until then", async () =
 });
 
 test("a second run changes nothing, and a restored row is wiped again", async () => {
-  seedOrder("UNPAID-OLD", { status: "expired", createdAt: ago(91) });
+  seedOrder("UNPAID-OLD", { status: "expired", createdAt: ago(81) });
   assert.deepEqual(await removePersonalData(d1, NOW), { orders: 1, requests: 0 });
   assert.deepEqual(await removePersonalData(d1, new Date(NOW.getTime() + 600_000)), { orders: 0, requests: 0 });
   for (const table of ["order_items", "order_events", "orders"]) {
     d1.sqlite.prepare(`DELETE FROM ${table} WHERE ${table === "orders" ? "id" : "order_id"} = 'UNPAID-OLD'`).run();
   }
   d1.sqlite.prepare("DELETE FROM notifications WHERE ref = 'UNPAID-OLD'").run();
-  seedOrder("UNPAID-OLD", { status: "expired", createdAt: ago(91) });
+  seedOrder("UNPAID-OLD", { status: "expired", createdAt: ago(81) });
   assert.deepEqual(await removePersonalData(d1, new Date(NOW.getTime() + 1_200_000)), { orders: 1, requests: 0 });
   assert.deepEqual(traces("UNPAID-OLD"), []);
 });
@@ -174,10 +180,10 @@ test("a backlog clears in batches", async () => {
 });
 
 test("the job runs once a day and logs counts, never details", async () => {
-  seedOrder("UNPAID-OLD", { status: "expired", createdAt: ago(91) });
+  seedOrder("UNPAID-OLD", { status: "expired", createdAt: ago(81) });
   const env = /** @type {import("../worker/env.js").Env} */ ({ DB: d1 });
   await enforceRetention(env, new Date(NOW.getTime() - 60 * 60 * 1000));
-  assert.equal(traces("UNPAID-OLD").length, 6, "2am: not yet");
+  assert.notDeepEqual(traces("UNPAID-OLD"), [], "2am: not yet");
   await enforceRetention(env, NOW);
   assert.deepEqual(traces("UNPAID-OLD"), []);
   assert.deepEqual(
@@ -205,4 +211,19 @@ test("a blanked order still renders, and sends to no one", async () => {
   });
   await notifyStatus(env, order, DEFAULT_SETTINGS);
   assert.deepEqual(logs, []);
+});
+
+test("a blanked custom request still renders, and can't be quoted", async () => {
+  seedRequest("REQ-OLD", ago(400));
+  await removePersonalData(d1, NOW);
+  const request = await db.getRequest(d1, "REQ-OLD");
+  assert.ok(request);
+  assert.ok(requestsBody(await db.listRequests(d1)));
+  const draft = { amount: "", pickupDate: "", pickupSlot: "", description: "" };
+  assert.ok(requestBody({ request, settings: DEFAULT_SETTINGS, draft, today: "2026-12-06" }));
+  const env = /** @type {import("../worker/env.js").Env} */ ({ DB: d1, DEV: "1", SITE_URL: "http://localhost:8787" });
+  const quote = { totalSen: 48000, pickupDate: "2027-01-20", pickupSlot: "14-16", description: "Two tiers" };
+  const result = await quoteRequest(env, "REQ-OLD", quote, "marina@example.com");
+  assert.equal(result.ok, false);
+  assert.equal(d1.sqlite.prepare("SELECT COUNT(*) AS n FROM orders").get()?.n, 0);
 });

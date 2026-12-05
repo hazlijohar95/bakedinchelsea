@@ -183,17 +183,20 @@ These touch `worker/orders.js`, `worker/notify.js`, `worker/chip.js`, `worker/db
   - `[Marina to confirm]` whether the Free plan's 7-day window is enough, or whether 30 days on Workers Paid is worth it.
   - `cf` has no export command, so the runbook saves the post-restore-point rows with `cf d1 query`.
   - **Not rehearsed.** The staging database id in `cloudflare.config.ts` is still a placeholder, and a restore is remote and destructive. Rehearse on staging once that database exists.
-- **Retention.** `worker/retention.js` enforces the three periods the privacy page already publishes. It runs once a day, at the 3am Malaysia cron, and blanks records rather than deleting them.
-  - The periods: unpaid checkouts after 90 days, paid orders seven full years after the year of payment or collection, and custom requests after 12 months once their orders are gone. All are in one `RETENTION` block.
-  - The job comes with `migrations/0006_retention.sql`, a `personal_data_removed` event (counts only) and its own `report("data retention")` branch in `scheduled`.
-  - **It starts removing data on the first deploy.** Unpaid checkouts older than 90 days go that night. Confirm the periods with Marina before deploying, or raise them in `RETENTION`.
-  - Paid-after-cancel orders count as paid. `confirmPayment` records them only as an order event and leaves `paid_at` null, so a `paid_at` check alone would have wiped the details Marina needs for a refund. Making that path set `paid_at` would be cleaner, but it is the ordering session's call: it changes what the admin and reports treat as paid.
-  - `email()` in `notify.js` now skips an empty address, so a status change on a blanked order sends nothing and raises no alert.
+- **Retention.** `worker/retention.js` enforces the privacy page's three periods once a day, at the 3am Malaysia cron. It blanks records rather than deleting them. All the periods are in one `RETENTION` block.
+  - **Unpaid checkouts** go after 80 days. The page promises within 90, and the 10-day `marginDays` covers failed nights and the batch cap.
+  - **Custom requests** go after about 11 months 20 days, unless an order made from one is live or took money. A lapsed quote doesn't hold its request back.
+  - **Paid orders** go on 1 January, seven full years after the year of payment or collection, whichever is later. **That is later than the page's "seven years", by up to nearly a year.** `[Marina to confirm]` with her accountant. The page line needs rewording by whoever owns `site/privacy/`.
+  - **New pieces.** `migrations/0006_retention.sql`, a `personal_data_removed` event (counts only), and its own `report("data retention")` branch in `scheduled`.
+  - **It starts removing data on the first deploy.** Unpaid checkouts older than 80 days go that night. Confirm the periods with Marina before deploying, or raise them in `RETENTION`.
+  - **Paid-after-cancel orders count as paid.** `confirmPayment` records them only as an order event and leaves `paid_at` null, so a `paid_at` check alone would have wiped the details Marina needs for a refund. Making that path set `paid_at` would be cleaner. That is the ordering session's call, because it changes what the admin and reports treat as paid.
+  - **Blanked records.** `email()` in `notify.js` skips an empty address, so a status change on a blanked order sends nothing and raises no alert. `quoteRequest` refuses a blanked request, so no order or CHIP purchase is built from empty details. A blanked request's admin page shows an empty heading, which is a cosmetic item for the admin owner.
 - **Verified.**
-  - 5 tests in `tests/retention.test.js` seed every personal field with a marker, run the job, and search every table for the markers on each side of every boundary. 153 tests pass and Biome is clean.
+  - 6 tests in `tests/retention.test.js` seed every personal field with a marker, run the job, and search every table for the markers on each side of every boundary. They also render a blanked order and request, and try to quote and email them. 154 tests pass and Biome is clean.
   - Strict `tsc` reports nothing in the changed files.
-  - Four mutations were each caught: dropping the paid-after-cancel check, dropping the collection-year anchor, letting requests ignore their orders, and leaving `client_key`.
-- **Not verified.** The job in real D1 or workerd, for the same cron-trigger reason as the payment check. It uses only standard SQLite: numbered parameters, `MAX` over two values, and batches.
+  - Eight mutations were each caught: the paid-after-cancel check, the collection-year anchor, the margin, the lapsed-quote rule, the request-follows-live-orders rule, `client_key`, `servings` and the quote guard.
+  - The SQL ran against real D1 in workerd through Miniflare (`node_modules/miniflare`, a scratch script). The first run blanked an 81-day unpaid checkout, a 2018 paid order and an old request, and left a paid-after-cancel order and a December 2018 order collected in January 2019. The second run blanked nothing.
+- **Not verified.** The cron trigger itself in workerd, for the same reason as the payment check.
 - **For the shop session.** Checkout and the custom-cake form collect personal data but link to the privacy notice only from the footer. PDPA expects the notice at the point of collection, so a line such as "We use these details for your order. See our privacy notice." belongs next to the submit button. I haven't changed those files.
 - **Left open.**
   - Copies the job can't reach: Time Travel history, Telegram chat history, Marina's inbox, CHIP's records and restore exports. These are listed in the operations doc and marked `[Marina to confirm]`.

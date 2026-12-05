@@ -151,23 +151,27 @@ The Worker redirects `www.bakedinchelsea.com` to `bakedinchelsea.com` for the pa
 
 ## Data retention
 
-Once a day, during the cron runs at 3am Malaysia time, `worker/retention.js` removes personal data whose period on the privacy page (`/privacy/#keep`) has passed. The periods are in `RETENTION` at the top of that file, so change both together. Each is still `[Marina to confirm]`.
+Once a day, during the cron runs at 3am Malaysia time, `worker/retention.js` removes personal data according to the periods on the privacy page (`/privacy/#keep`). The periods are in `RETENTION` at the top of that file, so change the page and the file together. Each is still `[Marina to confirm]`.
 
-| Record                                        | Removed                                                                                    |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Expired or cancelled checkout, no money taken | 90 days after the checkout opened                                                          |
-| Order that took money                         | On 1 January, seven full years after the year of payment or collection, whichever is later |
-| Custom request                                | 12 months after it arrived, once every order made from it has been removed                 |
+| Record                                        | Removed                                                                                          |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Expired or cancelled checkout, no money taken | 80 days after the checkout opened                                                                |
+| Custom request                                | About 11 months and 20 days after it arrived, unless an order made from it is live or took money |
+| Order that took money                         | On 1 January, seven full years after the year of payment or collection, whichever is later       |
+
+The page promises the first two "within" 90 days and 12 months, so the job starts 10 days early (`marginDays`). That absorbs failed nights and the batch cap. A quote that lapsed unpaid doesn't hold its request back: the order keeps its own copy until its own 80 days.
+
+Paid orders are removed later than the page's "seven years". An order paid in March 2019 is kept until 1 January 2027, nearly eight years, because records are kept per year. `[Marina to confirm]` the rule with her accountant, and reword the page line to match, for example "seven years after the end of the year of the order".
 
 A cancelled order that was paid anyway counts as paid, because Marina may still need to refund the customer.
 
 The rows stay, so day capacity, sales totals and the link from a request to its order still add up. The job blanks:
 
 - On an order: the name, email, phone, note and cake messages. A custom order's item is renamed "Custom cake", because Marina's quote description can name the customer.
-- On a custom request: the name, email, phone, flavour and design. The date, servings and budget stay.
+- On a custom request: the name, email, phone, servings, flavour, design and budget, all of which are free text. The wanted date stays.
 - In the sent-email ledger: the record's rows with an email address. Telegram rows hold no address and stay.
 
-A blanked order still opens in the admin and on its order page. Nothing is emailed to it.
+A blanked order still opens in the admin and on its order page. Nothing is emailed to it. A blanked request still opens in the admin, but it can't be quoted.
 
 Each run removes at most 500 orders and 500 requests, so the backlog on the first night after deploy may take a few nights to clear. The job is safe to re-run. A Time Travel restore brings blanked data back, and the next 3am run removes it again.
 
