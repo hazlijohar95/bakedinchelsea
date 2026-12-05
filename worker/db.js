@@ -385,9 +385,10 @@ export async function moveOrder(db, id, from, to, actor, now) {
 
 /**
  * @param {D1Database} db
- * @param {{ from?: string, to?: string, statuses?: Status[], limit?: number }} filter  Dates filter on collection day.
+ * @param {{ from?: string, to?: string, statuses?: Status[], limit?: number, order?: "asc" | "desc" }} filter
+ *   Dates filter on collection day. "desc" lists the latest collection days first, for history views.
  */
-export async function listOrders(db, { from, to, statuses, limit = 200 } = {}) {
+export async function listOrders(db, { from, to, statuses, limit = 200, order = "asc" } = {}) {
   /** @type {string[]} */
   const where = [];
   /** @type {(string | number)[]} */
@@ -404,7 +405,7 @@ export async function listOrders(db, { from, to, statuses, limit = 200 } = {}) {
     where.push(`status IN (${statuses.map(() => "?").join(", ")})`);
     binds.push(...statuses);
   }
-  const sql = `SELECT * FROM orders ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY pickup_date, pickup_slot, created_at LIMIT ?`;
+  const sql = `SELECT * FROM orders ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY ${order === "desc" ? "pickup_date DESC, pickup_slot DESC, created_at DESC" : "pickup_date, pickup_slot, created_at"} LIMIT ?`;
   const { results } = await db
     .prepare(sql)
     .bind(...binds, limit)
