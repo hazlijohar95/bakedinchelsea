@@ -11,6 +11,15 @@ import { photo, servesRange } from "./layout.js";
 /** @typedef {import("../domain/catalog.js").CollectionId} CollectionId */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 
+const HERO_PHONE = "(max-width: 760px)";
+export const HERO = { large: "/assets/img/shop_hero.webp", small: "/assets/img/shop_hero_m.webp" };
+
+/** One preload per breakpoint, matching the hero's picture sources. */
+export const HERO_PRELOAD = [
+  { href: HERO.small, media: HERO_PHONE },
+  { href: HERO.large, media: `not all and ${HERO_PHONE}` },
+];
+
 const CARD_SIZES = "(max-width: 600px) 92vw, (max-width: 960px) 46vw, 380px";
 
 /** @param {Product} product */
@@ -44,21 +53,33 @@ export function menuPage({ products, settings, collection }) {
     { id: null, label: "All" },
     ...Object.entries(COLLECTIONS).map(([id, c]) => ({ id: /** @type {CollectionId} */ (id), label: c.label })),
   ];
-  return html`<section class="shop-head">
-  <p class="label">Whole cakes · Collect in ${settings.pickupArea}</p>
-  <h1 class="shop-title">Order a cake, <em>baked for your day</em>.</h1>
-  <p class="shop-lede">Choose a cake and a size, pick a collection day at least ${settings.leadDays} days ahead, and pay online.</p>
-  ${settings.ordersOpen ? "" : paused()}
-  <nav class="chips" aria-label="Collections">
-    ${chips.map(
-      ({ id, label }) =>
-        html`<a class="chip" href="${id ? `/shop?c=${id}` : "/shop"}" ${id === collection ? raw('aria-current="page"') : ""}>${label}</a>`,
-    )}
-  </nav>
-  ${collection ? html`<p class="shop-blurb">${COLLECTIONS[collection].blurb}</p>` : ""}
+  return html`<section class="shop-hero">
+  <div class="shop-hero__copy">
+    <h1 class="shop-title">Order a cake, <em>baked for your day</em>.</h1>
+    <p class="shop-lede">Pick a cake and a collection day at least ${settings.leadDays} days ahead, then collect in ${settings.pickupArea}.</p>
+    <div class="actions">
+      <a class="btn btn--ink" href="#menu">Shop the menu</a>
+      <a class="btn btn--card" href="/custom">Custom cakes</a>
+    </div>
+  </div>
+  <picture class="shop-hero__photo">
+    <source media="${HERO_PHONE}" srcset="${HERO.small}" width="1200" height="800">
+    <img src="${HERO.large}" width="1536" height="1024" alt="" fetchpriority="high" decoding="async">
+  </picture>
 </section>
+${settings.ordersOpen ? "" : paused()}
 
-<section class="menu" aria-label="Cakes">
+<div class="shop-browse" id="menu">
+<nav class="chips" aria-label="Collections">
+  ${chips.map(
+    ({ id, label }) =>
+      html`<a class="chip" href="${id ? `/shop?c=${id}#menu` : "/shop#menu"}" ${id === collection ? raw('aria-current="page"') : ""}>${label}</a>`,
+  )}
+</nav>
+${collection ? html`<p class="shop-blurb">${COLLECTIONS[collection].blurb}</p>` : ""}
+
+<section class="menu" aria-labelledby="menu-title">
+  <h2 class="visually-hidden" id="menu-title">Cakes</h2>
   <ul class="cards">
     ${shown.map(cakeCard)}
     <li class="card card--custom">
@@ -68,8 +89,9 @@ export function menuPage({ products, settings, collection }) {
       <a class="card__link btn btn--berry" href="/custom">Request a custom cake</a>
     </li>
   </ul>
-  ${shown.length ? "" : html`<p class="muted">Nothing in this collection right now. <a href="/shop">See every cake</a>.</p>`}
+  ${shown.length ? "" : html`<p class="muted">Nothing in this collection right now. <a href="/shop#menu">See every cake</a>.</p>`}
 </section>
+</div>
 
 ${howItWorks(settings)}`;
 }

@@ -24,6 +24,11 @@ const body = /** @type {HTMLElement} */ (document.getElementById("box-body"));
 const foot = /** @type {HTMLElement} */ (document.getElementById("box-foot"));
 const count = /** @type {HTMLElement} */ (document.getElementById("box-count"));
 const opener = /** @type {HTMLAnchorElement} */ (document.getElementById("box-open"));
+const status = /** @type {HTMLElement} */ (document.getElementById("box-status"));
+
+/** The line just removed and where it sat, kept until the box next changes or closes so it can be put back. */
+/** @type {{ line: BoxLine, index: number } | null} */
+let removed = null;
 
 /** @param {string} s */
 const esc = (s) =>
@@ -69,6 +74,9 @@ function lineHtml(l) {
 /** @param {BoxLine[]} lines */
 function renderDrawer(lines) {
   foot.hidden = lines.length === 0;
+  status.innerHTML = removed
+    ? `<span>${esc(removed.line.name)} removed.</span><button class="link-btn" type="button" data-undo>Undo<span class="visually-hidden"> removing ${esc(removed.line.name)}</span></button>`
+    : "";
   if (!lines.length) {
     body.innerHTML = `<div class="box__empty"><div class="box__empty-art" aria-hidden="true">${scenes.emptyBox()}</div><p class="box__empty-title">Your box is empty.</p><p>Every cake is baked to order for the day you collect.</p><a class="btn btn--ink" href="/shop">See the menu</a></div>`;
     return;
@@ -102,6 +110,7 @@ export function openBox() {
 export function addToBox(line) {
   const result = addLine(loadBox(storage), line);
   if (!result.ok) return result.error;
+  removed = null;
   commit(result.lines);
   openBox();
   return null;
@@ -127,17 +136,45 @@ dialog.addEventListener("click", (event) => {
     return;
   }
   const button = target.closest("button");
+  if (button?.hasAttribute("data-undo")) {
+    restoreRemoved();
+    return;
+  }
   const key = button?.closest("li")?.dataset.key;
   if (!button || !key) return;
   const lines = loadBox(storage);
   const dir = Number(button.dataset.dir ?? 0);
-  const line = lines.find((l) => lineKey(l) === key);
-  if (dir && line) commit(setQty(lines, key, line.qty + dir));
-  else if (button.hasAttribute("data-remove")) commit(removeLine(lines, key));
+  const index = lines.findIndex((l) => lineKey(l) === key);
+  const line = lines[index];
+  if (!line) return;
+  if (dir) {
+    removed = null;
+    commit(setQty(lines, key, line.qty + dir));
+  } else if (button.hasAttribute("data-remove")) {
+    removed = { line, index };
+    commit(removeLine(lines, key));
+  }
   // Re-rendering replaces the buttons, so put focus back where the customer was.
   const row = body.querySelector(`li[data-key="${CSS.escape(key)}"]`);
   const same = row?.querySelector(`[data-dir="${dir}"]:not(:disabled)`) ?? row?.querySelector("button:not(:disabled)");
-  /** @type {HTMLElement | null} */ (same ?? body.querySelector("button, a"))?.focus();
+  /** @type {HTMLElement | null} */ (
+    (removed ? status.querySelector("button") : same) ?? body.querySelector("button, a")
+  )?.focus();
+});
+
+function restoreRemoved() {
+  if (!removed) return;
+  const { line, index } = removed;
+  const lines = loadBox(storage);
+  removed = null;
+  commit([...lines.slice(0, index), line, ...lines.slice(index)]);
+  /** @type {HTMLElement | null} */ (
+    body.querySelector(`li[data-key="${CSS.escape(lineKey(line))}"] [data-remove]`)
+  )?.focus();
+}
+
+dialog.addEventListener("close", () => {
+  removed = null;
 });
 
 window.addEventListener("storage", () => {

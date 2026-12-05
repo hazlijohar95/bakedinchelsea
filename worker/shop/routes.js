@@ -10,7 +10,7 @@ import { cakePage, relatedTo } from "./cake.js";
 import { checkoutPage } from "./checkout.js";
 import { customPage, parseRequestForm } from "./custom.js";
 import { imageUrl, onSale, shell } from "./layout.js";
-import { menuPage } from "./menu.js";
+import { HERO_PRELOAD, menuPage } from "./menu.js";
 import { orderPage, orderStage } from "./order.js";
 
 /** @typedef {import("../env.js").Env} Env */
@@ -63,6 +63,7 @@ export async function shopRoutes(request, env, ctx, url) {
           description: `Whole layer cakes by Marina Malek. Order online and collect in ${settings.pickupArea}.`,
           body: menuPage({ products: products.filter(onSale), settings, collection }),
           url,
+          preload: HERO_PRELOAD,
         }),
         { cache: MENU_CACHE },
       );

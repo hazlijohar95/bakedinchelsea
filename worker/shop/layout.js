@@ -21,10 +21,22 @@ const FONTS =
  * @param {string} [p.script]  Module under /js/shop/ for this page.
  * @param {string} [p.image]  Absolute share image.
  * @param {boolean} [p.noindex]
+ * @param {{ href: string, media: string }[]} [p.preload]  Images the page paints first.
  * @param {string} [p.bodyClass]
  * @param {Html} [p.bodyAttrs]
  */
-export function shell({ title, description, body, url, script, image, noindex, bodyClass = "", bodyAttrs }) {
+export function shell({
+  title,
+  description,
+  body,
+  url,
+  script,
+  image,
+  noindex,
+  preload = [],
+  bodyClass = "",
+  bodyAttrs,
+}) {
   const canonical = `${url.origin}${url.pathname}`;
   return html`<html lang="en">
 <head>
@@ -47,6 +59,7 @@ ${noindex ? raw('<meta name="robots" content="noindex">') : html`<link rel="cano
 <link href="${FONTS}" rel="stylesheet">
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/shop.css">
+${preload.map((p) => html`<link rel="preload" as="image" href="${p.href}" media="${p.media}" fetchpriority="high">`)}
 </head>
 <body class="shop ${bodyClass}" ${bodyAttrs}>
 <a class="skip" href="#main">Skip to content</a>
@@ -132,6 +145,7 @@ function drawer() {
     <h2 class="box__title" id="box-title">Your box</h2>
     <form method="dialog"><button class="box__close" type="submit" aria-label="Close your box">×</button></form>
   </div>
+  <div class="box__status" id="box-status" role="status"></div>
   <div class="box__body" id="box-body"></div>
   <div class="box__foot" id="box-foot" hidden>
     <p class="box__total"><span>Subtotal</span><span id="box-subtotal"></span></p>

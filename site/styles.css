@@ -10,6 +10,7 @@
   --line-strong: #857b6e;
   --photo: #eaddcf;
   --photo-warm: #b9a48d;
+  --photo-hero: #ecd6c5;
   --berry: #ee6a8c;
   --berry-soft: #f6b7c6;
   --berry-ink: #c33d68;
@@ -574,8 +575,8 @@ button,
   font-variant-numeric: tabular-nums;
 }
 .countdown span {
-  font: 500 11px / 1 var(--mono);
-  letter-spacing: 0.08em;
+  font: 500 13px / 1 var(--mono);
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--ink-2);
 }
@@ -766,7 +767,8 @@ button,
       opacity 700ms ease-out,
       transform 700ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  .js .plate.is-in {
+  .js .plate.is-in,
+  .js .plate:focus-within {
     opacity: 1;
     transform: none;
   }
@@ -918,9 +920,10 @@ button,
   margin-top: 6px;
 }
 
+/* berry-deep, not berry-ink: the hand sits on the story's paper-warm (4.34:1 with berry-ink) and is under 24px below 1200px wide */
 .hand {
   font: 500 clamp(22px, 2vw, 26px) / 1.15 var(--hand);
-  color: var(--berry-ink);
+  color: var(--berry-deep);
   margin: 0;
 }
 .chapter__note {
@@ -1066,7 +1069,8 @@ button,
     transform var(--press),
     translate 0.3s ease-out;
 }
-.music[data-away="true"]:not([aria-pressed="true"]) {
+/* a keyboard user can reach it from outside the story, and focus must never land on something invisible */
+.music[data-away="true"]:not([aria-pressed="true"]):not(:focus-visible) {
   opacity: 0;
   translate: 0 12px;
   pointer-events: none;
