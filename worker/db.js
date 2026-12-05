@@ -603,6 +603,12 @@ export async function listRequests(db) {
   return results.map(toRequest);
 }
 
+/** Requests still waiting for a quote. @param {D1Database} db @returns {Promise<number>} */
+export async function countNewRequests(db) {
+  const n = await db.prepare("SELECT COUNT(*) AS n FROM custom_requests WHERE status = 'new'").first("n");
+  return Number(n ?? 0);
+}
+
 /** @param {D1Database} db @param {string} id */
 export async function getRequest(db, id) {
   const row = await db.prepare(`${REQUEST_SELECT} WHERE r.id = ?`).bind(id).first();

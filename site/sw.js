@@ -5,7 +5,7 @@
 
 // A hash of this file and every precached file. tests/pwa-sw.test.js fails until it matches; update it with
 // `node tools/sw-version.mjs`. A new value is what makes browsers install the new worker.
-const VERSION = "19081138210b";
+const VERSION = "dfc01ad35336";
 
 // Pages are versioned with the shell so a saved page never runs against scripts from another release. Photos and
 // the days copy don't depend on the scripts, so they survive an update.
@@ -51,10 +51,11 @@ const WARM = ["/", "/shop"];
 const INFO_PAGES = ["/faq/", "/terms/", "/refunds/", "/privacy/", "/allergens/", "/contact/"];
 
 /**
- * @typedef {"shell" | "page" | "image" | "days" | "network" | "browser"} Strategy
+ * @typedef {"shell" | "page" | "image" | "days" | "network" | "admin" | "browser"} Strategy
  *   shell: cache first from the precache. page: stale-while-revalidate. image: cache first, capped.
  *   days: network first with a timeout, then a copy marked stale. network: never cached; a failed navigation
- *   gets the offline page. browser: not intercepted at all.
+ *   gets the offline page. admin: the shop admin and its files; pages are never cached and a failed one gets a
+ *   note of its own, and its files aren't intercepted at all. browser: not intercepted at all.
  * @typedef {{ strategy: Strategy, key: string }} Route
  */
 
@@ -68,6 +69,8 @@ function routeFor(request, origin) {
   const network = { strategy: /** @type {Strategy} */ ("network"), key: "" };
   // Other origins (fonts, Turnstile, CHIP) and anything that isn't a GET are the browser's business.
   if (request.method !== "GET" || url.origin !== origin) return { strategy: "browser", key: "" };
+  if (/^\/admin(?:\/|\.css$|$)|^\/js\/admin\/|^\/assets\/fonts\//.test(url.pathname))
+    return { strategy: "admin", key: "" };
   // Order links carry an access key and sign-in links a token: never store them, whatever the path.
   if (url.searchParams.has("k") || url.searchParams.has("t")) return network;
   const path = url.pathname;
@@ -146,6 +149,7 @@ sw.addEventListener("activate", (event) => {
 sw.addEventListener("fetch", (event) => {
   const route = routeFor(event.request, sw.location.origin);
   if (route.strategy === "browser") return;
+  if (route.strategy === "admin" && event.request.mode !== "navigate") return;
   event.respondWith(handle(event, route));
 });
 
@@ -164,6 +168,8 @@ async function handle(event, route) {
       return cacheFirstImage(event, route.key);
     case "days":
       return networkFirstDays(event, route.key);
+    case "admin":
+      return network(event).catch(() => adminOffline());
     default:
       return fromNetwork(event);
   }
@@ -187,6 +193,14 @@ async function fromNetwork(event) {
 
 async function offlinePage() {
   return (await caches.match(OFFLINE, { cacheName: SHELL })) ?? new Response("You're offline.", { status: 503 });
+}
+
+/** Marina's admin offline. Not the customer's offline page, and nothing cached to keep in step with releases. */
+function adminOffline() {
+  return new Response(
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Offline · Baked in Chelsea</title><body style="margin:0;padding:48px 24px;background:#faf7f0;color:#1a1714;font:400 1.0625rem/1.5 system-ui,sans-serif"><main style="max-width:28rem;margin:0 auto"><h1 style="font-size:1.5rem;margin:0 0 8px">You're offline</h1><p>Orders will show when you're back online.</p><p><a href="" style="color:inherit">Try again</a></p></main></body></html>`,
+    { status: 503, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } },
+  );
 }
 
 /** Save a copy without holding up the response. Storage can be full or blocked, which only costs the copy. */
