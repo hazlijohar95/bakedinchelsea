@@ -1,8 +1,8 @@
 // @ts-check
-// "Needs you": the short list of things only Marina can sort out. Nothing here has a done button, because the
-// schema has nowhere to record one. Each rule instead clears itself: by Marina acting, or by its window passing.
+// "Needs you": the short list of things only Marina can sort out. Most rules clear themselves, by Marina acting on the
+// order or by their window passing. A refund she owes stays until she marks it refunded, because money doesn't expire.
 
-import { addDays, isDate } from "../domain/calendar.js";
+import { addDays, isDate, todayInMalaysia } from "../domain/calendar.js";
 import { rm } from "../domain/money.js";
 import { PAID_AFTER_CANCEL } from "../orders.js";
 import { count, shortDate } from "./ui.js";
@@ -10,12 +10,13 @@ import { count, shortDate } from "./ui.js";
 /** @typedef {import("../db.js").Order} Order */
 /** @typedef {import("../db.js").CustomRequest} CustomRequest */
 /** @typedef {Omit<Order, "events">} ListedOrder */
+/** @typedef {import("../emails/messages.js").WatchedEmail} WatchedEmail */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** How long each kind of item stays before it drops off by itself. */
 export const WINDOW = {
-  /** Money that arrived for a cancelled order: long enough to refund it or agree to bake. */
+  /** Money that arrived for a cancelled pop-up pass. Its refund is listed on the pop-up's page. */
   paidAfterCancelDays: 14,
   /** A customer email that failed. Also dropped once the order has moved on. */
   failedEmailDays: 7,
@@ -24,98 +25,152 @@ export const WINDOW = {
 };
 
 /** Requests listed one by one before the rest fold into a single row. */
-const REQUESTS_SHOWN = 3;
+export const REQUESTS_SHOWN = 3;
 
 /**
  * @typedef {object} InboxItem
- * @property {"problem" | "todo"} tone  A problem is something that went wrong; a todo is ordinary work waiting.
+ * @property {"problem" | "todo" | "news"} tone  A problem went wrong; a todo is ordinary work waiting; news needs nothing.
  * @property {string} href
  * @property {string} title
  * @property {string} detail
  */
 
-/** @typedef {{ id: string, name: string, totalSen: number }} PaidAfterCancel */
-/** @typedef {{ id: string, name: string, what: "confirmation" | "quote" }} FailedEmail */
+/**
+ * A cancelled order whose money Marina still holds. `late`: it was paid after she cancelled, so while its day is ahead
+ * (`bakeable`) she can bake it after all.
+ * @typedef {{ id: string, name: string, totalSen: number, late: boolean, bakeable: boolean, popupId: string | null }} RefundOwed
+ */
+/** @typedef {{ id: string, name: string, what: WatchedEmail }} FailedEmail */
 
 /**
- * Cancelled orders that were paid anyway, by the event `confirmPayment` logs.
- * @param {D1Database} db @param {Date} now @returns {Promise<PaidAfterCancel[]>}
+ * Refunds Marina owes: the SQL twin of `refundOwed` in domain/order.js. Pop-up passes list their refunds on the
+ * pop-up's page, so only one paid after cancelling shows here, for a while.
+ * @param {D1Database} db @param {Date} now @returns {Promise<RefundOwed[]>}
  */
-export async function paidAfterCancel(db, now) {
+export async function refundsOwed(db, now) {
   const since = new Date(now.getTime() - WINDOW.paidAfterCancelDays * DAY_MS).toISOString();
   const { results } = await db
     .prepare(
-      `SELECT o.id, o.name, o.total_sen FROM orders o
-       WHERE o.status = 'cancelled'
-         AND EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1 AND e.at >= ?2)
-       ORDER BY o.pickup_date LIMIT 20`,
+      `SELECT o.id, o.name, o.total_sen, o.popup_id, o.pickup_date >= ?3 AS ahead,
+         EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1) AS late
+       FROM orders o
+       WHERE o.status = 'cancelled' AND o.closed_reason IS NULL AND o.refunded_at IS NULL
+         AND CASE WHEN o.kind = 'popup'
+           THEN EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1 AND e.at >= ?2)
+           ELSE o.paid_at IS NOT NULL OR EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1)
+         END
+       ORDER BY o.updated_at DESC LIMIT 20`,
     )
-    .bind(PAID_AFTER_CANCEL, since)
-    .all();
-  return results.map((r) => ({ id: String(r.id), name: String(r.name), totalSen: Number(r.total_sen) }));
-}
-
-/**
- * Confirmation and quote emails that failed, from the alert `notifyOps` records as `email_failed:<what>:<order id>`.
- * One stops mattering when its order moves on: a quote once it's paid or lapsed, a confirmation once the cake is
- * collected, cancelled or its day has passed.
- * @param {D1Database} db @param {Date} now @param {string} today @returns {Promise<FailedEmail[]>}
- */
-export async function failedEmails(db, now, today) {
-  const since = new Date(now.getTime() - WINDOW.failedEmailDays * DAY_MS).toISOString();
-  const { results } = await db
-    .prepare(
-      `SELECT o.id, o.name, 'confirmation' AS what FROM notifications n
-         JOIN orders o ON n.ref = 'email_failed:confirmation:' || o.id
-       WHERE n.kind = 'ops' AND n.sent_at >= ?1 AND o.status IN ('paid', 'baking', 'ready') AND o.pickup_date >= ?2
-       UNION ALL
-       SELECT o.id, o.name, 'quote' AS what FROM notifications n
-         JOIN orders o ON n.ref = 'email_failed:quote:' || o.id
-       WHERE n.kind = 'ops' AND n.sent_at >= ?1 AND o.status = 'pending_payment'
-       LIMIT 20`,
-    )
-    .bind(since, today)
+    .bind(PAID_AFTER_CANCEL, since, todayInMalaysia(now))
     .all();
   return results.map((r) => ({
     id: String(r.id),
     name: String(r.name),
-    what: r.what === "quote" ? "quote" : "confirmation",
+    totalSen: Number(r.total_sen),
+    late: Number(r.late) === 1,
+    bakeable: Number(r.late) === 1 && Number(r.ahead) === 1,
+    popupId: typeof r.popup_id === "string" ? r.popup_id : null,
   }));
 }
+
+/** When a failed email still matters: until its order moves on. @type {Record<WatchedEmail, (o: { status: string, closedReason: unknown, pickupDate: string }, today: string) => boolean>} */
+const STILL_MATTERS = {
+  confirmation: (o, today) => ["paid", "baking", "ready"].includes(o.status) && o.pickupDate >= today,
+  quote: (o) => o.status === "pending_payment",
+  ready: (o, today) => o.status === "ready" && o.pickupDate >= today,
+  cancelled: (o) => o.status === "cancelled" && o.closedReason === null,
+  thank_you: (o) => o.status === "collected",
+  changed: (o, today) => ["paid", "baking", "ready"].includes(o.status) && o.pickupDate >= today,
+};
+
+/** @param {unknown} what @returns {what is WatchedEmail} */
+const isWatched = (what) => typeof what === "string" && Object.hasOwn(STILL_MATTERS, what);
+
+/**
+ * Customer emails that failed and still matter, from the alert `notifyOps` records as `email_failed:<what>:<order id>`.
+ * Sending one again from the order page clears its record.
+ * @param {D1Database} db @param {Date} now @param {string} today @param {string} [orderId]  Just this order's.
+ * @returns {Promise<FailedEmail[]>}
+ */
+export async function failedEmails(db, now, today, orderId) {
+  const since = new Date(now.getTime() - WINDOW.failedEmailDays * DAY_MS).toISOString();
+  // 'email_failed:' is 13 characters and an order id 10, with a colon between what and the id.
+  const { results } = await db
+    .prepare(
+      `SELECT o.id, o.name, o.status, o.closed_reason, o.pickup_date, substr(n.ref, 14, length(n.ref) - 24) AS what
+       FROM notifications n JOIN orders o ON o.id = substr(n.ref, -10)
+       WHERE n.kind = 'ops' AND n.ref LIKE 'email_failed:%' AND n.sent_at >= ?1 AND (?2 = '' OR o.id = ?2)
+       ORDER BY n.sent_at DESC LIMIT 40`,
+    )
+    .bind(since, orderId ?? "")
+    .all();
+  return results.flatMap((r) => {
+    const o = { status: String(r.status), closedReason: r.closed_reason, pickupDate: String(r.pickup_date) };
+    return isWatched(r.what) && STILL_MATTERS[r.what](o, today)
+      ? [{ id: String(r.id), name: String(r.name), what: r.what }]
+      : [];
+  });
+}
+
+/**
+ * What each failed email is called, what Marina does about it, and whether it's a problem.
+ * @type {Record<WatchedEmail, { title: string, todo: string, tone: "problem" | "todo" }>}
+ */
+export const FAILED = {
+  confirmation: {
+    title: "Confirmation email didn't send",
+    todo: "Let them know the order is booked.",
+    tone: "problem",
+  },
+  quote: { title: "Quote email didn't send", todo: "Send them the payment link yourself.", tone: "problem" },
+  ready: { title: "Ready email didn't send", todo: "Let them know it's ready to collect.", tone: "problem" },
+  cancelled: { title: "Cancellation email didn't send", todo: "Let them know it's cancelled.", tone: "problem" },
+  thank_you: { title: "Thank-you email didn't send", todo: "Send it again, or let it go.", tone: "todo" },
+  changed: { title: "Change email didn't send", todo: "Let them know the new details.", tone: "problem" },
+};
 
 /** The first day a past, uncollected order still counts as needing her. @param {string} today */
 export const uncollectedFrom = (today) => addDays(today, -WINDOW.uncollectedDays);
 
+/** Where a refund is sorted: a pass on its pop-up, anything else on the order. @param {RefundOwed} o */
+const refundHref = (o) => (o.popupId ? `/admin/popups/${o.popupId}` : `/admin/orders/${o.id}`);
+
+/** @param {RefundOwed} o */
+const refundDetail = (o) =>
+  o.popupId
+    ? `${o.name} · ${rm(o.totalSen)}. Refund it in CHIP.`
+    : o.bakeable
+      ? `${o.name} · ${rm(o.totalSen)}. Refund it or bake it.`
+      : `${o.name} · ${rm(o.totalSen)}. Refund it in CHIP, then mark it refunded.`;
+
 /**
- * Problems first, then work waiting, then news.
+ * Problems first, then work waiting.
  * @param {object} v
- * @param {PaidAfterCancel[]} v.paidAfterCancel
+ * @param {RefundOwed[]} v.refunds
  * @param {FailedEmail[]} v.failedEmails
  * @param {ListedOrder[]} v.uncollected  Past collections still not marked collected.
- * @param {CustomRequest[]} v.requests  Requests waiting for a quote.
- * @param {number} v.newOrders  Orders paid in the last day.
+ * @param {CustomRequest[]} v.requests  The newest requests waiting for a quote; only the first few are listed.
+ * @param {number} v.requestCount  How many requests are waiting in all.
  * @returns {InboxItem[]}
  */
 export function needsYou(v) {
   /** @type {InboxItem[]} */
   const items = [];
-  for (const o of v.paidAfterCancel) {
+  for (const o of v.refunds) {
     items.push({
       tone: "problem",
-      href: `/admin/orders/${o.id}`,
-      title: "Paid after you cancelled",
-      detail: `${o.name} · ${rm(o.totalSen)}. Refund it or bake it.`,
+      href: refundHref(o),
+      title: o.late ? "Paid after you cancelled" : "Refund owed",
+      detail: refundDetail(o),
     });
   }
   for (const o of v.failedEmails) {
+    const failed = FAILED[o.what];
     items.push({
-      tone: "problem",
+      tone: failed.tone,
       href: `/admin/orders/${o.id}`,
-      title: o.what === "quote" ? "Quote email didn't send" : "Confirmation email didn't send",
-      detail:
-        o.what === "quote"
-          ? `${o.name}. Send them the payment link yourself.`
-          : `${o.name}. Let them know the order is booked.`,
+      title: failed.title,
+      detail: `${o.name}. ${failed.todo}`,
     });
   }
   for (const o of v.uncollected) {
@@ -134,21 +189,25 @@ export function needsYou(v) {
       detail: `${r.name} · for ${isDate(r.wantedDate) ? shortDate(r.wantedDate) : r.wantedDate}`,
     });
   }
-  if (v.requests.length > REQUESTS_SHOWN) {
+  const shown = Math.min(v.requests.length, REQUESTS_SHOWN);
+  if (v.requestCount > shown) {
     items.push({
       tone: "todo",
       href: "/admin/requests",
-      title: `${count(v.requests.length - REQUESTS_SHOWN, "more request")} to quote`,
+      title: `${count(v.requestCount - shown, "more request")} to quote`,
       detail: "See all custom requests",
-    });
-  }
-  if (v.newOrders > 0) {
-    items.push({
-      tone: "todo",
-      href: "/admin/orders?show=new",
-      title: `${count(v.newOrders, "new order")} since yesterday`,
-      detail: "Paid in the last 24 hours",
     });
   }
   return items;
 }
+
+/** Orders paid in the last day: good to know, nothing to do. @param {number} newOrders @returns {InboxItem | null} */
+export const newsOf = (newOrders) =>
+  newOrders > 0
+    ? {
+        tone: "news",
+        href: "/admin/orders?show=new",
+        title: `${count(newOrders, "new order")} since yesterday`,
+        detail: "Paid in the last 24 hours",
+      }
+    : null;

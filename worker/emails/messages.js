@@ -150,6 +150,26 @@ export function orderCancelled(order, ctx) {
   });
 }
 
+/** Marina moved the order to another day or time, or changed a plaque. @param {Order} order @param {Context} ctx @returns {Rendered} */
+export function orderChanged(order, ctx) {
+  return renderEmail({
+    siteUrl: ctx.siteUrl,
+    subject: `Changed: collect ${longDate(order.pickupDate)}, ${slotText(ctx.settings, order)} (${order.id})`,
+    preheader: `Here's your order as it stands now.`,
+    heading: `Your order has changed, ${order.name}.`,
+    blocks: [
+      { kind: "text", text: "Here's your order as it stands now." },
+      {
+        kind: "facts",
+        rows: [when(ctx.settings, order), where(ctx.settings, true), { label: "Order", value: order.id }],
+      },
+      items(order, { prices: false }),
+      { kind: "text", text: "Something not right? Reply to this email." },
+      viewOrder(ctx, order),
+    ],
+  });
+}
+
 /** @param {Order} order @param {Context} ctx @returns {Rendered} */
 export function collectionReminder(order, ctx) {
   const slot = slotText(ctx.settings, order);
@@ -462,11 +482,26 @@ export function morningDigestTelegram(days, siteUrl) {
 }
 
 /**
+ * Customer emails Marina hears about when they fail, so she can tell the customer herself.
+ * @typedef {"confirmation" | "quote" | "ready" | "cancelled" | "thank_you" | "changed"} WatchedEmail
+ */
+
+/**
  * Problems Marina has to act on. Never a customer's details: the order id is enough to find them in the admin.
  * @typedef {{ kind: "chip_unreachable" }
- *   | { kind: "email_failed", orderId: string, what: "confirmation" | "quote" }
+ *   | { kind: "email_failed", orderId: string, what: WatchedEmail }
  *   | { kind: "site_error", section: string } | { kind: "cron_failed" }} OpsAlert
  */
+
+/** What the customer missed, and what Marina does about it. @type {Record<WatchedEmail, string>} */
+const MISSED = {
+  confirmation: "The customer didn't get their order confirmation. Please let them know their order is booked.",
+  quote: "The customer didn't get their quote and payment link. Please send it to them yourself.",
+  ready: "The customer didn't get the email saying their cake is ready. Please let them know.",
+  cancelled: "The customer didn't get the email saying their order is cancelled. Please let them know.",
+  thank_you: "The customer didn't get their thank-you email. Nothing else depends on it.",
+  changed: "The customer didn't get the email with their order's new details. Please let them know.",
+};
 
 /** @param {OpsAlert} alert @param {string} siteUrl */
 export function opsAlertTelegram(alert, siteUrl) {
@@ -479,9 +514,7 @@ export function opsAlertTelegram(alert, siteUrl) {
   if (alert.kind === "email_failed")
     return [
       html`⚠️ <b>Email not sent: ${alert.orderId}</b>`,
-      alert.what === "quote"
-        ? html`The customer didn't get their quote and payment link. Please send it to them yourself.`
-        : html`The customer didn't get their order confirmation. Please let them know their order is booked.`,
+      html`${MISSED[alert.what]}`,
       html`${siteUrl}/admin/orders/${alert.orderId}`,
     ].join("\n");
   if (alert.kind === "cron_failed")
@@ -493,4 +526,24 @@ export function opsAlertTelegram(alert, siteUrl) {
     html`⚠️ <b>Something went wrong on the site</b>`,
     html`A visitor to ${alert.section} saw an error page. The logs have the details.`,
   ].join("\n");
+}
+
+// ---- WhatsApp, written by Marina from her own phone ----
+
+/**
+ * The message a WhatsApp button starts with, so the chat doesn't open blank. Full names, as in every email: the first
+ * word of a Malaysian Chinese name is the surname.
+ * @param {Order} order @param {Settings} settings @param {string} today
+ */
+export function whatsappText(order, settings, today) {
+  const slot = slotText(settings, order);
+  const day = order.pickupDate === today ? "today" : longDate(order.pickupDate);
+  const hello = `Hi ${order.name}, it's Marina from Baked in Chelsea.`;
+  if (order.status === "ready")
+    return `${hello} Your cake is ready to collect ${day}, ${slot}, at ${settings.pickupAddress || settings.pickupArea}.`;
+  if (order.status === "paid" || order.status === "baking")
+    return `${hello} Your order ${order.id} is booked for ${day}, ${slot}.`;
+  if (order.status === "pending_payment" && order.paymentUrl)
+    return `${hello} Your order ${order.id} for ${day} isn't paid yet. You can pay here: ${order.paymentUrl}`;
+  return `${hello} It's about your order ${order.id}.`;
 }
