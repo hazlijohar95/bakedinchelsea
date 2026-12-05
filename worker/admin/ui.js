@@ -171,6 +171,15 @@ export const checkEmailPage = () =>
 <p><a class="tap" href="/admin/login">Use a different email</a></p>`,
   );
 
+/** A second request for the same address inside a minute. Shown whether or not the address can sign in. */
+export const sentRecentlyPage = () =>
+  signinPage(
+    "Check your email",
+    html`<h1>Check your email</h1>
+<p>We sent a link a moment ago. Use that one, or try again in a minute.</p>
+<p><a class="tap" href="/admin/login">Use a different email</a></p>`,
+  );
+
 /** The emailed link lands here. It doesn't sign in by itself, because mail scanners open links. @param {string} token */
 export const confirmSigninPage = (token) =>
   signinPage(

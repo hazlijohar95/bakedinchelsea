@@ -6,13 +6,14 @@ import { adminEmails } from "../notify.js";
 import { popupAdminRoutes } from "../popups/admin.js";
 import { doorRoutes } from "../popups/door.js";
 import {
+  checkSession,
   createSession,
   deleteSession,
   issueLoginToken,
+  linkSentCookie,
   purgeExpired,
   redeemLoginToken,
   sessionCookie,
-  sessionEmail,
 } from "./auth.js";
 import { calendarRoutes } from "./calendar.js";
 import { menuRoutes } from "./menu.js";
@@ -20,7 +21,15 @@ import { orderRoutes } from "./orders.js";
 import { requestRoutes } from "./requests.js";
 import { settingsRoutes } from "./settings.js";
 import { todayRoutes } from "./today.js";
-import { checkEmailPage, confirmSigninPage, linkExpiredPage, loginPage, notFound, signinEmail } from "./ui.js";
+import {
+  checkEmailPage,
+  confirmSigninPage,
+  linkExpiredPage,
+  loginPage,
+  notFound,
+  sentRecentlyPage,
+  signinEmail,
+} from "./ui.js";
 
 /** @typedef {import("../env.js").Env} Env */
 
@@ -92,20 +101,23 @@ export function createAdminRoutes(deps) {
     const now = new Date();
     const cookie = sessionCookie(env);
     const sessionId = cookie.read(request);
-    const email = sessionId ? await sessionEmail(env.DB, sessionId, now) : null;
-    const admin = email && allowed(env, email) ? email : null;
+    const session = sessionId ? await checkSession(env.DB, sessionId, now) : null;
+    const admin = session && allowed(env, session.email) ? session.email : null;
     const form = await formOf(request);
 
     if (path === "/admin/login") {
       if (method === "POST") {
         const address = field(form, "email", 254).toLowerCase();
         // Same reply and timing whoever asks, so the form can't be used to discover which emails can sign in.
+        const sent = linkSentCookie(env);
+        if (await sent.sentTo(request, address)) return redirect("/admin/login?sent=again");
         if (isEmail(address) && allowed(env, address)) ctx.waitUntil(sendLink(env, address, now));
         ctx.waitUntil(purgeExpired(env.DB, now));
-        return redirect("/admin/login?sent=1");
+        return redirect("/admin/login?sent=1", { "set-cookie": await sent.set(address) });
       }
       if (admin) return redirect("/admin");
-      return url.searchParams.has("sent") ? checkEmailPage() : loginPage();
+      const sent = url.searchParams.get("sent");
+      return sent === "again" ? sentRecentlyPage() : sent ? checkEmailPage() : loginPage();
     }
 
     if (path === "/admin/auth") {
@@ -126,21 +138,22 @@ export function createAdminRoutes(deps) {
 
     if (!admin) return redirect("/admin/login");
 
-    for (const route of ROUTES) {
-      if (route.method !== method) continue;
-      const match = path.match(route.path);
-      if (match)
-        return route.handle({
+    const route = ROUTES.find((r) => r.method === method && r.path.test(path));
+    const response = route
+      ? await route.handle({
           env,
           url,
-          params: match.slice(1),
+          params: path.match(route.path)?.slice(1) ?? [],
           form,
           admin,
           deps,
           now,
           waitUntil: (work) => ctx.waitUntil(work),
-        });
-    }
-    return notFound(url);
+        })
+      : notFound(url);
+    if (!sessionId || !session?.renewed) return response;
+    const renewed = new Response(response.body, response);
+    renewed.headers.append("set-cookie", cookie.set(sessionId));
+    return renewed;
   };
 }
