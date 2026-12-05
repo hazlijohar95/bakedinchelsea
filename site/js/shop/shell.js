@@ -26,9 +26,12 @@ const count = /** @type {HTMLElement} */ (document.getElementById("box-count"));
 const opener = /** @type {HTMLAnchorElement} */ (document.getElementById("box-open"));
 const status = /** @type {HTMLElement} */ (document.getElementById("box-status"));
 
-/** The line just removed and where it sat, kept until the box next changes or closes so it can be put back. */
-/** @type {{ line: BoxLine, index: number } | null} */
-let removed = null;
+/**
+ * The line last added, or the line just removed and where it sat so it can be put back. Cleared when the box next
+ * changes or closes.
+ * @type {{ kind: "added", line: BoxLine } | { kind: "removed", line: BoxLine, index: number } | null}
+ */
+let notice = null;
 
 /** @param {string} s */
 const esc = (s) =>
@@ -74,9 +77,12 @@ function lineHtml(l) {
 /** @param {BoxLine[]} lines */
 function renderDrawer(lines) {
   foot.hidden = lines.length === 0;
-  status.innerHTML = removed
-    ? `<span>${esc(removed.line.name)} removed.</span><button class="link-btn" type="button" data-undo>Undo<span class="visually-hidden"> removing ${esc(removed.line.name)}</span></button>`
-    : "";
+  status.innerHTML =
+    notice?.kind === "removed"
+      ? `<span>${esc(notice.line.name)} removed.</span><button class="link-btn" type="button" data-undo>Undo<span class="visually-hidden"> removing ${esc(notice.line.name)}</span></button>`
+      : notice?.kind === "added"
+        ? `<span class="box__added">Added ${esc(notice.line.name)}, ${esc(notice.line.sizeLabel)}.</span>`
+        : "";
   if (!lines.length) {
     body.innerHTML = `<div class="box__empty"><div class="box__empty-art" aria-hidden="true">${scenes.emptyBox()}</div><p class="box__empty-title">Your box is empty.</p><p>Every cake is baked to order for the day you collect.</p><a class="btn btn--ink" href="/shop">See the menu</a></div>`;
     return;
@@ -110,7 +116,7 @@ export function openBox() {
 export function addToBox(line) {
   const result = addLine(loadBox(storage), line);
   if (!result.ok) return result.error;
-  removed = null;
+  notice = { kind: "added", line };
   commit(result.lines);
   openBox();
   return null;
@@ -148,25 +154,25 @@ dialog.addEventListener("click", (event) => {
   const line = lines[index];
   if (!line) return;
   if (dir) {
-    removed = null;
+    notice = null;
     commit(setQty(lines, key, line.qty + dir));
   } else if (button.hasAttribute("data-remove")) {
-    removed = { line, index };
+    notice = { kind: "removed", line, index };
     commit(removeLine(lines, key));
   }
   // Re-rendering replaces the buttons, so put focus back where the customer was.
   const row = body.querySelector(`li[data-key="${CSS.escape(key)}"]`);
   const same = row?.querySelector(`[data-dir="${dir}"]:not(:disabled)`) ?? row?.querySelector("button:not(:disabled)");
   /** @type {HTMLElement | null} */ (
-    (removed ? status.querySelector("button") : same) ?? body.querySelector("button, a")
+    (notice?.kind === "removed" ? status.querySelector("button") : same) ?? body.querySelector("button, a")
   )?.focus();
 });
 
 function restoreRemoved() {
-  if (!removed) return;
-  const { line, index } = removed;
+  if (notice?.kind !== "removed") return;
+  const { line, index } = notice;
   const lines = loadBox(storage);
-  removed = null;
+  notice = null;
   commit([...lines.slice(0, index), line, ...lines.slice(index)]);
   /** @type {HTMLElement | null} */ (
     body.querySelector(`li[data-key="${CSS.escape(lineKey(line))}"] [data-remove]`)
@@ -174,8 +180,68 @@ function restoreRemoved() {
 }
 
 dialog.addEventListener("close", () => {
-  removed = null;
+  notice = null;
 });
+
+// On checkout the box is opened to edit it, so its button just closes it.
+if (location.pathname === "/checkout") {
+  /** @type {HTMLElement} */ (document.getElementById("box-checkout")).textContent = "Done";
+}
+
+/* A phone shows the box as a sheet: dragging its top edge down past a third of its height, or flicking it, closes it. */
+const handle = /** @type {HTMLElement} */ (dialog.querySelector(".box__head"));
+const SETTLE_MS = 200;
+/** @type {{ y: number, t: number } | null} */
+let drag = null;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let settling;
+function resetSheet() {
+  clearTimeout(settling);
+  dialog.style.transition = "";
+  dialog.style.transform = "";
+}
+handle.addEventListener("pointerdown", (event) => {
+  if (event.pointerType !== "touch" || !matchMedia("(max-width: 640px)").matches) return;
+  if (/** @type {HTMLElement} */ (event.target).closest("button")) return;
+  resetSheet();
+  drag = { y: event.clientY, t: event.timeStamp };
+  handle.setPointerCapture(event.pointerId);
+  dialog.style.transition = "none";
+});
+handle.addEventListener("pointermove", (event) => {
+  if (!drag) return;
+  dialog.style.transform = `translateY(${Math.max(0, event.clientY - drag.y)}px)`;
+});
+/** @param {PointerEvent} event */
+function endDrag(event) {
+  if (!drag) return;
+  const moved = Math.max(0, event.clientY - drag.y);
+  const fast = moved / Math.max(1, event.timeStamp - drag.t) > 0.5;
+  drag = null;
+  const close = event.type === "pointerup" && (moved > dialog.offsetHeight / 3 || (fast && moved > 24));
+  const instant = moved === 0 || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  dialog.style.transition = `transform ${SETTLE_MS}ms cubic-bezier(0.23, 1, 0.32, 1)`;
+  dialog.style.transform = close ? "translateY(100%)" : "";
+  settling = setTimeout(
+    () => {
+      resetSheet();
+      if (close) dialog.close();
+    },
+    instant ? 0 : SETTLE_MS,
+  );
+}
+handle.addEventListener("pointerup", endDrag);
+handle.addEventListener("pointercancel", endDrag);
+dialog.addEventListener("close", resetSheet);
+
+// A page's action bar is pinned to the bottom of a phone screen; share its height so the page and the notes clear it.
+const bar = document.querySelector(".buy__bar, .pay-bar");
+if (bar instanceof HTMLElement) {
+  new ResizeObserver(() => {
+    const pinned = getComputedStyle(bar).position === "fixed";
+    document.documentElement.style.setProperty("--bar-h", pinned ? `${bar.offsetHeight}px` : "0px");
+  }).observe(bar);
+}
 
 window.addEventListener("storage", () => {
   render();

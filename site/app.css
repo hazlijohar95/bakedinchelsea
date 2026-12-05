@@ -42,6 +42,10 @@ html.is-standalone {
   overscroll-behavior-y: none;
 }
 @media (max-width: 640px) {
+  .is-standalone {
+    --bar-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
+    --bar-safe: 0px;
+  }
   .is-standalone body {
     padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
   }

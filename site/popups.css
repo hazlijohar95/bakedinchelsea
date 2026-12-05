@@ -209,6 +209,16 @@
 .pop-hint {
   margin: 0 0 12px;
 }
+.pop-form .slot span {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding-block: 6px;
+  line-height: 1.2;
+}
+.pop-form .slot input:checked + span::before {
+  display: none;
+}
 .pop-slot__left {
   display: block;
   font-size: 13px;
@@ -230,6 +240,37 @@
 @media (max-width: 520px) {
   .pop-fields {
     grid-template-columns: 1fr;
+  }
+}
+/* On a phone the date and the three steps take a line each, so the slices are near the top */
+@media (max-width: 640px) {
+  .pop-hero {
+    gap: 20px;
+  }
+  .pop-hero__date {
+    grid-auto-flow: column;
+    justify-content: start;
+    align-items: baseline;
+    gap: 10px;
+    aspect-ratio: auto;
+    max-width: none;
+    margin: 0;
+    padding: 18px 22px;
+  }
+  .pop-hero__date b {
+    font-size: 56px;
+  }
+  .pop-steps {
+    gap: 12px;
+  }
+  .pop-steps li {
+    grid-template-columns: 48px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 14px;
+  }
+  .pop-steps__art {
+    width: 48px;
+    height: 48px;
   }
 }
 

@@ -12,6 +12,7 @@ const message = /** @type {HTMLInputElement} */ (document.getElementById("messag
 const used = /** @type {HTMLElement} */ (document.getElementById("message-used"));
 const qty = /** @type {HTMLInputElement} */ (document.getElementById("qty"));
 const plaqueSen = Number(form.dataset.plaqueSen);
+const smooth = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** The one thing to do next, or the line to add. */
 function state() {
@@ -55,6 +56,15 @@ form.addEventListener("input", () => {
 });
 
 form.addEventListener("click", (event) => {
+  const idea = /** @type {HTMLElement} */ (event.target).closest("[data-idea]");
+  if (idea instanceof HTMLElement) {
+    message.value = idea.dataset.idea ?? "";
+    message.focus();
+    message.setSelectionRange(message.value.length, message.value.length);
+    error.textContent = "";
+    render();
+    return;
+  }
   const step = /** @type {HTMLElement} */ (event.target).closest("[data-step]");
   if (!(step instanceof HTMLElement)) return;
   qty.value = String(Math.min(QTY_MAX, Math.max(1, (Number(qty.value) || 1) + Number(step.dataset.step))));
@@ -76,7 +86,9 @@ form.addEventListener("submit", (event) => {
   event.preventDefault();
   const s = state();
   if (!s.line) {
-    s.focus?.focus();
+    // The button is pinned to the bottom of a phone screen, far from what it asks for, so bring that into view.
+    s.focus?.scrollIntoView({ block: "center", behavior: smooth() ? "smooth" : "auto" });
+    s.focus?.focus({ preventScroll: true });
     return;
   }
   error.textContent = addToBox(s.line) ?? "";
@@ -95,11 +107,20 @@ for (const [i, thumb] of thumbs.entries()) {
   thumb.addEventListener("click", () => {
     const slide = document.getElementById(`photo-${i + 1}`);
     if (!track || !slide) return;
-    const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    track.scrollTo({ left: slide.offsetLeft, behavior: smooth ? "smooth" : "auto" });
+    track.scrollTo({ left: slide.offsetLeft, behavior: smooth() ? "smooth" : "auto" });
     markThumb(i);
   });
 }
-track?.addEventListener("scrollend", () => markThumb(Math.round(track.scrollLeft / track.clientWidth)));
+// Settle on the photo once a swipe has been still for a moment; scroll events work in every browser, scrollend doesn't.
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let settle;
+track?.addEventListener(
+  "scroll",
+  () => {
+    clearTimeout(settle);
+    settle = setTimeout(() => markThumb(Math.round(track.scrollLeft / track.clientWidth)), 90);
+  },
+  { passive: true },
+);
 
 render();

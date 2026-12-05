@@ -74,19 +74,25 @@ export async function availability(env, now) {
   return { settings, days, overrides };
 }
 
+/**
+ * What checkout needs to offer collection days: GET /api/days, and inlined into /checkout.
+ * @param {Awaited<ReturnType<typeof availability>>} availability
+ */
+export function checkoutDays({ settings, days }) {
+  return {
+    ordersOpen: settings.ordersOpen,
+    leadDays: settings.leadDays,
+    slots: settings.slots,
+    days,
+    pickupArea: settings.pickupArea,
+    plaquePriceSen: settings.plaquePriceSen,
+  };
+}
+
 /** @type {Routes} */
 export async function orderApi(request, env, _ctx, url) {
-  if (url.pathname === "/api/days" && request.method === "GET") {
-    const { settings, days } = await availability(env, new Date());
-    return json({
-      ordersOpen: settings.ordersOpen,
-      leadDays: settings.leadDays,
-      slots: settings.slots,
-      days,
-      pickupArea: settings.pickupArea,
-      plaquePriceSen: settings.plaquePriceSen,
-    });
-  }
+  if (url.pathname === "/api/days" && request.method === "GET")
+    return json(checkoutDays(await availability(env, new Date())));
   if (url.pathname === "/api/orders" && request.method === "POST") {
     if (!sameOrigin(request)) return json({ error: "Please order from bakedinchelsea.com." }, { status: 403 });
     return placeOrder(request, env);

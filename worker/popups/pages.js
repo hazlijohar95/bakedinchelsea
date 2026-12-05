@@ -96,20 +96,27 @@ function preorderForm(v, turnstileSiteKey) {
   <p class="pop-limit" id="pop-limit">Up to <strong>${v.perPersonMax}</strong> slice${v.perPersonMax === 1 ? "" : "s"} per person, across all your passes. We check by email and phone, so everyone gets a fair share.</p>
   ${flavourRows(v, enabled)}
   ${windowPicker(v)}
-  <div class="fields pop-fields" ${enabled ? "" : raw("hidden")}>
-    <div class="field">
-      <label class="field__label" for="name">Name on the pass</label>
-      <input class="input" id="name" name="name" autocomplete="name" required maxlength="100">
-    </div>
-    <div class="field">
-      <label class="field__label" for="email">Email</label>
-      <input class="input" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" required maxlength="254">
-      <p class="field__hint">Your pass goes here.</p>
-    </div>
-    <div class="field field--wide">
-      <label class="field__label" for="phone">Phone</label>
-      <input class="input" id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="30">
-      <p class="field__hint">If you lose your pass, we'll find you by this number at the table.</p>
+  <div class="pop-details" ${enabled ? "" : raw("hidden")}>
+    <p class="saved" id="saved" hidden>Filled in from your last order on this device. <button class="link-btn" type="button" id="forget">Forget my details</button></p>
+    <div class="fields pop-fields">
+      <div class="field">
+        <label class="field__label" for="name">Name on the pass</label>
+        <input class="input" id="name" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="next" required maxlength="100" aria-describedby="name-error">
+        <p class="field__error" id="name-error" hidden></p>
+      </div>
+      <div class="field">
+        <label class="field__label" for="email">Email</label>
+        <input class="input" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required maxlength="254" aria-describedby="email-hint email-error email-suggest">
+        <p class="field__hint" id="email-hint">Your pass goes here.</p>
+        <p class="field__suggest" id="email-suggest" hidden></p>
+        <p class="field__error" id="email-error" hidden></p>
+      </div>
+      <div class="field field--wide">
+        <label class="field__label" for="phone">Phone</label>
+        <input class="input" id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" enterkeyhint="done" required maxlength="30" placeholder="012 345 6789" aria-describedby="phone-hint phone-error">
+        <p class="field__hint" id="phone-hint">If you lose your pass, we'll find you by this number at the table.</p>
+        <p class="field__error" id="phone-error" hidden></p>
+      </div>
     </div>
   </div>
   <ul class="pop-terms" ${enabled ? "" : raw("hidden")}>
@@ -117,8 +124,13 @@ function preorderForm(v, turnstileSiteKey) {
     <li>${NO_SHOW_POLICY}</li>
   </ul>
   ${enabled && turnstileSiteKey ? html`<div class="cf-turnstile" data-sitekey="${turnstileSiteKey}" data-theme="light"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : ""}
-  <p class="notice notice--error" id="pop-error" role="alert" hidden></p>
-  <button class="btn btn--ink btn--block" id="pop-pay" type="submit" disabled ${enabled ? "" : raw("hidden")}>Choose a slice</button>
+  <div class="pay-bar" ${enabled ? "" : raw("hidden")}>
+    <p class="notice notice--error" id="pop-error" role="alert" hidden></p>
+    <div class="pay-bar__row">
+      <p class="pay-bar__total"><span id="pop-count">0 slices</span><strong id="pop-total">${rm(0)}</strong></p>
+      <button class="btn btn--ink btn--block summary__pay" id="pop-pay" type="submit" disabled>Choose a slice</button>
+    </div>
+  </div>
 </form>`;
 }
 

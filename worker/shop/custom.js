@@ -113,12 +113,12 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
   ${count ? html`<p class="notice notice--error" role="alert">Please fix ${count === 1 ? "the field" : `the ${count} fields`} marked below.</p>` : ""}
   <form class="custom__form" method="post" action="/custom">
     <div class="fields">
-      ${row("name", "Name", html`<input class="input" id="name" name="name" autocomplete="name" required maxlength="${LIMITS.name}" value="${v.name}"${a11y("name")}>`)}
-      ${row("email", "Email", html`<input class="input" id="email" name="email" type="email" autocomplete="email" required maxlength="${LIMITS.email}" value="${v.email}"${a11y("email")}>`)}
-      ${row("phone", "Phone", html`<input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="${LIMITS.phone}" placeholder="012 345 6789" value="${v.phone}"${a11y("phone")}>`)}
+      ${row("name", "Name", html`<input class="input" id="name" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="next" required maxlength="${LIMITS.name}" value="${v.name}"${a11y("name")}>`)}
+      ${row("email", "Email", html`<input class="input" id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required maxlength="${LIMITS.email}" value="${v.email}"${a11y("email")}>`)}
+      ${row("phone", "Phone", html`<input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="next" required maxlength="${LIMITS.phone}" placeholder="012 345 6789" value="${v.phone}"${a11y("phone")}>`)}
       ${row("wantedDate", "Date wanted", html`<input class="input" id="wantedDate" name="wantedDate" type="date" required min="${addDays(todayInMalaysia(now), 1)}" value="${v.wantedDate}"${a11y("wantedDate")}>`)}
-      ${row("servings", "Servings", html`<input class="input" id="servings" name="servings" required maxlength="${LIMITS.servings}" placeholder="About 20 people" value="${v.servings}"${a11y("servings")}>`)}
-      ${row("budget", "Budget", html`<input class="input" id="budget" name="budget" maxlength="${LIMITS.budget}" placeholder="Around RM300" value="${v.budget}"${a11y("budget", true)}>`, "Optional, but it helps Marina suggest the right cake.")}
+      ${row("servings", "Servings", html`<input class="input" id="servings" name="servings" enterkeyhint="next" required maxlength="${LIMITS.servings}" placeholder="About 20 people" value="${v.servings}"${a11y("servings")}>`)}
+      ${row("budget", "Budget", html`<input class="input" id="budget" name="budget" enterkeyhint="next" maxlength="${LIMITS.budget}" placeholder="Around RM300" value="${v.budget}"${a11y("budget", true)}>`, "Optional, but it helps Marina suggest the right cake.")}
       ${row("flavour", "Flavour ideas", html`<textarea class="input" id="flavour" name="flavour" rows="4" maxlength="${LIMITS.flavour}" placeholder="Dark chocolate and raspberry, not too sweet"${a11y("flavour")}>${v.flavour}</textarea>`)}
       ${row("design", "Design ideas", html`<textarea class="input" id="design" name="design" rows="4" maxlength="${LIMITS.design}" placeholder="Two tiers, fresh flowers, a gold plaque"${a11y("design", true)}>${v.design}</textarea>`, "Colours, a theme, or an Instagram post you love.")}
     </div>

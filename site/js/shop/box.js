@@ -110,7 +110,7 @@ export function browserStorage() {
 }
 
 /** @param {Storage | undefined} storage @param {string} key */
-function read(storage, key) {
+export function read(storage, key) {
   try {
     return storage?.getItem(key) ?? null;
   } catch {
@@ -119,7 +119,7 @@ function read(storage, key) {
 }
 
 /** @param {Storage | undefined} storage @param {string} key @param {string | null} value */
-function write(storage, key, value) {
+export function write(storage, key, value) {
   try {
     if (value === null) storage?.removeItem(key);
     else storage?.setItem(key, value);

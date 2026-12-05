@@ -83,6 +83,7 @@ export async function popupRoutes(request, env, _ctx, url) {
         url,
         script: "popup.js",
         stylesheet: "popups.css",
+        bodyClass: view.selling && popup.status !== "cancelled" ? "has-bar" : "",
         image: popup.cover ? `${url.origin}/assets/img/${popup.cover}.webp` : undefined,
       }),
     );

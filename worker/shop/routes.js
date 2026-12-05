@@ -6,6 +6,7 @@ import { isCollectionId } from "../domain/catalog.js";
 import { newOrderId } from "../domain/order.js";
 import { html, page, redirect, sameOrigin } from "../http.js";
 import { notifyRequest } from "../notify.js";
+import { availability, checkoutDays } from "../orders.js";
 import { cakePage, relatedTo } from "./cake.js";
 import { checkoutPage } from "./checkout.js";
 import { customPage, parseRequestForm } from "./custom.js";
@@ -63,6 +64,7 @@ export async function shopRoutes(request, env, ctx, url) {
           description: `Whole layer cakes by Marina Malek. Order online and collect in ${settings.pickupArea}.`,
           body: menuPage({ products: products.filter(onSale), settings, collection }),
           url,
+          script: "menu.js",
           image: SHOP_SHARE_IMAGE,
           preload: HERO_PRELOAD,
         }),
@@ -85,22 +87,23 @@ export async function shopRoutes(request, env, ctx, url) {
           url,
           script: "cake.js",
           image: shareImage(product.images[0]),
-          bodyClass: "shop--pdp",
+          bodyClass: "shop--pdp has-bar",
         }),
         { cache: MENU_CACHE },
       );
     }
 
     case "checkout": {
-      const settings = await getSettings(env.DB);
+      const days = await availability(env, now);
       return page(
         shell({
           title: "Checkout · Baked in Chelsea",
           description: "Choose your collection day and pay.",
-          body: checkoutPage(settings),
+          body: checkoutPage(days.settings, checkoutDays(days)),
           url,
           script: "checkout.js",
           noindex: true,
+          bodyClass: "shop--checkout has-bar",
         }),
       );
     }
@@ -159,6 +162,7 @@ function customResponse(url, input, status = 200) {
       description: "Ask Marina Malek for a cake that isn't on the menu. She replies with a quote and a payment link.",
       body: customPage(input),
       url,
+      script: input.sent ? undefined : "custom.js",
       noindex: input.sent,
     }),
     { status },

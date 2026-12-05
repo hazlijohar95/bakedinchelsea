@@ -1,0 +1,136 @@
+// @ts-check
+// The customer's details at checkout: checks that mirror the server's, an email typo hint, the details remembered
+// from the last order on this device, and the half-filled checkout kept while the tab stays open.
+
+import { read, write } from "./box.js";
+
+/** @typedef {{ name: string, email: string, phone: string }} Details */
+/** @typedef {Details & { date: string, slot: string, note: string }} Draft */
+
+/** Mirror of worker/http.js isEmail. */
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** @param {string} value */
+export const isEmail = (value) => value.length <= 254 && EMAIL.test(value);
+
+/** Enough digits to be a phone number; the server turns it into +60… or refuses it. @param {string} value */
+export const isPhone = (value) => value.replace(/\D/g, "").length >= 9;
+
+/** What's wrong with one details field, or "" when it's fine. @param {keyof Details} id @param {string} raw */
+export function detailsError(id, raw) {
+  const value = raw.trim();
+  if (id === "name") return value ? "" : "Add your name.";
+  if (id === "email") {
+    if (!value) return "Add your email address.";
+    return isEmail(value) ? "" : "Check your email address, for example name@example.com.";
+  }
+  if (!value) return "Add your phone number.";
+  return isPhone(value) ? "" : "Check your phone number, for example 012 345 6789.";
+}
+
+const DOMAINS = [
+  "gmail.com",
+  "yahoo.com",
+  "yahoo.com.my",
+  "hotmail.com",
+  "outlook.com",
+  "icloud.com",
+  "live.com",
+  "me.com",
+  "ymail.com",
+];
+
+/** Edit distance where swapping two neighbouring letters counts once. @param {string} a @param {string} b */
+function distance(a, b) {
+  /** @type {number[][]} */
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+/**
+ * The address the customer probably meant when its domain is a slip away from a common mail provider, else null.
+ * One slip for short domains, two for longer ones, so a real domain that merely looks similar is left alone.
+ * @param {string} email
+ */
+export function suggestEmail(email) {
+  const address = email.trim();
+  const at = address.lastIndexOf("@");
+  if (at < 1) return null;
+  const local = address.slice(0, at);
+  const domain = address.slice(at + 1).toLowerCase();
+  if (!domain || DOMAINS.includes(domain)) return null;
+  let best = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const known of DOMAINS) {
+    const d = distance(domain, known);
+    if (d < bestDistance) {
+      best = known;
+      bestDistance = d;
+    }
+  }
+  if (!best || bestDistance > (best.length >= 9 ? 2 : 1)) return null;
+  return `${local}@${best}`;
+}
+
+const DETAILS_KEY = "bic.details";
+const DRAFT_KEY = "bic.checkout";
+
+/** @param {unknown} value */
+const str = (value) => (typeof value === "string" ? value.slice(0, 500) : "");
+
+/** @param {string | null} text @returns {Record<string, unknown>} */
+function parse(text) {
+  try {
+    const value = JSON.parse(text ?? "null");
+    return value && typeof value === "object" ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The details saved after the last order on this device, or null. @param {Storage | undefined} storage @returns {Details | null} */
+export function loadDetails(storage) {
+  const raw = parse(read(storage, DETAILS_KEY));
+  const details = { name: str(raw.name), email: str(raw.email), phone: str(raw.phone) };
+  return details.name || details.email || details.phone ? details : null;
+}
+
+/** @param {Storage | undefined} storage @param {Details} details */
+export const saveDetails = (storage, { name, email, phone }) =>
+  write(storage, DETAILS_KEY, JSON.stringify({ name, email, phone }));
+
+/** @param {Storage | undefined} storage */
+export const forgetDetails = (storage) => write(storage, DETAILS_KEY, null);
+
+/** The checkout as it was left in this tab. @param {Storage | undefined} storage @returns {Draft} */
+export function loadDraft(storage) {
+  const raw = parse(read(storage, DRAFT_KEY));
+  return {
+    date: /^\d{4}-\d{2}-\d{2}$/.test(str(raw.date)) ? str(raw.date) : "",
+    slot: str(raw.slot),
+    name: str(raw.name),
+    email: str(raw.email),
+    phone: str(raw.phone),
+    note: str(raw.note),
+  };
+}
+
+/** @param {Storage | undefined} storage @param {Draft | null} draft  null clears it. */
+export const saveDraft = (storage, draft) => write(storage, DRAFT_KEY, draft ? JSON.stringify(draft) : null);
+
+/** sessionStorage, which throws in some private modes, guarded the same way as localStorage. */
+export function sessionStore() {
+  try {
+    return globalThis.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
