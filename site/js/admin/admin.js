@@ -27,8 +27,15 @@ document.addEventListener("submit", (event) => {
 });
 
 /** @param {HTMLFormElement} form @param {HTMLElement | null} submitter */
-const actionOf = (form, submitter) =>
-  submitter instanceof HTMLButtonElement && submitter.hasAttribute("formaction") ? submitter.formAction : form.action;
+const actionOf = (form, submitter) => new URL(attrOf(form, submitter, "action") ?? "", location.href).href;
+
+/**
+ * A form attribute as written, or the pressed button's override. Not `form.action` or `form.method`: a control named
+ * "action" (the calendar's day buttons) shadows those properties.
+ * @param {HTMLFormElement} form @param {HTMLElement | null} submitter @param {"action" | "method" | "target"} name
+ */
+const attrOf = (form, submitter, name) =>
+  (submitter instanceof HTMLButtonElement && submitter.getAttribute(`form${name}`)) || form.getAttribute(name);
 
 /**
  * Signed-in admin posts go by fetch, and the page they redirect to replaces this one, so a tap doesn't reload
@@ -36,12 +43,10 @@ const actionOf = (form, submitter) =>
  * @param {HTMLFormElement} form @param {HTMLElement | null} submitter
  */
 function inPlace(form, submitter) {
-  const method =
-    submitter instanceof HTMLButtonElement && submitter.hasAttribute("formmethod") ? submitter.formMethod : form.method;
-  const action = new URL(actionOf(form, submitter), location.href);
+  const action = new URL(actionOf(form, submitter));
   return (
-    method.toLowerCase() === "post" &&
-    !form.target &&
+    (attrOf(form, submitter, "method") ?? "get").toLowerCase() === "post" &&
+    !attrOf(form, submitter, "target") &&
     action.origin === location.origin &&
     action.pathname.startsWith("/admin/") &&
     !/^\/admin\/(login|auth|logout)$/.test(action.pathname) &&
@@ -90,8 +95,9 @@ async function submitInPlace(form, submitter) {
     if (response.redirected) history.replaceState(null, "", url);
     settle(true, url.hash);
   };
+  // A transition the browser skips (another navigation started) rejects its promises; the swap still happens.
   if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-    document.startViewTransition(swap);
+    document.startViewTransition(swap).ready.catch(() => {});
   else swap();
 }
 

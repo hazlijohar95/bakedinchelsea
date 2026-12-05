@@ -266,11 +266,13 @@ class Node {
   hasAttribute(/** @type {string} */ name) {
     return name in this.attrs;
   }
+  getAttribute(/** @type {string} */ name) {
+    return this.attrs[name] ?? null;
+  }
 }
 class Form extends Node {
-  method = "get";
-  action = "";
-  target = "";
+  /** What `form.action` reads when a control is named "action": the control, not the URL. */
+  action = "[object RadioNodeList]";
 }
 class Button extends Node {}
 
@@ -386,7 +388,7 @@ test("the flash is announced without its Undo button, and the address drops it s
 test("a sent form shows it's busy and ignores a second tap; forms a script handles are left alone", () => {
   const page = adminJs({ href: `${ORIGIN}/admin/orders?show=past` });
   const form = new Form("form");
-  form.action = `${ORIGIN}/admin/orders`;
+  form.setAttribute("action", "/admin/orders");
   const button = new Button("button");
   let prevented = 0;
   const submit = (/** @type {boolean} */ defaultPrevented = false) =>
@@ -408,8 +410,8 @@ test("an admin post is sent in place, with the button pressed; sign-in and sign-
   /** @param {string} path */
   const post = (path) => {
     const form = new Form("form");
-    form.method = "post";
-    form.action = `${ORIGIN}${path}`;
+    form.setAttribute("method", "post");
+    form.setAttribute("action", path);
     const button = new Button("button");
     let prevented = false;
     page.fire("submit", { target: form, submitter: button, preventDefault: () => (prevented = true) });

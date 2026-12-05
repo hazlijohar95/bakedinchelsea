@@ -106,7 +106,8 @@ export function findGuests(query, guests) {
   const q = query.trim();
   if (q.length < 2) return [];
   const upper = q.toUpperCase().replace(/\s+/g, "");
-  const code = upper.startsWith("BIC-") ? upper : `BIC-${upper}`;
+  // "BIC", "BIC-P" and "P0" are all the start of a code: the prefix is optional, with or without its dash.
+  const code = `BIC-${upper.replace(/^BIC-?/, "")}`;
   const digits = q.replace(/\D/g, "");
   const lower = q.toLowerCase();
   return guests.filter(

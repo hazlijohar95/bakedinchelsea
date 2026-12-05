@@ -1,6 +1,14 @@
 -- The collection time as the customer booked it. Settings can rename or drop a time later; the order keeps what was
--- promised. Null on orders placed before this column: those read the label from settings.
+-- promised. Existing orders get today's label for their slot (or the default label when settings were never saved),
+-- since that is the time they were told. Pop-up passes keep null: their slot is a hand-over window, not a time.
 ALTER TABLE orders ADD COLUMN pickup_slot_label TEXT;
+UPDATE orders SET pickup_slot_label = COALESCE(
+  (SELECT json_extract(j.value, '$.label')
+     FROM settings s, json_each(CASE WHEN json_valid(s.value) THEN s.value ELSE '{}' END, '$.slots') j
+     WHERE s.key = 'shop' AND json_extract(j.value, '$.id') = orders.pickup_slot),
+  CASE pickup_slot WHEN '11-13' THEN '11am–1pm' WHEN '14-16' THEN '2–4pm' WHEN '16-18' THEN '4–6pm' END
+)
+WHERE kind <> 'popup';
 
 -- Marina's own note on an order, never shown to the customer. Blanked with the other personal data by retention.
 ALTER TABLE orders ADD COLUMN admin_note TEXT NOT NULL DEFAULT '';
