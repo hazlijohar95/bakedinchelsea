@@ -2,7 +2,7 @@
 
 import { CAKES, POPUPS, PRESS, SITE } from "../content.js";
 import { icsFor } from "./calendar.js";
-import { cakeStand, chapters, mascot, spots, squiggle } from "./illustrations.js";
+import { chapters, illustration } from "./illustrations.js";
 import { createMusic } from "./music.js";
 import { countdown, format, schedule, shortTime, stateAt, timeRange } from "./schedule.js";
 
@@ -28,11 +28,7 @@ const now = () =>
 
 function paintIllustrations(root = document) {
   for (const el of root.querySelectorAll("[data-ill]")) {
-    const kind = el.dataset.ill;
-    if (kind === "mascot") el.innerHTML = mascot({ pose: el.dataset.pose, face: el.dataset.face });
-    else if (kind === "stand") el.innerHTML = cakeStand();
-    else if (kind === "squiggle") el.innerHTML = squiggle("#C33D68");
-    else if (spots[kind]) el.innerHTML = spots[kind]();
+    el.innerHTML = illustration(el.dataset.ill ?? "", { pose: el.dataset.pose, face: el.dataset.face });
   }
 }
 
@@ -59,8 +55,8 @@ function emptyState() {
     <div class="event empty">
       <div data-ill="mascot" data-pose="rest" data-face="sleep" aria-hidden="true"></div>
       <div>
-        <h3 class="h2">No pop-up scheduled.</h3>
-        <p>Whole cakes can be ordered for collection any week.</p>
+        <h3 class="h2">No pop-up on the calendar yet.</h3>
+        <p>You can still order a whole cake for any week.</p>
         <div class="actions"><a class="btn btn--ink" href="/shop">Order a cake</a></div>
       </div>
     </div>`;

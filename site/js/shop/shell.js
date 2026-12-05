@@ -1,6 +1,7 @@
 // @ts-check
 // On every shop page: the box count in the header, and the "Your box" drawer.
 
+import { scenes } from "../illustrations.js";
 import {
   addLine,
   boxTotals,
@@ -28,9 +29,14 @@ const opener = /** @type {HTMLAnchorElement} */ (document.getElementById("box-op
 const esc = (s) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 
+count.addEventListener("animationend", () => count.classList.remove("is-popping"));
+let shownCakes = -1;
+
 /** @param {BoxLine[]} lines */
 function renderCount(lines) {
   const { cakes } = boxTotals(lines);
+  if (shownCakes >= 0 && cakes > shownCakes) count.classList.add("is-popping");
+  shownCakes = cakes;
   count.textContent = String(cakes);
   count.hidden = cakes === 0;
   opener.setAttribute("aria-label", cakes ? `Your box, ${cakes} cake${cakes === 1 ? "" : "s"}` : "Your box, empty");
@@ -64,7 +70,7 @@ function lineHtml(l) {
 function renderDrawer(lines) {
   foot.hidden = lines.length === 0;
   if (!lines.length) {
-    body.innerHTML = `<div class="box__empty"><p class="box__empty-title">Your box is empty.</p><p>Every cake is baked to order for the day you collect.</p><a class="btn" href="/shop">See the menu</a></div>`;
+    body.innerHTML = `<div class="box__empty"><div class="box__empty-art" aria-hidden="true">${scenes.emptyBox()}</div><p class="box__empty-title">Your box is empty.</p><p>Every cake is baked to order for the day you collect.</p><a class="btn btn--ink" href="/shop">See the menu</a></div>`;
     return;
   }
   body.innerHTML = `<ul class="lines">${lines.map(lineHtml).join("")}</ul>`;

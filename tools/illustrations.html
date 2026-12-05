@@ -13,15 +13,21 @@
 <body>
 <div id="grid"></div>
 <script type="module">
-  import { cakeStand, chapters, mascot, spots } from "../site/js/illustrations.js";
+  import { cakeStand, chapters, glyphs, mascot, motifs, scenes, spots, stages, steps, topics } from "../site/js/illustrations.js";
 
   const items = {
     "mascot wave": mascot({ pose: "wave" }),
     "mascot point wow": mascot({ pose: "point", face: "wow" }),
     "mascot sleep": mascot({ pose: "rest", face: "sleep" }),
+    "mascot cheer": mascot({ pose: "cheer" }),
     stand: cakeStand(),
     ...Object.fromEntries(Object.entries(chapters).map(([k, f]) => [`chapter ${k}`, f()])),
     ...Object.fromEntries(Object.entries(spots).map(([k, f]) => [k, f()])),
+    ...Object.fromEntries(
+      Object.entries({ steps, stages, topics, scenes, glyphs, motifs }).flatMap(([set, drawings]) =>
+        Object.entries(drawings).map(([k, f]) => [`${set} ${k}`, f()]),
+      ),
+    ),
   };
   document.getElementById("grid").innerHTML = Object.entries(items)
     .map(([n, s]) => `<figure>${s}<figcaption>${n}</figcaption></figure>`).join("");

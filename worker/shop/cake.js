@@ -1,7 +1,7 @@
 // @ts-check
 // GET /shop/:slug: gallery, then one decision column whose button names the next missing step.
 
-import { spots } from "../../site/js/illustrations.js";
+import { glyphs, motifs } from "../../site/js/illustrations.js";
 import { COLLECTIONS, MESSAGE_MAX, QTY_MAX, SIZES, serves, sizesOf } from "../domain/catalog.js";
 import { rm } from "../domain/money.js";
 import { html, raw } from "../http.js";
@@ -74,6 +74,7 @@ export function cakePage({ product, related, settings }) {
             <input class="size__input" type="radio" name="size" value="${s.id}" data-price="${s.priceSen}" data-label="${SIZES[s.id].label}" required>
             <span class="size__body">
               ${s.id === POPULAR_SIZE && sizes.length > 1 ? html`<span class="size__badge">Most popular</span>` : ""}
+              <span class="size__check" aria-hidden="true">${raw(glyphs.check())}</span>
               <span class="size__label">${SIZES[s.id].label}</span>
               <span class="size__serves">${serves(s.id)}</span>
               <span class="size__price">${rm(s.priceSen)}</span>
@@ -112,9 +113,9 @@ export function cakePage({ product, related, settings }) {
     </form>
 
     <ul class="assure">
-      <li><span class="assure__ill" aria-hidden="true">${raw(spots.slice())}</span>Baked fresh for your collection day</li>
-      <li><span class="assure__ill" aria-hidden="true">${raw(spots.pin())}</span>Collect in ${settings.pickupArea}</li>
-      <li><span class="assure__ill" aria-hidden="true">${raw(spots.calendar())}</span>Secure payment by FPX, card or e-wallet</li>
+      <li><span class="assure__ill" aria-hidden="true">${raw(glyphs.slice())}</span>Baked for the day you collect</li>
+      <li><span class="assure__ill" aria-hidden="true">${raw(glyphs.pin())}</span>Collect in ${settings.pickupArea}</li>
+      <li><span class="assure__ill" aria-hidden="true">${raw(glyphs.lock())}</span>Pay by FPX, card or e-wallet through CHIP</li>
     </ul>
 
     <div class="accordions">
@@ -128,11 +129,11 @@ export function cakePage({ product, related, settings }) {
       </details>
       <details class="acc">
         <summary>Storage and serving</summary>
-        <p>Keep the cake in the fridge in its box. Take it out about 30 minutes before serving so the cream softens and the flavours open up. It is best eaten within two days.</p>
+        <p>Keep the cake in the fridge in its box. Take it out about 30 minutes before serving so the cream softens. It’s best on the day you collect it and keeps in the fridge for up to two days. <mark class="tbc">[Marina to confirm]</mark></p>
       </details>
       <details class="acc">
         <summary>Collection</summary>
-        <p>Collect from ${settings.pickupArea} in the slot you choose at checkout. The exact address is sent once you have paid. Carry the box flat, ideally on the car floor, and keep it cool.</p>
+        <p>Collect from ${settings.pickupArea} in the slot you choose at checkout. We send the exact address once you’ve paid. Carry the box flat, ideally on the car floor, and keep it cool.</p>
       </details>
     </div>
   </div>
@@ -141,7 +142,8 @@ export function cakePage({ product, related, settings }) {
 ${
   related.length
     ? html`<section class="related" aria-labelledby="related-title">
-  <h2 class="related__title" id="related-title">You might also like</h2>
+  <div class="related__rule" aria-hidden="true">${raw(motifs.cherryRule())}</div>
+  <h2 class="related__title" id="related-title">More from the menu</h2>
   <ul class="cards cards--row">${related.map(cakeCard)}</ul>
 </section>`
     : ""

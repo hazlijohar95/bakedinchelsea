@@ -1,6 +1,7 @@
 // @ts-check
 // GET /order/:id?k=: where the customer follows their order. The address shows only once it is paid.
 
+import { mascot, motifs, stages } from "../../site/js/illustrations.js";
 import { rm } from "../domain/money.js";
 import { CONFIRMED, STATUSES } from "../domain/order.js";
 import { html, raw } from "../http.js";
@@ -34,9 +35,13 @@ export function orderPage(order, settings, now) {
   const slot = settings.slots.find((s) => s.id === order.pickupSlot)?.label ?? order.pickupSlot;
   const reached = TRACK.indexOf(order.status);
   return html`<article class="order">
-  <header class="order__head">
-    <p class="label">Order ${order.id}</p>
-    <h1 class="shop-title shop-title--sm">${headline(order, stage)}</h1>
+  <header class="order__head ${stage === "track" ? "order__head--hero" : ""}">
+    ${stage === "track" ? html`<div class="order__mascot" aria-hidden="true">${raw(mascot({ pose: order.status === "paid" ? "cheer" : "wave" }))}</div>` : ""}
+    <div>
+      ${order.status === "paid" ? html`<div class="order__sprinkles" aria-hidden="true">${raw(motifs.sprinkles())}</div>` : ""}
+      <p class="label">Order ${order.id}</p>
+      <h1 class="shop-title shop-title--sm">${headline(order, stage)}</h1>
+    </div>
   </header>
 
   ${
@@ -44,7 +49,7 @@ export function orderPage(order, settings, now) {
       ? html`<ol class="tracker" aria-label="Order progress">
     ${TRACK.map(
       (s, i) =>
-        html`<li class="tracker__step ${i <= reached ? "is-done" : ""} ${i < reached ? "is-past" : ""}" ${i === reached ? raw('aria-current="step"') : ""}><span class="tracker__dot" aria-hidden="true"></span>${STATUSES[s].label}</li>`,
+        html`<li class="tracker__step ${i <= reached ? "is-done" : ""} ${i < reached ? "is-past" : ""}" ${i === reached ? raw('aria-current="step"') : ""}><span class="tracker__art" aria-hidden="true">${raw(stages[/** @type {keyof typeof stages} */ (s)]())}</span><span>${STATUSES[s].label}${i < reached ? html`<span class="tracker__tick" aria-hidden="true"> ✓</span><span class="visually-hidden">, done</span>` : ""}</span></li>`,
     )}
   </ol>`
       : ""
@@ -63,7 +68,7 @@ export function orderPage(order, settings, now) {
       <dl class="facts">
         <div><dt>Day</dt><dd>${longDate(order.pickupDate)}</dd></div>
         <div><dt>Time</dt><dd>${slot}</dd></div>
-        <div><dt>Where</dt><dd>${stage === "track" ? settings.pickupAddress || html`${settings.pickupArea}. We’ll message you the exact address.` : html`${settings.pickupArea}. The exact address is sent once you’ve paid.`}</dd></div>
+        <div><dt>Where</dt><dd>${stage === "track" ? settings.pickupAddress || html`${settings.pickupArea}. The full address is in your confirmation email.` : html`${settings.pickupArea}. We send the exact address once you’ve paid.`}</dd></div>
         <div><dt>Name</dt><dd>${order.name}</dd></div>
       </dl>
     </section>

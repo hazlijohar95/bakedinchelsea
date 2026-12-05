@@ -1,7 +1,7 @@
 // @ts-check
 // GET and POST /custom: a request for a cake that isn't on the menu. Marina replies with a quote and a payment link.
 
-import { mascot } from "../../site/js/illustrations.js";
+import { mascot, scenes } from "../../site/js/illustrations.js";
 import { addDays, isDate, todayInMalaysia } from "../domain/calendar.js";
 import { field, html, isEmail, normalisePhone, raw } from "../http.js";
 
@@ -60,7 +60,7 @@ export function parseRequestForm(form, now) {
 export function customPage({ now, sent = false, values, errors = {} }) {
   if (sent) {
     return html`<section class="custom custom--sent">
-  <div class="custom__art" aria-hidden="true">${raw(mascot({ pose: "wave" }))}</div>
+  <div class="custom__art" aria-hidden="true">${raw(mascot({ pose: "cheer" }))}</div>
   <div>
     <p class="label">Request sent</p>
     <h1 class="shop-title shop-title--sm">Thank you. Marina has your request.</h1>
@@ -99,9 +99,12 @@ export function customPage({ now, sent = false, values, errors = {} }) {
   };
   return html`<section class="custom">
   <header class="custom__head">
-    <p class="label">Custom cakes</p>
-    <h1 class="shop-title shop-title--sm">Something else in mind?</h1>
-    <p class="shop-lede">Tell Marina about the occasion, the flavours and the look you’re after. She’ll reply by email with a quote and a payment link.</p>
+    <div>
+      <p class="label">Custom cakes</p>
+      <h1 class="shop-title shop-title--sm">Something else in mind?</h1>
+      <p class="shop-lede">Tell Marina about the occasion, the flavours and the look you’re after. She’ll reply by email with a quote and a payment link.</p>
+    </div>
+    <div class="custom__sketch" aria-hidden="true">${raw(scenes.sketch())}</div>
   </header>
   ${count ? html`<p class="notice notice--error" role="alert">Please fix ${count === 1 ? "the field" : `the ${count} fields`} marked below.</p>` : ""}
   <form class="custom__form" method="post" action="/custom">

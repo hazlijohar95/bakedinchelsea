@@ -1,7 +1,7 @@
 // @ts-check
 // GET /shop: collection chips, a uniform card grid, how it works, and the way to a custom cake.
 
-import { mascot, spots } from "../../site/js/illustrations.js";
+import { glyphs, mascot, motifs, steps } from "../../site/js/illustrations.js";
 import { COLLECTIONS, fromPriceSen } from "../domain/catalog.js";
 import { rm } from "../domain/money.js";
 import { html, raw } from "../http.js";
@@ -25,11 +25,11 @@ export function cakeCard(product) {
   <p class="card__tagline">${product.tagline}</p>
   <p class="card__stat">${raw(PEOPLE)}${servesRange(product)}</p>
   <p class="card__price"><span>From</span> ${rm(fromPriceSen(product))}</p>
-  <a class="card__link btn" href="${href}">View cake<span class="visually-hidden">: ${product.name}</span></a>
+  <a class="card__link" href="${href}">View cake<span class="visually-hidden">: ${product.name}</span><span class="card__arrow" aria-hidden="true">→</span></a>
 </li>`;
 }
 
-const PEOPLE = `<svg class="card__icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="7" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="14" cy="8" r="2.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2 17c0-3 2.2-5 5-5s5 2 5 5M12.5 12.4c2.8-.6 5.5 1 5.5 4.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+const PEOPLE = glyphs.people().replace('class="glyph glyph--people"', 'class="glyph glyph--people card__icon"');
 
 /**
  * @param {object} p
@@ -45,7 +45,7 @@ export function menuPage({ products, settings, collection }) {
     ...Object.entries(COLLECTIONS).map(([id, c]) => ({ id: /** @type {CollectionId} */ (id), label: c.label })),
   ];
   return html`<section class="shop-head">
-  <p class="label">Whole cakes · Self-pickup in ${settings.pickupArea}</p>
+  <p class="label">Whole cakes · Collect in ${settings.pickupArea}</p>
   <h1 class="shop-title">Order a cake, <em>baked for your day</em>.</h1>
   <p class="shop-lede">Choose a cake and a size, pick a collection day at least ${settings.leadDays} days ahead, and pay online.</p>
   ${settings.ordersOpen ? "" : paused()}
@@ -76,18 +76,18 @@ ${howItWorks(settings)}`;
 
 /** @param {Settings} settings */
 export function howItWorks(settings) {
-  const steps = [
-    ["slice", "Choose your cake", "Pick a size, and add a chocolate plaque with your message if you like."],
-    ["calendar", "Pick a collection day", `Choose a day at least ${settings.leadDays} days ahead and a time slot.`],
-    ["pin", "Pay and collect", `Pay by FPX, card or e-wallet, then collect in ${settings.pickupArea}.`],
+  const rows = [
+    ["cake", "Choose your cake", "Pick a size, and add a chocolate plaque with your message if you like."],
+    ["day", "Pick a collection day", `Choose a day at least ${settings.leadDays} days ahead and a time slot.`],
+    ["bag", "Pay and collect", `Pay by FPX, card or e-wallet, then collect in ${settings.pickupArea}.`],
   ];
   return html`<section class="how" aria-labelledby="how-title">
   <h2 class="how__title" id="how-title">How it works</h2>
+  <div class="how__piping" aria-hidden="true">${raw(motifs.piping())}</div>
   <ol class="how__steps">
-    ${steps.map(
-      ([ill, title, body], i) => html`<li class="how__step">
-      <span class="how__ill" aria-hidden="true">${raw(spots[/** @type {keyof typeof spots} */ (ill)]())}</span>
-      <span class="how__num">${String(i + 1).padStart(2, "0")}</span>
+    ${rows.map(
+      ([ill, title, body]) => html`<li class="how__step">
+      <span class="how__ill" aria-hidden="true">${raw(steps[/** @type {keyof typeof steps} */ (ill)]())}</span>
       <h3 class="how__name">${title}</h3>
       <p>${body}</p>
     </li>`,
@@ -97,5 +97,5 @@ export function howItWorks(settings) {
 }
 
 export function paused() {
-  return html`<p class="notice" role="status"><strong>Ordering is paused right now.</strong> You can still browse the menu. Please check back soon, or <a href="/contact/">get in touch</a>.</p>`;
+  return html`<p class="notice" role="status"><strong>Ordering is paused for now.</strong> The menu is still here to browse. Check back soon, or <a href="/contact/">get in touch</a>.</p>`;
 }

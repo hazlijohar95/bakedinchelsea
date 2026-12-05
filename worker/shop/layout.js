@@ -2,7 +2,7 @@
 // The frame every shop page shares: head, header with the box button, footer and the box drawer.
 
 import { SITE } from "../../site/content.js";
-import { mascot, spots } from "../../site/js/illustrations.js";
+import { glyphs, mascot, spots } from "../../site/js/illustrations.js";
 import { SIZES, sizesOf } from "../domain/catalog.js";
 import { html, raw } from "../http.js";
 
@@ -62,14 +62,12 @@ ${script ? html`<script type="module" src="/js/shop/${script}"></script>` : ""}
 </html>`;
 }
 
-const BOX_ICON = raw(
-  `<svg class="box-btn__icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 12h22v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z" fill="#F6B7C6"/><path d="M4 12h24M5 12v14.5h22V12M8 12l3-6h10l3 6M16 6v6" fill="none" stroke="#1A1714" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-);
+const BOX_ICON = raw(glyphs.box().replace('class="glyph glyph--box"', 'class="glyph glyph--box box-btn__icon"'));
 
 function header() {
   return html`<header class="nav shop-nav">
   <a class="nav__brand" href="/" aria-label="Baked in Chelsea, home">
-    <span class="nav__mark" aria-hidden="true">${raw(spots.slice())}</span>
+    <span class="nav__mark" aria-hidden="true">${raw(glyphs.slice())}</span>
     <span class="nav__name">Baked in Chelsea</span>
   </a>
   <nav aria-label="Shop">
@@ -138,7 +136,7 @@ function drawer() {
   <div class="box__foot" id="box-foot" hidden>
     <p class="box__total"><span>Subtotal</span><span id="box-subtotal"></span></p>
     <p class="box__note">Choose a collection day and pay on the next page.</p>
-    <a class="btn btn--ink btn--block" href="/checkout">Choose collection day</a>
+    <a class="btn btn--ink btn--block" href="/checkout">Choose a collection day</a>
   </div>
 </dialog>`;
 }

@@ -15,7 +15,7 @@ export const serves = (size) => `Serves ${SIZES[size].servesMin}–${SIZES[size]
 
 /** @type {Record<CollectionId, { label: string, blurb: string }>} */
 export const COLLECTIONS = {
-  chocolate: { label: "Chocolate", blurb: "Dark, rich and generously layered." },
+  chocolate: { label: "Chocolate", blurb: "Dark chocolate, and plenty of it." },
   fruit: { label: "Fruit & cream", blurb: "Light sponge, whipped cream, fresh fruit." },
   caramel: { label: "Caramel & nut", blurb: "Toasty, salty, sticky." },
 };
