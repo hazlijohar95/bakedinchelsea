@@ -190,6 +190,13 @@ export async function notifyQuote(env, order, settings) {
   ]);
 }
 
+/** An unpaid custom quote is close to expiring. @param {Env} env @param {Order} order @param {Settings} settings */
+export async function notifyQuoteReminder(env, order, settings) {
+  await settle(order.id, [
+    email(env, "quote_reminder", order.id, order.email, messages.quoteReminder(order, context(env, settings))),
+  ]);
+}
+
 /** The day before collection. @param {Env} env @param {Order} order @param {Settings} settings */
 export async function notifyReminder(env, order, settings) {
   await settle(order.id, [

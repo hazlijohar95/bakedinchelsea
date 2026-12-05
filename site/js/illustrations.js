@@ -1,5 +1,7 @@
 // Hand-drawn illustrations: a flat colour layer, then an ink line layer drawn slightly off-register.
 // Every function returns an SVG string so pages and the preview script share one source.
+// Three grids keep the line near 2 CSS pixels: scenes (260x220, line 4) from 110px wide, spots (120, line 3.6) from 56px,
+// glyphs (32, line 2) from 24px.
 
 const INK = "#1A1714";
 const C = {
@@ -10,7 +12,7 @@ const C = {
   cherry: "#D2232A",
   cream: "#FFF6EA",
   sage: "#B9CDB0",
-  oat: "#E9E1D3",
+  oat: "#EFE8DC",
   sky: "#C9D3E6",
 };
 const OFF = "translate(5 4)";
@@ -57,6 +59,11 @@ const ARMS = {
     left: line("M71 168 q-16 6 -24 20"),
     leftHand: `<circle cx="45" cy="191" r="6.5" fill="${C.cream}" stroke="${INK}" stroke-width="3.6"/>`,
     right: `<g class="m-point">${line("M199 156 q20 -2 34 -10")}<circle cx="236" cy="144" r="6.5" fill="${C.cream}" stroke="${INK}" stroke-width="3.6"/></g>`,
+  },
+  cheer: {
+    left: `<g class="m-cheer-l">${line("M71 160 q-18 -8 -22 -30")}</g>`,
+    leftHand: `<circle cx="48" cy="126" r="6.5" fill="${C.cream}" stroke="${INK}" stroke-width="3.6"/>`,
+    right: `<g class="m-wave">${line("M199 150 q18 -8 22 -30")}<circle cx="222" cy="116" r="6.5" fill="${C.cream}" stroke="${INK}" stroke-width="3.6"/></g>`,
   },
   rest: {
     left: line("M71 168 q-14 8 -18 22"),
@@ -112,9 +119,12 @@ export function mascot({
 
 const spot = (name, label, fill, ink) => `
 <svg class="spot spot--${name}" viewBox="0 0 120 120" role="img" aria-label="${label}" xmlns="http://www.w3.org/2000/svg">
-  <g transform="${OFF}">${fill}</g>
-  <g>${ink}</g>
+  <g class="s-fill" transform="${OFF}">${fill}</g>
+  <g class="s-ink">${ink}</g>
 </svg>`;
+
+const ring = (cx, cy, r, w = 3.6) =>
+  `<circle class="ln" cx="${cx}" cy="${cy}" r="${r}" pathLength="1" fill="none" stroke="${INK}" stroke-width="${w}"/>`;
 
 export const spots = {
   calendar: () =>
@@ -329,3 +339,327 @@ export const chapters = {
     .replace(/<\/svg>\s*$/, "")}</svg>
 </svg>`,
 };
+
+const BOW = "M60 40 q-19 -23 -27 -9 q-4 11 27 9 q19 -23 27 -9 q4 11 -27 9";
+const SPARK = "M100 16 v10 M95 21 h10 M16 30 v8 M12 34 h8";
+
+/* ---------- how it works: choose a cake, pick a day, collect ---------- */
+
+export const steps = {
+  cake: () =>
+    spot(
+      "cake",
+      "A layer cake on a stand",
+      `<path d="M12 86 Q60 102 108 86 Q60 74 12 86 Z" fill="${C.cream}"/>
+     <path d="M28 44 h64 v36 q-32 9 -64 0 Z" fill="${C.sponge}"/>
+     <path d="M28 57 q32 9 64 0 v8 q-32 9 -64 0 Z" fill="${C.cream}"/>
+     <ellipse cx="60" cy="44" rx="32" ry="8" fill="${C.choc}"/>
+     <circle cx="62" cy="31" r="7" fill="${C.cherry}"/>
+     <path d="M51 95 h18 l5 12 h-28 Z" fill="${C.sky}"/>`,
+      `${line("M28 44 v36 q32 9 64 0 v-36", 3.6)}
+     <ellipse class="ln" cx="60" cy="44" rx="32" ry="8" pathLength="1" fill="none" stroke="${INK}" stroke-width="3.6"/>
+     ${line("M28 57 q32 9 64 0 M28 65 q32 9 64 0", 2.8)}
+     ${line("M38 50 q0 5 3 6 M81 50 q1 5 -2 6", 2.6)}
+     ${ring(60, 29, 7, 3.2)}${line("M61 22 q2 -10 10 -13", 3)}
+     ${line("M12 86 q8 -3 16 -4 M108 86 q-8 -3 -16 -4", 3.4)}${line("M12 86 Q60 102 108 86", 3.6)}
+     ${line("M53 97 L50 106 M67 97 L70 106", 3.4)}${line("M40 108 Q60 112 80 108", 3.4)}`,
+    ),
+
+  day: () =>
+    spot(
+      "day",
+      "A calendar with one day circled",
+      `<rect x="18" y="26" width="84" height="74" rx="9" fill="${C.cream}"/>
+     <path d="M18 46 v-11 a9 9 0 0 1 9 -9 h66 a9 9 0 0 1 9 9 v11 Z" fill="${C.berry}"/>
+     <circle cx="73" cy="80" r="10" fill="${C.sponge}"/>`,
+      `${line("M27 26 h66 a9 9 0 0 1 9 9 v56 a9 9 0 0 1 -9 9 h-66 a9 9 0 0 1 -9 -9 v-56 a9 9 0 0 1 9 -9 Z", 3.6)}
+     ${line("M18 46 h84", 3.6)}${line("M42 17 v15 M78 17 v15", 3.6)}
+     ${dot(36, 62)}${dot(54, 62)}${dot(72, 62)}${dot(90, 62)}${dot(36, 80)}${dot(54, 80)}${dot(90, 80)}
+     ${line("M63 78 a9.5 9.5 0 1 1 3 7", 3)}${line("M68 78 l3 3.5 l6 -7", 3)}`,
+    ),
+
+  bag: () =>
+    spot(
+      "bag",
+      "A paper bag with a cake inside",
+      `<path d="M28 46 h64 l6 56 h-76 Z" fill="${C.sponge}"/>
+     <path d="M60 86 q-15 -10 -8 -18 q5 -4 8 3 q3 -7 8 -3 q7 8 -8 18 Z" fill="${C.berry}"/>`,
+      `${line("M28 46 h64 l6 56 h-76 Z", 3.6)}
+     ${line("M46 46 q0 -24 14 -24 q14 0 14 24", 3.6)}
+     ${line("M28 46 l10 9 h44 l10 -9", 2.8)}
+     ${line("M60 84 q-15 -10 -8 -18 q5 -4 8 3 q3 -7 8 -3 q7 8 -8 18 Z", 3)}`,
+    ),
+};
+
+/* ---------- order tracker: one drawing per stage, CSS decides done, current or upcoming ---------- */
+
+export const stages = {
+  paid: () =>
+    spot(
+      "paid",
+      "A receipt with a tick",
+      `<path d="M32 16 h56 v84 l-9.3 -7 l-9.3 7 l-9.4 -7 l-9.3 7 l-9.3 -7 l-9.4 7 Z" fill="${C.cream}"/>
+     <circle cx="60" cy="66" r="17" fill="${C.sage}"/>`,
+      `${line("M32 16 h56 v84 l-9.3 -7 l-9.3 7 l-9.4 -7 l-9.3 7 l-9.3 -7 l-9.4 7 Z", 3.6)}
+     ${line("M43 30 h34 M43 40 h20", 3)}
+     ${line("M50 66 l8 8 l14 -17", 4)}`,
+    ),
+
+  baking: () =>
+    spot(
+      "baking",
+      "A cake rising in the oven",
+      `<rect x="20" y="24" width="80" height="76" rx="9" fill="${C.sky}"/>
+     <rect x="32" y="52" width="56" height="36" rx="6" fill="${C.sponge}"/>
+     <path d="M47 82 v-9 q13 -9 26 0 v9 Z" fill="${C.choc}"/>`,
+      `${line("M29 24 h62 a9 9 0 0 1 9 9 v58 a9 9 0 0 1 -9 9 h-62 a9 9 0 0 1 -9 -9 v-58 a9 9 0 0 1 9 -9 Z", 3.6)}
+     ${line("M20 42 h80", 3.2)}
+     ${ring(34, 33, 3.2, 2.8)}${ring(47, 33, 3.2, 2.8)}${line("M68 33 h18", 3)}
+     ${line("M38 52 h44 a6 6 0 0 1 6 6 v24 a6 6 0 0 1 -6 6 h-44 a6 6 0 0 1 -6 -6 v-24 a6 6 0 0 1 6 -6 Z", 3.2)}
+     ${line("M47 82 v-9 q13 -9 26 0 v9", 3)}${line("M42 82 h36", 3)}
+     ${line("M46 15 q-4 -4 0 -8 M60 15 q-4 -4 0 -8 M74 15 q-4 -4 0 -8", 2.8)}
+     ${line("M32 100 v6 M88 100 v6", 3.4)}`,
+    ),
+
+  ready: () =>
+    spot(
+      "ready",
+      "A cake box tied with a ribbon",
+      `<rect x="22" y="52" width="76" height="48" fill="${C.cream}"/>
+     <rect x="17" y="40" width="86" height="12" rx="2" fill="${C.berrySoft}"/>
+     <rect x="54" y="40" width="12" height="60" fill="${C.berry}"/>
+     <path d="${BOW} Z" fill="${C.berry}"/>`,
+      `${line("M22 52 v48 h76 v-48", 3.6)}${line("M17 40 h86 v12 h-86 Z", 3.6)}
+     ${line("M54 40 v60 M66 40 v60", 3)}
+     ${line(BOW, 3.4)}${line("M56 41 q-6 9 -13 10 M64 41 q6 9 13 10", 2.8)}
+     ${line(SPARK, 2.8)}`,
+    ),
+
+  collected: () =>
+    spot(
+      "collected",
+      "A slice of cake on a plate, with a fork",
+      `<ellipse cx="50" cy="90" rx="40" ry="11" fill="${C.sky}"/>
+     <path d="M24 68 L72 58 L74 80 L26 86 Z" fill="${C.sponge}"/>
+     <path d="M24 68 L48 48 L72 58 Z" fill="${C.choc}"/>
+     <circle cx="50" cy="40" r="5.5" fill="${C.cherry}"/>`,
+      `<ellipse class="ln" cx="50" cy="90" rx="40" ry="11" pathLength="1" fill="none" stroke="${INK}" stroke-width="3.4"/>
+     ${line("M24 68 L72 58 L74 80 L26 86 Z", 3.6)}${line("M24 68 L48 48 L72 58", 3.6)}
+     ${line("M25 77 Q50 71 73 69", 2.8)}
+     ${ring(48, 38, 5.5, 3)}${line("M49 32 q2 -8 8 -10", 2.8)}
+     ${line("M100 60 v38", 3.6)}${line("M93 34 v14 q0 10 7 10 q7 0 7 -10 v-14 M100 34 v14", 3)}`,
+    ),
+};
+
+/* ---------- info page headers ---------- */
+
+export const topics = {
+  faq: () =>
+    spot(
+      "faq",
+      "A speech bubble with a question mark",
+      `<path d="M24 22 h72 a10 10 0 0 1 10 10 v36 a10 10 0 0 1 -10 10 h-36 l-17 17 v-17 h-9 a10 10 0 0 1 -10 -10 v-36 a10 10 0 0 1 10 -10 Z" fill="${C.sky}"/>`,
+      `${line("M24 22 h72 a10 10 0 0 1 10 10 v36 a10 10 0 0 1 -10 10 h-36 l-17 17 v-17 h-9 a10 10 0 0 1 -10 -10 v-36 a10 10 0 0 1 10 -10 Z", 3.6)}
+     ${line("M50 43 q0 -10 10 -10 q10 0 10 9 q0 7 -10 9 v5", 4)}${dot(60, 66, 2.8)}`,
+    ),
+
+  contact: () =>
+    spot(
+      "contact",
+      "An envelope sealed with a heart",
+      `<rect x="15" y="32" width="90" height="60" rx="7" fill="${C.cream}"/>
+     <path d="M16 36 L60 66 L104 36 v-1 a4 4 0 0 0 -4 -3 h-80 a4 4 0 0 0 -4 3 Z" fill="${C.berrySoft}"/>
+     <path d="M60 80 q-15 -10 -8 -18 q5 -4 8 3 q3 -7 8 -3 q7 8 -8 18 Z" fill="${C.berry}"/>`,
+      `${line("M22 32 h76 a7 7 0 0 1 7 7 v46 a7 7 0 0 1 -7 7 h-76 a7 7 0 0 1 -7 -7 v-46 a7 7 0 0 1 7 -7 Z", 3.6)}
+     ${line("M17 37 L50 60 M70 60 L103 37", 3.2)}
+     ${line("M60 78 q-15 -10 -8 -18 q5 -4 8 3 q3 -7 8 -3 q7 8 -8 18 Z", 3)}
+     ${line("M17 88 l22 -17 M103 88 l-22 -17", 2.6)}`,
+    ),
+
+  terms: () =>
+    spot(
+      "terms",
+      "A short list with two ticks",
+      `<path d="M28 14 h44 l20 20 v72 h-64 Z" fill="${C.cream}"/>
+     <path d="M72 14 v20 h20 Z" fill="${C.oat}"/>
+     <circle cx="80" cy="88" r="11" fill="${C.sponge}"/>`,
+      `${line("M28 14 h44 l20 20 v72 h-64 Z", 3.6)}${line("M72 14 v20 h20", 3.2)}
+     ${line("M38 48 l4 4.5 l8 -9 M58 48 h22", 3)}
+     ${line("M38 66 l4 4.5 l8 -9 M58 66 h22", 3)}
+     ${line("M38 86 h20", 3)}
+     ${ring(78, 86, 10, 3)}${line("M73 95 l-3 12 l8 -5 l8 5 l-3 -12", 2.8)}`,
+    ),
+
+  refunds: () =>
+    spot(
+      "refunds",
+      "A banknote with an arrow going back",
+      `<rect x="16" y="50" width="78" height="44" rx="6" fill="${C.sage}"/>
+     <circle cx="55" cy="72" r="11" fill="${C.cream}"/>`,
+      `${line("M22 50 h66 a6 6 0 0 1 6 6 v32 a6 6 0 0 1 -6 6 h-66 a6 6 0 0 1 -6 -6 v-32 a6 6 0 0 1 6 -6 Z", 3.6)}
+     ${ring(55, 72, 11, 3.2)}${line("M27 61 h6 M77 83 h6", 3)}
+     ${line("M104 64 q6 -40 -40 -44", 3.6)}${line("M75 12 l-12 8 l11 9", 3.6)}`,
+    ),
+
+  privacy: () =>
+    spot(
+      "privacy",
+      "A padlock",
+      `<rect x="27" y="52" width="66" height="52" rx="10" fill="${C.sponge}"/>
+     <circle cx="60" cy="73" r="7" fill="${C.cream}"/>`,
+      `${line("M37 52 h46 a10 10 0 0 1 10 10 v32 a10 10 0 0 1 -10 10 h-46 a10 10 0 0 1 -10 -10 v-32 a10 10 0 0 1 10 -10 Z", 3.6)}
+     ${line("M41 52 v-14 a19 19 0 0 1 38 0 v14", 3.6)}
+     ${ring(60, 72, 6, 3)}${line("M60 78 v11", 3.4)}`,
+    ),
+
+  allergens: () =>
+    spot(
+      "allergens",
+      "A milk bottle, an egg and an ear of wheat",
+      `<path d="M26 46 v-14 h18 v14 q8 6 8 17 v39 h-34 v-39 q0 -11 8 -17 Z" fill="${C.cream}"/>
+     <path d="M18 68 h34 v16 h-34 Z" fill="${C.sky}"/>
+     <path d="M80 60 q17 5 17 27 a17 17 0 0 1 -34 0 q0 -22 17 -27 Z" fill="${C.sponge}"/>`,
+      `${line("M26 46 v-14 h18 v14 q8 6 8 17 v39 h-34 v-39 q0 -11 8 -17", 3.6)}${line("M26 39 h18", 3)}
+     ${line("M18 68 h34 M18 84 h34", 2.8)}
+     ${line("M80 60 q17 5 17 27 a17 17 0 0 1 -34 0 q0 -22 17 -27 Z", 3.6)}${line("M71 82 q1 -8 6 -12", 2.6)}
+     ${line("M84 48 q4 -18 14 -32", 3)}
+     ${line("M88 37 l-8 -5 M91 29 l-8 -5 M90 40 l9 -1 M94 31 l9 -1", 3)}`,
+    ),
+};
+
+/* ---------- scenes: an empty box, and an idea for a custom cake ---------- */
+
+export const scenes = {
+  emptyBox: () =>
+    scene(
+      "empty-box",
+      "An open cake box with nothing in it yet",
+      `<path d="M74 112 L84 58 h92 L186 112 Z" fill="${C.oat}"/>
+     <rect x="62" y="112" width="136" height="78" fill="${C.cream}"/>
+     <path d="M62 112 L34 92 L50 80 L74 112 Z M198 112 L226 92 L210 80 L186 112 Z" fill="${C.berrySoft}"/>
+     <path d="M24 196 q9 -14 20 -3 q9 9 19 -4" fill="none" stroke="${C.berry}" stroke-width="7" stroke-linecap="round"/>`,
+      `${line("M62 112 h136 v78 h-136 Z")}
+     ${line("M74 112 L84 58 h92 L186 112", 3.6)}
+     ${line("M62 112 L34 92 L50 80 L74 112 M198 112 L226 92 L210 80 L186 112", 3.6)}
+     <path d="M104 106 v-22 q26 -10 52 0 v22 M104 84 q26 10 52 0" fill="none" stroke="${INK}" stroke-width="3.6" stroke-linecap="round" stroke-dasharray="0.5 8"/>
+     ${line("M20 194 q9 -14 20 -3 q9 9 19 -4", 3)}
+     ${line("M222 150 l7 -5 M232 166 h9 M218 134 l-2 -8", 3)}
+     ${line("M16 204 h228", 3)}`,
+    ),
+
+  sketch: () =>
+    scene(
+      "sketch",
+      "A sketchbook with a cake drawn in it, a pencil and three colour swatches",
+      `<rect x="46" y="30" width="124" height="158" rx="5" fill="${C.cream}"/>
+     <rect x="70" y="124" width="76" height="30" fill="${C.berrySoft}"/>
+     <rect x="86" y="96" width="44" height="28" fill="${C.sponge}"/>
+     <circle cx="212" cy="52" r="13" fill="${C.berry}"/><circle cx="212" cy="88" r="13" fill="${C.sage}"/><circle cx="212" cy="124" r="13" fill="${C.sky}"/>
+     <path d="M161 197 L222 162 L215 150 L154 185 Z" fill="${C.sponge}"/>
+     <path d="M222 162 L232 156 L225 144 L215 150 Z" fill="${C.berry}"/>
+     <path d="M142 200 L161 197 L154 185 Z" fill="${C.cream}"/>`,
+      `${line("M51 30 h114 a5 5 0 0 1 5 5 v148 a5 5 0 0 1 -5 5 h-114 a5 5 0 0 1 -5 -5 v-148 a5 5 0 0 1 5 -5 Z")}
+     ${line("M62 22 v16 M82 22 v16 M102 22 v16 M122 22 v16 M142 22 v16 M158 22 v16", 3)}
+     ${line("M70 154 v-30 h76 v30 M86 124 v-28 h44 v28", 2.8)}
+     ${line("M70 136 q6 6 13 0 q6 6 13 0 q6 6 12 0 q6 6 13 0 q6 6 12 0 q6 6 13 0", 2.4)}
+     ${line("M62 154 h92", 2.8)}
+     ${line("M108 96 v-12", 2.6)}${ring(108, 78, 5.5, 2.6)}
+     ${line("M142 200 L161 197 L232 156 L225 144 L154 185 Z", 3.4)}${line("M161 197 L154 185 M222 162 L215 150", 3)}
+     ${ring(210, 50, 13, 3.2)}${ring(210, 86, 13, 3.2)}${ring(210, 122, 13, 3.2)}
+     ${line("M16 206 h228", 3)}`,
+    ),
+};
+
+/* ---------- glyphs: for 20 to 32 CSS pixels, where a spot's line would go sub-pixel ---------- */
+
+const glyph = (name, fill, ink) =>
+  `<svg class="glyph glyph--${name}" viewBox="0 0 32 32" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><g transform="translate(1.3 1)">${fill}</g><g fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ink}</g></svg>`;
+
+export const glyphs = {
+  slice: () =>
+    glyph(
+      "slice",
+      `<path d="M5 20 L26 15 L27 24 L6 27 Z" fill="${C.sponge}"/><path d="M5 20 L16 11 L26 15 Z" fill="${C.choc}"/><circle cx="16.4" cy="7.4" r="2.4" fill="${C.cherry}"/>`,
+      `<path d="M5 20 L26 15 L27 24 L6 27 Z M5 20 L16 11 L26 15"/><path d="M5.6 23.6 Q16 20.4 26.4 19.6" stroke-width="1.5"/><circle cx="16" cy="7" r="2.4" stroke-width="1.7"/>`,
+    ),
+  pin: () =>
+    glyph(
+      "pin",
+      `<path d="M16 28 C10 20 7 16.5 7 12.5 a9 9 0 0 1 18 0 c0 4 -3 7.5 -9 15.5 Z" fill="${C.sage}"/>`,
+      `<path d="M16 28 C10 20 7 16.5 7 12.5 a9 9 0 0 1 18 0 c0 4 -3 7.5 -9 15.5 Z"/><circle cx="16" cy="12.5" r="3"/>`,
+    ),
+  lock: () =>
+    glyph(
+      "lock",
+      `<rect x="7" y="14" width="18" height="13" rx="3.5" fill="${C.sponge}"/>`,
+      `<rect x="7" y="14" width="18" height="13" rx="3.5"/><path d="M11 14 v-3.5 a5 5 0 0 1 10 0 v3.5 M16 19.5 v3"/>`,
+    ),
+  people: () =>
+    glyph(
+      "people",
+      `<circle cx="12" cy="11" r="4" fill="${C.sponge}"/><circle cx="22" cy="12.5" r="3" fill="${C.berrySoft}"/>`,
+      `<circle cx="12" cy="11" r="4"/><circle cx="22" cy="12.5" r="3"/><path d="M4 26 c0 -5 3.5 -8 8 -8 s8 3 8 8 M21 18.6 c4 -0.6 7 2 7 6.6"/>`,
+    ),
+  check: () =>
+    glyph(
+      "check",
+      `<circle cx="16" cy="16" r="11" fill="${C.sage}"/>`,
+      `<circle cx="16" cy="16" r="11"/><path d="M10.5 16.5 l4 4 l7.5 -8.5" stroke-width="2.4"/>`,
+    ),
+  box: () =>
+    glyph(
+      "box",
+      `<path d="M5 12 h22 v15 h-22 Z" fill="${C.berrySoft}"/>`,
+      `<path d="M4 12 h24 M5 12 v15 h22 v-15 M8 12 l3 -6 h10 l3 6 M16 6 v6"/>`,
+    ),
+};
+
+/* ---------- motifs: decoration only, always aria-hidden ---------- */
+
+const SPRINKLES = [
+  [8, 14, 30, C.berry],
+  [26, 30, -40, C.sponge],
+  [44, 10, 70, C.sage],
+  [58, 28, 10, C.choc],
+  [76, 12, -25, C.berry],
+  [92, 30, 55, C.sky],
+  [108, 14, -60, C.sponge],
+  [124, 28, 20, C.berry],
+  [142, 10, -15, C.sage],
+  [158, 30, 80, C.choc],
+  [176, 14, 35, C.sky],
+  [192, 28, -50, C.berry],
+  [208, 12, 5, C.sponge],
+  [226, 30, -30, C.sage],
+];
+
+export const motifs = {
+  sprinkles: () =>
+    `<svg class="motif motif--sprinkles" viewBox="0 0 236 40" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">${SPRINKLES.map(
+      ([x, y, a, c]) =>
+        `<path d="M${x - 5} ${y} h10" transform="rotate(${a} ${x} ${y})" stroke="${c}" stroke-width="4.5" stroke-linecap="round"/>`,
+    ).join("")}</svg>`,
+
+  piping: (color = C.berrySoft) =>
+    `<svg class="motif motif--piping" viewBox="0 0 248 26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M4 20 ${"c8 0 16 -15 8 -15 c-8 0 -4 15 16 15 ".repeat(10)}" fill="none" stroke="${color}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+
+  cherryRule: () =>
+    `<svg class="motif motif--rule" viewBox="0 0 240 28" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <path d="M4 18 q26 -3 52 0 t48 0 M136 18 q26 3 50 0 t50 0" fill="none" stroke="${INK}" stroke-opacity=".22" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="121" cy="19" r="6" fill="${C.cherry}"/><circle cx="120" cy="18" r="6" fill="none" stroke="${INK}" stroke-width="2.4"/>
+  <path d="M121 12 q1 -7 7 -9" fill="none" stroke="${INK}" stroke-width="2.2" stroke-linecap="round"/>
+</svg>`,
+};
+
+/* ---------- lookup for `data-ill` attributes ---------- */
+
+const SETS = { spot: spots, glyph: glyphs, topic: topics, step: steps, stage: stages, scene: scenes, motif: motifs };
+
+/** The SVG for a `data-ill` value: "mascot", "stand", "squiggle", a spot name such as "clock", or "set:name" such as "glyph:slice". */
+export function illustration(kind, { pose, face } = {}) {
+  if (kind === "mascot") return mascot({ pose, face });
+  if (kind === "stand") return cakeStand();
+  if (kind === "squiggle") return squiggle("#C33D68");
+  const [set, name] = kind.includes(":") ? kind.split(":") : ["spot", kind];
+  return SETS[set]?.[name]?.() ?? "";
+}

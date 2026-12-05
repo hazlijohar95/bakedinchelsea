@@ -3,9 +3,10 @@
 
 import { isDate } from "../domain/calendar.js";
 import { rm } from "../domain/money.js";
-import { html } from "../http.js";
+import { html, normalisePhone } from "../http.js";
 import { cakeName } from "./digest.js";
 import { INSTAGRAM, renderEmail } from "./layout.js";
+import { getsReminder } from "./schedule.js";
 
 /** @typedef {Omit<import("../db.js").Order, "events">} Order */
 /** @typedef {import("../db.js").CustomRequest} CustomRequest */
@@ -93,11 +94,11 @@ const viewOrder = (ctx, order) => ({ kind: "button", label: "View your order", h
 /** @param {Order} order @param {Context} ctx @returns {Rendered} */
 export function orderConfirmed(order, ctx) {
   return renderEmail({
-    subject: `Your cake is booked for ${longDate(order.pickupDate)} (${order.id})`,
-    preheader: `Collect ${longDate(order.pickupDate)}, ${slotLabel(ctx.settings, order.pickupSlot)}. Everything you need is inside.`,
-    heading: `Thank you, ${order.name}. Your cake is booked.`,
+    subject: `Booked: ${longDate(order.pickupDate)}, ${slotLabel(ctx.settings, order.pickupSlot)} (${order.id})`,
+    preheader: `Collect from ${where(ctx.settings, true).value}.`,
+    heading: `Your cake is booked, ${order.name}.`,
     blocks: [
-      { kind: "text", text: "Your payment has gone through and your collection day is held for you." },
+      { kind: "text", text: "We've got your payment, and your slot is held." },
       {
         kind: "facts",
         rows: [
@@ -108,7 +109,9 @@ export function orderConfirmed(order, ctx) {
         ],
       },
       items(order, { prices: true }),
-      { kind: "text", text: "We'll email you a reminder the day before you collect." },
+      ...(getsReminder(order)
+        ? [/** @type {Block} */ ({ kind: "text", text: "We'll remind you the day before." })]
+        : []),
       viewOrder(ctx, order),
     ],
   });
@@ -121,7 +124,6 @@ export function orderReady(order, ctx) {
     preheader: `See you ${longDate(order.pickupDate)}, ${slotLabel(ctx.settings, order.pickupSlot)}.`,
     heading: `Your cake is ready, ${order.name}.`,
     blocks: [
-      { kind: "text", text: "It's boxed and waiting for you." },
       {
         kind: "facts",
         rows: [when(ctx.settings, order), where(ctx.settings, true), { label: "Order", value: order.id }],
@@ -135,18 +137,11 @@ export function orderReady(order, ctx) {
 /** @param {Order} order @param {Context} ctx @returns {Rendered} */
 export function orderCancelled(order, ctx) {
   return renderEmail({
-    subject: `Order ${order.id} has been cancelled`,
-    preheader: `Your order for ${longDate(order.pickupDate)} won't go ahead.`,
-    heading: "Your order has been cancelled.",
+    subject: `Cancelled: your order for ${longDate(order.pickupDate)} (${order.id})`,
+    preheader: "If you've paid, we'll be in touch about your refund.",
+    heading: `Your order for ${longDate(order.pickupDate)} is cancelled.`,
     blocks: [
-      {
-        kind: "text",
-        text: `Order ${order.id}, for collection on ${longDate(order.pickupDate)}, has been cancelled.`,
-      },
-      {
-        kind: "text",
-        text: "If you've paid, we'll be in touch about your refund. Reply to this email with any questions.",
-      },
+      { kind: "text", text: "If you've paid, we'll be in touch about your refund." },
       items(order, { prices: true }),
       viewOrder(ctx, order),
     ],
@@ -157,11 +152,10 @@ export function orderCancelled(order, ctx) {
 export function collectionReminder(order, ctx) {
   const slot = slotLabel(ctx.settings, order.pickupSlot);
   return renderEmail({
-    subject: `See you tomorrow, ${slot}: your Baked in Chelsea cake`,
-    preheader: `Collect tomorrow, ${longDate(order.pickupDate)}, ${slot}.`,
+    subject: `Tomorrow, ${slot}: collect your cake`,
+    preheader: `${longDate(order.pickupDate)}, ${slot}, at ${where(ctx.settings, true).value}.`,
     heading: `See you tomorrow, ${order.name}.`,
     blocks: [
-      { kind: "text", text: "A quick reminder that your cake is ready for collection tomorrow." },
       {
         kind: "facts",
         rows: [
@@ -173,7 +167,7 @@ export function collectionReminder(order, ctx) {
       items(order, { prices: false }),
       {
         kind: "text",
-        text: "Can't make your time? Reply to this email and we'll work something out. [Marina to confirm]",
+        text: "Can't make it? Reply to this email and we'll see what we can do.",
       },
       viewOrder(ctx, order),
     ],
@@ -183,12 +177,15 @@ export function collectionReminder(order, ctx) {
 /** @param {Order} order @returns {Rendered} */
 export function thankYou(order) {
   return renderEmail({
-    subject: "Thank you from Baked in Chelsea",
-    preheader: "We hope it was a hit.",
-    heading: `Thank you, ${order.name}.`,
+    subject: "How was the cake?",
+    preheader: "If you got a photo before the knife came out, we'd love to see it.",
+    heading: `Thanks for ordering, ${order.name}.`,
     blocks: [
-      { kind: "text", text: "Thank you for ordering from Baked in Chelsea. We hope the cake was a hit." },
-      { kind: "text", text: "If you took a photo, tag @bakedinchelsea on Instagram. We'd love to see it." },
+      { kind: "text", text: "We hope it went down well." },
+      {
+        kind: "text",
+        text: "If you got a photo before the knife came out, tag @bakedinchelsea on Instagram. We'd love to see it.",
+      },
       { kind: "button", label: "Tag @bakedinchelsea", href: INSTAGRAM },
     ],
   });
@@ -211,14 +208,11 @@ export function requestReceived(request) {
   return renderEmail({
     subject: "We've got your cake request",
     preheader: "Marina will reply with a quote and a payment link.",
-    heading: `Thank you, ${request.name}. We've got your request.`,
+    heading: `We've got your request, ${request.name}.`,
     blocks: [
-      {
-        kind: "text",
-        text: "Marina will look at your request and reply with a quote and a payment link, usually within two days.",
-      },
+      { kind: "text", text: "Marina will reply with a quote and a payment link, usually within two days." },
       { kind: "facts", rows: requestFacts(request) },
-      { kind: "text", text: "Your date is booked once the quote is paid." },
+      { kind: "text", text: "Your date isn't held until you've paid the quote." },
     ],
   });
 }
@@ -227,13 +221,12 @@ export function requestReceived(request) {
 export function quote(order, ctx) {
   const pay = order.paymentUrl ?? orderLink(ctx, order);
   return renderEmail({
-    subject: `Your cake quote: ${rm(order.totalSen)}`,
+    subject: `Your cake quote: ${rm(order.totalSen)} for ${longDate(order.pickupDate)}`,
     preheader: order.holdUntil
       ? `Pay by ${moment(order.holdUntil)} to book ${longDate(order.pickupDate)}.`
       : `Pay to book ${longDate(order.pickupDate)}.`,
     heading: `Here's your quote, ${order.name}.`,
     blocks: [
-      { kind: "text", text: "Thank you for waiting. Here's what Marina has put together for you." },
       items(order, { prices: true }),
       {
         kind: "facts",
@@ -244,15 +237,41 @@ export function quote(order, ctx) {
         ],
       },
       { kind: "button", label: `Pay ${rm(order.totalSen)}`, href: pay },
-      { kind: "text", text: "Your date is booked as soon as you've paid. We'll send the collection address then." },
+      { kind: "text", text: "The date is yours once you've paid. We'll send the collection address then." },
+    ],
+  });
+}
+
+/** @param {Order} order @param {Context} ctx @returns {Rendered} */
+export function quoteReminder(order, ctx) {
+  const payBy = order.holdUntil ? moment(order.holdUntil) : "";
+  return renderEmail({
+    subject: `Your cake quote expires ${payBy}`,
+    preheader: `Pay ${rm(order.totalSen)} to book ${longDate(order.pickupDate)}.`,
+    heading: `Your quote is still open, ${order.name}.`,
+    blocks: [
+      {
+        kind: "text",
+        text: `We're holding ${longDate(order.pickupDate)} for you until ${payBy}. After that, the payment link stops working and the date goes back on the calendar.`,
+      },
+      items(order, { prices: true }),
+      { kind: "facts", rows: [when(ctx.settings, order), { label: "Pay by", value: payBy }] },
+      { kind: "button", label: `Pay ${rm(order.totalSen)}`, href: order.paymentUrl ?? orderLink(ctx, order) },
+      {
+        kind: "text",
+        text: "Need more time, or want to change something? Reply to this email and we'll see what we can do.",
+      },
     ],
   });
 }
 
 // ---- Emails to Marina ----
 
-/** @param {string} phone */
-const whatsapp = (phone) => `https://wa.me/${phone.replace(/\D/g, "")}`;
+/** WhatsApp for a number we can make international, a plain call link otherwise. @param {string} phone */
+const phoneLink = (phone) => {
+  const international = normalisePhone(phone);
+  return international ? `https://wa.me/${international.slice(1)}` : `tel:${phone.replace(/[^\d+]/g, "")}`;
+};
 
 /** @param {Order} order @param {Context} ctx @param {boolean} late @returns {Rendered} */
 export function newOrderForMarina(order, ctx, late) {
@@ -265,7 +284,7 @@ export function newOrderForMarina(order, ctx, late) {
         ? [
             /** @type {Block} */ ({
               kind: "note",
-              text: "Paid after the checkout hold expired. Check this day's capacity.",
+              text: `Paid after the checkout hold expired, so ${longDate(order.pickupDate)} may now be over capacity.`,
             }),
           ]
         : []),
@@ -275,7 +294,7 @@ export function newOrderForMarina(order, ctx, late) {
           when(ctx.settings, order),
           { label: "Order", value: order.id },
           { label: "Email", value: order.email, href: `mailto:${order.email}` },
-          { label: "Phone", value: order.phone, href: whatsapp(order.phone) },
+          { label: "Phone", value: order.phone, href: phoneLink(order.phone) },
           ...(order.note ? [{ label: "Note", value: order.note }] : []),
         ],
       },
@@ -302,7 +321,7 @@ export function paidAfterCancelForMarina(order, ctx) {
           when(ctx.settings, order),
           { label: "Order", value: order.id },
           { label: "Email", value: order.email, href: `mailto:${order.email}` },
-          { label: "Phone", value: order.phone, href: whatsapp(order.phone) },
+          { label: "Phone", value: order.phone, href: phoneLink(order.phone) },
         ],
       },
       items(order, { prices: true }),
@@ -323,7 +342,7 @@ export function newRequestForMarina(request, siteUrl) {
         rows: [
           ...requestFacts(request),
           { label: "Email", value: request.email, href: `mailto:${request.email}` },
-          { label: "Phone", value: request.phone, href: whatsapp(request.phone) },
+          { label: "Phone", value: request.phone, href: phoneLink(request.phone) },
         ],
       },
       { kind: "button", label: "Quote in admin", href: `${siteUrl}/admin/requests/${request.id}` },
@@ -345,7 +364,7 @@ export function morningDigest(days, siteUrl) {
   const blocks = days.flatMap((day, i) => {
     /** @type {Block[]} */
     const section = [{ kind: "section", text: dayTitle(day, labels[i] ?? longDate(day.date)) }];
-    if (day.orders === 0) return [...section, { kind: "text", text: "No collections." }];
+    if (day.orders === 0) return [...section, { kind: "text", text: "Nothing to collect." }];
     section.push({ kind: "list", label: "Bake", items: day.bake.map((b) => `${b.qty} × ${b.cake}`) });
     if (day.plaques.length)
       section.push({ kind: "list", label: "Plaques to pipe", items: day.plaques.map(plaqueLine) });
@@ -376,12 +395,14 @@ export function morningDigest(days, siteUrl) {
 /** @param {Order} order @param {Context} ctx @param {boolean} late */
 export function newOrderTelegram(order, ctx, late) {
   return [
-    html`🎂 <b>New order ${order.id}</b> · ${rm(order.totalSen)}`,
+    html`<b>New order ${order.id}</b> · ${rm(order.totalSen)}`,
     html`${longDate(order.pickupDate)}, ${slotLabel(ctx.settings, order.pickupSlot)}`,
     ...order.items.map((l) => html`${l.qty} × ${cakeName(l)}${l.message ? html` · plaque: “${l.message}”` : ""}`),
     html`${order.name} · ${order.phone}`,
     order.note ? html`Note: ${order.note}` : null,
-    late ? html`⚠️ Paid after the checkout hold expired. Check this day's capacity.` : null,
+    late
+      ? html`<b>Paid after the checkout hold expired, so ${longDate(order.pickupDate)} may now be over capacity.</b>`
+      : null,
     html`${ctx.siteUrl}/admin/orders/${order.id}`,
   ]
     .filter((line) => line !== null)
@@ -401,7 +422,7 @@ export function paidAfterCancelTelegram(order, ctx) {
 /** @param {CustomRequest} request @param {string} siteUrl */
 export function newRequestTelegram(request, siteUrl) {
   return [
-    html`✨ <b>Custom cake request ${request.id}</b>`,
+    html`<b>Custom cake request ${request.id}</b>`,
     ...requestFacts(request).map((f) => html`${f.label}: ${f.value}`),
     html`${request.name} · ${request.email} · ${request.phone}`,
     html`${siteUrl}/admin/requests/${request.id}`,
@@ -413,9 +434,9 @@ export function morningDigestTelegram(days, siteUrl) {
   const labels = ["Today", "Tomorrow"];
   const sections = days.map((day, i) => {
     const lines = [html`<b>${dayTitle(day, labels[i] ?? longDate(day.date))}</b>`];
-    if (day.orders === 0) return [...lines, html`No collections.`].join("\n");
+    if (day.orders === 0) return [...lines, html`Nothing to collect.`].join("\n");
     lines.push(...day.bake.map((b) => html`${b.qty} × ${b.cake}`));
-    if (day.plaques.length) lines.push(html`<i>Plaques</i>`, ...day.plaques.map((p) => html`✍️ ${plaqueLine(p)}`));
+    if (day.plaques.length) lines.push(html`<i>Plaques</i>`, ...day.plaques.map((p) => html`- ${plaqueLine(p)}`));
     lines.push(
       html`<i>Slots</i>`,
       ...day.slots.map(
@@ -426,7 +447,7 @@ export function morningDigestTelegram(days, siteUrl) {
       lines.push(html`<i>Notes</i>`, ...day.notes.map((n) => html`${n.orderId}, ${n.name}: ${n.note}`));
     return lines.join("\n");
   });
-  return [html`☀️ <b>Good morning. Here's the bake.</b>`, ...sections, html`${siteUrl}/admin`].join("\n\n");
+  return [html`<b>Good morning. Here's the bake.</b>`, ...sections, html`${siteUrl}/admin`].join("\n\n");
 }
 
 /**

@@ -147,6 +147,7 @@ const emails = {
   cancelled: m.orderCancelled(order, ctx),
   "custom-request-received": m.requestReceived(request),
   quote: m.quote(quoted, ctx),
+  "quote-reminder": m.quoteReminder(quoted, ctx),
   "marina-new-order": m.newOrderForMarina(order, ctx, false),
   "marina-new-order-late": m.newOrderForMarina(order, ctx, true),
   "marina-custom-request": m.newRequestForMarina(request, ctx.siteUrl),

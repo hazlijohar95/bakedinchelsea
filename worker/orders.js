@@ -7,7 +7,7 @@ import { addDays, bookableDays, capacityOn, isDate, todayInMalaysia } from "./do
 import { rm } from "./domain/money.js";
 import { acceptsPayment, canMove, newAccessKey, newOrderId, priceCart } from "./domain/order.js";
 import { buildDigest } from "./emails/digest.js";
-import { dueNow, UPCOMING } from "./emails/schedule.js";
+import { dueNow, getsReminder, quoteReminderDue, UPCOMING } from "./emails/schedule.js";
 import { limitKey } from "./guard.js";
 import { html, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "./http.js";
 import {
@@ -16,6 +16,7 @@ import {
   notifyPaid,
   notifyPaidAfterCancel,
   notifyQuote,
+  notifyQuoteReminder,
   notifyReminder,
   notifyStatus,
 } from "./notify.js";
@@ -295,25 +296,24 @@ export async function reconcilePayments(env, now) {
 }
 
 /**
- * Cron: Marina's morning digest and customers' collection reminders, by Malaysia time. Safe to run as often as the cron
+ * Cron: Marina's morning digest, customers' collection reminders and quote reminders, by Malaysia time. Safe to run as often as the cron
  * fires, overlapping or repeated: every send is recorded first.
  * @param {Env} env @param {Date} now
  */
 export async function runSchedules(env, now) {
   const due = dueNow(now);
-  if (!due.digest && !due.reminder) return;
   const settings = await db.getSettings(env.DB);
+  const unpaid = await db.listOrders(env.DB, { statuses: ["pending_payment"] });
+  for (const order of unpaid.filter((o) => quoteReminderDue(o, now))) await notifyQuoteReminder(env, order, settings);
   if (due.digest) {
     const [today, tomorrow] = due.digest.dates;
     const orders = await db.listOrders(env.DB, { from: today, to: tomorrow, statuses: UPCOMING });
     if (orders.length) await notifyDigest(env, buildDigest(orders, settings, due.digest.dates));
   }
   if (due.reminder) {
-    const { pickupDate, paidBefore } = due.reminder;
+    const { pickupDate } = due.reminder;
     const orders = await db.listOrders(env.DB, { from: pickupDate, to: pickupDate, statuses: UPCOMING });
-    for (const order of orders) {
-      if (order.paidAt && order.paidAt < paidBefore) await notifyReminder(env, order, settings);
-    }
+    for (const order of orders.filter(getsReminder)) await notifyReminder(env, order, settings);
   }
 }
 

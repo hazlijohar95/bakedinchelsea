@@ -2,7 +2,7 @@
 // GET /checkout: one page in three steps. The box lives in the browser and days come from /api/days,
 // so this is the frame that site/js/shop/checkout.js fills in.
 
-import { mascot } from "../../site/js/illustrations.js";
+import { scenes } from "../../site/js/illustrations.js";
 import { html, raw } from "../http.js";
 
 /** @typedef {import("../domain/settings.js").Settings} Settings */
@@ -19,7 +19,7 @@ export function checkoutPage(settings) {
   <noscript><p class="notice">Checkout needs JavaScript. Please turn it on, or <a href="/contact/">get in touch</a> to order.</p></noscript>
 
   <div class="panel-note" data-show="empty" hidden>
-    <div class="panel-note__art" aria-hidden="true">${raw(mascot({ pose: "rest", face: "sleep" }))}</div>
+    <div class="panel-note__art" aria-hidden="true">${raw(scenes.emptyBox())}</div>
     <div>
       <h2 class="h3">Your box is empty.</h2>
       <p>Choose a cake first, then come back to pick your collection day.</p>
@@ -28,10 +28,10 @@ export function checkoutPage(settings) {
   </div>
 
   <div class="panel-note" data-show="paused" hidden>
-    <div class="panel-note__art" aria-hidden="true">${raw(mascot({ pose: "rest", face: "sleep" }))}</div>
+    <div class="panel-note__art" aria-hidden="true">${raw(scenes.emptyBox())}</div>
     <div>
-      <h2 class="h3">Ordering is paused right now.</h2>
-      <p>Your box is saved on this device. Please check back soon.</p>
+      <h2 class="h3">Ordering is paused for now.</h2>
+      <p>Your box is saved on this device. Check back soon.</p>
       <a class="btn btn--ink" href="/contact/">Get in touch</a>
     </div>
   </div>
@@ -84,7 +84,7 @@ export function checkoutPage(settings) {
 
     <aside class="summary" aria-labelledby="step-pay">
       <div class="summary__head">
-        <h2 class="step__title" id="step-pay"><span class="step__num">3</span>Summary</h2>
+        <h2 class="step__title" id="step-pay"><span class="step__num">3</span>Your order</h2>
         <button class="summary__edit" type="button" id="edit-box">Edit box</button>
       </div>
       <ul class="summary__lines" id="summary-lines"></ul>
@@ -95,7 +95,7 @@ export function checkoutPage(settings) {
       <p class="summary__total"><span>Total</span><span id="summary-total"></span></p>
       <p class="step__error" id="pay-error" role="alert"></p>
       <button class="btn btn--ink btn--block summary__pay" id="pay" type="submit">Choose a collection day</button>
-      <p class="summary__fine">You’ll pay securely on CHIP by FPX, card or e-wallet. Your collection day is held for ${settings.holdMinutes} minutes while you pay.</p>
+      <p class="summary__fine">You’ll pay on CHIP’s secure page by FPX, card or e-wallet. We hold your collection day for ${settings.holdMinutes} minutes while you pay.</p>
     </aside>
   </form>
 </div>`;

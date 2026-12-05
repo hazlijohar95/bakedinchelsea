@@ -1,9 +1,7 @@
-import { mascot, spots } from "./illustrations.js";
+import { illustration } from "./illustrations.js";
 
 for (const el of document.querySelectorAll("[data-ill]")) {
-  const kind = el.dataset.ill;
-  if (kind === "mascot") el.innerHTML = mascot({ pose: el.dataset.pose, face: el.dataset.face });
-  else if (spots[kind]) el.innerHTML = spots[kind]();
+  el.innerHTML = illustration(el.dataset.ill ?? "", { pose: el.dataset.pose, face: el.dataset.face });
 }
 
 const year = document.getElementById("year");

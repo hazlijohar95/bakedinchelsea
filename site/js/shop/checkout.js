@@ -100,7 +100,7 @@ function renderSummary() {
     .join("");
   const slot = api?.slots.find((s) => s.id === state.slot)?.label;
   $("summary-when").textContent = state.date ? `${longDate(state.date)}${slot ? `, ${slot}` : ""}` : "Choose a day";
-  $("summary-where").textContent = api ? `${api.pickupArea}. Exact address sent once you’ve paid.` : "";
+  $("summary-where").textContent = api ? `${api.pickupArea}. We send the exact address once you’ve paid.` : "";
   $("summary-total").textContent = rm(boxTotals(lines).subtotalSen);
   pay.textContent = state.submitting
     ? "Taking you to payment…"
