@@ -4,15 +4,6 @@
   outline: 2.5px solid var(--berry-ink);
   outline-offset: 3px;
 }
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 .btn--block {
   width: 100%;
 }
@@ -1278,9 +1269,6 @@ textarea.input {
 .shop-foot {
   margin-top: clamp(64px, 8vw, 112px);
   border-top: 1px solid var(--hair);
-}
-.shop-foot p a {
-  text-decoration: none;
 }
 
 /* ---------- hover, only for pointers that hover ---------- */

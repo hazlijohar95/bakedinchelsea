@@ -72,7 +72,7 @@ async function placeOrder(request, env) {
   const now = new Date();
   const { settings, days, overrides } = await availability(env, now);
   if (!settings.ordersOpen)
-    return json({ error: "Ordering is paused right now. Follow @bakedinchelsea for updates." }, { status: 400 });
+    return json({ error: "Ordering is paused right now. Please check back soon." }, { status: 400 });
 
   const products = new Map((await db.listProducts(env.DB)).map((p) => [p.slug, p]));
   const priced = priceCart(body.lines, products, settings);

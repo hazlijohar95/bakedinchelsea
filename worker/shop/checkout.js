@@ -4,7 +4,6 @@
 
 import { mascot } from "../../site/js/illustrations.js";
 import { html, raw } from "../http.js";
-import { INSTAGRAM } from "./layout.js";
 
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 
@@ -17,7 +16,7 @@ export function checkoutPage(settings) {
   </header>
 
   <p class="checkout__loading" data-show="loading">Loading collection days…</p>
-  <noscript><p class="notice">Checkout needs JavaScript. Please turn it on, or message us on <a href="${INSTAGRAM}">Instagram</a>.</p></noscript>
+  <noscript><p class="notice">Checkout needs JavaScript. Please turn it on, or <a href="/contact/">get in touch</a> to order.</p></noscript>
 
   <div class="panel-note" data-show="empty" hidden>
     <div class="panel-note__art" aria-hidden="true">${raw(mascot({ pose: "rest", face: "sleep" }))}</div>
@@ -32,8 +31,8 @@ export function checkoutPage(settings) {
     <div class="panel-note__art" aria-hidden="true">${raw(mascot({ pose: "rest", face: "sleep" }))}</div>
     <div>
       <h2 class="h3">Ordering is paused right now.</h2>
-      <p>Your box is saved on this device. New collection dates are shared on Instagram first.</p>
-      <a class="btn btn--ink" href="${INSTAGRAM}" target="_blank" rel="noopener">Instagram ↗</a>
+      <p>Your box is saved on this device. Please check back soon.</p>
+      <a class="btn btn--ink" href="/contact/">Get in touch</a>
     </div>
   </div>
 

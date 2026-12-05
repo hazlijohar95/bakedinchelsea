@@ -220,29 +220,11 @@
   }
 }
 
-.foot__links {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0 4px;
-  list-style: none;
-  margin: 18px auto 10px;
-  padding: 0;
-  max-width: 40rem;
-  font-size: 15px;
-}
-.foot__links a {
-  display: inline-block;
-  padding: 10px 8px;
-  text-decoration: none;
-}
-.foot__links a[aria-current="page"],
 .nav__links a[aria-current="page"] {
   text-decoration: underline;
 }
 @media (hover: hover) and (pointer: fine) {
-  .toc a:hover,
-  .foot__links a:hover {
+  .toc a:hover {
     text-decoration: underline;
   }
 }

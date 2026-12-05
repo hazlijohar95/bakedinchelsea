@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { SITE } from "../site/content.js";
+import { shell } from "../worker/shop/layout.js";
 
 const site = new URL("../site/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, site), "utf8");
@@ -38,4 +40,18 @@ test("the sitemap lists only pages that exist, and every help page is in it", ()
   for (const loc of locs) assert.ok(existsSync(new URL(fileFor(loc), site)), `sitemap: ${loc} has no page`);
   for (const page of pages)
     assert.ok(locs.includes(`/${page.replace(/index\.html$/, "")}`), `${page} is not in the sitemap`);
+});
+
+test("every footer, static and shop, links to the same pages and social profiles", () => {
+  const footerLinks = (html) => {
+    const footer = html.match(/<footer class="foot[^"]*">([\s\S]*?)<\/footer>/)?.[1] ?? "";
+    return [...footer.matchAll(/\shref="([^"]+)"/g)].map((m) => m[1]);
+  };
+  const shop = String(
+    shell({ title: "Menu", description: "", body: "", url: new URL("https://bakedinchelsea.com/shop") }),
+  );
+  const expected = footerLinks(shop);
+  assert.ok(expected.includes(SITE.links.instagram) && expected.includes(SITE.links.threads), "shop footer icons");
+  for (const page of pages)
+    assert.deepEqual(footerLinks(read(page)), expected, `${page} footer differs from the shop's`);
 });

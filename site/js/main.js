@@ -60,8 +60,8 @@ function emptyState() {
       <div data-ill="mascot" data-pose="rest" data-face="sleep" aria-hidden="true"></div>
       <div>
         <h3 class="h2">No pop-up scheduled.</h3>
-        <p>New dates are shared on Instagram first.</p>
-        <div class="actions"><a class="btn btn--ink" href="${SITE.links.instagram}" ${external}>Instagram ↗</a></div>
+        <p>Whole cakes can be ordered for collection any week.</p>
+        <div class="actions"><a class="btn btn--ink" href="/shop">Order a cake</a></div>
       </div>
     </div>`;
 }
@@ -166,7 +166,7 @@ function addEventSchema({ next }) {
     eventStatus: "https://schema.org/EventScheduled",
     eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
     location: { "@type": "Place", name: next.venue, address: next.area },
-    organizer: { "@type": "Organization", name: SITE.name, url: SITE.links.instagram },
+    organizer: { "@type": "Organization", name: SITE.name, url: "https://bakedinchelsea.com/" },
   };
   const script = Object.assign(document.createElement("script"), {
     type: "application/ld+json",
@@ -237,7 +237,7 @@ function renderGallery() {
   });
 }
 
-/* ---------- press and contact ---------- */
+/* ---------- press ---------- */
 
 function renderPress() {
   if (!PRESS.length) return;
@@ -248,25 +248,6 @@ function renderPress() {
       : escapeHtml(p.outlet);
     return `<li class="press__item"><div><p class="press__quote">“${escapeHtml(p.quote)}”</p><p class="press__src">${source} · ${escapeHtml(p.date)}</p></div></li>`;
   }).join("");
-}
-
-function renderContact() {
-  const links = [];
-  if (SITE.orderUrl) {
-    const url = escapeHtml(SITE.orderUrl);
-    const away = /^https?:/.test(SITE.orderUrl);
-    links.push(`<a class="btn btn--berry" href="${url}" ${away ? external : ""}>Order a cake${away ? " ↗" : ""}</a>`);
-    if (!away)
-      $(".hero .actions").insertAdjacentHTML("afterbegin", `<a class="btn btn--berry" href="${url}">Order a cake</a>`);
-  }
-  if (SITE.contact.whatsapp) {
-    links.push(
-      `<a class="btn btn--light" href="https://wa.me/${escapeHtml(SITE.contact.whatsapp)}" ${external}>WhatsApp ↗</a>`,
-    );
-  }
-  if (SITE.contact.email)
-    links.push(`<a class="btn btn--light" href="mailto:${escapeHtml(SITE.contact.email)}">Email</a>`);
-  $("#follow-actions").insertAdjacentHTML("beforeend", links.join(""));
 }
 
 /* ---------- the mascot ---------- */
@@ -377,7 +358,6 @@ renderPopups(state);
 addEventSchema(state);
 renderGallery();
 renderPress();
-renderContact();
 bringMascotsToLife();
 syncThemeColor();
 startStory();

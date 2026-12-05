@@ -6,7 +6,9 @@ The site is plain HTML, CSS and JavaScript modules. It has no framework and no b
 
 ## Update the site
 
-Almost every change happens in [`site/content.js`](site/content.js): pop-ups, cake photos, press, contact links and the order link. Empty strings hide what they belong to.
+Almost every change happens in [`site/content.js`](site/content.js): pop-ups, cake photos, press and the social links. Empty strings hide what they belong to. Contact details live on [`site/contact/index.html`](site/contact/index.html).
+
+The footer is the same on every page. The shop renders it in `worker/shop/layout.js` from `SITE.links`. The static pages repeat it in their HTML, and `npm test` fails if any footer's links drift from the shop's.
 
 After an edit, run the checks, then deploy:
 
@@ -35,7 +37,7 @@ Add an entry to `POPUPS`. Times need the full form with the Malaysia offset:
 },
 ```
 
-The page shows the next pop-up and marks it "Open now" while it runs. Afterwards it moves the pop-up to "Past". With nothing scheduled, the page says so and points to Instagram. Icons can be `slice`, `calendar`, `clock`, `pin`, `coffee` or `gelato`.
+The page shows the next pop-up and marks it "Open now" while it runs. Afterwards it moves the pop-up to "Past". With nothing scheduled, the page says so and points to the shop. Icons can be `slice`, `calendar`, `clock`, `pin`, `coffee` or `gelato`.
 
 ### Add a cake photo
 

@@ -81,6 +81,15 @@ button,
   -webkit-touch-callout: none;
 }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .skip {
   position: absolute;
   left: -999px;
@@ -1043,15 +1052,15 @@ button,
   text-decoration-thickness: 1px;
 }
 
-/* ---------- follow ---------- */
-.follow__panel {
+/* ---------- closing call to order ---------- */
+.closer__panel {
   display: grid;
   grid-template-columns: 1.4fr 0.6fr;
   align-items: end;
   gap: 24px;
   padding: clamp(32px, 6vw, 72px);
 }
-.follow__mascot {
+.closer__mascot {
   width: min(260px, 100%);
   justify-self: end;
   padding: 22px 26px 14px;
@@ -1075,6 +1084,44 @@ button,
 }
 .foot p {
   margin: 4px 0;
+}
+.foot__links,
+.foot__social {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  list-style: none;
+  padding: 0;
+}
+.foot__links {
+  gap: 0 4px;
+  margin: 18px auto 0;
+  max-width: 40rem;
+  font-size: 15px;
+}
+.foot__links a {
+  display: inline-block;
+  padding: 10px 8px;
+  text-decoration: none;
+}
+.foot__links a[aria-current="page"] {
+  text-decoration: underline;
+}
+.foot__social {
+  gap: 4px;
+  margin: 4px 0 12px;
+}
+.foot__social a {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--ink-2);
+  transition: color var(--press);
+}
+.foot__social svg {
+  width: 20px;
+  height: 20px;
 }
 
 /* ---------- lightbox ---------- */
@@ -1168,6 +1215,12 @@ button,
     background: var(--ink);
     color: var(--paper);
   }
+  .foot__links a:hover {
+    text-decoration: underline;
+  }
+  .foot__social a:hover {
+    color: var(--ink);
+  }
   .tile:hover img {
     transform: scale(1.04);
   }
@@ -1236,10 +1289,10 @@ button,
   .press__item {
     grid-template-columns: 1fr;
   }
-  .follow__panel {
+  .closer__panel {
     grid-template-columns: 1fr;
   }
-  .follow__mascot {
+  .closer__mascot {
     width: 160px;
     justify-self: start;
   }
@@ -1250,7 +1303,7 @@ button,
   }
 }
 
-/* the smallest phones: the wordmark and Instagram button can't share a row with the icon */
+/* the smallest phones: the wordmark and order button can't share a row with the icon */
 @media (max-width: 359px) {
   .nav__mark {
     display: none;

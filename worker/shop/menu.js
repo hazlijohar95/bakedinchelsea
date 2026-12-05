@@ -5,7 +5,7 @@ import { mascot, spots } from "../../site/js/illustrations.js";
 import { COLLECTIONS, fromPriceSen } from "../domain/catalog.js";
 import { rm } from "../domain/money.js";
 import { html, raw } from "../http.js";
-import { INSTAGRAM, photo, servesRange } from "./layout.js";
+import { photo, servesRange } from "./layout.js";
 
 /** @typedef {import("../domain/catalog.js").Product} Product */
 /** @typedef {import("../domain/catalog.js").CollectionId} CollectionId */
@@ -97,5 +97,5 @@ export function howItWorks(settings) {
 }
 
 export function paused() {
-  return html`<p class="notice" role="status"><strong>Ordering is paused right now.</strong> You can still browse the menu. New dates are shared on <a href="${INSTAGRAM}" target="_blank" rel="noopener">Instagram ↗</a></p>`;
+  return html`<p class="notice" role="status"><strong>Ordering is paused right now.</strong> You can still browse the menu. Please check back soon, or <a href="/contact/">get in touch</a>.</p>`;
 }
