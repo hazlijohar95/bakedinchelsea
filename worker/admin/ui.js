@@ -1,6 +1,7 @@
 // @ts-check
 // The admin's page shell, shared bits of markup, and the sign-in pages.
 
+import { countNewRequests } from "../db.js";
 import { html, page, raw } from "../http.js";
 
 /** @typedef {import("../http.js").Html} Html */
@@ -58,11 +59,23 @@ const NAV = [
 /** The sections a phone reaches through "More". */
 export const RARE = NAV.filter((n) => n.place === "rare");
 
-/** @param {Section} section */
-const nav = (section) =>
+/** Counts beside nav items, such as requests waiting for a quote. @typedef {Partial<Record<Section, number>>} Badges */
+
+/** What needs her in each section, for `adminPage`'s `badges`. One COUNT. @param {D1Database} db @returns {Promise<Badges>} */
+export const navBadges = async (db) => ({ requests: await countNewRequests(db) });
+
+/** @param {number} n */
+const badge = (n) =>
+  n > 0
+    ? html`<span class="nav-badge"><span class="sr-only">, </span>${n}<span class="sr-only"> waiting</span></span>`
+    : "";
+
+/** "More" on a phone stands in for the sections behind it, so it carries their counts. @param {Section | null} section @param {Badges} badges */
+const nav = (section, badges) =>
   html`<nav class="nav" aria-label="Main">${NAV.map((n) => {
     const current = n.id === section || (n.place === "more" && RARE.some((r) => r.id === section));
-    return html`<a class="nav-${n.place}" href="${n.href}"${current ? raw(' aria-current="page"') : ""}>${ICONS[n.id]}<span>${n.label}</span></a>`;
+    const waiting = n.place === "more" ? RARE.reduce((sum, r) => sum + (badges[r.id] ?? 0), 0) : (badges[n.id] ?? 0);
+    return html`<a class="nav-${n.place}" href="${n.href}"${current ? raw(' aria-current="page"') : ""}>${ICONS[n.id]}<span>${n.label}${badge(waiting)}</span></a>`;
   })}</nav>`;
 
 /**
@@ -102,31 +115,36 @@ const HEAD = html`<meta charset="utf-8">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/admin.css">
-<script src="/js/admin/admin.js" defer></script>`;
+<link rel="preload" href="/assets/fonts/dm-sans-latin.woff2?v=9a8a3a93db" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/fraunces-latin.woff2?v=a1975d29d5" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/admin.css?v=76878b7df3">
+<script src="/js/admin/admin.js?v=4b76dab53e" defer></script>`;
+
+/** Sections whose lists change while her phone sits in a pocket: they refetch when she comes back to them. */
+const LIVE = new Set(["today", "orders", "calendar"]);
 
 /**
  * A signed-in page. `flash` replaces the message `?m=` asks for, when a page has something better to say; null
- * means the page says it somewhere else.
- * @param {{ title: string, section: Section, url: URL, body: Html | Html[], error?: FormError, flash?: Html | null }} p
+ * means the page says it somewhere else. `section` null highlights nothing in the nav. `live` pages refetch after
+ * she has been away a minute; a page showing a rejected form never does, so what she typed stays.
+ * @param {{ title: string, section: Section | null, url: URL, body: Html | Html[], error?: FormError, flash?: Html | null, live?: boolean, badges?: Badges }} p
  * @param {ResponseInit} [init]
  */
-export function adminPage({ title, section, url, body, error, flash }, init) {
+export function adminPage({ title, section, url, body, error, flash, live, badges = {} }, init) {
   const notice = flash === undefined ? flashFor(url) : flash;
+  const refetch = !error && (live ?? (section !== null && LIVE.has(section)));
   return page(
     html`<html lang="en"><head>${HEAD}<title>${title} · Baked in Chelsea</title></head>
-<body class="admin">
+<body class="admin"${refetch ? raw(" data-live") : ""}>
 <a class="skip" href="#main">Skip to content</a>
 <header class="side">
   ${brand()}
-  ${nav(section)}
+  ${nav(section, badges)}
   <form class="signout" method="post" action="/admin/logout"><button class="btn quiet">Sign out</button></form>
 </header>
+<p class="sr-only" role="status" id="announce"></p>
 <main class="main" id="main">
-  ${notice ? html`<div class="flash" role="status">${notice}</div>` : ""}
+  ${notice ? html`<div class="flash">${notice}</div>` : ""}
   ${
     error
       ? html`<p class="flash error" role="alert">${error.field ? html`<a href="#f-${error.field}">${error.error}</a>` : error.error}</p>`
@@ -168,6 +186,15 @@ export const checkEmailPage = () =>
     "Check your email",
     html`<h1>Check your email</h1>
 <p>If that address can sign in, a link is on its way. It works once, for 15 minutes.</p>
+<p><a class="tap" href="/admin/login">Use a different email</a></p>`,
+  );
+
+/** A second request for the same address inside a minute. Shown whether or not the address can sign in. */
+export const sentRecentlyPage = () =>
+  signinPage(
+    "Check your email",
+    html`<h1>Check your email</h1>
+<p>We sent a link a moment ago. Use that one, or try again in a minute.</p>
 <p><a class="tap" href="/admin/login">Use a different email</a></p>`,
   );
 
@@ -313,7 +340,7 @@ export const notFound = (url) =>
   adminPage(
     {
       title: "Not found",
-      section: "today",
+      section: null,
       url,
       body: html`<h1>Page not found</h1><p>That page doesn't exist. <a class="tap" href="/admin">Go to Today</a></p>`,
     },
