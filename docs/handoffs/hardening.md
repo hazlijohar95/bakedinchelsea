@@ -152,8 +152,31 @@ Findings, most serious first:
   1. **Anyone who knows a customer's email can cancel their unpaid checkout.** Replacement is keyed on email alone, so submitting a checkout with that email cancels the hold and the CHIP purchase, even while the customer is on CHIP's payment page. Fix: replace only when the email and the network hash (`client_key`) both match. Otherwise, count the earlier checkout against the network cap.
   2. **A rejected re-checkout still loses the original.** The earlier checkout is cancelled before the new day is validated. If the new day is full or closed, the customer loses the original hold and gets no new one. Fix: cancel the earlier checkout only after the new order is inserted.
 - **Admin auth review** (`worker/admin/auth.js`, `worker/admin/app.js`). No findings. The cookie is `__Host-`, `HttpOnly`, `Secure` and `SameSite=Lax`, and admin POSTs are origin-checked. Sign-in tokens are 256-bit, stored hashed, valid for 15 minutes, single-use and redeemed atomically. A GET confirm page keeps email link scanners from using them up. Sessions are 256-bit, stored hashed, expire after a fixed 30 days and are deleted on logout. `ADMIN_EMAILS` is re-checked on every request. Optional: a shorter session life, such as 14 days, would limit the damage of a lost phone. `[Marina to confirm]`
-- **Still open from above:** the `logEvent` call sites in `orders.js` and `notify.js` haven't been added. `661ef80` logs `chip_cancel_failed` with `console.error` directly, and that should go through `logEvent` too.
+- **The `logEvent` call sites** are now in, in `04463d7`. `chip_cancel_failed` goes through `logEvent` too.
+
+## Payment checks and alerts (`04463d7`, `8dba14a`)
+
+These touch `worker/orders.js`, `worker/notify.js`, `worker/chip.js`, `worker/db.js`, `worker/emails/*` and the `scheduled` block, at the user's direct request. Expect merge overlap with whoever else edits those files.
+
+- **Payment check.** Every ten minutes, the cron asks CHIP about orders from the last 24 hours that have a live purchase and were never paid, and confirms the paid ones through `confirmPayment`. `paid`, `cleared` and `settled` all count as paid. Purchases CHIP reports `cancelled`, `expired` or `refunded` drop out, through the new `payment_closed_at` column in `migrations/0005_payment_checks.sql`. A 404 skips one purchase. Three failures in a row mean CHIP is down. The check runs before hold expiry, and hold expiry runs even if the check fails.
+- **Alerts.** Marina gets one Telegram message per problem, recorded in the notifications ledger under kind `ops`: CHIP unreachable (at most hourly), a failed customer confirmation or quote email (once per order), a failed scheduled job (at most hourly) and error pages (hourly per section). Alerts carry order ids only, and `notifyOps` never throws.
+- **Events.** `payment_confirmed`, `hold_expired`, `email_failed` (by ref), `payment_reconciled`, `payment_check_failed`, `chip_unreachable`, `chip_cancel_failed` and `cron_failed` (by job, with stack frames) are now emitted. That closes item 1 under "Needs a decision or an action".
+- **Callback.** It now answers 502 when CHIP can't be reached, rather than throwing. CHIP retries it, the payment check catches up, and Marina gets one alert, not two.
+- **Verified.**
+  - 20 tests in `tests/reconcile.test.js` run real orders through the API against a stubbed CHIP, Telegram and email binding. In all, 143 pass and Biome is clean.
+  - Strict `tsc` reports nothing in the changed files.
+  - Seven mutations were each caught: the cron job order, the email-failure alert, hourly deduplication, the CHIP-down alert, and the three review fixes.
+  - An independent reviewer found three medium problems, all fixed in `8dba14a`: a false paid-after-cancel alert for orders paid and then cancelled, the batch never draining, and `cleared`/`settled` not counting as paid.
+- **Not verified:**
+  - The cron in real workerd. Under the Vite plugin, the local explorer's scheduled trigger returned "ok" without running the handler.
+  - Whether this CHIP account uses `cleared`/`settled` at all.
+  - The plan's subrequest limit. A catch-up run makes up to 25 CHIP calls, plus Telegram and email per confirmation, in the same invocation as the digest and reminders.
+- **Low items left:**
+  - A simultaneous callback and payment check on a cancelled-but-paid order can both write the history entry. The ledger still stops a duplicate alert.
+  - `createPurchase` has no timeout.
+  - Without Telegram configured, alerts reach only the logs.
+  - When D1 is down, no alert can be recorded, so pair `/api/health` with an external uptime monitor.
 
 ## Commit
 
-The first round is `4ae9a47` and `e23bfcd`, and `ordering` has merged it. The follow-up is `ecea045`, on `ordering-hardening` after a fast-forward to `ordering`'s `661ef80`. This file is committed on top of `ecea045`.
+The first round is `4ae9a47` and `e23bfcd`, and `ordering` has merged it. The follow-ups are `ecea045` (Turnstile on checkout), `04463d7` and `8dba14a` (payment checks and alerts), on `ordering-hardening` after a fast-forward to `ordering`'s `661ef80`. This file is committed on top of `8dba14a`.
