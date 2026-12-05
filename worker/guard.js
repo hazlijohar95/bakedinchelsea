@@ -7,21 +7,9 @@ import { logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */
 
-/** @typedef {{ limit(options: { key: string }): Promise<{ success: boolean }> }} RateLimiter */
+/** @typedef {import("./env.js").RateLimiter} RateLimiter */
 /** @typedef {"ORDER_LIMITER" | "CUSTOM_LIMITER" | "LOGIN_LIMITER" | "CHIP_LIMITER"} LimiterName */
-
-/**
- * Bindings this module adds on top of Env. They are declared in cloudflare.config.ts.
- * @typedef {Env & {
- *   ORDER_LIMITER?: RateLimiter,
- *   CUSTOM_LIMITER?: RateLimiter,
- *   LOGIN_LIMITER?: RateLimiter,
- *   CHIP_LIMITER?: RateLimiter,
- *   TURNSTILE_SECRET?: string,
- *   TURNSTILE_SITE_KEY?: string,
- *   CF_VERSION_METADATA?: { id: string, tag: string, timestamp: string },
- * }} GuardEnv
- */
+/** @typedef {Env} GuardEnv */
 
 /** @typedef {(request: Request, env: GuardEnv, ctx: ExecutionContext) => Promise<Response>} Handler */
 

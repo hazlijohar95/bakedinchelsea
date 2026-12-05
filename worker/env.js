@@ -1,5 +1,7 @@
 // @ts-check
 
+/** @typedef {{ limit(options: { key: string }): Promise<{ success: boolean }> }} RateLimiter */
+
 /**
  * Bindings and settings the Worker runs with. Secrets are marked; everything else is a plain var in cloudflare.config.ts.
  * @typedef {object} Env
@@ -14,6 +16,13 @@
  * @property {string} CHIP_SECRET_KEY  Secret.
  * @property {string} [TELEGRAM_BOT_TOKEN]  Secret. Alerts are skipped when unset.
  * @property {string} [TELEGRAM_CHAT_ID]
+ * @property {RateLimiter} [ORDER_LIMITER]  Per-IP limits, declared in cloudflare.config.ts. Missing in tests.
+ * @property {RateLimiter} [CUSTOM_LIMITER]
+ * @property {RateLimiter} [LOGIN_LIMITER]
+ * @property {RateLimiter} [CHIP_LIMITER]
+ * @property {string} [TURNSTILE_SECRET]  Secret.
+ * @property {string} [TURNSTILE_SITE_KEY]  Empty turns Turnstile off on the custom request form.
+ * @property {{ id: string, tag: string, timestamp: string }} [CF_VERSION_METADATA]
  * @property {string} DEV  "1" under `cf dev`: emails and Telegram alerts are logged, and CHIP is faked when it has no key.
  */
 

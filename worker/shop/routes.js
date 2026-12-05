@@ -121,13 +121,16 @@ export async function shopRoutes(request, env, ctx, url) {
     }
 
     case "custom":
-      return customResponse(url, { now, sent: url.searchParams.has("sent") });
+      return customResponse(url, { now, sent: url.searchParams.has("sent"), turnstileSiteKey: env.TURNSTILE_SITE_KEY });
 
     case "custom-post": {
       if (!sameOrigin(request))
         return new Response("Please send your request from bakedinchelsea.com.", { status: 403 });
       const parsed = parseRequestForm(await request.formData(), now);
-      if (!parsed.ok) return customResponse(url, { now, values: parsed.values, errors: parsed.errors }, 400);
+      if (!parsed.ok) {
+        const input = { now, values: parsed.values, errors: parsed.errors, turnstileSiteKey: env.TURNSTILE_SITE_KEY };
+        return customResponse(url, input, 400);
+      }
       if (!parsed.bot) {
         /** @type {import("../db.js").CustomRequest} */
         const saved = {

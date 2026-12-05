@@ -19,6 +19,7 @@ import {
   notifyReminder,
   notifyStatus,
 } from "./notify.js";
+import { logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */
 /** @typedef {import("./domain/order.js").Status} Status */
@@ -208,6 +209,7 @@ export async function confirmPayment(env, orderId, actor) {
   if (!acceptsPayment(before.status)) return;
   const changed = await db.moveOrder(env.DB, orderId, ["pending_payment", "expired"], "paid", actor, new Date());
   if (!changed) return;
+  logEvent("payment_confirmed", { orderId, late: before.status === "expired" });
   const [order, settings] = await Promise.all([db.getOrder(env.DB, orderId), db.getSettings(env.DB)]);
   if (order) await notifyPaid(env, order, settings, before.status === "expired");
 }
@@ -238,7 +240,8 @@ export async function handleChipCallback(request, env, _ctx, url) {
 export async function expireHolds(env) {
   const now = new Date();
   for (const id of await db.expiredHolds(env.DB, now)) {
-    await db.moveOrder(env.DB, id, ["pending_payment"], "expired", "system", now);
+    if (await db.moveOrder(env.DB, id, ["pending_payment"], "expired", "system", now))
+      logEvent("hold_expired", { orderId: id });
   }
 }
 

@@ -56,8 +56,9 @@ export function parseRequestForm(form, now) {
  * @param {boolean} [p.sent]
  * @param {RequestForm} [p.values]
  * @param {FormErrors} [p.errors]
+ * @param {string} [p.turnstileSiteKey]  Shows the bot check; guard.js verifies it before the request is saved.
  */
-export function customPage({ now, sent = false, values, errors = {} }) {
+export function customPage({ now, sent = false, values, errors = {}, turnstileSiteKey = "" }) {
   if (sent) {
     return html`<section class="custom custom--sent">
   <div class="custom__art" aria-hidden="true">${raw(mascot({ pose: "cheer" }))}</div>
@@ -119,6 +120,7 @@ export function customPage({ now, sent = false, values, errors = {} }) {
       ${row("design", "Design ideas", html`<textarea class="input" id="design" name="design" rows="4" maxlength="${LIMITS.design}" placeholder="Two tiers, fresh flowers, a gold plaque"${a11y("design", true)}>${v.design}</textarea>`, "Colours, a theme, or an Instagram post you love.")}
     </div>
     <div class="hp" aria-hidden="true"><label for="leave_empty">Leave this empty</label><input id="leave_empty" name="leave_empty" tabindex="-1" autocomplete="off"></div>
+    ${turnstileSiteKey ? html`<div class="cf-turnstile" data-sitekey="${turnstileSiteKey}" data-theme="light"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : ""}
     <button class="btn btn--ink" type="submit">Send request</button>
     <p class="muted small">Sending this doesn’t book a date or take payment. Marina confirms availability in her reply.</p>
   </form>

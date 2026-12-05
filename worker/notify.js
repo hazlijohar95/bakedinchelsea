@@ -5,6 +5,7 @@
 
 import { claim, release } from "./emails/ledger.js";
 import * as messages from "./emails/messages.js";
+import { logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */
 /** @typedef {Omit<import("./db.js").Order, "events">} Order */
@@ -76,7 +77,10 @@ const alert = (env, kind, ref, text) => once(env, { kind, ref, recipient: "teleg
 /** Run every send; log failures instead of throwing. @param {Promise<unknown>[]} sends */
 async function settle(sends) {
   for (const result of await Promise.allSettled(sends)) {
-    if (result.status === "rejected") console.error("notification failed", result.reason);
+    if (result.status === "rejected") {
+      const reason = result.reason;
+      logEvent("email_failed", { error: reason instanceof Error ? reason.name : "unknown" });
+    }
   }
 }
 
