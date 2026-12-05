@@ -53,6 +53,8 @@ export const CSP = [
   "base-uri 'self'",
   "form-action 'self'",
   "object-src 'none'",
+  "worker-src 'self'",
+  "manifest-src 'self'",
 ].join("; ");
 
 export const SECURITY_HEADERS = {

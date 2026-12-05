@@ -9,5 +9,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["site/content.js", "site/js/schedule.js", "site/js/calendar.js"]
+  "include": ["site/content.js", "site/js/schedule.js", "site/js/calendar.js", "site/js/app/*.js"]
 }

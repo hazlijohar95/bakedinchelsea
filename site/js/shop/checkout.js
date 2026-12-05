@@ -1,6 +1,7 @@
 // @ts-check
 // Checkout: pick a collection day and slot from /api/days, add details, then pay through POST /api/orders.
 
+import { orderLink, saveOrder, summarise } from "../app/orders.js";
 import { boxTotals, browserStorage, markPlaced, rm, toCartLines } from "./box.js";
 import { addMonths, longDate, monthGrid, monthLabel, monthsOf } from "./calendar.js";
 import { currentBox, openBox } from "./shell.js";
@@ -22,8 +23,10 @@ const pay = /** @type {HTMLButtonElement} */ ($("pay"));
 const slotsGroup = /** @type {HTMLFieldSetElement} */ ($("slots-group"));
 const field = (/** @type {string} */ id) => /** @type {HTMLInputElement} */ ($(id));
 
-/** @type {{ api: Availability | null, month: string, date: string, slot: string, submitting: boolean }} */
-const state = { api: null, month: "", date: "", slot: "", submitting: false };
+/** stale: the days came from the service worker's saved copy, so they can't be paid against. */
+/** @type {{ api: Availability | null, month: string, date: string, slot: string, submitting: boolean, stale: boolean }} */
+const state = { api: null, month: "", date: "", slot: "", submitting: false, stale: false };
+const offline = () => state.stale || !navigator.onLine;
 
 /** @param {string} s */
 const esc = (s) =>
@@ -104,8 +107,11 @@ function renderSummary() {
   $("summary-total").textContent = rm(boxTotals(lines).subtotalSen);
   pay.textContent = state.submitting
     ? "Taking you to payment…"
-    : (missing()?.label ?? `Pay ${rm(boxTotals(lines).subtotalSen)}`);
-  pay.disabled = state.submitting;
+    : offline()
+      ? "You’re offline"
+      : (missing()?.label ?? `Pay ${rm(boxTotals(lines).subtotalSen)}`);
+  pay.disabled = state.submitting || offline();
+  $("pay-offline").hidden = !offline();
   pay.classList.toggle("is-waiting", Boolean(missing()));
 }
 
@@ -139,6 +145,7 @@ async function loadDays() {
   if (!response.ok) throw new Error(`days ${response.status}`);
   const api = /** @type {Availability} */ (await response.json());
   state.api = api;
+  state.stale = response.headers.get("x-bic-stale") === "1";
   const months = monthsOf(api.days);
   const firstOpen = api.days.find((d) => d.status === "open")?.date.slice(0, 7);
   if (!months.includes(state.month)) state.month = firstOpen ?? months[0] ?? new Date().toISOString().slice(0, 7);
@@ -197,7 +204,7 @@ form.addEventListener("input", () => {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (state.submitting) return;
+  if (state.submitting || offline()) return;
   const next = missing();
   if (next) {
     /** @type {HTMLElement | null} */ (next.focus())?.focus();
@@ -220,11 +227,15 @@ form.addEventListener("submit", async (event) => {
         note: field("note").value.trim(),
       }),
     });
-    const data = /** @type {{ url?: string, orderId?: string, error?: string }} */ (
+    const data = /** @type {{ url?: string, orderId?: string, orderUrl?: string, error?: string }} */ (
       await response.json().catch(() => ({}))
     );
     if (response.ok && data.url) {
       if (data.orderId) markPlaced(browserStorage(), data.orderId);
+      const key = data.orderUrl ? new URL(data.orderUrl, location.origin).searchParams.get("k") : null;
+      const url = data.orderId && key ? orderLink(data.orderId, key) : null;
+      if (data.orderId && url)
+        saveOrder(browserStorage(), { id: data.orderId, url, date: state.date, summary: summarise(currentBox()) });
       location.href = data.url;
       return;
     }
@@ -246,6 +257,9 @@ form.addEventListener("submit", async (event) => {
 });
 
 $("retry").addEventListener("click", start);
+$("recheck").addEventListener("click", start);
+window.addEventListener("offline", renderSummary);
+window.addEventListener("online", () => (state.stale ? start() : renderSummary()));
 $("edit-box").addEventListener("click", openBox);
 // Editing the box can re-render whatever opened it, so give focus a place to land.
 $("box").addEventListener("close", () => {

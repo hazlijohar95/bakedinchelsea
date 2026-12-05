@@ -2,6 +2,7 @@
 // The frame every shop page shares: head, header with the box button, footer and the box drawer.
 
 import { SITE } from "../../site/content.js";
+import { PWA_HEAD } from "../../site/js/app/head.js";
 import { glyphs, mascot, spots } from "../../site/js/illustrations.js";
 import { SIZES, sizesOf } from "../domain/catalog.js";
 import { html, raw } from "../http.js";
@@ -41,12 +42,12 @@ ${noindex ? raw('<meta name="robots" content="noindex">') : html`<link rel="cano
 <meta property="og:description" content="${description}">
 <meta property="og:image" content="${image ?? `${url.origin}/assets/og.jpg`}">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="${FONTS}" rel="stylesheet">
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/shop.css">
+${raw(PWA_HEAD)}
 </head>
 <body class="shop ${bodyClass}" ${bodyAttrs}>
 <a class="skip" href="#main">Skip to content</a>

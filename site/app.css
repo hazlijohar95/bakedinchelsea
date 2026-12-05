@@ -1,0 +1,486 @@
+/* The installed app: page transitions, the phone tab bar, notes, the sheet, install and push cards, My orders and the
+   offline page. Loaded after each page's own stylesheets. */
+
+:root {
+  --tabbar-h: 64px;
+  --t-enter: 240ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+/* ---------- cross-page transitions ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 200ms;
+  }
+  ::view-transition-group(cake-cover) {
+    animation-duration: 360ms;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  /* The card crops the photo differently from the cake page, so both snapshots fill the box instead of stretching */
+  ::view-transition-old(cake-cover),
+  ::view-transition-new(cake-cover) {
+    height: 100%;
+    object-fit: cover;
+    animation-duration: 360ms;
+  }
+  .nav {
+    view-transition-name: site-nav;
+  }
+  .tabbar {
+    view-transition-name: tabbar;
+  }
+}
+
+/* ---------- the installed app on a phone ---------- */
+.tabbar {
+  display: none;
+}
+html.is-standalone {
+  overscroll-behavior-y: none;
+}
+@media (max-width: 640px) {
+  .is-standalone body {
+    padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
+  }
+  /* The tab bar does their job */
+  .is-standalone .nav__links {
+    display: none;
+  }
+  .is-standalone .music {
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 12px);
+  }
+  .is-standalone .tabbar {
+    position: fixed;
+    z-index: 40;
+    inset: auto 0 0;
+    display: flex;
+    padding: 4px max(8px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px)
+      max(8px, env(safe-area-inset-left, 0px));
+    background: rgba(255, 253, 249, 0.94);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid var(--line);
+    overscroll-behavior: none;
+    touch-action: manipulation;
+  }
+}
+.tabbar__tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 56px;
+  color: var(--ink-2);
+  font: 500 14px / 1.2 var(--sans);
+  text-decoration: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.tabbar__icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 32px;
+  border-radius: var(--r-pill);
+  transition:
+    transform var(--press),
+    background-color var(--t-state);
+}
+.tabbar__icon .glyph {
+  width: 26px;
+  height: 26px;
+}
+.tabbar__tab:active .tabbar__icon {
+  transform: scale(0.96);
+}
+.tabbar__tab[aria-current="page"] {
+  color: var(--ink);
+}
+.tabbar__tab[aria-current="page"] .tabbar__icon {
+  background: var(--berry-soft);
+}
+.tabbar__tab:focus-visible {
+  outline-offset: -4px;
+  border-radius: var(--r-md);
+}
+.tabbar__count {
+  position: absolute;
+  top: -2px;
+  right: 6px;
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  background: var(--berry);
+  color: var(--ink);
+  font: 500 13px / 1 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- notes along the bottom ---------- */
+.app-dock {
+  position: fixed;
+  z-index: 45;
+  left: var(--gutter-l);
+  right: var(--gutter-r);
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+@media (max-width: 640px) {
+  .is-standalone .app-dock {
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 12px);
+  }
+}
+.app-note {
+  display: flex;
+  align-items: center;
+  gap: 4px 12px;
+  width: min(100%, 480px);
+  min-height: 52px;
+  padding: 6px 6px 6px 18px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: var(--lift-2);
+  pointer-events: auto;
+  transition:
+    opacity var(--t-enter),
+    transform var(--t-enter);
+}
+@starting-style {
+  .app-note,
+  .app-card--dock {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.app-note__text {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.app-note__action {
+  flex: none;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  color: var(--paper);
+  font: 500 15px / 1 var(--sans);
+  cursor: pointer;
+  transition: transform var(--press);
+}
+.app-note__action:active {
+  transform: scale(0.96);
+}
+.app-note__close,
+.sheet__close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* ---------- cards: install and notifications ---------- */
+.app-card {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  margin: 24px 0;
+  padding: 20px;
+  border-radius: var(--r-lg);
+  background: var(--card);
+  box-shadow: var(--lift-1);
+}
+.app-card--dock {
+  width: min(100%, 480px);
+  margin: 0;
+  box-shadow: var(--lift-2);
+  pointer-events: auto;
+  transition:
+    opacity var(--t-enter),
+    transform var(--t-enter);
+}
+.app-card__art {
+  flex: none;
+  width: 56px;
+}
+.app-card__art img {
+  border-radius: 14px;
+}
+.app-card__art .spot {
+  width: 56px;
+  height: 56px;
+}
+.app-card__main {
+  flex: 1;
+  min-width: 0;
+}
+.app-card__title {
+  margin: 0 0 4px;
+  font: 500 18px / 1.3 var(--sans);
+}
+.app-card__text {
+  margin: 0 0 14px;
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.app-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- the bottom sheet ---------- */
+.sheet {
+  width: min(100%, 520px);
+  max-width: 100%;
+  max-height: 90dvh;
+  margin: auto auto 0;
+  padding: 8px 24px max(24px, env(safe-area-inset-bottom, 0px));
+  border: 0;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--lift-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transition:
+    opacity var(--t-enter),
+    transform var(--t-enter);
+}
+.sheet::backdrop {
+  background: rgba(26, 23, 20, 0.5);
+}
+@starting-style {
+  .sheet[open] {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+@media (min-width: 641px) {
+  .sheet {
+    margin: auto;
+    border-radius: var(--r-lg);
+  }
+}
+.sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 -12px 8px 0;
+}
+.sheet__title {
+  margin: 12px 0 0;
+  font: 400 26px / 1.15 var(--display);
+  font-variation-settings: "SOFT" 100;
+  text-wrap: balance;
+}
+.sheet__body > p {
+  color: var(--ink-2);
+}
+.sheet__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 20px;
+}
+.howto {
+  display: grid;
+  gap: 14px;
+  margin: 8px 0 24px;
+  padding: 0;
+  list-style: none;
+}
+.howto li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.howto__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--r-sm);
+  background: var(--oat);
+}
+.howto__icon svg {
+  width: 30px;
+  height: 30px;
+}
+.howto__icon--app {
+  background: none;
+}
+.howto__icon--app img {
+  border-radius: 11px;
+}
+
+/* ---------- My orders ---------- */
+.orders {
+  max-width: 640px;
+}
+.orders__group {
+  margin: 32px 0 12px;
+  color: var(--ink-2);
+  font: 500 14px / 1.3 var(--sans);
+}
+.orders__list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.my-order {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 88px;
+  padding: 14px 18px 14px 12px;
+  border-radius: var(--r-lg);
+  background: var(--card);
+  box-shadow: var(--lift-1);
+  text-decoration: none;
+  transition: transform var(--press);
+}
+.my-order:active {
+  transform: scale(0.98);
+}
+.my-order__art .spot {
+  width: 56px;
+  height: 56px;
+}
+.my-order__main {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.my-order__day {
+  font-weight: 500;
+}
+.my-order__summary {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.my-order__id {
+  color: var(--ink-2);
+  font: 400 13px / 1.4 var(--mono);
+}
+.my-order__arrow {
+  flex: none;
+  color: var(--ink-2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .my-order:hover .my-order__arrow {
+    color: var(--ink);
+  }
+}
+.orders__forget,
+.orders__install {
+  max-width: 640px;
+  margin-top: 40px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 15px;
+}
+.orders__install {
+  margin-top: 24px;
+}
+.orders-empty {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  max-width: 520px;
+  margin-top: 16px;
+}
+.orders-empty__art {
+  width: 180px;
+}
+.orders-empty p {
+  margin: 0 0 16px;
+  color: var(--ink-2);
+}
+
+/* ---------- the offline page ---------- */
+.offline {
+  display: grid;
+  justify-items: center;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: clamp(32px, 8vw, 80px) 0 64px;
+  text-align: center;
+}
+.offline__art {
+  width: 160px;
+  margin-bottom: 8px;
+}
+.offline .lede {
+  margin: 12px 0 20px;
+}
+.offline__links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 0 28px;
+  padding: 0;
+  list-style: none;
+}
+.offline__links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: var(--r-pill);
+  background: var(--oat);
+  text-decoration: none;
+  transition:
+    transform var(--press),
+    background-color var(--t-state);
+}
+.offline__links a:active {
+  transform: scale(0.96);
+}
+@media (hover: hover) and (pointer: fine) {
+  .offline__links a:hover {
+    background: var(--oat-deep);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-note,
+  .app-card--dock,
+  .sheet {
+    transform: none !important;
+  }
+}
