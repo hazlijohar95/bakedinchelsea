@@ -1644,6 +1644,9 @@ input[type="radio"] {
 .setup-errors {
   display: block;
 }
+.setup-errors::before {
+  margin-right: 8px;
+}
 .setup-errors p {
   display: inline;
   margin: 0;
