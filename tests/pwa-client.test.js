@@ -243,10 +243,14 @@ test("every customer page carries the same installed-app head, once", () => {
 });
 
 test("the manifest's icons and the iOS launch screens exist at the sizes they claim", () => {
-  const size = (/** @type {string} */ path) => {
-    const png = readFileSync(new URL(path.slice(1), site));
-    return `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`;
+  /** Pixel size from a PNG's IHDR, or a lossy WebP's VP8 frame header. @param {string} path */
+  const size = (path) => {
+    const file = readFileSync(new URL(path.slice(1), site));
+    if (file.toString("ascii", 12, 16) === "VP8 ")
+      return `${file.readUInt16LE(26) & 0x3fff}x${file.readUInt16LE(28) & 0x3fff}`;
+    return `${file.readUInt32BE(16)}x${file.readUInt32BE(20)}`;
   };
+
   const manifest = JSON.parse(read("manifest.webmanifest"));
   assert.equal(manifest.short_name.length <= 12, true, "short_name fits under a home-screen icon");
   for (const icon of manifest.icons) assert.equal(size(icon.src), icon.sizes, icon.src);
@@ -256,7 +260,11 @@ test("the manifest's icons and the iOS launch screens exist at the sizes they cl
       purpose,
     );
   }
-  for (const shot of manifest.screenshots ?? []) assert.equal(size(shot.src), shot.sizes, shot.src);
+  assert.deepEqual(
+    new Set(manifest.screenshots.map((/** @type {{ form_factor: string }} */ s) => s.form_factor)),
+    new Set(["narrow", "wide"]),
+  );
+  for (const shot of manifest.screenshots) assert.equal(size(shot.src), shot.sizes, shot.src);
   assert.equal(size("/assets/icons/apple-touch-icon.png"), "180x180");
   for (const [w, h, r] of LAUNCH_SCREENS)
     assert.equal(size(`/assets/icons/launch-${w}x${h}@${r}x.png`), `${w * r}x${h * r}`);
