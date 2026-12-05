@@ -1,6 +1,6 @@
 # Handoff: customer and admin messages (branch `ordering-comms`)
 
-The work is in commits `20d32a2`, `8733222` and `9425633`, on top of base `e1c229c`. This file is committed last, on top of `9425633`.
+The work is in commits `20d32a2`, `8733222`, `9425633` and the copy rewrite after them, on top of base `e1c229c`. This file is committed last.
 
 ## What I built
 
@@ -47,6 +47,14 @@ The work is in commits `20d32a2`, `8733222` and `9425633`, on top of base `e1c22
 **Preview tool.** Run `node tools/email-preview.mjs [out-dir]`. It writes every email as HTML and text, the three Telegram messages, and an `index.html`. The default folder is `$TMPDIR/bakedinchelsea-emails`.
 
 ## Decisions to review
+
+- **Copy voice.** All message copy follows PostHog's voice guide ([Voice & tone](https://posthog.com/handbook/brand/tone), [Brand in practice](https://posthog.com/handbook/brand/in-practice)):
+  - **Plain, friendly and specific.** Write like you're talking to a smart friend, and lead with the detail (subjects name the date and slot).
+  - **One clear next action.** Filler openers like "A quick reminder that…" and "Thank you for waiting" are cut.
+  - **Honest about limits.** For example, "Your date isn't held until you've paid the quote."
+  - **One touch of humour.** It's in the thank-you ("before the knife came out").
+  - **No emojis**, Telegram alerts included.
+  - **Two rules not adopted.** American spelling and the Oxford comma come from PostHog's docs style guide, and Baked in Chelsea writes British English.
 
 - **Quote reminder.** One email per unpaid custom quote, with the pay button and the pay-by time. The rule is `quoteReminderDue()` in `worker/emails/schedule.js`:
   - **When.** It goes a day before the quote expires. For a quote shorter than two days it goes halfway, so a one-day quote isn't reminded the moment it arrives.

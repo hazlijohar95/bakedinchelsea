@@ -102,7 +102,7 @@ test("the reminder goes at 10am Malaysia time the day before, with date, slot, a
   assert.equal(to("aisha@example.com").length, 0, "nothing at 9:50am MYT");
   await runSchedules(env, new Date("2026-12-11T02:00:00Z"));
   const [reminder] = to("aisha@example.com");
-  assert.match(reminder.subject, /See you tomorrow, 11am–1pm/);
+  assert.equal(reminder.subject, "Tomorrow, 11am–1pm: collect your cake");
   assert.match(reminder.text, /Collect: Tomorrow, Saturday 12 December, 11am–1pm/);
   assert.match(reminder.text, /Where: 1 Test Street, Kuala Lumpur/);
   assert.ok(reminder.text.includes(`https://bakedinchelsea.com/order/${id}?k=KEY`));
@@ -173,7 +173,7 @@ test("the thank-you goes once when an order is collected, even if Marina moves i
   }
   assert.deepEqual(
     to("aisha@example.com").map((m) => m.subject),
-    [`Your cake is ready to collect (${id})`, "Thank you from Baked in Chelsea"],
+    [`Your cake is ready to collect (${id})`, "How was the cake?"],
   );
   assert.ok(to("aisha@example.com")[1].html.includes("https://www.instagram.com/bakedinchelsea"));
 });
@@ -338,8 +338,8 @@ test("the confirmation promises a reminder only when one will be sent", async ()
     assert.ok(order);
     await notifyPaid(env, order, settings, false);
   }
-  assert.match(to("early@example.com")[0].text, /reminder the day before/);
-  assert.doesNotMatch(to("late@example.com")[0].text, /reminder/);
+  assert.match(to("early@example.com")[0].text, /remind you the day before/);
+  assert.doesNotMatch(to("late@example.com")[0].text, /remind you/);
 });
 
 test("Marina's phone links open WhatsApp in international format, however the customer typed the number", async () => {
@@ -410,7 +410,7 @@ test("an unpaid quote gets one reminder a day before it expires, with the pay li
   await runSchedules(env, new Date("2026-12-07T03:10:00Z"));
   const [reminder] = to("mei@example.com");
   assert.equal(to("mei@example.com").length, 1);
-  assert.equal(reminder.subject, "Your cake quote is held until Tuesday 8 December, 11:00 am");
+  assert.equal(reminder.subject, "Your cake quote expires Tuesday 8 December, 11:00 am");
   assert.ok(reminder.text.includes(`Pay RM480: https://gate.chip-in.asia/p/${id}/`));
 });
 
