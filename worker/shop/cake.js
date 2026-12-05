@@ -6,7 +6,7 @@ import { COLLECTIONS, MESSAGE_MAX, QTY_MAX, SIZES, serves, sizesOf } from "../do
 import { rm } from "../domain/money.js";
 import { html, raw } from "../http.js";
 import { photo, servesRange } from "./layout.js";
-import { cakeCard } from "./menu.js";
+import { cakeCard, paused } from "./menu.js";
 
 /** @typedef {import("../domain/catalog.js").Product} Product */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
@@ -31,6 +31,7 @@ export function cakePage({ product, related, settings }) {
     <li><span aria-current="page">${product.name}</span></li>
   </ol>
 </nav>
+${settings.ordersOpen ? "" : paused()}
 
 <div class="pdp">
   <div class="gallery-strip">

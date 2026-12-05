@@ -5,7 +5,7 @@
 
 // A hash of this file and every precached file. tests/pwa-sw.test.js fails until it matches; update it with
 // `node tools/sw-version.mjs`. A new value is what makes browsers install the new worker.
-const VERSION = "06eeb6bd3177";
+const VERSION = "6acbd03e0cbb";
 
 const SHELL = `bic-shell-${VERSION}`;
 const PAGES = `bic-pages-${VERSION}`;

@@ -297,7 +297,7 @@ test("a cake page shows sizes and prices, and hidden or missing cakes are 404", 
   const { db, get } = setup();
   const page = await get("/shop/black-forest");
   assert.equal(page.response?.status, 200);
-  assert.ok(page.text.includes('data-price="17800"'));
+  assert.ok(page.text.includes('data-price="27000"'));
   assert.ok(page.text.includes("Most popular"));
   assert.ok(page.text.includes(`maxlength="${catalog.MESSAGE_MAX}"`));
   assert.ok(page.text.includes("Order 3 days ahead"));

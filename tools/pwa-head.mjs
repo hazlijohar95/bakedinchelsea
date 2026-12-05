@@ -1,8 +1,15 @@
 // Writes PWA_HEAD from site/js/app/head.js into every static customer page, just before </head>, replacing an
-// earlier copy and the old touch icon line. Rerun it after changing head.js: node tools/pwa-head.mjs
+// earlier copy, and gives each page the shop's icon links. Rerun it after changing head.js: node tools/pwa-head.mjs
 
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { PWA_HEAD } from "../site/js/app/head.js";
+
+// The same lines as worker/shop/layout.js; tests/pages.test.js fails if they drift apart.
+const ICON_LINKS = [
+  '<link rel="icon" href="/favicon.ico" sizes="48x48">',
+  '<link rel="icon" href="/favicon.svg" type="image/svg+xml">',
+  '<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">',
+].join("\n");
 
 const site = new URL("../site/", import.meta.url);
 export const STATIC_PAGES = [
@@ -21,8 +28,10 @@ export function withPwaHead(html) {
       /<link rel="manifest"[^>]*>\n[\s\S]*?<script type="module" src="\/js\/app\/chrome\.js"[^>]*><\/script>\n/,
       "",
     )
-    .replace(/<link rel="apple-touch-icon"[^>]*>\n/g, "")
-    .replace(/<meta name="(apple-)?mobile-web-app-[a-z-]+"[^>]*>\n/g, "");
+    .replace(/<meta name="(apple-)?mobile-web-app-[a-z-]+"[^>]*>\n/g, "")
+    .replace(/(?:<link rel="(?:icon|apple-touch-icon)"[^>]*>\n)+/, "\0")
+    .replace(/<link rel="(?:icon|apple-touch-icon)"[^>]*>\n/g, "")
+    .replace("\0", `${ICON_LINKS}\n`);
   return head.replace("</head>", `${PWA_HEAD}\n</head>`);
 }
 

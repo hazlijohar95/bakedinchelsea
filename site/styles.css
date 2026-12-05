@@ -10,6 +10,7 @@
   --line-strong: #857b6e;
   --photo: #eaddcf;
   --photo-warm: #b9a48d;
+  --photo-hero: #ecd6c5;
   --berry: #ee6a8c;
   --berry-soft: #f6b7c6;
   --berry-ink: #c33d68;
@@ -229,6 +230,58 @@ button,
 .btn--card {
   background: var(--card);
 }
+/* A drawn glyph in a paper disc, so its ink line reads on every button colour. */
+.btn--icon {
+  padding-left: 8px;
+  gap: 10px;
+}
+.btn__ill {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--paper);
+  transition: transform var(--press);
+}
+.btn__ill svg {
+  width: 24px;
+  height: 24px;
+}
+.btn--card .btn__ill {
+  background: var(--oat);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .btn--icon:hover .btn__ill {
+    transform: rotate(-8deg) scale(1.06);
+  }
+}
+.label__ill {
+  display: inline-grid;
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+.label__ill svg {
+  width: 100%;
+  height: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .label__ill {
+    animation: heart-beat 2.4s ease-in-out 0.6s 2;
+  }
+}
+@keyframes heart-beat {
+  0%,
+  40%,
+  100% {
+    transform: scale(1);
+  }
+  20% {
+    transform: scale(1.14);
+  }
+}
 
 /* ---------- panels (flat colour blocks) ---------- */
 .panel {
@@ -297,26 +350,21 @@ button,
   -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line);
 }
+/* The logo is outlined artwork (tools/brand/build.py). Its box is centred on the capitals, so centring the box
+   centres the lettering beside the links. Below 900px the header shows the wordmark without the byline. */
 .nav__brand {
   display: flex;
   align-items: center;
+  flex: none;
   min-height: 44px;
-  gap: 10px;
-  text-decoration: none;
 }
-.nav__mark {
-  width: 34px;
-  height: 34px;
+.nav__brand picture {
+  display: flex;
 }
-.nav__mark svg {
-  width: 100%;
-  height: 100%;
-}
-.nav__name {
-  font: 500 22px / 1 var(--display);
-  font-variation-settings: "SOFT" 100;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
+.nav__logo {
+  display: block;
+  width: auto;
+  height: 27px;
 }
 .nav__links {
   display: flex;
@@ -574,8 +622,8 @@ button,
   font-variant-numeric: tabular-nums;
 }
 .countdown span {
-  font: 500 11px / 1 var(--mono);
-  letter-spacing: 0.08em;
+  font: 500 13px / 1 var(--mono);
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--ink-2);
 }
@@ -766,7 +814,8 @@ button,
       opacity 700ms ease-out,
       transform 700ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  .js .plate.is-in {
+  .js .plate.is-in,
+  .js .plate:focus-within {
     opacity: 1;
     transform: none;
   }
@@ -918,9 +967,10 @@ button,
   margin-top: 6px;
 }
 
+/* berry-deep, not berry-ink: the hand sits on the story's paper-warm (4.34:1 with berry-ink) and is under 24px below 1200px wide */
 .hand {
   font: 500 clamp(22px, 2vw, 26px) / 1.15 var(--hand);
-  color: var(--berry-ink);
+  color: var(--berry-deep);
   margin: 0;
 }
 .chapter__note {
@@ -1066,7 +1116,8 @@ button,
     transform var(--press),
     translate 0.3s ease-out;
 }
-.music[data-away="true"]:not([aria-pressed="true"]) {
+/* a keyboard user can reach it from outside the story, and focus must never land on something invisible */
+.music[data-away="true"]:not([aria-pressed="true"]):not(:focus-visible) {
   opacity: 0;
   translate: 0 12px;
   pointer-events: none;
@@ -1223,10 +1274,11 @@ button,
   width: 120px;
   margin: 0 auto 8px;
 }
-.foot__name {
-  font: 400 clamp(40px, 6vw, 72px) / 1 var(--display);
-  font-variation-settings: "SOFT" 100;
-  margin: 0 0 8px;
+.foot__logo {
+  display: block;
+  width: clamp(190px, 24vw, 264px);
+  height: auto;
+  margin: 12px auto 20px;
 }
 .foot p {
   margin: 4px 0;
@@ -1341,8 +1393,8 @@ button,
   .nav__links li:not(:last-child) {
     display: none;
   }
-  .nav__name {
-    font-size: 19px;
+  .nav__logo {
+    height: 23px;
   }
   .event__facts {
     grid-template-columns: 1fr;
@@ -1375,13 +1427,10 @@ button,
   }
 }
 
-/* the smallest phones: the wordmark and order button can't share a row with the icon */
+/* the smallest phones: a slightly smaller wordmark leaves the order button its full width */
 @media (max-width: 359px) {
-  .nav__mark {
-    display: none;
-  }
-  .nav__name {
-    font-size: 18px;
+  .nav__logo {
+    height: 20px;
   }
 }
 

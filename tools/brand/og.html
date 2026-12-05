@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Share card</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400&display=block" rel="stylesheet">
+<style>
+  html, body { margin: 0; background: #faf7f0; }
+  .card {
+    position: relative; width: 1200px; height: 630px; overflow: hidden;
+    display: grid; grid-template-columns: 1fr var(--photo, 504px);
+    background: #faf7f0; color: #1a1714;
+  }
+  .copy { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 44px; }
+  .logo { display: block; width: 392px; height: auto; }
+  .tag { margin: 0; font: 400 25px/1.3 "DM Sans", sans-serif; letter-spacing: .005em; color: #5e564d; text-align: center; }
+  .photo { width: 100%; height: 630px; object-fit: cover; object-position: var(--focus, 50% 50%); display: block; }
+
+  /* shop: the hero photograph runs edge to edge and the cakes sit on its right, so the logo takes the open left */
+  .card--shop { display: block; }
+  .card--shop .photo { position: absolute; inset: 0; }
+  .card--shop .copy { position: absolute; z-index: 1; left: 0; top: 0; width: 430px; height: 630px; gap: 36px; }
+  .card--shop .logo { width: 300px; }
+  .card--shop .tag { max-width: 280px; color: #4a433c; }
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <div class="copy">
+    <img class="logo" src="/site/assets/brand/logo-stacked.svg" alt="">
+    <p class="tag" id="tag"></p>
+  </div>
+  <img class="photo" id="photo" alt="">
+</div>
+<script type="module">
+  // ?card=site | shop | cake&cover=<studio stem>. tools/brand/og.mjs screenshots this page once per card.
+  const q = new URLSearchParams(location.search);
+  const cards = {
+    site: { photo: "01_december01_editorial", width: "504px", focus: "50% 58%", tag: "Layer cakes, baked by hand in Kuala Lumpur" },
+    shop: { photo: "shop_hero", tag: "Order online, collect in Kuala Lumpur" },
+    cake: { photo: q.get("cover"), width: "630px", tag: "Layer cakes, baked by hand in Kuala Lumpur" },
+  };
+  const kind = q.get("card") ?? "site";
+  const card = cards[kind];
+  const root = document.getElementById("card");
+  const photo = document.getElementById("photo");
+  root.classList.add(`card--${kind}`);
+  if (card.width) root.style.setProperty("--photo", card.width);
+  if (card.focus) root.style.setProperty("--focus", card.focus);
+  document.getElementById("tag").textContent = card.tag;
+  photo.src = `/site/assets/img/${card.photo}.webp`;
+  await Promise.all([photo.decode(), document.querySelector(".logo").decode(), document.fonts.ready]);
+  document.body.dataset.ready = "1";
+</script>
+</body>
+</html>

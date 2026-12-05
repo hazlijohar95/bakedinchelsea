@@ -76,10 +76,15 @@ export function priceCart(body, products, settings) {
       raw !== null && typeof raw === "object" ? raw : {}
     );
     const product = typeof line.slug === "string" ? products.get(line.slug) : undefined;
-    if (!product?.active) return { ok: false, error: "One of the cakes in your box is no longer on the menu." };
+    if (!product?.active)
+      return {
+        ok: false,
+        error: `${product?.name ?? "One of the cakes in your box"} is no longer on the menu. Edit your box to remove it.`,
+      };
     const size = typeof line.size === "string" && isSizeId(line.size) ? line.size : undefined;
     const price = size && product.prices[size];
-    if (!size || price === undefined) return { ok: false, error: `${product.name} isn't available in that size.` };
+    if (!size || price === undefined)
+      return { ok: false, error: `${product.name} isn't available in that size. Edit your box to choose another.` };
     const qty = line.qty;
     if (typeof qty !== "number" || !Number.isInteger(qty) || qty < 1 || qty > QTY_MAX) {
       return { ok: false, error: `Choose between 1 and ${QTY_MAX} of each cake.` };

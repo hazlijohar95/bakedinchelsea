@@ -93,10 +93,13 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
     ${hint ? html`<p class="field__hint" id="${name}-hint">${hint}</p>` : ""}
     ${errors[name] ? html`<p class="field__error" id="${name}-error">${errors[name]}</p>` : ""}
   </div>`;
+  const firstInvalid = /** @type {FieldName[]} */ (Object.keys(LIMITS)).find((name) => errors[name]);
   /** Field names are constants, so these attributes are safe as raw markup. @param {FieldName} name */
   const a11y = (name, hint = false) => {
     const ids = [hint ? `${name}-hint` : "", errors[name] ? `${name}-error` : ""].filter(Boolean).join(" ");
-    return raw(`${ids ? ` aria-describedby="${ids}"` : ""}${errors[name] ? ' aria-invalid="true"' : ""}`);
+    return raw(
+      `${ids ? ` aria-describedby="${ids}"` : ""}${errors[name] ? ' aria-invalid="true"' : ""}${name === firstInvalid ? " autofocus" : ""}`,
+    );
   };
   return html`<section class="custom">
   <header class="custom__head">

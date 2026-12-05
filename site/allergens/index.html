@@ -7,7 +7,9 @@
 <meta name="description" content="Allergens in Baked in Chelsea cakes, our kitchen, and halal status.">
 <meta name="theme-color" content="#FAF7F0">
 <meta name="color-scheme" content="light">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="canonical" href="https://bakedinchelsea.com/allergens/">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,7 +17,6 @@
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/pages.css">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Chelsea">
@@ -36,9 +37,11 @@
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="nav">
-  <a class="nav__brand" href="/" aria-label="Baked in Chelsea, home">
-    <span class="nav__mark" data-ill="glyph:slice" aria-hidden="true"></span>
-    <span class="nav__name">Baked in Chelsea</span>
+  <a class="nav__brand" href="/">
+    <picture>
+      <source media="(min-width: 900px)" srcset="/assets/brand/logo.svg" width="1064" height="96">
+      <img class="nav__logo" src="/assets/brand/wordmark.svg" width="656" height="96" alt="Baked in Chelsea, home">
+    </picture>
   </a>
   <nav aria-label="Main">
     <ul class="nav__links">
@@ -118,8 +121,8 @@
 
 <footer class="foot">
   <div class="foot__mascot" data-ill="mascot" data-pose="rest" data-face="sleep" aria-hidden="true"></div>
-  <p class="foot__name">Baked in Chelsea</p>
-  <p class="muted">Layer cakes by Marina Malek · Kuala Lumpur</p>
+  <img class="foot__logo" src="/assets/brand/logo-stacked.svg" width="336" height="239" alt="Baked in Chelsea by Marina Malek" loading="lazy">
+  <p class="muted">Layer cakes, baked by hand in Kuala Lumpur</p>
   <nav aria-label="Footer">
     <ul class="foot__links">
       <li><a href="/shop">Menu</a></li>

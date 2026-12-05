@@ -15,7 +15,7 @@ import { html, raw } from "../http.js";
  *   | { kind: "note", text: string }
  *   | { kind: "section", text: string }
  *   | { kind: "list", items: string[], label?: string }} Block
- * @typedef {{ subject: string, preheader: string, heading: string, blocks: Block[] }} Email
+ * @typedef {{ siteUrl: string, subject: string, preheader: string, heading: string, blocks: Block[] }} Email  `siteUrl` is the origin the logo is served from.
  * @typedef {{ subject: string, html: string, text: string }} Rendered
  */
 
@@ -30,6 +30,11 @@ const SANS = "Helvetica Neue, Helvetica, Arial, sans-serif";
 const SERIF = "Georgia, Times New Roman, serif";
 export const INSTAGRAM = "https://www.instagram.com/bakedinchelsea";
 
+// The header logo is a PNG because Gmail strips SVG. tools/brand/build.py draws it at twice these CSS pixels, on a
+// paper slab so it survives clients that darken the page. LOGO_INSET is the slab's own left padding.
+const LOGO = { path: "/assets/brand/logo-email.png", width: 340, height: 48 };
+const LOGO_INSET = 14;
+
 // Apple Mail and iOS honour these. Gmail and Outlook apply their own dark mode, which the palette survives:
 // ink on paper, paper on ink, and berry only as decoration, never behind or as body text.
 const STYLE = `
@@ -38,6 +43,7 @@ body { margin: 0; padding: 0; width: 100%; -webkit-text-size-adjust: 100%; }
 a { color: ${LINK}; }
 @media (max-width: 620px) {
   .px { padding-left: 20px !important; padding-right: 20px !important; }
+  .logo { padding-left: ${20 - LOGO_INSET}px !important; padding-right: 20px !important; }
   .h1 { font-size: 26px !important; }
 }
 @media (prefers-color-scheme: dark) {
@@ -127,6 +133,7 @@ ${
 
 /** @param {Email} email @returns {Rendered} */
 export function renderEmail(email) {
+  const { siteUrl } = email;
   const subject = oneLine(email.subject);
   const page = html`<!doctype html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:o="urn:schemas-microsoft-com:office:office">
@@ -147,8 +154,8 @@ ${raw("<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96
 <tr><td align="center" style="padding:24px 12px 40px">
 ${raw('<!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->')}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px">
-<tr><td class="px" style="padding:8px 32px 20px">
-<a href="https://bakedinchelsea.com" class="fg" style="font-family:${SERIF};font-size:20px;letter-spacing:.02em;color:${INK};text-decoration:none">Baked in Chelsea</a><span style="font-family:${SERIF};font-size:20px;color:${BERRY}">.</span>
+<tr><td class="logo" style="padding:0 32px 12px ${32 - LOGO_INSET}px">
+<a href="${siteUrl}" style="text-decoration:none"><img class="fg" src="${siteUrl}${LOGO.path}" width="${LOGO.width}" height="${LOGO.height}" alt="Baked in Chelsea" style="display:block;border:0;outline:none;max-width:100%;height:auto;font-family:${SERIF};font-size:20px;line-height:${LOGO.height}px;color:${INK}"></a>
 </td></tr>
 <tr><td class="card px" bgcolor="${CARD}" style="background:${CARD};border:1.5px solid ${INK};border-radius:20px;padding:36px 32px 20px">
 <h1 class="fg h1" style="margin:0 0 20px;font-family:${SERIF};font-size:30px;font-weight:normal;line-height:1.2;color:${INK}">${email.heading}</h1>

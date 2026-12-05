@@ -1,6 +1,6 @@
 // @ts-check
 // The installed-app lines every customer page carries in its <head>, after its stylesheets. The shop's shell()
-// inserts PWA_HEAD; the static pages repeat it verbatim, and tests/pwa-pages.test.js keeps every copy identical.
+// inserts PWA_HEAD; the static pages repeat it verbatim, and tests/pwa-client.test.js keeps every copy identical.
 
 /** iPhone screens as [CSS width, CSS height, pixel ratio]. tools/pwa-icons.mjs draws one launch screen for each. */
 export const LAUNCH_SCREENS = /** @type {const} */ ([
@@ -22,7 +22,6 @@ const launch = LAUNCH_SCREENS.map(
 
 export const PWA_HEAD = [
   '<link rel="manifest" href="/manifest.webmanifest">',
-  '<link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">',
   '<meta name="mobile-web-app-capable" content="yes">',
   '<meta name="apple-mobile-web-app-capable" content="yes">',
   '<meta name="apple-mobile-web-app-title" content="Chelsea">',

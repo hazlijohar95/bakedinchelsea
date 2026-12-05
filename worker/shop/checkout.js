@@ -50,6 +50,7 @@ export function checkoutPage(settings) {
         <h2 class="step__title" id="step-day"><span class="step__num">1</span>Collection day</h2>
         <p class="step__hint" id="day-hint"></p>
         <div class="cal" id="cal"></div>
+        <p class="visually-hidden" id="cal-status" role="status"></p>
         <fieldset class="slots" id="slots-group" disabled>
           <legend class="field__label">Collection time</legend>
           <div class="slots__list" id="slots"></div>
@@ -62,17 +63,20 @@ export function checkoutPage(settings) {
         <div class="fields">
           <div class="field">
             <label class="field__label" for="name">Name</label>
-            <input class="input" id="name" name="name" autocomplete="name" required maxlength="100">
+            <input class="input" id="name" name="name" autocomplete="name" required maxlength="100" aria-describedby="name-error">
+            <p class="field__error" id="name-error" hidden></p>
           </div>
           <div class="field">
             <label class="field__label" for="email">Email</label>
-            <input class="input" id="email" name="email" type="email" autocomplete="email" required maxlength="254" aria-describedby="email-hint">
+            <input class="input" id="email" name="email" type="email" autocomplete="email" required maxlength="254" aria-describedby="email-hint email-error">
             <p class="field__hint" id="email-hint">Your receipt and order link go here.</p>
+            <p class="field__error" id="email-error" hidden></p>
           </div>
           <div class="field">
             <label class="field__label" for="phone">Phone</label>
-            <input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="30" placeholder="012 345 6789" aria-describedby="phone-hint">
+            <input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="30" placeholder="012 345 6789" aria-describedby="phone-hint phone-error">
             <p class="field__hint" id="phone-hint">A Malaysian mobile, in case we need to reach you on the day.</p>
+            <p class="field__error" id="phone-error" hidden></p>
           </div>
           <div class="field field--wide">
             <label class="field__label" for="note">Note <span class="field__optional">optional</span></label>

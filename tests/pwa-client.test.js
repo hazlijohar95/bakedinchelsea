@@ -233,11 +233,13 @@ test("visits count once per browsing session, and dismissal is remembered", () =
 
 test("every customer page carries the same installed-app head, once", () => {
   const shop = String(shell({ title: "", description: "", body: "", url: new URL("https://bakedinchelsea.com/shop") }));
+  const icons = (/** @type {string} */ html) => html.match(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g);
   for (const [name, html] of [["shell()", shop], ...STATIC_PAGES.map((p) => [p, read(p)])]) {
     const head = html.slice(0, html.indexOf("</head>"));
     assert.equal(head.split(PWA_HEAD).length, 2, `${name} lacks the PWA head`);
     assert.equal(head.match(/rel="manifest"/g)?.length, 1, `${name} manifest links`);
-    assert.equal(head.match(/rel="apple-touch-icon"/g)?.length, 1, `${name} touch icons`);
+    assert.equal(head.match(/name="apple-mobile-web-app-title"/g)?.length, 1, `${name} home-screen titles`);
+    assert.deepEqual(icons(head), icons(shop), `${name} icon links differ from the shop's`);
     assert.ok(head.lastIndexOf('rel="stylesheet"') < head.indexOf("/app.css") + 1, `${name}: app.css loads last`);
   }
 });
@@ -265,7 +267,7 @@ test("the manifest's icons and the iOS launch screens exist at the sizes they cl
     new Set(["narrow", "wide"]),
   );
   for (const shot of manifest.screenshots) assert.equal(size(shot.src), shot.sizes, shot.src);
-  assert.equal(size("/assets/icons/apple-touch-icon.png"), "180x180");
+  assert.equal(size("/assets/apple-touch-icon.png"), "180x180");
   for (const [w, h, r] of LAUNCH_SCREENS)
     assert.equal(size(`/assets/icons/launch-${w}x${h}@${r}x.png`), `${w * r}x${h * r}`);
 });

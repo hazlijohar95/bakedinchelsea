@@ -20,12 +20,24 @@ const FONTS =
  * @param {Html} p.body
  * @param {URL} p.url
  * @param {string} [p.script]  Module under /js/shop/ for this page.
- * @param {string} [p.image]  Absolute share image.
+ * @param {string} [p.image]  Path of a 1200 by 630 share card. The site card when omitted.
  * @param {boolean} [p.noindex]
+ * @param {{ href: string, media: string }[]} [p.preload]  Images the page paints first.
  * @param {string} [p.bodyClass]
  * @param {Html} [p.bodyAttrs]
  */
-export function shell({ title, description, body, url, script, image, noindex, bodyClass = "", bodyAttrs }) {
+export function shell({
+  title,
+  description,
+  body,
+  url,
+  script,
+  image = "/assets/og.jpg",
+  noindex,
+  preload = [],
+  bodyClass = "",
+  bodyAttrs,
+}) {
   const canonical = `${url.origin}${url.pathname}`;
   return html`<html lang="en">
 <head>
@@ -40,13 +52,19 @@ ${noindex ? raw('<meta name="robots" content="noindex">') : html`<link rel="cano
 <meta property="og:site_name" content="Baked in Chelsea">
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${description}">
-<meta property="og:image" content="${image ?? `${url.origin}/assets/og.jpg`}">
+<meta property="og:image" content="${url.origin}${image}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="${FONTS}" rel="stylesheet">
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/shop.css">
+${preload.map((p) => html`<link rel="preload" as="image" href="${p.href}" media="${p.media}" fetchpriority="high">`)}
 ${raw(PWA_HEAD)}
 </head>
 <body class="shop ${bodyClass}" ${bodyAttrs}>
@@ -67,9 +85,11 @@ const BOX_ICON = raw(glyphs.box().replace('class="glyph glyph--box"', 'class="gl
 
 function header() {
   return html`<header class="nav shop-nav">
-  <a class="nav__brand" href="/" aria-label="Baked in Chelsea, home">
-    <span class="nav__mark" aria-hidden="true">${raw(glyphs.slice())}</span>
-    <span class="nav__name">Baked in Chelsea</span>
+  <a class="nav__brand" href="/">
+    <picture>
+      <source media="(min-width: 900px)" srcset="/assets/brand/logo.svg" width="1064" height="96">
+      <img class="nav__logo" src="/assets/brand/wordmark.svg" width="656" height="96" alt="Baked in Chelsea, home">
+    </picture>
   </a>
   <nav aria-label="Shop">
     <ul class="nav__links shop-nav__links">
@@ -113,8 +133,8 @@ const SOCIAL = [
 function footer() {
   return html`<footer class="foot shop-foot">
   <div class="foot__mascot" aria-hidden="true">${raw(mascot({ pose: "rest", face: "sleep" }))}</div>
-  <p class="foot__name">Baked in Chelsea</p>
-  <p class="muted">Layer cakes by Marina Malek · Kuala Lumpur</p>
+  <img class="foot__logo" src="/assets/brand/logo-stacked.svg" width="336" height="239" alt="Baked in Chelsea by Marina Malek" loading="lazy">
+  <p class="muted">Layer cakes, baked by hand in Kuala Lumpur</p>
   <nav aria-label="Footer">
     <ul class="foot__links">
       ${FOOT_LINKS.map(([href, text]) => html`<li><a href="${href}">${text}</a></li>`)}
@@ -133,6 +153,7 @@ function drawer() {
     <h2 class="box__title" id="box-title">Your box</h2>
     <form method="dialog"><button class="box__close" type="submit" aria-label="Close your box">×</button></form>
   </div>
+  <div class="box__status" id="box-status" role="status"></div>
   <div class="box__body" id="box-body"></div>
   <div class="box__foot" id="box-foot" hidden>
     <p class="box__total"><span>Subtotal</span><span id="box-subtotal"></span></p>
@@ -142,8 +163,14 @@ function drawer() {
 </dialog>`;
 }
 
-/** @param {string} stem */
-export const imageUrl = (stem) => `/assets/img/${stem}.webp`;
+export const SHOP_SHARE_IMAGE = "/assets/og/shop.jpg";
+
+/**
+ * A cake's share card. tools/brand/og.mjs renders one per studio cover; a cake led by any other photo, or by none,
+ * gets the site card, because a square or portrait photo is cropped badly by the apps that show link previews.
+ * @param {string | undefined} cover
+ */
+export const shareImage = (cover) => (cover?.endsWith("_studio") ? `/assets/og/${cover}.jpg` : undefined);
 
 /**
  * Pixel sizes of a photo's two files. Studio shots are square; Marina's own photos are 3:4.

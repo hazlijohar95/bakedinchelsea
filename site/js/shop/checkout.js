@@ -71,7 +71,7 @@ function renderCalendar() {
   $("cal").innerHTML = `
   <div class="cal__head">
     <button class="cal__nav" type="button" data-month="-1" aria-label="Previous month" ${index <= 0 ? "disabled" : ""}>←</button>
-    <h3 class="cal__month" aria-live="polite">${monthLabel(state.month)}</h3>
+    <h3 class="cal__month">${monthLabel(state.month)}</h3>
     <button class="cal__nav" type="button" data-month="1" aria-label="Next month" ${index >= months.length - 1 ? "disabled" : ""}>→</button>
   </div>
   <table class="cal__grid"><caption class="visually-hidden">Collection days in ${monthLabel(state.month)}</caption>
@@ -115,17 +115,51 @@ function renderSummary() {
   pay.classList.toggle("is-waiting", Boolean(missing()));
 }
 
-/** The next thing the customer has to do, in page order. */
+/**
+ * The next thing the customer has to do, in page order. `label` goes on the pay button; `error` is shown beside the
+ * step or field once they press it anyway.
+ * @returns {{ label: string, error: string, input?: "name" | "email" | "phone", focus: () => Element | null } | null}
+ */
 function missing() {
   if (!state.date)
-    return { label: "Choose a collection day", focus: () => $("cal").querySelector("button.day:not(:disabled)") };
-  if (!state.slot) return { label: "Choose a collection time", focus: () => $("slots").querySelector("input") };
-  if (!field("name").value.trim()) return { label: "Add your name", focus: () => field("name") };
-  if (!field("email").checkValidity() || !field("email").value)
-    return { label: "Add your email", focus: () => field("email") };
+    return {
+      label: "Choose a collection day",
+      error: "Choose a collection day.",
+      focus: () => $("cal").querySelector("button.day:not(:disabled)"),
+    };
+  if (!state.slot)
+    return {
+      label: "Choose a collection time",
+      error: "Choose a collection time.",
+      focus: () => $("slots").querySelector("input"),
+    };
+  const input = (
+    /** @type {"name" | "email" | "phone"} */ id,
+    /** @type {string} */ label,
+    /** @type {string} */ error,
+  ) => ({
+    label,
+    error,
+    input: id,
+    focus: () => field(id),
+  });
+  if (!field("name").value.trim()) return input("name", "Add your name", "Add your name.");
+  if (!field("email").value.trim()) return input("email", "Add your email", "Add your email address.");
+  if (!field("email").checkValidity())
+    return input("email", "Add your email", "Check your email address, for example name@example.com.");
+  if (!field("phone").value.trim()) return input("phone", "Add your phone number", "Add your phone number.");
   if (field("phone").value.replace(/\D/g, "").length < 9)
-    return { label: "Add your phone number", focus: () => field("phone") };
+    return input("phone", "Add your phone number", "Check your phone number, for example 012 345 6789.");
   return null;
+}
+
+/** Mark a details field as wrong, or clear it with an empty message. @param {string} id @param {string} message */
+function flag(id, message) {
+  const error = $(`${id}-error`);
+  error.textContent = message;
+  error.hidden = !message;
+  if (message) field(id).setAttribute("aria-invalid", "true");
+  else field(id).removeAttribute("aria-invalid");
 }
 
 function render() {
@@ -179,6 +213,7 @@ $("cal").addEventListener("click", (event) => {
   if (button.dataset.month) {
     state.month = addMonths(state.month, Number(button.dataset.month));
     renderCalendar();
+    $("cal-status").textContent = monthLabel(state.month);
     /** @type {HTMLElement | null} */ (
       $("cal").querySelector(`[data-month="${button.dataset.month}"]:not(:disabled)`)
     )?.focus();
@@ -194,11 +229,16 @@ $("cal").addEventListener("click", (event) => {
 
 form.addEventListener("change", (event) => {
   const target = /** @type {HTMLInputElement} */ (event.target);
-  if (target.name === "slot") state.slot = target.value;
+  if (target.name === "slot") {
+    state.slot = target.value;
+    $("day-error").textContent = "";
+  }
   renderSummary();
 });
-form.addEventListener("input", () => {
+form.addEventListener("input", (event) => {
   $("pay-error").textContent = "";
+  const { id } = /** @type {HTMLElement} */ (event.target);
+  if (id === "name" || id === "email" || id === "phone") flag(id, "");
   renderSummary();
 });
 
@@ -207,6 +247,8 @@ form.addEventListener("submit", async (event) => {
   if (state.submitting || offline()) return;
   const next = missing();
   if (next) {
+    if (next.input) flag(next.input, next.error);
+    else $("day-error").textContent = next.error;
     /** @type {HTMLElement | null} */ (next.focus())?.focus();
     return;
   }
@@ -247,6 +289,7 @@ form.addEventListener("submit", async (event) => {
       state.submitting = false;
       render();
       $("step-day").scrollIntoView({ block: "start" });
+      /** @type {HTMLElement | null} */ (missing()?.focus())?.focus({ preventScroll: true });
       return;
     }
   } catch {
@@ -254,6 +297,8 @@ form.addEventListener("submit", async (event) => {
   }
   state.submitting = false;
   renderSummary();
+  // The button was disabled while the order was sent, which drops focus; give it back beside the error.
+  pay.focus();
 });
 
 $("retry").addEventListener("click", start);

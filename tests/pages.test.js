@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { SITE } from "../site/content.js";
-import { shell } from "../worker/shop/layout.js";
+import { SHOP_SHARE_IMAGE, shareImage, shell } from "../worker/shop/layout.js";
 
 const site = new URL("../site/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, site), "utf8");
@@ -54,4 +54,34 @@ test("every footer, static and shop, links to the same pages and social profiles
   assert.ok(expected.includes(SITE.links.instagram) && expected.includes(SITE.links.threads), "shop footer icons");
   for (const page of pages)
     assert.deepEqual(footerLinks(read(page)), expected, `${page} footer differs from the shop's`);
+});
+
+test("every page, static and shop, carries the logo and links the same icons", () => {
+  const shop = String(
+    shell({ title: "Menu", description: "", body: "", url: new URL("https://bakedinchelsea.com/shop") }),
+  );
+  const brand = (html) => html.match(/<a class="nav__brand"[^>]*>([\s\S]*?)<\/a>/)?.[1].replace(/\s+/g, " ") ?? "";
+  const icons = (html) => [...html.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g)].map((m) => m[0]);
+  assert.match(brand(shop), /alt="Baked in Chelsea, home"/, "the home link has a name");
+  assert.equal(icons(shop).length, 3, "ico, svg and touch icon");
+  for (const page of pages) {
+    assert.equal(brand(read(page)), brand(shop), `${page} header logo differs from the shop's`);
+    assert.deepEqual(icons(read(page)), icons(shop), `${page} icon links differ from the shop's`);
+  }
+  for (const [, file] of shop.matchAll(/(?:href|src|srcset)="(\/(?:assets\/brand\/|favicon)[^"]+)"/g))
+    assert.ok(existsSync(new URL(file.slice(1), site)), `${file} is missing; run tools/brand/build.py`);
+});
+
+test("share cards exist for the site, the shop and every studio cover", () => {
+  const card = (path) => existsSync(new URL(path.slice(1), site));
+  assert.ok(card("/assets/og.jpg") && card(SHOP_SHARE_IMAGE));
+  const covers = readdirSync(new URL("assets/img/", site)).filter((f) => f.endsWith("_studio.webp"));
+  assert.ok(covers.length > 0);
+  for (const cover of covers) {
+    const path = shareImage(cover.replace(".webp", ""));
+    assert.ok(path && card(path), `${cover} has no share card; run node tools/brand/og.mjs`);
+  }
+  assert.equal(shareImage("01_december01"), undefined, "a cake led by another photo uses the site card");
+  const page = String(shell({ title: "Menu", description: "", body: "", url: new URL("https://x.example/shop") }));
+  assert.match(page, /<meta property="og:image" content="https:\/\/x\.example\/assets\/og\.jpg">/);
 });

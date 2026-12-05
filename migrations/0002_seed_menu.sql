@@ -1,4 +1,4 @@
--- Starter menu drafted from the photos on the site. Covers are studio edits of Marina's own photos; the original follows in each gallery. Names, copy and prices are placeholders for Marina to approve in the admin.
+-- Starter menu drafted from the photos on the site. Prices follow the pop-up slice price of RM30: a 6" serves about 9 (RM270), an 8" about 16 (RM480). Covers are studio edits of Marina's own photos; the original follows in each gallery. Names, copy and prices are placeholders for Marina to approve in the admin.
 INSERT INTO products (slug, name, tagline, description, collection, images, inside, allergens, sort) VALUES
 ('triple-chocolate', 'Triple Chocolate', 'Dark chocolate, three ways.',
  'Our darkest cake. Chocolate sponge and whipped chocolate mousse, with a ganache drip and chocolate shards on top.',
@@ -52,13 +52,13 @@ INSERT INTO products (slug, name, tagline, description, collection, images, insi
  'Egg, dairy, gluten, soy. Made in a kitchen that handles nuts.', 100);
 
 INSERT INTO product_prices (slug, size, price_sen) VALUES
-('triple-chocolate', '6in', 16800), ('triple-chocolate', '8in', 24800),
-('black-forest', '6in', 17800), ('black-forest', '8in', 25800),
-('chocolate-berries', '6in', 17800), ('chocolate-berries', '8in', 25800),
-('chocolate-meringue', '6in', 17800), ('chocolate-meringue', '8in', 25800),
-('red-velvet-rose', '6in', 17800), ('red-velvet-rose', '8in', 25800),
-('mango-cream', '6in', 16800), ('mango-cream', '8in', 24800),
-('pandan-berries', '6in', 16800), ('pandan-berries', '8in', 24800),
-('caramel-walnut', '6in', 16800), ('caramel-walnut', '8in', 24800),
-('caramel-popcorn', '6in', 18800), ('caramel-popcorn', '8in', 26800),
-('vanilla-meringue', '6in', 16800), ('vanilla-meringue', '8in', 24800);
+('triple-chocolate', '6in', 27000), ('triple-chocolate', '8in', 48000),
+('black-forest', '6in', 27000), ('black-forest', '8in', 48000),
+('chocolate-berries', '6in', 27000), ('chocolate-berries', '8in', 48000),
+('chocolate-meringue', '6in', 27000), ('chocolate-meringue', '8in', 48000),
+('red-velvet-rose', '6in', 27000), ('red-velvet-rose', '8in', 48000),
+('mango-cream', '6in', 27000), ('mango-cream', '8in', 48000),
+('pandan-berries', '6in', 27000), ('pandan-berries', '8in', 48000),
+('caramel-walnut', '6in', 27000), ('caramel-walnut', '8in', 48000),
+('caramel-popcorn', '6in', 27000), ('caramel-popcorn', '8in', 48000),
+('vanilla-meringue', '6in', 27000), ('vanilla-meringue', '8in', 48000);
