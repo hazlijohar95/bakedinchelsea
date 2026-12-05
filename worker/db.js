@@ -2,12 +2,13 @@
 // Every D1 query lives here. Rows are mapped to domain shapes on the way out, so nothing else sees snake_case or JSON columns.
 
 import { isCollectionId, isSizeId } from "./domain/catalog.js";
-import { CONFIRMED, isStatus } from "./domain/order.js";
+import { CONFIRMED, isStanding, isStatus } from "./domain/order.js";
 import { parseSettings } from "./domain/settings.js";
 
 /** @typedef {import("./domain/catalog.js").Product} Product */
 /** @typedef {import("./domain/order.js").OrderLine} OrderLine */
 /** @typedef {import("./domain/order.js").Status} Status */
+/** @typedef {import("./domain/order.js").Standing} Standing */
 /** @typedef {import("./domain/order.js").OrderKind} OrderKind */
 /** @typedef {import("./domain/settings.js").Settings} Settings */
 
@@ -36,8 +37,12 @@ import { parseSettings } from "./domain/settings.js";
  * @property {string | null} paidAt
  * @property {string} createdAt
  * @property {string} updatedAt
+ * @property {string | null} popupId  The pop-up a pass belongs to.
  * @property {OrderLine[]} items
- * @property {{ at: string, status: Status, actor: string }[]} events
+ * @property {{ at: string, status: EventKind, actor: string }[]} events
+ *
+ * A history entry: the standing the order arrived at, or something Marina did that left its status alone.
+ * @typedef {Standing | "refunded" | "changed"} EventKind
  *
  * @typedef {object} CustomRequest
  * @property {string} id
@@ -322,6 +327,7 @@ function toOrder(r) {
     paymentUrl: nullable(r.payment_url),
     requestId: nullable(r.request_id),
     paidAt: nullable(r.paid_at),
+    popupId: nullable(r.popup_id),
     createdAt: text(r.created_at),
     updatedAt: text(r.updated_at),
   };
@@ -341,6 +347,9 @@ function toLine(r) {
   };
 }
 
+/** @param {string} s @returns {s is EventKind} */
+const isEventKind = (s) => isStanding(s) || s === "refunded" || s === "changed";
+
 /** @param {D1Database} db @param {string} id @returns {Promise<Order | null>} */
 export async function getOrder(db, id) {
   const [orders, items, events] = await db.batch([
@@ -355,7 +364,7 @@ export async function getOrder(db, id) {
     items: /** @type {Record<string, unknown>[]} */ (items.results).map(toLine),
     events: /** @type {Record<string, unknown>[]} */ (events.results).map((e) => {
       const s = text(e.status);
-      return { at: text(e.at), status: isStatus(s) ? s : "cancelled", actor: text(e.actor) };
+      return { at: text(e.at), status: isEventKind(s) ? s : "cancelled", actor: text(e.actor) };
     }),
   };
 }
@@ -403,12 +412,20 @@ export async function moveOrder(db, id, from, to, actor, now) {
   return updated.meta.changes === 1;
 }
 
+/** How each list sorts: by collection day, latest day first, or most recently changed first. */
+const ORDER_BY = {
+  asc: "pickup_date, pickup_slot, created_at",
+  desc: "pickup_date DESC, pickup_slot DESC, created_at DESC",
+  changed: "updated_at DESC, id",
+};
+
 /**
  * @param {D1Database} db
- * @param {{ from?: string, to?: string, statuses?: Status[], limit?: number, order?: "asc" | "desc" }} filter
+ * @param {{ from?: string, to?: string, statuses?: Status[], paidSince?: string, limit?: number, offset?: number,
+ *   order?: keyof typeof ORDER_BY }} filter
  *   Dates filter on collection day. "desc" lists the latest collection days first, for history views.
  */
-export async function listOrders(db, { from, to, statuses, limit = 200, order = "asc" } = {}) {
+export async function listOrders(db, { from, to, statuses, paidSince, limit = 200, offset = 0, order = "asc" } = {}) {
   // Pop-up passes are slices, not cakes: they have their own admin and messages.
   const where = ["kind <> 'popup'"];
   /** @type {(string | number)[]} */
@@ -425,12 +442,20 @@ export async function listOrders(db, { from, to, statuses, limit = 200, order = 
     where.push(`status IN (${statuses.map(() => "?").join(", ")})`);
     binds.push(...statuses);
   }
-  const sql = `SELECT * FROM orders WHERE ${where.join(" AND ")} ORDER BY ${order === "desc" ? "pickup_date DESC, pickup_slot DESC, created_at DESC" : "pickup_date, pickup_slot, created_at"} LIMIT ?`;
+  if (paidSince) {
+    where.push("paid_at > ?");
+    binds.push(paidSince);
+  }
+  const sql = `SELECT * FROM orders WHERE ${where.join(" AND ")} ORDER BY ${ORDER_BY[order]} LIMIT ? OFFSET ?`;
   const { results } = await db
     .prepare(sql)
-    .bind(...binds, limit)
+    .bind(...binds, limit, offset)
     .all();
-  const orders = results.map(toOrder);
+  return withItems(db, results.map(toOrder));
+}
+
+/** @param {D1Database} db @param {Omit<Order, "items" | "events">[]} orders */
+async function withItems(db, orders) {
   if (orders.length === 0) return [];
   const ids = orders.map((o) => o.id);
   const items = await db
@@ -445,6 +470,52 @@ export async function listOrders(db, { from, to, statuses, limit = 200, order = 
     byOrder.set(text(r.order_id), list);
   }
   return orders.map((o) => ({ ...o, items: byOrder.get(o.id) ?? [] }));
+}
+
+/**
+ * How many orders each live list on the Orders page holds, counted rather than listed so a busy month can't cap them.
+ * @param {D1Database} db @param {string} today @param {string} paidSince  "New" means paid after this instant.
+ */
+export async function orderCounts(db, today, paidSince) {
+  const confirmed = `status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")})`;
+  const row = await db
+    .prepare(
+      `SELECT COALESCE(SUM(${confirmed}), 0) AS upcoming,
+         COALESCE(SUM(${confirmed} AND paid_at > ?2), 0) AS new,
+         COALESCE(SUM(status = 'pending_payment'), 0) AS waiting
+       FROM orders WHERE kind <> 'popup' AND pickup_date >= ?1`,
+    )
+    .bind(today, paidSince)
+    .first();
+  return { upcoming: num(row?.upcoming), new: num(row?.new), waiting: num(row?.waiting) };
+}
+
+/** Escape LIKE's wildcards so a search for "50%" means those characters. @param {string} s */
+const likeText = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/**
+ * Orders matching what Marina typed: an order number with or without "BIC-", part of a name or email, or phone digits.
+ * A Malaysian number typed as 012… is matched against the +6012… it is stored as. Newest collection day first.
+ * @param {D1Database} db @param {string} query @param {number} limit
+ */
+export async function searchOrders(db, query, limit) {
+  const q = query.trim();
+  const id = q.toUpperCase().match(/^(?:BIC-?)?([A-Z0-9]{6})$/);
+  const digits = q.replace(/[\s()+-]/g, "");
+  const phone = /^\d{4,}$/.test(digits) ? digits.replace(/^0/, "") : "";
+  const like = `%${likeText(q.toLowerCase())}%`;
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM orders WHERE kind <> 'popup' AND (
+         id = ?1
+         OR (?2 <> '' AND lower(name) LIKE ?2 ESCAPE '\\')
+         OR (?2 <> '' AND lower(email) LIKE ?2 ESCAPE '\\')
+         OR (?3 <> '' AND replace(replace(replace(phone, ' ', ''), '-', ''), '+', '') LIKE '%' || ?3 || '%')
+       ) ORDER BY pickup_date DESC, created_at DESC LIMIT ?4`,
+    )
+    .bind(id ? `BIC-${id[1]}` : "", q.length >= 2 ? like : "", phone, limit)
+    .all();
+  return withItems(db, results.map(toOrder));
 }
 
 /** Pending orders whose hold has lapsed. Their CHIP purchase expires at the same moment (`due_strict`). @param {D1Database} db @param {Date} now */
@@ -510,6 +581,85 @@ export async function addEvent(db, id, status, actor, now) {
     .run();
 }
 
+/**
+ * Close a ready order nobody came for, or reopen it as ready. A compare-and-set like moveOrder: the reason is part of
+ * what is compared, so an ordinary cancel is never reopened. The event goes straight after the UPDATE because
+ * `changes()` only sees the statement before it.
+ * @param {D1Database} db @param {string} id @param {boolean} noShow @param {string} actor @param {Date} now
+ */
+export async function setNoShow(db, id, noShow, actor, now) {
+  const at = now.toISOString();
+  const [updated] = await db.batch([
+    noShow
+      ? db
+          .prepare(
+            "UPDATE orders SET status = 'cancelled', closed_reason = 'no_show', updated_at = ? WHERE id = ? AND status = 'ready'",
+          )
+          .bind(at, id)
+      : db
+          .prepare(
+            "UPDATE orders SET status = 'ready', closed_reason = NULL, updated_at = ? WHERE id = ? AND status = 'cancelled' AND closed_reason = 'no_show'",
+          )
+          .bind(at, id),
+    db
+      .prepare("INSERT INTO order_events (order_id, at, status, actor) SELECT ?, ?, ?, ? WHERE changes() = 1")
+      .bind(id, at, noShow ? "no_show" : "ready", actor),
+  ]);
+  return updated.meta.changes === 1;
+}
+
+/** Marina refunded a cancelled order in CHIP. Returns false if it was already marked. @param {D1Database} db @param {string} id @param {string} actor @param {Date} now */
+export async function markRefunded(db, id, actor, now) {
+  const at = now.toISOString();
+  const [updated] = await db.batch([
+    db
+      .prepare(
+        "UPDATE orders SET refunded_at = ?, updated_at = ? WHERE id = ? AND status = 'cancelled' AND refunded_at IS NULL",
+      )
+      .bind(at, at, id),
+    db
+      .prepare("INSERT INTO order_events (order_id, at, status, actor) SELECT ?, ?, 'refunded', ? WHERE changes() = 1")
+      .bind(id, at, actor),
+  ]);
+  return updated.meta.changes === 1;
+}
+
+/** @param {D1Database} db @param {string} id @param {string} note */
+export async function setAdminNote(db, id, note) {
+  await db.prepare("UPDATE orders SET admin_note = ? WHERE id = ?").bind(note, id).run();
+}
+
+/**
+ * Move a booked order to another day or time, or change what its plaques say. Only while it is still to bake or
+ * baking: once a cake is ready, the plaque is piped. Prices stay as paid. Returns false if the order moved on.
+ * @param {D1Database} db @param {string} id
+ * @param {{ pickupDate: string, pickupSlot: string, pickupSlotLabel: string, messages: string[] }} change
+ *   `messages` by line, in order.
+ * @param {string} actor @param {Date} now
+ */
+export async function changeOrder(db, id, change, actor, now) {
+  const at = now.toISOString();
+  const [updated] = await db.batch([
+    db
+      .prepare(
+        `UPDATE orders SET pickup_date = ?, pickup_slot = ?, pickup_slot_label = ?, updated_at = ?
+         WHERE id = ? AND status IN ('paid', 'baking')`,
+      )
+      .bind(change.pickupDate, change.pickupSlot, change.pickupSlotLabel, at, id),
+    db
+      .prepare("INSERT INTO order_events (order_id, at, status, actor) SELECT ?, ?, 'changed', ? WHERE changes() = 1")
+      .bind(id, at, actor),
+    ...change.messages.map((message, line) =>
+      db
+        .prepare(
+          "UPDATE order_items SET message = ? WHERE order_id = ? AND line = ? AND EXISTS (SELECT 1 FROM order_events WHERE order_id = ? AND at = ? AND status = 'changed')",
+        )
+        .bind(message, id, line, id, at),
+    ),
+  ]);
+  return updated.meta.changes === 1;
+}
+
 // ---- Custom requests ----
 
 /** @param {Record<string, unknown>} r @returns {CustomRequest} */
@@ -549,6 +699,20 @@ const REQUEST_SELECT =
 export async function listRequests(db) {
   const { results } = await db.prepare(`${REQUEST_SELECT} ORDER BY r.created_at DESC LIMIT 200`).all();
   return results.map(toRequest);
+}
+
+/** The newest requests in one state. @param {D1Database} db @param {"new" | "quoted" | "declined"} status @param {number} limit */
+export async function latestRequests(db, status, limit) {
+  const { results } = await db
+    .prepare(`${REQUEST_SELECT} WHERE r.status = ? ORDER BY r.created_at DESC LIMIT ?`)
+    .bind(status, limit)
+    .all();
+  return results.map(toRequest);
+}
+
+/** @param {D1Database} db @param {"new" | "quoted" | "declined"} status */
+export async function countRequests(db, status) {
+  return num(await db.prepare("SELECT COUNT(*) AS n FROM custom_requests WHERE status = ?").bind(status).first("n"));
 }
 
 /** @param {D1Database} db @param {string} id */

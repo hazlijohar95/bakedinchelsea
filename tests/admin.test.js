@@ -193,20 +193,20 @@ test("status buttons move the order as the signed-in admin and land back on the 
   const h = harness();
   await h.signIn();
   const ok = await h.call("/admin/orders/BIC-ABC234/status", {
-    form: { to: "ready", back: "/admin#o-BIC-ABC234" },
+    form: { to: "ready", from: "baking", back: "/admin#o-BIC-ABC234" },
   });
   assert.deepEqual(h.moves, [{ id: "BIC-ABC234", to: "ready", actor: ADMIN }]);
-  assert.equal(ok.headers.get("location"), "/admin?m=moved&o=BIC-ABC234#o-BIC-ABC234");
+  assert.equal(ok.headers.get("location"), "/admin?m=moved&o=BIC-ABC234&s=ready#o-BIC-ABC234");
   const undone = await h.call("/admin/orders/BIC-ABC234/status", {
-    form: { to: "ready", undo: "1", back: "/admin/orders/BIC-ABC234" },
+    form: { to: "ready", from: "collected", undo: "1", back: "/admin/orders/BIC-ABC234" },
   });
   assert.equal(undone.headers.get("location"), "/admin/orders/BIC-ABC234?m=undone&o=BIC-ABC234");
   h.moves.pop();
   const stale = await h.call("/admin/orders/BIC-ABC234/status", {
-    form: { to: "baking", back: "https://evil.example/" },
+    form: { to: "baking", from: "paid", back: "https://evil.example/" },
   });
-  assert.equal(stale.headers.get("location"), "/admin/orders/BIC-ABC234?m=stale");
-  await h.call("/admin/orders/BIC-ABC234/status", { form: { to: "eaten" } });
+  assert.equal(stale.headers.get("location"), "/admin/orders/BIC-ABC234?m=stale&o=BIC-ABC234");
+  await h.call("/admin/orders/BIC-ABC234/status", { form: { to: "eaten", from: "paid" } });
   assert.equal(h.moves.length, 2, "unknown statuses never reach updateStatus");
 });
 
@@ -229,16 +229,22 @@ const plaqueOrder = (over = {}) =>
 const movesIn = (markup) => [...markup.matchAll(/name="to" value="(\w+)"/g)].map((m) => m[1]);
 
 test("a card on today's timeline shows the plaque to pipe and only the next step", () => {
-  const card = pickupCard(plaqueOrder(), "/admin").value;
+  const card = pickupCard(plaqueOrder(), "/admin", { settings: DEFAULT_SETTINGS, today: "2026-12-05" }).value;
   assert.match(card, /<mark>Happy 30th &lt;3<\/mark>/);
   assert.match(card, /&lt;script&gt;x&lt;\/script&gt;/);
   assert.match(card, /name="back" value="\/admin#o-BIC-ABC234"/);
   assert.deepEqual(movesIn(card), ["baking"], "no undo or cancel to hit by mistake");
   assert.equal(card.includes("wa.me"), false);
-  const ready = pickupCard(plaqueOrder({ status: "ready" }), "/admin").value;
+  const ready = pickupCard(plaqueOrder({ status: "ready" }), "/admin", {
+    settings: DEFAULT_SETTINGS,
+    today: "2026-12-05",
+  }).value;
   assert.deepEqual(movesIn(ready), ["collected"]);
-  assert.match(ready, /href="https:\/\/wa\.me\/60123456789"/, "a ready cake is waiting on the customer");
-  const collected = pickupCard(plaqueOrder({ status: "collected" }), "/admin").value;
+  assert.match(ready, /href="https:\/\/wa\.me\/60123456789\?text=/, "a ready cake is waiting on the customer");
+  const collected = pickupCard(plaqueOrder({ status: "collected" }), "/admin", {
+    settings: DEFAULT_SETTINGS,
+    today: "2026-12-05",
+  }).value;
   assert.deepEqual(movesIn(collected), []);
 });
 
@@ -251,7 +257,7 @@ test("an order's page has the contact buttons, every allowed move, and cancel be
       admin: ADMIN,
     }).value;
   const paid = view();
-  assert.match(paid, /href="https:\/\/wa\.me\/60123456789"/);
+  assert.match(paid, /href="https:\/\/wa\.me\/60123456789\?text=/);
   assert.match(paid, /href="tel:\+60 12-345 6789"/);
   assert.match(paid, /11am–1pm/);
   assert.match(paid, /To bake/, "statuses use Marina's words");
@@ -336,11 +342,11 @@ test("today's timeline follows the day's slots, and Bake next leaves out cakes a
 test("Needs you lists problems first and folds a long queue of requests into one row", () => {
   const request = (id) => ({ id, name: `R${id}`, wantedDate: "2026-12-20", servings: "", flavour: "" });
   const items = needsYou({
-    paidAfterCancel: [{ id: "BIC-AAAAAA", name: "Ravi", totalSen: 27000 }],
+    refunds: [{ id: "BIC-AAAAAA", name: "Ravi", totalSen: 27000, late: true, bakeable: true, popupId: null }],
     failedEmails: [{ id: "BIC-BBBBBB", name: "Priya", what: "quote" }],
     uncollected: [order({ id: "BIC-CCCCCC", pickupDate: "2026-12-04" })],
-    requests: [1, 2, 3, 4, 5].map(request),
-    newOrders: 2,
+    requests: [1, 2, 3].map(request),
+    requestCount: 5,
   });
   assert.deepEqual(
     items.map((i) => [i.tone, i.title, i.href]),
@@ -352,13 +358,9 @@ test("Needs you lists problems first and folds a long queue of requests into one
       ["todo", "Custom cake to quote", "/admin/requests/2"],
       ["todo", "Custom cake to quote", "/admin/requests/3"],
       ["todo", "2 more requests to quote", "/admin/requests"],
-      ["todo", "2 new orders since yesterday", "/admin/orders?show=new"],
     ],
   );
-  assert.deepEqual(
-    needsYou({ paidAfterCancel: [], failedEmails: [], uncollected: [], requests: [], newOrders: 0 }),
-    [],
-  );
+  assert.deepEqual(needsYou({ refunds: [], failedEmails: [], uncollected: [], requests: [], requestCount: 0 }), []);
 });
 
 test("Today finds its problems in the database, and each one clears when the order moves on", async () => {

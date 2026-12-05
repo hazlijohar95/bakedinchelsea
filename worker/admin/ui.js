@@ -5,6 +5,7 @@ import { html, page, raw } from "../http.js";
 
 /** @typedef {import("../http.js").Html} Html */
 /** @typedef {import("../domain/order.js").Status} Status */
+/** @typedef {import("../domain/order.js").Standing} Standing */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {"today" | "orders" | "calendar" | "requests" | "popups" | "menu" | "settings" | "more"} Section */
 /** A rejected form: what to say, and the field to say it beside. @typedef {{ error: string, field?: string }} FormError */
@@ -86,6 +87,12 @@ const FLASH = {
   unpublished: "Back to draft. The pop-up is off the website.",
   popup_cancelled: "Pop-up cancelled. Pass holders are being emailed.",
   deleted: "Draft deleted.",
+  noted: "Note saved.",
+  changed: "Order changed. The customer has an email with the new details.",
+  refunded: "Marked refunded.",
+  reinstated: "Back to To bake. The customer has their booking confirmation.",
+  resent: "Email sent again.",
+  resend_failed: "It didn't send this time either. Message them on WhatsApp instead.",
 };
 
 /** @param {URL} url */
@@ -202,18 +209,19 @@ export const signinEmail = (link) => ({
 
 // ---- Shared bits ----
 
-/** What each status is called in the admin: what Marina does next, not the database's word for it. @type {Record<Status, string>} */
+/** What each status is called in the admin: what Marina does next, not the database's word for it. @type {Record<Standing, string>} */
 export const STATUS_LABEL = {
-  pending_payment: "Waiting for payment",
+  pending_payment: "Unpaid",
   paid: "To bake",
   baking: "Baking",
   ready: "Ready",
   collected: "Collected",
   expired: "Not paid in time",
   cancelled: "Cancelled",
+  no_show: "Didn't collect",
 };
 
-/** @type {Record<Status, string>} */
+/** @type {Record<Standing, string>} */
 const TONE = {
   pending_payment: "wait",
   paid: "go",
@@ -222,9 +230,10 @@ const TONE = {
   collected: "done",
   expired: "off",
   cancelled: "off",
+  no_show: "off",
 };
 
-/** @param {Status} status */
+/** @param {Standing} status */
 export const pill = (status) => html`<span class="pill ${TONE[status]}">${STATUS_LABEL[status]}</span>`;
 
 const dayFormat = new Intl.DateTimeFormat("en-GB", {
@@ -247,18 +256,19 @@ const timeFormat = new Intl.DateTimeFormat("en-GB", {
 /** An ISO instant in Malaysia time: "5 Dec, 2:14 pm". @param {string} iso */
 export const dateTime = (iso) => timeFormat.format(new Date(iso));
 
-/** @param {string} phone */
-export const whatsapp = (phone) => `https://wa.me/${phone.replace(/\D/g, "")}`;
+/** A WhatsApp chat, started with `text` when given. @param {string} phone @param {string} [text] */
+export const whatsapp = (phone, text) =>
+  `https://wa.me/${phone.replace(/\D/g, "")}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
 
 /**
  * WhatsApp, call and email as three buttons, with the details written out below for reading aloud. Either can be
  * empty once the retention job has removed a customer's details.
- * @param {{ phone: string, email: string }} who
+ * @param {{ phone: string, email: string }} who @param {string} [text]  What the WhatsApp chat starts with.
  */
-export const contact = ({ phone, email }) =>
+export const contact = ({ phone, email }, text) =>
   phone || email
     ? html`<div class="contact">
-  ${phone ? html`<a class="btn wa" href="${whatsapp(phone)}" target="_blank" rel="noopener">${ICONS.whatsapp}WhatsApp</a>` : ""}
+  ${phone ? html`<a class="btn wa" href="${whatsapp(phone, text)}" target="_blank" rel="noopener">${ICONS.whatsapp}WhatsApp</a>` : ""}
   ${phone ? html`<a class="btn soft" href="tel:${phone}">${ICONS.phone}Call</a>` : ""}
   ${email ? html`<a class="btn soft" href="mailto:${email}">${ICONS.mail}Email</a>` : ""}
 </div>
