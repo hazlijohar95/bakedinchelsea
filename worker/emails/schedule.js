@@ -13,21 +13,25 @@ const DIGEST = { from: 7, until: 12 };
 const REMINDER = { from: 10, until: 21 };
 
 /**
+ * Whether an order gets a reminder. One paid after 10am the day before has only just had its confirmation, which
+ * carries the same date, slot and address. The confirmation's copy uses this too, so it never promises a reminder
+ * that won't come.
+ * @param {{ pickupDate: string, paidAt: string | null }} order
+ */
+export const getsReminder = (order) =>
+  order.paidAt !== null &&
+  Date.parse(order.paidAt) <
+    Date.parse(`${addDays(order.pickupDate, -1)}T${String(REMINDER.from).padStart(2, "0")}:00:00+08:00`);
+
+/**
  * @param {Date} now
- * @returns {{ digest: { dates: [string, string] } | null, reminder: { pickupDate: string, paidBefore: string } | null }}
+ * @returns {{ digest: { dates: [string, string] } | null, reminder: { pickupDate: string } | null }}
  */
 export function dueNow(now) {
   const today = todayInMalaysia(now);
   const hour = new Date(now.getTime() + 8 * 60 * 60 * 1000).getUTCHours();
   return {
     digest: hour >= DIGEST.from && hour < DIGEST.until ? { dates: [today, addDays(today, 1)] } : null,
-    // An order paid after the reminder's moment already has its confirmation in hand, so it gets no reminder.
-    reminder:
-      hour >= REMINDER.from && hour < REMINDER.until
-        ? {
-            pickupDate: addDays(today, 1),
-            paidBefore: new Date(`${today}T${String(REMINDER.from).padStart(2, "0")}:00:00+08:00`).toISOString(),
-          }
-        : null,
+    reminder: hour >= REMINDER.from && hour < REMINDER.until ? { pickupDate: addDays(today, 1) } : null,
   };
 }

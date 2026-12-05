@@ -327,3 +327,36 @@ test("the digest groups cakes by product and size, lists plaques for piping, and
   assert.equal(today.orders, 4);
   assert.equal(tomorrow.orders, 0);
 });
+
+test("the confirmation promises a reminder only when one will be sent", async () => {
+  const early = await paidOrder({ paidAt: "2026-12-05T03:00:00Z", email: "early@example.com" });
+  // 11am MYT on the 11th, an hour after reminders for the 12th went out.
+  const late = await paidOrder({ paidAt: "2026-12-11T03:00:00Z", email: "late@example.com" });
+  const settings = await db.getSettings(d1);
+  for (const id of [early, late]) {
+    const order = await db.getOrder(d1, id);
+    assert.ok(order);
+    await notifyPaid(env, order, settings, false);
+  }
+  assert.match(to("early@example.com")[0].text, /reminder the day before/);
+  assert.doesNotMatch(to("late@example.com")[0].text, /reminder/);
+});
+
+test("Marina's phone links open WhatsApp in international format, however the customer typed the number", async () => {
+  await notifyRequest(env, {
+    id: "REQ-PHONE1",
+    status: "new",
+    name: "Lee Mei Ling",
+    email: "mei@example.com",
+    phone: "019-876 5432",
+    wantedDate: "2027-01-20",
+    servings: "30",
+    flavour: "Chocolate",
+    design: "Two tiers",
+    budget: "RM500",
+    createdAt: "2026-12-01T00:00:00Z",
+    orderId: null,
+  });
+  const [request] = to("marina@example.com");
+  assert.ok(request.html.includes('href="https://wa.me/60198765432"'));
+});

@@ -7,7 +7,7 @@ import { addDays, bookableDays, capacityOn, isDate, todayInMalaysia } from "./do
 import { rm } from "./domain/money.js";
 import { acceptsPayment, canMove, newAccessKey, newOrderId, priceCart } from "./domain/order.js";
 import { buildDigest } from "./emails/digest.js";
-import { dueNow, UPCOMING } from "./emails/schedule.js";
+import { dueNow, getsReminder, UPCOMING } from "./emails/schedule.js";
 import { html, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "./http.js";
 import { notifyDigest, notifyPaid, notifyQuote, notifyReminder, notifyStatus } from "./notify.js";
 
@@ -202,11 +202,9 @@ export async function runSchedules(env, now) {
     if (orders.length) await notifyDigest(env, buildDigest(orders, settings, due.digest.dates));
   }
   if (due.reminder) {
-    const { pickupDate, paidBefore } = due.reminder;
+    const { pickupDate } = due.reminder;
     const orders = await db.listOrders(env.DB, { from: pickupDate, to: pickupDate, statuses: UPCOMING });
-    for (const order of orders) {
-      if (order.paidAt && order.paidAt < paidBefore) await notifyReminder(env, order, settings);
-    }
+    for (const order of orders.filter(getsReminder)) await notifyReminder(env, order, settings);
   }
 }
 

@@ -3,9 +3,10 @@
 
 import { isDate } from "../domain/calendar.js";
 import { rm } from "../domain/money.js";
-import { html } from "../http.js";
+import { html, normalisePhone } from "../http.js";
 import { cakeName } from "./digest.js";
 import { INSTAGRAM, renderEmail } from "./layout.js";
+import { getsReminder } from "./schedule.js";
 
 /** @typedef {Omit<import("../db.js").Order, "events">} Order */
 /** @typedef {import("../db.js").CustomRequest} CustomRequest */
@@ -108,7 +109,9 @@ export function orderConfirmed(order, ctx) {
         ],
       },
       items(order, { prices: true }),
-      { kind: "text", text: "We'll email you a reminder the day before you collect." },
+      ...(getsReminder(order)
+        ? [/** @type {Block} */ ({ kind: "text", text: "We'll email you a reminder the day before you collect." })]
+        : []),
       viewOrder(ctx, order),
     ],
   });
@@ -121,7 +124,7 @@ export function orderReady(order, ctx) {
     preheader: `See you ${longDate(order.pickupDate)}, ${slotLabel(ctx.settings, order.pickupSlot)}.`,
     heading: `Your cake is ready, ${order.name}.`,
     blocks: [
-      { kind: "text", text: "It's boxed and waiting for you." },
+      { kind: "text", text: "It's waiting for you." },
       {
         kind: "facts",
         rows: [when(ctx.settings, order), where(ctx.settings, true), { label: "Order", value: order.id }],
@@ -251,8 +254,11 @@ export function quote(order, ctx) {
 
 // ---- Emails to Marina ----
 
-/** @param {string} phone */
-const whatsapp = (phone) => `https://wa.me/${phone.replace(/\D/g, "")}`;
+/** WhatsApp for a number we can make international, a plain call link otherwise. @param {string} phone */
+const phoneLink = (phone) => {
+  const international = normalisePhone(phone);
+  return international ? `https://wa.me/${international.slice(1)}` : `tel:${phone.replace(/[^\d+]/g, "")}`;
+};
 
 /** @param {Order} order @param {Context} ctx @param {boolean} late @returns {Rendered} */
 export function newOrderForMarina(order, ctx, late) {
@@ -275,7 +281,7 @@ export function newOrderForMarina(order, ctx, late) {
           when(ctx.settings, order),
           { label: "Order", value: order.id },
           { label: "Email", value: order.email, href: `mailto:${order.email}` },
-          { label: "Phone", value: order.phone, href: whatsapp(order.phone) },
+          { label: "Phone", value: order.phone, href: phoneLink(order.phone) },
           ...(order.note ? [{ label: "Note", value: order.note }] : []),
         ],
       },
@@ -297,7 +303,7 @@ export function newRequestForMarina(request, siteUrl) {
         rows: [
           ...requestFacts(request),
           { label: "Email", value: request.email, href: `mailto:${request.email}` },
-          { label: "Phone", value: request.phone, href: whatsapp(request.phone) },
+          { label: "Phone", value: request.phone, href: phoneLink(request.phone) },
         ],
       },
       { kind: "button", label: "Quote in admin", href: `${siteUrl}/admin/requests/${request.id}` },
