@@ -5,6 +5,7 @@
 
 import { claim, release } from "./emails/ledger.js";
 import * as messages from "./emails/messages.js";
+import { logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */
 /** @typedef {Omit<import("./db.js").Order, "events">} Order */
@@ -73,12 +74,51 @@ const email = (env, kind, ref, to, rendered) =>
 /** @param {Env} env @param {Kind} kind @param {string} ref @param {string} text */
 const alert = (env, kind, ref, text) => once(env, { kind, ref, recipient: "telegram" }, () => telegram(env, text));
 
-/** Run every send; log failures instead of throwing. @param {Promise<unknown>[]} sends */
-async function settle(sends) {
+/** @param {unknown} error */
+const errorName = (error) => (error instanceof Error ? error.name : typeof error);
+
+/**
+ * Run every send; log failures instead of throwing. `ref` is the order id, request id or digest date they belong to.
+ * @param {string} ref @param {Promise<unknown>[]} sends
+ */
+async function settle(ref, sends) {
   for (const result of await Promise.allSettled(sends)) {
-    if (result.status === "rejected") console.error("notification failed", result.reason);
+    if (result.status === "rejected") logEvent("email_failed", { ref, error: errorName(result.reason) });
   }
 }
+
+/** Hour buckets, so an ongoing problem alerts once an hour rather than every request. @param {Date} now */
+const hour = (now) => now.toISOString().slice(0, 13);
+
+/** @param {messages.OpsAlert} alert @param {Date} now */
+function opsRef(alert, now) {
+  if (alert.kind === "email_failed") return `email_failed:${alert.what}:${alert.orderId}`;
+  if (alert.kind === "site_error") return `site_error:${alert.section}:${hour(now)}`;
+  return `${alert.kind}:${hour(now)}`;
+}
+
+/**
+ * Tell Marina about a problem she has to act on, once per problem (or once an hour while it lasts). Never throws: it
+ * runs on error paths, where D1 itself may be the thing that's down.
+ * @param {Env} env @param {messages.OpsAlert} problem @param {Date} now
+ */
+export async function notifyOps(env, problem, now) {
+  try {
+    await alert(env, "ops", opsRef(problem, now), messages.opsAlertTelegram(problem, env.SITE_URL));
+  } catch (error) {
+    logEvent("ops_alert_failed", { error: errorName(error) });
+  }
+}
+
+/**
+ * A customer email that matters enough for Marina to follow up by hand if it fails.
+ * @param {Env} env @param {Promise<void>} send @param {string} orderId @param {"confirmation" | "quote"} what
+ */
+const orAlert = (env, send, orderId, what) =>
+  send.catch(async (error) => {
+    await notifyOps(env, { kind: "email_failed", orderId, what }, new Date());
+    throw error;
+  });
 
 /** @param {Env} env @param {Settings} settings @returns {messages.Context} */
 const context = (env, settings) => ({ siteUrl: env.SITE_URL, settings });
@@ -90,8 +130,13 @@ const context = (env, settings) => ({ siteUrl: env.SITE_URL, settings });
 export async function notifyPaid(env, order, settings, late) {
   const ctx = context(env, settings);
   const forMarina = messages.newOrderForMarina(order, ctx, late);
-  await settle([
-    email(env, "confirmed", order.id, order.email, messages.orderConfirmed(order, ctx)),
+  await settle(order.id, [
+    orAlert(
+      env,
+      email(env, "confirmed", order.id, order.email, messages.orderConfirmed(order, ctx)),
+      order.id,
+      "confirmation",
+    ),
     alert(env, "new_order", order.id, messages.newOrderTelegram(order, ctx, late)),
     ...adminEmails(env).map((to) => email(env, "new_order", order.id, to, forMarina)),
   ]);
@@ -104,7 +149,7 @@ export async function notifyPaid(env, order, settings, late) {
 export async function notifyPaidAfterCancel(env, order, settings) {
   const ctx = context(env, settings);
   const forMarina = messages.paidAfterCancelForMarina(order, ctx);
-  await settle([
+  await settle(order.id, [
     alert(env, "paid_after_cancel", order.id, messages.paidAfterCancelTelegram(order, ctx)),
     ...adminEmails(env).map((to) => email(env, "paid_after_cancel", order.id, to, forMarina)),
   ]);
@@ -118,17 +163,17 @@ export async function notifyPaidAfterCancel(env, order, settings) {
 export async function notifyStatus(env, order, settings) {
   const ctx = context(env, settings);
   if (order.status === "ready")
-    await settle([email(env, "ready", order.id, order.email, messages.orderReady(order, ctx))]);
+    await settle(order.id, [email(env, "ready", order.id, order.email, messages.orderReady(order, ctx))]);
   if (order.status === "cancelled")
-    await settle([email(env, "cancelled", order.id, order.email, messages.orderCancelled(order, ctx))]);
+    await settle(order.id, [email(env, "cancelled", order.id, order.email, messages.orderCancelled(order, ctx))]);
   if (order.status === "collected")
-    await settle([email(env, "thank_you", order.id, order.email, messages.thankYou(order))]);
+    await settle(order.id, [email(env, "thank_you", order.id, order.email, messages.thankYou(order))]);
 }
 
 /** A custom-cake request arrived. @param {Env} env @param {CustomRequest} request */
 export async function notifyRequest(env, request) {
   const forMarina = messages.newRequestForMarina(request, env.SITE_URL);
-  await settle([
+  await settle(request.id, [
     alert(env, "new_request", request.id, messages.newRequestTelegram(request, env.SITE_URL)),
     ...adminEmails(env).map((to) => email(env, "new_request", request.id, to, forMarina)),
     email(env, "request_received", request.id, request.email, messages.requestReceived(request)),
@@ -137,12 +182,19 @@ export async function notifyRequest(env, request) {
 
 /** Marina quoted a custom cake; send the customer the payment link. @param {Env} env @param {Order} order @param {Settings} settings */
 export async function notifyQuote(env, order, settings) {
-  await settle([email(env, "quote", order.id, order.email, messages.quote(order, context(env, settings)))]);
+  await settle(order.id, [
+    orAlert(
+      env,
+      email(env, "quote", order.id, order.email, messages.quote(order, context(env, settings))),
+      order.id,
+      "quote",
+    ),
+  ]);
 }
 
 /** The day before collection. @param {Env} env @param {Order} order @param {Settings} settings */
 export async function notifyReminder(env, order, settings) {
-  await settle([
+  await settle(order.id, [
     email(env, "reminder", order.id, order.email, messages.collectionReminder(order, context(env, settings))),
   ]);
 }
@@ -152,7 +204,7 @@ export async function notifyDigest(env, days) {
   const today = days[0]?.date;
   if (!today) return;
   const digest = messages.morningDigest(days, env.SITE_URL);
-  await settle([
+  await settle(today, [
     alert(env, "digest", today, messages.morningDigestTelegram(days, env.SITE_URL)),
     ...adminEmails(env).map((to) => email(env, "digest", today, to, digest)),
   ]);

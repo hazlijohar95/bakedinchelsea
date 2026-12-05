@@ -428,3 +428,37 @@ export function morningDigestTelegram(days, siteUrl) {
   });
   return [html`☀️ <b>Good morning. Here's the bake.</b>`, ...sections, html`${siteUrl}/admin`].join("\n\n");
 }
+
+/**
+ * Problems Marina has to act on. Never a customer's details: the order id is enough to find them in the admin.
+ * @typedef {{ kind: "chip_unreachable" }
+ *   | { kind: "email_failed", orderId: string, what: "confirmation" | "quote" }
+ *   | { kind: "site_error", section: string } | { kind: "cron_failed" }} OpsAlert
+ */
+
+/** @param {OpsAlert} alert @param {string} siteUrl */
+export function opsAlertTelegram(alert, siteUrl) {
+  if (alert.kind === "chip_unreachable")
+    return [
+      html`⚠️ <b>CHIP isn't answering</b>`,
+      html`Payment checks are failing, so checkout may not work. If this keeps happening, pause orders in Settings.`,
+      html`${siteUrl}/admin/settings`,
+    ].join("\n");
+  if (alert.kind === "email_failed")
+    return [
+      html`⚠️ <b>Email not sent: ${alert.orderId}</b>`,
+      alert.what === "quote"
+        ? html`The customer didn't get their quote and payment link. Please send it to them yourself.`
+        : html`The customer didn't get their order confirmation. Please let them know their order is booked.`,
+      html`${siteUrl}/admin/orders/${alert.orderId}`,
+    ].join("\n");
+  if (alert.kind === "cron_failed")
+    return [
+      html`⚠️ <b>A scheduled job failed</b>`,
+      html`Payment checks, expiring unpaid checkouts, the morning digest or collection reminders may not have run. The logs have the details.`,
+    ].join("\n");
+  return [
+    html`⚠️ <b>Something went wrong on the site</b>`,
+    html`A visitor to ${alert.section} saw an error page. The logs have the details.`,
+  ].join("\n");
+}

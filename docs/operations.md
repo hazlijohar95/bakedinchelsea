@@ -36,21 +36,43 @@ The filter syntax above was checked with `--dry-run` only. A live tail against p
 
 Each event is one JSON line, such as `{"event":"order_placed","orderId":"BIC-7K2M9Q"}`. Events carry ids only, never a customer's name, email or phone. Errors are logged by name and stack frames, never by message, because CHIP error messages can echo customer details.
 
-| Event                     | Meaning                                                                                                                                                                           | Fields                          |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| `order_placed`            | A checkout created a CHIP payment and the customer was sent to pay. The day's capacity is held until the hold expires.                                                            | `orderId`                       |
-| `payment_confirmed`       | CHIP says the order is paid and it moved to Paid. Confirmation emails go out next.                                                                                                | `orderId`, `late`               |
-| `payment_callback_failed` | CHIP called `/api/chip/callback` and we couldn't handle it, usually because CHIP's API didn't answer the status check. CHIP retries, and the customer's return link checks again. | `purchaseId`, `status`, `error` |
-| `hold_expired`            | An unpaid order passed its hold time and stopped counting against its day.                                                                                                        | `orderId`                       |
-| `email_failed`            | An email or Telegram alert didn't send. The order itself is fine.                                                                                                                 | `orderId`, `error`              |
-| `rate_limited`            | One IP sent too many order, custom-request, sign-in or callback posts in a minute and got a 429.                                                                                  | `limiter`, `path`               |
-| `rate_limit_unavailable`  | The rate limiter was missing or failed, so the request went through unchecked.                                                                                                    | `limiter`, `error`              |
-| `turnstile_rejected`      | A custom request failed the Turnstile check and was refused.                                                                                                                      | `path`                          |
-| `turnstile_unavailable`   | Cloudflare's Turnstile check didn't answer, so the custom request went through unchecked.                                                                                         | `path`                          |
-| `request_failed`          | Unhandled error. The visitor saw "Something went wrong".                                                                                                                          | `path`, `error`, `where`        |
-| `health_failed`           | `/api/health` couldn't reach D1.                                                                                                                                                  | `error`                         |
+| Event                     | Meaning                                                                                                                                                                           | Fields                                               |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `order_placed`            | A checkout created a CHIP payment and the customer was sent to pay. The day's capacity is held until the hold expires.                                                            | `orderId`                                            |
+| `payment_confirmed`       | CHIP says the order is paid and it moved to Paid. Confirmation emails go out next.                                                                                                | `orderId`, `late`                                    |
+| `payment_callback_failed` | CHIP called `/api/chip/callback` and we couldn't handle it, usually because CHIP's API didn't answer the status check. CHIP retries, and the customer's return link checks again. | `purchaseId`, `status`, `error`                      |
+| `hold_expired`            | An unpaid order passed its hold time and stopped counting against its day.                                                                                                        | `orderId`                                            |
+| `email_failed`            | An email or Telegram message didn't send. The order itself is fine. A failed customer confirmation or quote also alerts Marina.                                                   | `ref` (order id, request id or digest date), `error` |
+| `rate_limited`            | One IP sent too many order, custom-request, sign-in or callback posts in a minute and got a 429.                                                                                  | `limiter`, `path`                                    |
+| `rate_limit_unavailable`  | The rate limiter was missing or failed, so the request went through unchecked.                                                                                                    | `limiter`, `error`                                   |
+| `turnstile_rejected`      | A custom request failed the Turnstile check and was refused.                                                                                                                      | `path`                                               |
+| `turnstile_unavailable`   | Cloudflare's Turnstile check didn't answer, so the custom request went through unchecked.                                                                                         | `path`                                               |
+| `request_failed`          | Unhandled error. The visitor saw "Something went wrong".                                                                                                                          | `path`, `error`, `where`                             |
+| `health_failed`           | `/api/health` couldn't reach D1.                                                                                                                                                  | `error`                                              |
+| `payment_reconciled`      | The ten-minute payment check found an order paid at CHIP that we hadn't confirmed, usually because the callback was lost. It is confirmed next, as if the callback had arrived.   | `orderId`, `purchaseId`                              |
+| `chip_unreachable`        | The payment check couldn't reach CHIP. Marina gets a Telegram alert, at most once an hour.                                                                                        | `error`                                              |
+| `chip_cancel_failed`      | CHIP didn't cancel the purchase of a cancelled or replaced checkout. It still expires at its due time.                                                                            | `purchaseId`, `status`                               |
+| `cron_failed`             | A scheduled job threw. Marina gets a Telegram alert, at most once an hour.                                                                                                        | `error`                                              |
+| `ops_alert_failed`        | An alert to Marina couldn't be recorded or sent, often because D1 is the thing that's down.                                                                                       | `error`                                              |
 
-`payment_confirmed`, `hold_expired` and `email_failed` are emitted from `worker/orders.js` and `worker/notify.js`. Until those call sites are added (see `HANDOFF.md`), payment confirmations aren't logged as events, and email failures show only as an unstructured `notification failed` error.
+## Alerts
+
+Marina gets a Telegram message, in the same chat as new orders, for problems a person has to act on:
+
+| Alert                            | Sent                                                                     | What to do                                                                             |
+| -------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| CHIP isn't answering             | At most once an hour while payment checks fail                           | Follow "CHIP is down" below.                                                           |
+| Email not sent: `BIC-…`          | Once per order, when a customer's confirmation or quote email fails      | Contact the customer. Follow "The email domain isn't onboarded" if it keeps happening. |
+| A scheduled job failed           | At most once an hour                                                     | Check the logs for `cron_failed`.                                                      |
+| Something went wrong on the site | At most once an hour per section (`/shop`, `/order`, `/admin` and so on) | Check the logs for `request_failed`.                                                   |
+
+Alerts need `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Without them, alerts only reach the logs. An alert is recorded in D1 before it is sent, which is how it is limited to once an hour. When D1 itself is down, no alert can be sent, and only `/api/health` shows it. An external uptime monitor on `/api/health` covers that case.
+
+## Payment checks
+
+Every ten minutes, the cron asks CHIP about orders from the last 24 hours that have a CHIP purchase and are still awaiting payment, expired or cancelled. Any that CHIP says are paid are confirmed exactly as the callback would confirm them, with `payment check` as the actor in the order history. A paid order on a cancelled checkout alerts Marina once. Payments are checked before unpaid checkouts expire, so a paid order is never marked expired first.
+
+A lost callback therefore delays a confirmation by ten minutes at most. Each run asks CHIP about at most 25 purchases, and stops after three failures in a row.
 
 ## Limits
 
@@ -123,8 +145,8 @@ The Worker redirects `www.bakedinchelsea.com` to `bakedinchelsea.com` for the pa
 
 1. Get the order id from the customer (it starts `BIC-`). Otherwise, find their payment in the CHIP dashboard: its reference is the order id.
 2. Open the order in `/admin`.
-3. **Status is Paid.** The payment worked and the email didn't send. Look for `email_failed` (or `notification failed`) around the payment time. If the email domain isn't onboarded, follow the runbook below. Then reply to the customer yourself with their order details.
-4. **Status is Awaiting payment or Expired, but CHIP shows it paid.** Our callback failed. Look for `payment_callback_failed` with that purchase id. Replay the callback:
+3. **Status is Paid.** The payment worked and the email didn't send. Marina should already have an "Email not sent" alert. Look for `email_failed` with that order id. If the email domain isn't onboarded, follow the runbook below. Then reply to the customer yourself with their order details.
+4. **Status is Awaiting payment or Expired, but CHIP shows it paid.** Our callback failed. The payment check confirms it within ten minutes, so wait for the next run. If it still isn't Paid after that, look for `payment_callback_failed` or `chip_unreachable`, then replay the callback by hand:
 
    ```bash
    curl -X POST https://bakedinchelsea.com/api/chip/callback -H 'content-type: application/json' -d '{"id":"<CHIP purchase id>"}'
@@ -137,18 +159,19 @@ The Worker redirects `www.bakedinchelsea.com` to `bakedinchelsea.com` for the pa
 
 Symptoms:
 
+- Marina gets a "CHIP isn't answering" alert.
 - Checkout shows "We couldn't start the payment".
-- `payment_callback_failed` events appear with `error: "Error"` or `"TypeError"`.
+- `payment_callback_failed` and `chip_unreachable` events appear in the logs.
 
 What to do:
 
 1. Pause ordering in `/admin` settings, which turns off "orders open". The menu stays visible and checkout says ordering is paused.
 2. When CHIP is back, turn ordering on again.
-3. For each `payment_callback_failed` during the outage, replay the callback with the step above. Orders whose hold lapsed during the outage are still accepted when paid, and their alert warns about capacity.
+3. Nothing to replay. Once CHIP answers again, the payment check confirms every order from the last 24 hours that was paid during the outage. Orders whose hold lapsed meanwhile are still accepted, and their alert warns about capacity. Replay a callback by hand only for an order older than 24 hours.
 
 ### The email domain isn't onboarded
 
-Symptoms: orders and payments work, but customers and Marina get no emails. Logs show `email_failed` (or `notification failed`) on every order. Telegram alerts still arrive if they're configured.
+Symptoms: orders and payments work, but customers and Marina get no emails. Marina gets "Email not sent" alerts, and the logs show `email_failed` on every order. The alerts come by Telegram, so they arrive even while email is broken.
 
 Cloudflare Email Sending sends only from a domain that has been onboarded:
 

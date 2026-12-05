@@ -5,11 +5,13 @@
 /**
  * @typedef {"order_placed" | "payment_confirmed" | "payment_callback_failed" | "hold_expired" | "email_failed"
  *   | "rate_limited" | "rate_limit_unavailable" | "turnstile_rejected" | "turnstile_unavailable" | "request_failed"
- *   | "health_failed"} EventName
+ *   | "health_failed" | "payment_reconciled" | "chip_unreachable" | "chip_cancel_failed" | "cron_failed"
+ *   | "ops_alert_failed"} EventName
  *
  * @typedef {object} EventFields
  * @property {string} [orderId]
  * @property {string} [purchaseId]
+ * @property {string} [ref]  email_failed: the order id, custom request id or digest date the message belongs to.
  * @property {string} [path]
  * @property {number} [status]
  * @property {string} [limiter]

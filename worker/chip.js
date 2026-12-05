@@ -2,6 +2,8 @@
 // CHIP Collect (gate.chip-in.asia). Docs: https://docs.chip-in.asia/openapi/chip-collect.yaml
 // We never trust a callback body: it only tells us which purchase to re-fetch with our secret key.
 
+import { logEvent } from "./security/log.js";
+
 /** @typedef {import("./env.js").Env} Env */
 /** @typedef {import("./domain/order.js").OrderLine} OrderLine */
 
@@ -82,5 +84,5 @@ export async function cancelPurchase(env, purchaseId) {
     method: "POST",
     headers: { authorization: `Bearer ${env.CHIP_SECRET_KEY}` },
   });
-  if (!response.ok) console.error(JSON.stringify({ event: "chip_cancel_failed", status: response.status }));
+  if (!response.ok) logEvent("chip_cancel_failed", { purchaseId, status: response.status });
 }

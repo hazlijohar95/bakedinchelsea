@@ -440,6 +440,24 @@ export async function expiredHolds(db, now) {
 }
 
 /**
+ * Orders with a CHIP purchase that we haven't seen paid, newest first: unpaid, lapsed, or cancelled since `since`.
+ * The cron asks CHIP about each, so a lost callback can't leave a paid order unconfirmed.
+ * @param {D1Database} db @param {string} since  ISO time; older holds are left alone. @param {number} limit
+ * @returns {Promise<{ id: string, paymentId: string }[]>}
+ */
+export async function unconfirmedPayments(db, since, limit) {
+  const { results } = await db
+    .prepare(
+      `SELECT id, payment_id FROM orders
+       WHERE status IN ('pending_payment', 'expired', 'cancelled') AND payment_id IS NOT NULL AND hold_until > ?
+       ORDER BY hold_until DESC LIMIT ?`,
+    )
+    .bind(since, limit)
+    .all();
+  return results.map((r) => ({ id: text(r.id), paymentId: text(r.payment_id) }));
+}
+
+/**
  * Unpaid checkouts still holding cakes, opened by this email or from this network.
  * @param {D1Database} db @param {{ email: string, clientKey: string | null }} who @param {Date} now
  * @returns {Promise<{ id: string, email: string, clientKey: string | null, paymentId: string | null }[]>}

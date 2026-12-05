@@ -12,12 +12,14 @@ import { limitKey } from "./guard.js";
 import { html, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "./http.js";
 import {
   notifyDigest,
+  notifyOps,
   notifyPaid,
   notifyPaidAfterCancel,
   notifyQuote,
   notifyReminder,
   notifyStatus,
 } from "./notify.js";
+import { logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */
 /** @typedef {import("./domain/order.js").Status} Status */
@@ -207,6 +209,7 @@ export async function confirmPayment(env, orderId, actor) {
   if (!acceptsPayment(before.status)) return;
   const changed = await db.moveOrder(env.DB, orderId, ["pending_payment", "expired"], "paid", actor, new Date());
   if (!changed) return;
+  logEvent("payment_confirmed", { orderId, late: before.status === "expired" });
   const [order, settings] = await Promise.all([db.getOrder(env.DB, orderId), db.getSettings(env.DB)]);
   if (order) await notifyPaid(env, order, settings, before.status === "expired");
 }
@@ -237,7 +240,41 @@ export async function handleChipCallback(request, env, _ctx, url) {
 export async function expireHolds(env) {
   const now = new Date();
   for (const id of await db.expiredHolds(env.DB, now)) {
-    await db.moveOrder(env.DB, id, ["pending_payment"], "expired", "system", now);
+    if (await db.moveOrder(env.DB, id, ["pending_payment"], "expired", "system", now))
+      logEvent("hold_expired", { orderId: id });
+  }
+}
+
+/** How far back the payment check looks, how many purchases one run asks CHIP about, and how many failures in a row mean CHIP is down. */
+const RECONCILE = { lookbackMs: 24 * 60 * 60_000, batch: 25, downAfter: 3 };
+
+/**
+ * Cron: ask CHIP about recent orders we haven't seen paid. A callback lost to an outage or a bug would otherwise leave
+ * a paying customer unconfirmed until someone noticed. confirmPayment is idempotent, so a callback that arrives at the
+ * same moment is harmless, and a payment on a cancelled order still reaches Marina.
+ * @param {Env} env @param {Date} now
+ */
+export async function reconcilePayments(env, now) {
+  if (isFake(env)) return;
+  const since = new Date(now.getTime() - RECONCILE.lookbackMs).toISOString();
+  const purchases = await db.unconfirmedPayments(env.DB, since, RECONCILE.batch);
+  let failedInARow = 0;
+  for (const { id, paymentId } of purchases) {
+    let status;
+    try {
+      status = await purchaseStatus(env, paymentId);
+      failedInARow = 0;
+    } catch (error) {
+      failedInARow++;
+      if (failedInARow < RECONCILE.downAfter && failedInARow < purchases.length) continue;
+      logEvent("chip_unreachable", { error: error instanceof Error ? error.name : typeof error });
+      await notifyOps(env, { kind: "chip_unreachable" }, now);
+      return;
+    }
+    if (status === "paid") {
+      logEvent("payment_reconciled", { orderId: id, purchaseId: paymentId });
+      await confirmPayment(env, id, "payment check");
+    }
   }
 }
 
