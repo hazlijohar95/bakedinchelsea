@@ -384,7 +384,7 @@ root.addEventListener("click", (event) => {
     nextPerson();
   } else if (button.hasAttribute("data-redeem")) {
     // The view already has any queued hand-over applied, so a second tap on the same pass finds it collected.
-    if (!open || open.status !== "paid" || !hoursOpen) return;
+    if (open?.status !== "paid" || !hoursOpen) return;
     const replace = Array.from($("door-guest").querySelectorAll("select[data-swap]"))
       .map((s) => (s instanceof HTMLSelectElement ? { from: s.dataset.swap ?? "", to: s.value } : { from: "", to: "" }))
       .filter((s) => s.from && s.to);
@@ -393,7 +393,7 @@ root.addEventListener("click", (event) => {
     enqueue({ uid: newId(), type: "redeem", orderId: open.id, at, replace });
     nextPerson();
   } else if (button.hasAttribute("data-undo")) {
-    if (!open || open.status !== "collected" || Date.now() - panelChangedAt < 1000) return;
+    if (open?.status !== "collected" || Date.now() - panelChangedAt < 1000) return;
     device.handed = device.handed.filter((id) => id !== open.id);
     saveDevice();
     const pending = queue.find((i) => i.type === "redeem" && i.orderId === open.id && unsent.has(i.uid));

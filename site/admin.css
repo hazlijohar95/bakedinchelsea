@@ -1801,3 +1801,6 @@ body:has(.door) .main {
     border: 1px solid var(--ink);
   }
 }
+.passes-table .pill {
+  margin-top: 4px;
+}

@@ -470,10 +470,10 @@ function passList(p, passes, url) {
   ${
     shown.length
       ? html`<div class="table-scroll"><table class="popup-table passes-table">
-    <thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">Slices</th>${p.windowMinutes ? html`<th scope="col">Window</th>` : ""}<th scope="col">Status</th></tr></thead>
+    <thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">Slices</th>${p.windowMinutes ? html`<th scope="col">Window</th>` : ""}</tr></thead>
     <tbody>${shown.map(
       (x) =>
-        html`<tr><td class="nowrap"><a href="/pass/${x.id}?k=${x.accessKey}" target="_blank" rel="noopener">${x.id}</a></td><td>${x.name}${waitingOnly ? contact(x) : html`<br><span class="muted nowrap">${x.phone}</span>`}</td><td>${x.lines.map((l) => `${l.qty} ${l.name}`).join(", ")}</td>${p.windowMinutes ? html`<td class="nowrap">${windowText(p, x.windowId) ?? ""}</td>` : ""}<td>${passStatus(x)}</td></tr>`,
+        html`<tr><td class="nowrap"><a href="/pass/${x.id}?k=${x.accessKey}" target="_blank" rel="noopener">${x.id}</a><br>${passStatus(x)}</td><td>${x.name}${waitingOnly ? contact(x) : html`<br><span class="muted nowrap">${x.phone}</span>`}</td><td>${x.lines.map((l) => `${l.qty} ${l.name}`).join(", ")}</td>${p.windowMinutes ? html`<td class="nowrap">${windowText(p, x.windowId) ?? ""}</td>` : ""}</tr>`,
     )}</tbody>
   </table></div>`
       : html`<p class="muted">No pass matches.${q || waitingOnly ? html` <a class="tap" href="/admin/popups/${p.id}#passes">Show all</a>` : ""}</p>`
@@ -829,12 +829,12 @@ async function prep(c) {
     section: "popups",
     url: c.url,
     body: html`<p class="crumb"><a href="/admin/popups/${popup.id}">${popup.title}</a></p>
-<header class="page-head"><h1>Prep list</h1><button class="btn" type="button" data-print hidden>Print</button></header>
+<header class="page-head"><h1>Prep list</h1><button class="btn no-print" type="button" data-print hidden>Print</button></header>
 <p class="lede">${popup.title} · ${whenText(popup)} · ${popup.venue}</p>
 <section class="card stack prep">
   <h2>By flavour</h2>
   <table class="popup-table">
-    <thead><tr><th scope="col">Flavour</th><th scope="col" class="num">On passes</th><th scope="col" class="num">Cut</th><th scope="col" class="num">For walk-ins</th></tr></thead>
+    <thead><tr><th scope="col">Flavour</th><th scope="col" class="num">On paid passes</th><th scope="col" class="num">Cut</th><th scope="col" class="num">For walk-ins</th></tr></thead>
     <tbody>${l.inv.flavours.map((f) => html`<tr><th scope="row">${f.name}</th><td class="num"><strong>${byFlavour(passes).find((b) => b.name === f.name)?.qty ?? 0}</strong></td><td class="num">${f.stock}</td><td class="num">${f.left}</td></tr>`)}</tbody>
   </table>
 </section>

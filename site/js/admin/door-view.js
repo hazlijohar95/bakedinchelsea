@@ -97,7 +97,7 @@ export function codeOf(text) {
 
 /** A pass code inside a scanned QR link. @param {string} raw */
 export function codeInLink(raw) {
-  const match = raw.match(/BIC-[2-9A-HJKMNP-Z]{6}(?![A-Z0-9])/i);
+  const match = raw.match(/BIC-[A-Z0-9]{6}(?![A-Z0-9])/i);
   return match ? match[0].toUpperCase() : null;
 }
 
