@@ -1,0 +1,263 @@
+// @ts-check
+// Markup for the pop-up page and the pass. site/js/shop/popup.js and pass.js bring them to life.
+
+import { glyphs, mascot, spots, steps } from "../../site/js/illustrations.js";
+import { qrSvg } from "../../site/js/qr.js";
+import { format, timeRange } from "../../site/js/schedule.js";
+import { rm } from "../domain/money.js";
+import { BEARER_NOTE, DOOR_GRACE_MS, NO_SHOW_POLICY, STAMPS_FOR_REWARD } from "../domain/popup.js";
+import { mapsUrl, whenText, windowText } from "../emails/popups.js";
+import { html, raw } from "../http.js";
+import { photo } from "../shop/layout.js";
+
+/** @typedef {import("./live.js").PublicPopup} PublicPopup */
+/** @typedef {import("../domain/popup.js").Popup} Popup */
+/** @typedef {import("./store.js").Pass} Pass */
+/** @typedef {ReturnType<typeof import("../domain/popup.js").passport>} Passport */
+
+const external = raw('target="_blank" rel="noopener"');
+
+const momentFormat = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+  timeZone: "Asia/Kuala_Lumpur",
+});
+/** @param {string | null} iso */
+const moment = (iso) => (iso ? momentFormat.format(new Date(iso)).replace(" at ", ", ") : "");
+
+/** What the pre-order panel says above the form, by phase. @param {PublicPopup} v */
+function salesNote(v) {
+  switch (v.phase) {
+    case "upcoming":
+      return html`<div class="notice"><p><strong>Pre-orders open ${moment(v.opensAt)}.</strong> Have a look at the flavours now.</p></div>`;
+    case "early":
+      return html`<div class="notice notice--action"><p><strong>Passport holders first.</strong> Five stamps on your pop-up passport? Pre-order now with the email and phone you collected with. Everyone else from ${moment(v.opensAt)}.</p></div>`;
+    case "open":
+      return v.cutoffAt
+        ? html`<p class="pop-sale__close">Pre-orders close ${moment(v.cutoffAt)}, or when the slices run out.</p>`
+        : "";
+    case "sold_out":
+      return html`<div class="notice"><p><strong>Pre-orders are sold out.</strong> Walk-ins are welcome while slices last.</p></div>`;
+    case "closed":
+    case "live":
+      return html`<div class="notice"><p><strong>Pre-orders closed.</strong> Walk-ins welcome while slices last.</p></div>`;
+    default:
+      return "";
+  }
+}
+
+/** @param {number} n */
+const leftText = (n) => (n === 0 ? "Sold out" : `${n} left`);
+
+/** @param {PublicPopup} v @param {boolean} enabled */
+function flavourRows(v, enabled) {
+  return html`<ul class="pop-flavours" id="pop-flavours">
+  ${v.flavours.map(
+    (f) => html`<li class="pop-flavour" data-slug="${f.slug}">
+    <span class="pop-flavour__name">${f.name}</span>
+    <span class="pop-flavour__left" data-left aria-live="polite">${leftText(f.left)}</span>
+    <div class="stepper stepper--sm" role="group" aria-label="${f.name} slices">
+      <button class="stepper__btn" type="button" data-step="-1" aria-label="One fewer ${f.name}" disabled>−</button>
+      <output class="stepper__value" data-qty>0</output>
+      <button class="stepper__btn" type="button" data-step="1" aria-label="One more ${f.name}" ${enabled && f.left > 0 ? "" : raw("disabled")}>+</button>
+    </div>
+  </li>`,
+  )}
+</ul>`;
+}
+
+/** @param {PublicPopup} v */
+function windowPicker(v) {
+  if (!v.windows.length) return "";
+  return html`<fieldset class="slots" id="pop-windows">
+  <legend class="field__label">When will you collect?</legend>
+  <p class="field__hint pop-hint">Each time has a few passes, so nobody waits at the table.</p>
+  <div class="slots__list">
+    ${v.windows.map(
+      (w) =>
+        html`<label class="slot"><input type="radio" name="windowId" value="${w.id}" ${w.left === 0 ? raw("disabled") : ""} required><span>${timeRange({ startAt: new Date(w.startsAt), endAt: new Date(w.endsAt) })}<small class="pop-slot__left" data-window="${w.id}">${w.left === 0 ? "Full" : `${w.left} left`}</small></span></label>`,
+    )}
+  </div>
+</fieldset>`;
+}
+
+/** @param {PublicPopup} v @param {string} turnstileSiteKey */
+function preorderForm(v, turnstileSiteKey) {
+  const enabled = v.selling;
+  return html`<form class="pop-form" id="pop-form" data-popup="${v.id}" data-price="${v.priceSen}" data-max="${v.perPersonMax}" novalidate>
+  <div class="pop-form__head">
+    <h2 class="pop-form__title">Choose your slices</h2>
+    <p class="pop-form__price"><strong>${rm(v.priceSen)}</strong> a slice</p>
+  </div>
+  <p class="pop-limit" id="pop-limit">Up to <strong>${v.perPersonMax}</strong> slice${v.perPersonMax === 1 ? "" : "s"} per person, across all your passes. We check by email and phone, so everyone gets a fair share.</p>
+  ${flavourRows(v, enabled)}
+  ${windowPicker(v)}
+  <div class="fields pop-fields" ${enabled ? "" : raw("hidden")}>
+    <div class="field">
+      <label class="field__label" for="name">Name on the pass</label>
+      <input class="input" id="name" name="name" autocomplete="name" required maxlength="100">
+    </div>
+    <div class="field">
+      <label class="field__label" for="email">Email</label>
+      <input class="input" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" required maxlength="254">
+      <p class="field__hint">Your pass goes here.</p>
+    </div>
+    <div class="field field--wide">
+      <label class="field__label" for="phone">Phone</label>
+      <input class="input" id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="30">
+      <p class="field__hint">If you lose your pass, we'll find you by this number at the table.</p>
+    </div>
+  </div>
+  <ul class="pop-terms" ${enabled ? "" : raw("hidden")}>
+    <li>${BEARER_NOTE}</li>
+    <li>${NO_SHOW_POLICY}</li>
+  </ul>
+  ${enabled && turnstileSiteKey ? html`<div class="cf-turnstile" data-sitekey="${turnstileSiteKey}" data-theme="light"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : ""}
+  <p class="notice notice--error" id="pop-error" role="alert" hidden></p>
+  <button class="btn btn--ink btn--block" id="pop-pay" type="submit" disabled ${enabled ? "" : raw("hidden")}>Choose a slice</button>
+</form>`;
+}
+
+/**
+ * @param {PublicPopup} v
+ * @param {{ turnstileSiteKey: string, cancelled: boolean }} options
+ */
+export function popupPage(v, { turnstileSiteKey, cancelled }) {
+  const start = new Date(v.start);
+  const live = v.phase === "live";
+  return html`<article class="pop" data-phase="${v.phase}">
+  <header class="pop-hero">
+    <div class="pop-hero__art">
+      ${v.cover ? photo(v.cover, "", "(max-width: 760px) 92vw, 560px", { eager: true, className: "pop-hero__photo" }) : html`<div class="pop-hero__date"><span>${format.weekday.format(start)}</span><b>${format.dayOfMonth.format(start)}</b><span>${format.month.format(start)}</span></div>`}
+    </div>
+    <div class="pop-hero__text">
+      <p class="label">${cancelled ? "Cancelled" : live ? "On now" : v.phase === "done" ? "Past pop-up" : "Pop-up"}</p>
+      <h1 class="shop-title">${v.title}</h1>
+      <dl class="pop-facts">
+        <div><dt><span class="pop-glyph" aria-hidden="true">${raw(spots.clock())}</span><span class="visually-hidden">When</span></dt><dd>${whenText({ startsAt: v.start, endsAt: v.end })}</dd></div>
+        <div><dt><span class="pop-glyph" aria-hidden="true">${raw(spots.pin())}</span><span class="visually-hidden">Where</span></dt><dd>${v.venue}<br><span class="muted">${v.area}</span></dd></div>
+        ${v.notes.map((n) => html`<div><dt><span class="pop-glyph" aria-hidden="true">${raw(spots[n.icon]())}</span></dt><dd>${n.text}</dd></div>`)}
+      </dl>
+      ${v.partners.length ? html`<ul class="pop-partners">${v.partners.map((p) => html`<li><a href="${p.url}" ${external}>${p.label} <strong>@${p.handle}</strong></a></li>`)}</ul>` : ""}
+      <p class="pop-actions"><a class="btn" href="${mapsUrl({ mapsQuery: v.mapsQuery, venue: v.venue, area: v.area })}" ${external}>Directions ↗</a></p>
+    </div>
+  </header>
+
+  ${
+    cancelled
+      ? html`<div class="notice"><p><strong>This pop-up is cancelled.</strong> Everyone with a pass has been emailed about their refund.</p></div>`
+      : v.phase === "done"
+        ? html`<div class="notice"><p>This pop-up has ended. Thank you to everyone who came. The next one goes on Instagram first.</p></div>`
+        : v.preorders
+          ? html`<section class="pop-sale" aria-labelledby="sale-title">
+    <h2 class="visually-hidden" id="sale-title">Pre-order</h2>
+    <ol class="pop-steps">
+      <li><span class="pop-steps__art" aria-hidden="true">${raw(steps.cake())}</span><span><strong>Pick your slices</strong> before the day.</span></li>
+      <li><span class="pop-steps__art" aria-hidden="true">${raw(spots.slice())}</span><span><strong>Pay now</strong> and get a pass by email.</span></li>
+      <li><span class="pop-steps__art" aria-hidden="true">${raw(steps.bag())}</span><span><strong>Show your pass</strong> at the table and collect. No queue to pay.</span></li>
+    </ol>
+    <div id="pop-status">${salesNote(v)}</div>
+    ${live || v.phase === "closed" || v.phase === "sold_out" ? html`<p class="pop-table" id="pop-table" ${v.atTable > 0 ? "" : raw("hidden")}><span data-at-table>${v.atTable}</span> slices at the table right now.</p>` : ""}
+    ${preorderForm(v, turnstileSiteKey)}
+  </section>`
+          : html`<div class="notice"><p><strong>No pre-orders for this one.</strong> Come along and buy at the table while slices last.</p></div>`
+  }
+</article>`;
+}
+
+// ---- The pass ----
+
+/**
+ * @typedef {"pay" | "lapsed" | "ready" | "collected" | "missed" | "cancelled"} PassStage
+ */
+
+/** @param {Pass} pass @param {Popup} popup @param {Date} now @returns {PassStage} */
+export function passStage(pass, popup, now) {
+  if (pass.status === "collected") return "collected";
+  if (pass.status === "cancelled" || popup.status === "cancelled") return "cancelled";
+  if (pass.status === "pending_payment")
+    return pass.holdUntil && Date.parse(pass.holdUntil) > now.getTime() ? "pay" : "lapsed";
+  if (pass.status === "expired") return "lapsed";
+  if (now.getTime() > Date.parse(popup.endsAt) + DOOR_GRACE_MS) return "missed";
+  return "ready";
+}
+
+/** @param {Passport} card */
+function passportCard(card) {
+  const filled = card.onCard === 0 && card.stamps > 0 ? STAMPS_FOR_REWARD : card.onCard;
+  return html`<section class="passport" aria-labelledby="passport-title">
+  <h2 class="passport__title" id="passport-title">Pop-up passport</h2>
+  <ol class="passport__stamps" aria-label="${card.stamps} stamp${card.stamps === 1 ? "" : "s"}">
+    ${Array.from({ length: STAMPS_FOR_REWARD }, (_, i) => html`<li class="passport__stamp ${i < filled ? "is-stamped" : ""}">${i < filled ? raw(glyphs.slice()) : ""}</li>`)}
+  </ol>
+  <p class="passport__text">${
+    card.rewards > 0
+      ? html`<strong>You've earned early access.</strong> Your next pop-up opens to you before everyone else.`
+      : html`${card.stamps === 0 ? "Collect this pass for your first stamp." : `${card.stamps} stamp${card.stamps === 1 ? "" : "s"}.`} At ${STAMPS_FOR_REWARD}, the next pop-up opens to you early.`
+  }</p>
+</section>`;
+}
+
+const clock = new Intl.DateTimeFormat("en-GB", {
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+  timeZone: "Asia/Kuala_Lumpur",
+});
+
+/**
+ * @param {{ popup: Popup, pass: Pass, link: string, passport: Passport, now: Date }} p
+ */
+export function passPage({ popup, pass, link, passport, now }) {
+  const stage = passStage(pass, popup, now);
+  const window = windowText(popup, pass.windowId);
+  const showCode = stage === "ready" || stage === "collected";
+  return html`<article class="pass" data-stage="${stage}" data-pass="${pass.id}">
+  <div class="pass__card">
+    <header class="pass__head">
+      <p class="pass__brand">Baked in Chelsea</p>
+      <h1 class="pass__title">${popup.title}</h1>
+      <p class="pass__when">${whenText(popup)}</p>
+    </header>
+    ${
+      showCode
+        ? html`<div class="pass__qr ${stage === "collected" ? "is-used" : ""}">${raw(qrSvg(link, { label: `Pass ${pass.id}` }))}${stage === "collected" ? html`<span class="pass__used">Collected ${pass.collectedAt ? clock.format(new Date(pass.collectedAt)).replace(" ", "") : ""}</span>` : ""}</div>`
+        : ""
+    }
+    <p class="pass__code" aria-label="Pass code">${pass.id}</p>
+    <p class="pass__name">${pass.name}</p>
+    <ul class="pass__slices">
+      ${pass.lines.map((l) => html`<li><span class="pass__qty">${l.qty}</span> ${l.name}</li>`)}
+    </ul>
+    <dl class="pass__facts">
+      ${window ? html`<div><dt>Collect</dt><dd>${window}</dd></div>` : ""}
+      <div><dt>Where</dt><dd>${popup.venue}<br><span class="muted">${popup.area}</span></dd></div>
+    </dl>
+  </div>
+
+  ${stage === "pay" ? html`<div class="notice notice--action"><p>Your slices are held until ${moment(pass.holdUntil)}. Pay to get your pass.</p>${pass.paymentUrl ? html`<a class="btn btn--ink" href="${pass.paymentUrl}">Pay now</a>` : ""}</div>` : ""}
+  ${stage === "lapsed" ? html`<div class="notice"><p><strong>This checkout expired.</strong> No payment was taken. <a href="/popups/${popup.id}">Pre-order again</a> while slices last.</p></div>` : ""}
+  ${stage === "cancelled" ? html`<div class="notice"><p><strong>This pass is cancelled.</strong> If you paid, we've emailed you about your refund.</p></div>` : ""}
+  ${stage === "missed" ? html`<div class="notice"><p><strong>Not collected.</strong> This pop-up has ended. ${NO_SHOW_POLICY}</p></div>` : ""}
+  ${
+    stage === "ready"
+      ? html`<div class="pass__help">
+    <p><strong>At the table, show this screen.</strong> It still works if the venue has no signal, once you've opened it here.</p>
+    <p>${BEARER_NOTE}</p>
+  </div>`
+      : ""
+  }
+  ${stage === "collected" ? html`<div class="pass__thanks"><div class="pass__mascot" aria-hidden="true">${raw(mascot({ pose: "cheer" }))}</div><p>Enjoy your slices. Your stamp is on your passport.</p></div>` : ""}
+
+  ${stage === "ready" || stage === "collected" ? passportCard(passport) : ""}
+
+  <p class="pass__links">
+    <a class="btn" href="${mapsUrl(popup)}" ${external}>Directions ↗</a>
+    ${stage === "ready" ? html`<a class="btn" href="/pass/${pass.id}/calendar.ics?k=${pass.accessKey}">Add to calendar</a>` : ""}
+  </p>
+</article>`;
+}

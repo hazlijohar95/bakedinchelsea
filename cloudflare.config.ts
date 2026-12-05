@@ -38,6 +38,8 @@ export default defineConfig(({ mode }) => {
           "/shop/*",
           "/checkout",
           "/order/*",
+          "/popups/*",
+          "/pass/*",
           "/custom",
           "/dev/*",
         ],

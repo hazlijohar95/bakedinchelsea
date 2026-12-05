@@ -2,23 +2,9 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { CAKES, POPUPS, PRESS, SITE } from "../site/content.js";
-import { spots } from "../site/js/illustrations.js";
-import { schedule } from "../site/js/schedule.js";
+import { CAKES, PRESS, SITE } from "../site/content.js";
 
 const image = (name) => new URL(`../site/assets/img/${name}`, import.meta.url);
-
-test("every pop-up has valid times and a unique id", () => {
-  assert.doesNotThrow(() => schedule(POPUPS));
-});
-
-test("every pop-up icon has a drawing", () => {
-  for (const popup of POPUPS) {
-    for (const { icon } of [...popup.notes, ...popup.partners]) {
-      assert.ok(icon in spots, `Pop-up "${popup.id}" uses an icon with no drawing: "${icon}"`);
-    }
-  }
-});
 
 test("every cake photo exists in both sizes", () => {
   for (const { image: stem } of CAKES) {
@@ -40,11 +26,6 @@ test("the lookbook shows only editorial photos, each with a caption and a cake o
 });
 
 test("links are full https addresses", () => {
-  const links = [
-    SITE.links.instagram,
-    SITE.links.threads,
-    ...POPUPS.flatMap((p) => p.partners.map((partner) => partner.url)),
-    ...PRESS.map((p) => p.url),
-  ].filter(Boolean);
+  const links = [SITE.links.instagram, SITE.links.threads, ...PRESS.map((p) => p.url)].filter(Boolean);
   for (const link of links) assert.match(link, /^https:\/\//, `Not a full https link: ${link}`);
 });

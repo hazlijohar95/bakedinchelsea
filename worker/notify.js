@@ -71,18 +71,19 @@ async function once(env, delivery, send) {
  * An empty address is a record whose personal data the retention job removed: there is no one left to tell.
  * @param {Env} env @param {Kind} kind @param {string} ref @param {string} to @param {Rendered} rendered
  */
-const email = async (env, kind, ref, to, rendered) => {
+export const email = async (env, kind, ref, to, rendered) => {
   if (to) await once(env, { kind, ref, recipient: to }, () => sendEmail(env, { to, ...rendered }));
 };
 
 /** @param {Env} env @param {Kind} kind @param {string} ref @param {string} text */
-const alert = (env, kind, ref, text) => once(env, { kind, ref, recipient: "telegram" }, () => telegram(env, text));
+export const alert = (env, kind, ref, text) =>
+  once(env, { kind, ref, recipient: "telegram" }, () => telegram(env, text));
 
 /**
  * Run every send; log failures instead of throwing. `ref` is the order id, request id or digest date they belong to.
  * @param {string} ref @param {Promise<unknown>[]} sends
  */
-async function settle(ref, sends) {
+export async function settle(ref, sends) {
   for (const result of await Promise.allSettled(sends)) {
     if (result.status === "rejected") logEvent("email_failed", { ref, error: errorName(result.reason) });
   }

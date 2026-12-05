@@ -1,6 +1,6 @@
 // Wires the page together: renders content.js into the page and starts the interactive pieces.
 
-import { CAKES, POPUPS, PRESS, SITE } from "../content.js";
+import { CAKES, PRESS, SITE } from "../content.js";
 import { icsFor } from "./calendar.js";
 import { chapters, illustration } from "./illustrations.js";
 import { createMusic } from "./music.js";
@@ -62,6 +62,29 @@ function emptyState() {
     </div>`;
 }
 
+const preorderLabel = (phase) =>
+  phase === "open" || phase === "early"
+    ? "Pre-order slices"
+    : phase === "upcoming"
+      ? "See the flavours"
+      : "See what's left";
+
+function unavailableState() {
+  return `<p class="muted">We couldn't load the pop-up calendar just now. <a href="${escapeHtml(SITE.links.instagram)}" ${external}>Instagram</a> has the latest.</p>`;
+}
+
+/** Published pop-ups from the shop, or null if it can't be reached. */
+async function loadPopups() {
+  try {
+    const response = await fetch("/api/popups", { headers: { accept: "application/json" } });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return Array.isArray(data?.popups) ? data.popups : null;
+  } catch {
+    return null;
+  }
+}
+
 function popupCard(next, phase) {
   const live = phase === "live";
   const notes = next.notes.map((n) => fact(escapeHtml(n.icon), escapeHtml(n.text))).join("");
@@ -99,7 +122,8 @@ function popupCard(next, phase) {
         </div>
         ${partners ? `<div class="event__partners">${partners}</div>` : ""}
         <div class="actions">
-          <a class="btn btn--ink" href="${mapsUrl(next)}" ${external}>Directions ↗</a>
+          ${next.preorders && next.url ? `<a class="btn btn--ink" href="${escapeHtml(next.url)}">${preorderLabel(next.phase)}</a>` : ""}
+          <a class="btn${next.preorders ? "" : " btn--ink"}" href="${mapsUrl(next)}" ${external}>Directions ↗</a>
           <button class="btn" type="button" id="add-cal">Add to calendar</button>
         </div>
       </div>
@@ -319,11 +343,17 @@ function startMusic() {
 
 /* ---------- start ---------- */
 
-const state = stateAt(schedule(POPUPS), now());
 paintIllustrations();
-renderAnnouncement(state);
-renderPopups(state);
-addEventSchema(state);
+loadPopups().then((popups) => {
+  if (!popups) {
+    $("#event-slot").innerHTML = unavailableState();
+    return;
+  }
+  const state = stateAt(schedule(popups), now());
+  renderAnnouncement(state);
+  renderPopups(state);
+  addEventSchema(state);
+});
 renderLookbook();
 renderPress();
 bringMascotsToLife();

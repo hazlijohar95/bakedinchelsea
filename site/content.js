@@ -9,6 +9,8 @@
  * @property {string} name
  * @property {{ instagram: string, threads: string }} links  The footer icons on every page.
  *
+ * A pop-up as the home page and the calendar file read it. Pop-ups are managed in the admin and served by
+ * GET /api/popups; see docs/popups.md.
  * @typedef {object} PopUp
  * @property {string} id  Stable and unique, used for the calendar file: "popup-02".
  * @property {string} title
@@ -41,33 +43,6 @@ export const SITE = {
     threads: "https://www.threads.com/@marinamalek",
   },
 };
-
-// The site shows the next pop-up, marks it "Open now" while it runs and lists it under Past afterwards.
-/** @type {PopUp[]} */
-export const POPUPS = [
-  {
-    id: "popup-01",
-    title: "Pop-up №1",
-    start: "2026-12-05T15:00:00+08:00",
-    end: "2026-12-05T17:00:00+08:00",
-    venue: "Paolo Paolo @ The Five",
-    area: "Damansara Heights, Kuala Lumpur",
-    mapsQuery: "Paolo Paolo The Five Damansara Heights Kuala Lumpur",
-    notes: [
-      { icon: "slice", text: "Slices only" },
-      { icon: "calendar", text: "No pre-orders" },
-    ],
-    partners: [
-      { icon: "coffee", label: "Coffee by", handle: "collective.my", url: "https://www.instagram.com/collective.my" },
-      {
-        icon: "gelato",
-        label: "Gelato by",
-        handle: "paolopaologelato",
-        url: "https://www.instagram.com/paolopaologelato",
-      },
-    ],
-  },
-];
 
 // The lookbook on the home page, in reading order. The layout repeats every six photos: the first is the large frame.
 /** @type {Cake[]} */

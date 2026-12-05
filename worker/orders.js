@@ -20,6 +20,7 @@ import {
   notifyReminder,
   notifyStatus,
 } from "./notify.js";
+import { passPaid } from "./popups/notify.js";
 import { errorFrames, errorName, logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */
@@ -41,7 +42,7 @@ async function clientKeyOf(request) {
  * Cancel an unpaid order and its CHIP purchase, so the purchase can't be paid afterwards.
  * @param {Env} env @param {{ id: string, paymentId: string | null }} order @param {string} actor @param {Date} now
  */
-async function cancelUnpaid(env, order, actor, now) {
+export async function cancelUnpaid(env, order, actor, now) {
   const cancelled = await db.moveOrder(env.DB, order.id, ["pending_payment"], "cancelled", actor, now);
   if (cancelled && order.paymentId) await cancelPurchase(env, order.paymentId);
   return cancelled;
@@ -86,10 +87,13 @@ export async function orderApi(request, env, _ctx, url) {
       const status = await purchaseStatus(env, order.paymentId).catch(() => "unknown");
       if (isPaid(status)) await confirmPayment(env, order.id, "payment");
     }
-    return redirect(`/order/${order.id}?k=${order.accessKey}`);
+    return redirect(orderPath(order));
   }
   return null;
 }
+
+/** Where a customer follows an order: a pop-up pass has its own page. @param {{ id: string, accessKey: string, kind: string }} order */
+export const orderPath = (order) => `/${order.kind === "popup" ? "pass" : "order"}/${order.id}?k=${order.accessKey}`;
 
 /** @param {Request} request @param {Env} env */
 async function placeOrder(request, env) {
@@ -212,7 +216,8 @@ export async function confirmPayment(env, orderId, actor) {
   if (!changed) return;
   logEvent("payment_confirmed", { orderId, late: before.status === "expired" });
   const [order, settings] = await Promise.all([db.getOrder(env.DB, orderId), db.getSettings(env.DB)]);
-  if (order) await notifyPaid(env, order, settings, before.status === "expired");
+  if (order?.kind === "popup") await passPaid(env, order, before.status === "expired");
+  else if (order) await notifyPaid(env, order, settings, before.status === "expired");
 }
 
 /**
@@ -419,7 +424,7 @@ export async function devPayRoutes(request, env, _ctx, url) {
   if (!order || order.accessKey !== url.searchParams.get("k")) return null;
   if (request.method === "POST") {
     await confirmPayment(env, order.id, "payment");
-    return redirect(`/order/${order.id}?k=${order.accessKey}`);
+    return redirect(orderPath(order));
   }
   return page(html`<html lang="en">
     <head>

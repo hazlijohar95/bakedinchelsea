@@ -72,7 +72,7 @@ export async function removePersonalData(db, now) {
       .bind(PAID_AFTER_CANCEL, cut.unpaid, cut.paid, RETENTION.batch, at),
     db
       .prepare(
-        `DELETE FROM notifications WHERE recipient <> 'telegram' AND ref IN (SELECT id FROM orders WHERE redacted_at = ?1)`,
+        `DELETE FROM notifications WHERE recipient <> 'telegram' AND substr(ref, 1, 10) IN (SELECT id FROM orders WHERE redacted_at = ?1)`,
       )
       .bind(at),
     db
@@ -84,7 +84,7 @@ export async function removePersonalData(db, now) {
       .bind(at),
     db
       .prepare(
-        `UPDATE orders SET name = '', email = '', phone = '', note = '', client_key = NULL WHERE redacted_at = ?1`,
+        `UPDATE orders SET name = '', email = '', phone = '', note = '', client_key = NULL, email_key = NULL WHERE redacted_at = ?1`,
       )
       .bind(at),
   ]);

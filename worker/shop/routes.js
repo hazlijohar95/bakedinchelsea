@@ -106,6 +106,7 @@ export async function shopRoutes(request, env, ctx, url) {
     case "order": {
       const order = await getOrder(env.DB, route.id);
       if (!order || !sameSecret(url.searchParams.get("k") ?? "", order.accessKey)) return notFound(url);
+      if (order.kind === "popup") return redirect(`/pass/${order.id}?k=${order.accessKey}`);
       const settings = await getSettings(env.DB);
       const paid = orderStage(order, now) === "track";
       return page(

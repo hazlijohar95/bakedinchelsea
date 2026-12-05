@@ -7,7 +7,7 @@ import { html, page, raw } from "../http.js";
 /** @typedef {import("../http.js").Html} Html */
 /** @typedef {import("../domain/order.js").Status} Status */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
-/** @typedef {"orders" | "calendar" | "menu" | "requests" | "settings"} Section */
+/** @typedef {"orders" | "calendar" | "menu" | "requests" | "popups" | "settings"} Section */
 
 const icon = (/** @type {string} */ d) =>
   raw(
@@ -41,6 +41,12 @@ const NAV = [
     icon: icon('<path d="M4 5h16v11H8l-4 4z"/>'),
   },
   {
+    id: "popups",
+    href: "/admin/popups",
+    label: "Pop-ups",
+    icon: icon('<path d="M3 10l2-6h14l2 6M4 10v10h16V10M3 10h18M9 20v-6h6v6"/>'),
+  },
+  {
     id: "settings",
     href: "/admin/settings",
     label: "Settings",
@@ -58,6 +64,11 @@ const FLASH = {
   quoted: "Quote sent. The customer has an email with the payment link.",
   declined: "Request declined.",
   added: "Cake added to the menu.",
+  popup_created: "Pop-up saved as a draft.",
+  published: "Published. The pop-up is on the website.",
+  unpublished: "Back to draft. The pop-up is off the website.",
+  popup_cancelled: "Pop-up cancelled. Pass holders are being emailed.",
+  deleted: "Draft deleted.",
 };
 
 /** @param {URL} url */

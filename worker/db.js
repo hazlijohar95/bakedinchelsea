@@ -198,7 +198,7 @@ export async function setDayOverride(db, date, capacity, note = "") {
 export async function bookedByDay(db, from, to, now) {
   const { results } = await db
     .prepare(
-      `SELECT pickup_date, SUM(cakes) AS cakes FROM orders WHERE pickup_date BETWEEN ? AND ? AND ${HOLDING} GROUP BY pickup_date`,
+      `SELECT pickup_date, SUM(cakes) AS cakes FROM orders WHERE pickup_date BETWEEN ? AND ? AND kind <> 'popup' AND ${HOLDING} GROUP BY pickup_date`,
     )
     .bind(from, to, now.toISOString())
     .all();
@@ -243,7 +243,7 @@ export async function insertOrderIfRoom(db, o, capacity, now, actor) {
         `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes,
            total_sen, hold_until, request_id, client_key, created_at, updated_at)
          SELECT ?, ?, ?, 'pending_payment', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-         WHERE ? - (SELECT COALESCE(SUM(cakes), 0) FROM orders WHERE pickup_date = ? AND ${HOLDING}) >= ?`,
+         WHERE ? - (SELECT COALESCE(SUM(cakes), 0) FROM orders WHERE pickup_date = ? AND kind <> 'popup' AND ${HOLDING}) >= ?`,
       )
       .bind(
         o.id,
@@ -290,7 +290,7 @@ function toOrder(r) {
   return {
     id: text(r.id),
     accessKey: text(r.access_key),
-    kind: r.kind === "custom" ? "custom" : "menu",
+    kind: r.kind === "custom" || r.kind === "popup" ? r.kind : "menu",
     status: isStatus(status) ? status : "cancelled",
     name: text(r.name),
     email: text(r.email),
@@ -316,7 +316,7 @@ function toLine(r) {
   return {
     slug: text(r.slug),
     name: text(r.name),
-    size: isSizeId(size) ? size : "custom",
+    size: isSizeId(size) || size === "slice" ? size : "custom",
     sizeLabel: text(r.size_label),
     qty: num(r.qty),
     message: text(r.message),
@@ -392,8 +392,8 @@ export async function moveOrder(db, id, from, to, actor, now) {
  *   Dates filter on collection day. "desc" lists the latest collection days first, for history views.
  */
 export async function listOrders(db, { from, to, statuses, limit = 200, order = "asc" } = {}) {
-  /** @type {string[]} */
-  const where = [];
+  // Pop-up passes are slices, not cakes: they have their own admin and messages.
+  const where = ["kind <> 'popup'"];
   /** @type {(string | number)[]} */
   const binds = [];
   if (from) {
@@ -408,7 +408,7 @@ export async function listOrders(db, { from, to, statuses, limit = 200, order = 
     where.push(`status IN (${statuses.map(() => "?").join(", ")})`);
     binds.push(...statuses);
   }
-  const sql = `SELECT * FROM orders ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY ${order === "desc" ? "pickup_date DESC, pickup_slot DESC, created_at DESC" : "pickup_date, pickup_slot, created_at"} LIMIT ?`;
+  const sql = `SELECT * FROM orders WHERE ${where.join(" AND ")} ORDER BY ${order === "desc" ? "pickup_date DESC, pickup_slot DESC, created_at DESC" : "pickup_date, pickup_slot, created_at"} LIMIT ?`;
   const { results } = await db
     .prepare(sql)
     .bind(...binds, limit)

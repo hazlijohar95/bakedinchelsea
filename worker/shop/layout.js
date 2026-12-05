@@ -23,8 +23,20 @@ const FONTS =
  * @param {boolean} [p.noindex]
  * @param {string} [p.bodyClass]
  * @param {Html} [p.bodyAttrs]
+ * @param {string} [p.stylesheet]  An extra stylesheet at the site root for this page.
  */
-export function shell({ title, description, body, url, script, image, noindex, bodyClass = "", bodyAttrs }) {
+export function shell({
+  title,
+  description,
+  body,
+  url,
+  script,
+  image,
+  noindex,
+  bodyClass = "",
+  bodyAttrs,
+  stylesheet,
+}) {
   const canonical = `${url.origin}${url.pathname}`;
   return html`<html lang="en">
 <head>
@@ -47,6 +59,7 @@ ${noindex ? raw('<meta name="robots" content="noindex">') : html`<link rel="cano
 <link href="${FONTS}" rel="stylesheet">
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/shop.css">
+${stylesheet ? html`<link rel="stylesheet" href="/${stylesheet}">` : ""}
 </head>
 <body class="shop ${bodyClass}" ${bodyAttrs}>
 <a class="skip" href="#main">Skip to content</a>

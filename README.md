@@ -21,23 +21,7 @@ npm run deploy
 
 ### Add a pop-up
 
-Add an entry to `POPUPS`. Times need the full form with the Malaysia offset:
-
-```js
-{
-  id: "popup-02",
-  title: "Pop-up №2",
-  start: "2027-01-09T11:00:00+08:00",
-  end: "2027-01-09T14:00:00+08:00",
-  venue: "Venue name",
-  area: "Area, Kuala Lumpur",
-  mapsQuery: "Venue name Area Kuala Lumpur",
-  notes: [{ icon: "slice", text: "Slices only" }],
-  partners: [],
-},
-```
-
-The page shows the next pop-up and marks it "Open now" while it runs. Afterwards it moves the pop-up to "Past". With nothing scheduled, the page says so and points to the shop. Icons can be `slice`, `calendar`, `clock`, `pin`, `coffee` or `gelato`.
+Pop-ups are managed in the admin under **Pop-ups**: create a draft, preview it, then publish. A published pop-up shows on the home page and gets its own page at `/popups/<id>`, where people pre-order slices and get a pass. On the day, open **Door** on the pop-up to scan passes and count walk-ins. How it all works, and the rules behind it, are in [docs/popups.md](docs/popups.md).
 
 ### Add a cake photo
 
