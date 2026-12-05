@@ -69,6 +69,8 @@ let lastSync = { at: 0, problem: null };
 const myWalkins = [];
 /** @type {string[]} */
 const issues = [];
+/** Passes handed over from this phone since the page opened, so its own tap doesn't read as a repeat. */
+const handedHere = new Set();
 
 const clock = new Intl.DateTimeFormat("en-GB", {
   hour: "numeric",
@@ -141,6 +143,8 @@ function renderSync() {
 
 /** @param {Guest} g */
 function statusLine(g) {
+  if (g.status === "collected" && handedHere.has(g.id) && g.handovers <= 1)
+    return `<p class="door-state door-state--go"><strong>Handed over${g.collectedAt ? ` at ${timeOf(g.collectedAt)}` : ""}.</strong></p>`;
   if (g.status === "collected")
     return `<p class="door-state door-state--done"><strong>Already collected${g.collectedAt ? ` at ${timeOf(g.collectedAt)}` : ""}.</strong>${g.handovers > 1 ? " Handed over twice. Check the second hand-over." : ""}</p>`;
   if (g.status === "unpaid")
@@ -281,7 +285,7 @@ function noteResult(r, item) {
     else if (r.outcome === "unknown") issues.push(`${item.orderId} isn't a pass for this pop-up.`);
     if (r.detail) issues.push(`${item.orderId}: ${r.detail}`);
   } else if (item.type === "walkin" && r.outcome === "none_left") {
-    issues.push(`A walk-in slice at ${timeOf(item.at)} wasn't counted: none of that flavour was free.`);
+    issues.push(`A walk-in slice at ${timeOf(item.at)} wasn't counted because none of that flavour was free.`);
   } else if (r.outcome === "cancelled") {
     issues.push("This pop-up is cancelled. Nothing more is recorded.");
   }
@@ -391,7 +395,7 @@ function open(code) {
   const v = view();
   if (!v?.guests.some((g) => g.id === code)) {
     issues.push(
-      `${code} isn't on this pop-up's guest list. It may be for another pop-up, or bought in the last minute: sync and try again.`,
+      `${code} isn't on this pop-up's guest list. It may be for another pop-up or bought in the last minute. Sync and try again.`,
     );
     selected = null;
     sync();
@@ -422,8 +426,10 @@ root.addEventListener("click", (event) => {
     const replace = Array.from($("door-guest").querySelectorAll("select[data-swap]"))
       .map((s) => (s instanceof HTMLSelectElement ? { from: s.dataset.swap ?? "", to: s.value } : { from: "", to: "" }))
       .filter((s) => s.from && s.to);
+    handedHere.add(selected);
     enqueue({ uid: newId(), type: "redeem", orderId: selected, at, replace });
   } else if (button.hasAttribute("data-undo") && selected) {
+    handedHere.delete(selected);
     const pending = queue.find((i) => i.type === "redeem" && i.orderId === selected);
     if (pending) {
       tx("queue", "readwrite", (s) => s.delete(pending.uid)).then(() => {

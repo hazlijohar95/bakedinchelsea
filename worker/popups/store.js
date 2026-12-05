@@ -555,7 +555,11 @@ export async function recordTap(db, tap) {
     .run();
 }
 
-/** Undo a mistaken hand-over: collected back to paid. Its stamp goes with it. @param {D1Database} db @param {{ orderId: string, popupId: string, at: string, actor: string }} r */
+/**
+ * Undo a mistaken hand-over: collected back to paid. Its stamp goes with it, and so do any swapped slices recorded
+ * with it, because those weren't handed over either.
+ * @param {D1Database} db @param {{ orderId: string, popupId: string, at: string, actor: string }} r
+ */
 export async function undoRedeem(db, { orderId, popupId, at, actor }) {
   const [updated] = await db.batch([
     db
@@ -566,6 +570,12 @@ export async function undoRedeem(db, { orderId, popupId, at, actor }) {
     db
       .prepare("INSERT INTO order_events (order_id, at, status, actor) SELECT ?, ?, 'paid', ? WHERE changes() = 1")
       .bind(orderId, at, `${actor} (undo)`),
+    db
+      .prepare(
+        `DELETE FROM popup_tally WHERE order_id = ? AND kind = 'replacement'
+           AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND status = 'paid' AND updated_at = ?)`,
+      )
+      .bind(orderId, orderId, at),
   ]);
   return updated.meta.changes === 1;
 }

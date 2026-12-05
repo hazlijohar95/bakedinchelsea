@@ -67,6 +67,7 @@ Marina gets a Telegram message, in the same chat as new orders, for problems a p
 | Email not sent: `BIC-…`          | Once per order, when a customer's confirmation or quote email fails      | Contact the customer. Follow "The email domain isn't onboarded" if it keeps happening. |
 | A scheduled job failed           | At most once an hour                                                     | Check the logs for `cron_failed`.                                                      |
 | Something went wrong on the site | At most once an hour per section (`/shop`, `/order`, `/admin` and so on) | Check the logs for `request_failed`.                                                   |
+| Late payment on pass `BIC-…`     | Once per pass, when a pop-up pass is paid after its hold lapsed          | If it names a flavour over stock, refund that pass in CHIP or find the slices.         |
 
 Alerts need `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Without them, alerts only reach the logs. An alert is recorded in D1 before it is sent, which is how it is limited to once an hour. When D1 itself is down, no alert can be sent, and only `/api/health` shows it. An external uptime monitor on `/api/health` covers that case.
 
@@ -266,3 +267,15 @@ Cloudflare Email Sending sends only from a domain that has been onboarded:
 4. Reply by hand to the customers who missed emails. The admin lists their orders.
 
 The sender address is `orders@bakedinchelsea.com`. It's set in `cloudflare.config.ts` and must match the `EMAIL` binding's allowed sender.
+
+### A pop-up day
+
+1. The evening before, the Telegram prep list arrives once pre-orders close: slices per flavour and passes per collection time.
+2. At the venue, open **Pop-ups** > the pop-up > **Door mode** while there is still signal, and keep the page open. It downloads the guest list and works without signal from then on.
+3. Scan a pass, or type its code, the customer's name or the last four digits of their phone. Tap **Hand over**. A pass that shows "Already collected" in red was handed over before: check with the customer before giving anything.
+4. Tap **+1 walk-in** for every slice sold without a pass. The button refuses once only slices on passes are left, so a pass holder never arrives to find their slice gone.
+5. The sync status at the top says how many taps are waiting. Leave the page open until it says "All synced". Anything under **Check these** after a sync is a conflict to look at: a pass handed over on two phones, a walk-in that didn't fit, or a pass that wasn't paid.
+
+### Cancelling a pop-up
+
+Cancel it from its admin page. Every paid pass holder is emailed, unpaid checkouts are cancelled at CHIP, and the page lists each refund with its CHIP purchase id and amount. Refund each one in the CHIP dashboard. A payment that lands after the cancel joins the list and its customer is emailed too.

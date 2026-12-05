@@ -17,7 +17,7 @@ The fix moves every decision and every payment to before the event. On the day, 
 | Pre-order (the pass)                             | `orders` row with `kind = 'popup'`, lines in `order_items`         | Stored                                                                       |
 | Redemption                                       | The pass moving `paid` to `collected`, with its `order_events` row | Stored                                                                       |
 | Walk-in sale, replacement slice                  | `popup_tally` row, one per slice                                   | Stored                                                                       |
-| Sales phase (open, sold out, closed, live, done) | `popupPhase()` in `worker/domain/popup.js`                         | Derived from the clock and the counts                                        |
+| Sales phase (open, sold out, closed, live, done) | `phaseOf()` in `worker/domain/popup.js`                            | Derived from the clock and the counts                                        |
 | Slices left                                      | `inventory()`                                                      | Derived: stock minus passes minus tally                                      |
 | Loyalty stamps                                   | Collected passes per email                                         | Derived, no table                                                            |
 | Early access used                                | Passes created before the pop-up opened                            | Derived, no table                                                            |
@@ -41,7 +41,7 @@ A separate table would need its own copy of every one of those, and each copy is
 
 The cost is that code reading orders by collection day must not count passes as cakes. Three queries change: day capacity (`bookedByDay`, `insertOrderIfRoom`) and `listOrders` (admin order lists, the digest and collection reminders) skip `kind = 'popup'`.
 
-`kind` has a column `CHECK` that SQLite can't alter. Rebuilding `orders` would mean dropping it, and with foreign keys on, `DROP TABLE` cascades into `order_items`, `order_events` and any table another branch points at `orders`. Migration `0008_popups.sql` instead swaps the column: rename `kind` aside, add a new `kind` with the wider `CHECK`, copy, drop the old one. No table is dropped and nothing that references `orders` is touched. `tests/popups-migration.test.js` applies the earlier migrations, writes orders with items, events and a foreign-key child, applies `0008` and checks every row survived.
+`kind` has a column `CHECK` that SQLite can't alter. Rebuilding `orders` would mean dropping it, and with foreign keys on, `DROP TABLE` cascades into `order_items`, `order_events` and any table another branch points at `orders`. Migration `0008_popups.sql` instead swaps the column: rename `kind` aside, add a new `kind` with the wider `CHECK`, copy, drop the old one. No table is dropped and nothing that references `orders` is touched. `tests/popups.test.js` applies the earlier migrations with foreign keys on, writes orders with items, events and a stand-in table that references `orders`, applies `0008` and checks every row survived and the new `CHECK` holds. The real D1 (`cf d1 migrations apply --local`) accepts the same migration.
 
 ### Decision 2: stock is per flavour, the limit is per person
 
@@ -63,7 +63,7 @@ Every write that adds to `held` or `tally` is one SQL statement whose `WHERE` cl
 - A walk-in or replacement slice inserts its tally row only if `left(f) ≥ 1`.
 - Editing stock is refused if any flavour would drop below `held(f) + tally(f)`, or the pool below `Σ held`.
 
-**Why walk-ins can't eat into pre-orders.** A walk-in sale of f is written only when `stock(f) − held(f) − tally(f) ≥ 1`. After the write, `held(f) + tally(f) ≤ stock(f)`. `held(f)` counts every slice promised to a pass that hasn't lapsed, collected or not. So the slices the tally takes are never ones a pass holds. The reserve isn't needed for this: it guarantees walk-ins _something_, while the per-flavour check guarantees passes _everything they hold_. `tests/popups.test.js` sells every walk-in slice it can and then checks every pass can still be handed over in full.
+**Why walk-ins can't eat into pre-orders.** A walk-in sale of f is written only when `stock(f) − held(f) − tally(f) ≥ 1`. After the write, `held(f) + tally(f) ≤ stock(f)`. `held(f)` counts every slice promised to a pass that hasn't lapsed, collected or not. So the slices the tally takes are never ones a pass holds. The reserve isn't needed for this: it guarantees walk-ins _something_, while the per-flavour check guarantees passes _everything they hold_. `tests/popups.test.js` runs 300 random pass inserts, expiries, payments, walk-in taps and stock edits against one pop-up and checks `held(f) + tally(f) ≤ stock(f)` after every step. It found a real bug on the way: a refused save could still replace the flavours when two saves landed in the same millisecond, so the flavour rows are now guarded by a random `save_token` set only by a save whose checks passed.
 
 The one write that doesn't check is a payment that arrives after its hold expired, when the slices may already have gone to someone else. CHIP's `due_strict` makes this rare. The money is real, so the pass is honoured and Marina gets a Telegram alert naming the flavour and how many slices short she is.
 
@@ -97,15 +97,30 @@ Optional, per pop-up: 15 or 20 minutes, each with the same capacity in passes. A
 
 The pass is the order: its code is the order number (`BIC-7K2M9Q`), and its link carries the access key, like order links. The QR code encodes the pass link, so a friend sent a screenshot can open it, and door mode reads the code from it. A pass is a bearer pass: whoever shows it collects.
 
-Redeeming is a compare-and-set from `paid` to `collected`. A second scan finds it already collected and says when.
+Redeeming is a compare-and-set from `paid` to `collected`. A second scan finds it already collected and says when. Passes can be handed over from two hours before the start to two hours after the end.
 
 Door mode downloads the guest list when it opens and keeps it in IndexedDB. Every hand-over and walk-in tap goes into a local queue first, and the queue syncs whenever the network allows. Online, that is immediately. The server applies each queued item with the same compare-and-set and replies per item:
 
 - A redemption already made by another device is a conflict. Its history gets a second `collected` event marked as a second hand-over, and door mode shows it in red, because two people may have been handed the same slices.
 - A walk-in tap that no longer fits is refused and shown, so the tally never claims more slices than exist.
-- Each item carries an id made on the device, so a retried sync applies nothing twice.
+- Each item carries an id made on the device, so a retried sync applies nothing twice. Walk-in and replacement rows use that id as their key. Hand-overs and undos record their answer in `popup_door_taps` under the same id, so a device that lost the reply gets the first answer back instead of a false "second hand-over".
+- A device clock running ahead is pulled back to the server's time, so a hand-over can't be dated after it arrived.
+
+Undoing a hand-over moves the pass back to `paid`, removes its stamp and gives back any slice swapped with it.
+
+Door mode has no service worker: the page is opened online at the start of the day and kept open, and it says so. Reloading it without signal shows the browser's offline page, but the queue and guest list are still in IndexedDB and come back as soon as it loads again.
 
 A damaged slice is replaced at the door by recording a replacement slice of another flavour against the pass. It is a tally row, checked like a walk-in.
+
+The camera needs `Permissions-Policy: camera=(self)`, changed from `camera=()` in `worker/guard.js` and `site/_headers` together. Scanning uses `BarcodeDetector`, which Chrome on Android and macOS have and iOS Safari doesn't. Where it is missing the scan button stays hidden and the code, name and phone search does the job.
+
+### The pass offline
+
+The pass page registers its own service worker, `/pass/sw.js`, scoped to `/pass/`, so it never touches the rest of the site. The page saves itself and its files into a `bic-pass-v1` cache on first open, because a worker installed during a visit doesn't control that visit. After that the worker answers from the network when it replies within four seconds and from the cache otherwise. Once the pass is collected, cancelled or past, the page deletes its copy.
+
+The QR code is drawn by `site/js/qr.js`, byte mode, error correction M, versions 1 to 10, with no dependency. Its Reed-Solomon output matches the worked example in ISO/IEC 18004, and Chrome's `BarcodeDetector` reads its codes at versions 1, 5, 6, 7 and 10, including UTF-8 text.
+
+The confirmation email links to the calendar file (`/pass/:id/calendar.ics?k=`) rather than attaching it, because the email binding's attachment support isn't verified.
 
 ### Loyalty: the pop-up passport
 
@@ -117,7 +132,7 @@ One stamp per pop-up collected, keyed by normalised email, shown on the pass. St
 - A free slice breaks the order model: a free line is a zero-price line, and a one-slice order would be a zero-total CHIP purchase. Both are refused today, for good reasons.
 - It can't be farmed for value. A second email starts a second passport at zero.
 
-Early access needs both the passport's email and a phone number that collected one of its stamps, so knowing someone's email isn't enough. Each reward is used by one pass bought during the early window, so stamps 1–5 earn one early pass and stamps 6–10 the next.
+Early access needs both the passport's email and a phone number that collected one of its stamps, so knowing someone's email isn't enough. Each reward is used by one pass bought during the early window, so stamps one to five earn one early pass and stamps six to ten the next.
 
 ### Notifications
 
@@ -129,10 +144,11 @@ All go through the existing send-once ledger:
 | Reminder with the window                                 | Customer         | Day before, 10am to 9pm, by cron                                   | `popup_reminder`, order id           |
 | Change notice                                            | Customer         | Marina changes the time or place of a published pop-up with passes | `popup_changed`, `order id~revision` |
 | Cancellation, with refund wording                        | Customer         | Marina cancels                                                     | `popup_cancelled`, order id          |
-| Sold out                                                 | Marina, Telegram | The pool empties                                                   | `popup_soldout`, pop-up id           |
+| Sold out                                                 | Marina, Telegram | The pool empties and no checkout is still open                     | `popup_soldout`, pop-up id           |
 | Pre-orders closed, with the prep list                    | Marina, Telegram | The cut-off passes, by cron                                        | `popup_cutoff`, pop-up id            |
+| Late payment, naming any flavour now over stock          | Marina, Telegram | A pass is paid after its hold lapsed                               | `popup_late`, order id               |
 
-Change and cancellation notices are sent when Marina saves, and the cron sends any that failed. The change notice's key carries the pop-up's revision, so a second change sends a second notice. Retention deletes ledger rows by the first ten characters of `ref`, which is the order id in both forms.
+A change notice waits until ten minutes after Marina's last edit and is then sent by the cron, so fixing a typo three times sends one email. Only a change to the start, end, venue, area or maps search counts, and only passes paid before the change get one. Its key carries the pop-up's revision, so a second change sends a second notice. Cancellation emails go when Marina cancels, and the cron retries any that failed, including to someone whose payment landed after the cancel. Retention deletes ledger rows by the first ten characters of `ref`, which is the order id in both forms.
 
 ## Edge cases
 
@@ -154,9 +170,23 @@ Change and cancellation notices are sent when Marina saves, and the cron sends a
 | Stock edited below what's sold          | Refused, naming the flavour and the count                                                                                                                     |
 | Unpublishing with sales                 | Refused. Cancel instead                                                                                                                                       |
 | Retention                               | Passes are orders and follow the same rules. `email_key` is blanked with the email                                                                            |
+| A device retries a sync it lost         | The first answer is replayed from `popup_door_taps`; nothing is recorded twice                                                                                |
+
+## Alternatives considered
+
+Two whole designs were sketched before this one was chosen.
+
+- **Separate pass tables** (`popup_passes`, `popup_pass_items`). It keeps `orders` untouched, but only because it assumed changing `kind` meant rebuilding `orders`. The column swap removed that reason, and separate tables would need their own copy of payment, expiry, reconcile, paid-after-cancel and retention. Taken from it: the single guarded insert using `json_each` for every flavour on the pass, the ten-minute settle before change notices, and the randomised invariant test.
+- **Passes as orders** (this design). One payment path, one retention path, and three queries taught to skip passes.
+
+## Privacy
+
+The privacy notice needs a line for the passport: stamps are worked out from collected passes, which are kept with the email for seven years like any paid order, and the matching key (`email_key`) is blanked with the email when the order's period ends. Nothing new is stored for the passport itself. `[Marina to confirm]` the wording on the privacy page; this branch doesn't edit it.
 
 ## Decisions for Marina
 
 - No-show policy: passes not collected aren't refunded `[Marina to confirm]`.
 - Refund wording on cancellation: full refund to the original payment method within 7 days `[Marina to confirm]`.
-- Early access: how long before general opening, per pop-up. The default is 24 hours.
+- Early access: how long before general opening, per pop-up. The default is 24 hours `[Marina to confirm]`.
+- Refund wording in the change notice: anyone who can't make the new time can ask for a refund `[Marina to confirm]`.
+- Five stamps for early access, rather than a free slice. The reasons are above; it is a single constant if she prefers a different number.

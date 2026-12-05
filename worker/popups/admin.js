@@ -7,6 +7,7 @@ import { adminPage, contact, dateTime, notFound, withFlash } from "../admin/ui.j
 import { listProducts, moveOrder } from "../db.js";
 import { rm } from "../domain/money.js";
 import {
+  DOOR_GRACE_MS,
   editProblem,
   ICONS,
   ID,
@@ -315,20 +316,21 @@ function refundList(passes) {
 </section>`;
 }
 
-/** @param {Live} l @param {Pass[]} passes */
-function actions(l, passes) {
+/** @param {Live} l @param {Pass[]} passes @param {Date} now */
+function actions(l, passes, now) {
   const p = l.popup;
+  const doorOpen = p.status === "published" && Date.parse(p.endsAt) + DOOR_GRACE_MS > now.getTime();
   const holding = passes.some((x) => x.status === "paid" || x.status === "collected" || x.status === "pending_payment");
   /** @param {string} action @param {string} label @param {string} cls @param {string} [confirm] */
   const button = (action, label, cls, confirm) =>
     html`<form method="post" action="/admin/popups/${p.id}/${action}"><button class="btn ${cls}"${confirm ? html` data-confirm="${confirm}"` : ""}>${label}</button></form>`;
   return html`<div class="row popup-actions">
   ${p.status === "draft" ? button("publish", "Publish", "primary", `Publish ${p.title}? It goes on the website straight away.`) : ""}
-  ${p.status === "published" && l.phase !== "done" ? html`<a class="btn primary" href="/admin/popups/${p.id}/door">Door mode</a>` : ""}
+  ${doorOpen ? html`<a class="btn primary" href="/admin/popups/${p.id}/door">Door mode</a>` : ""}
   <a class="btn quiet" href="/admin/popups/${p.id}/preview">Preview</a>
   ${p.status !== "draft" ? html`<a class="btn quiet" href="/popups/${p.id}" target="_blank" rel="noopener">View on site ↗</a>` : ""}
   ${p.status === "published" && !holding ? button("unpublish", "Unpublish", "quiet") : ""}
-  ${p.status !== "cancelled" && l.phase !== "done" ? button("cancel", "Cancel pop-up", "danger", `Cancel ${p.title}? Every pass holder is emailed that it's off and they'll be refunded. This can't be undone.`) : ""}
+  ${p.status === "published" && l.phase !== "done" ? button("cancel", "Cancel pop-up", "danger", `Cancel ${p.title}? Every pass holder is emailed that it's off and they'll be refunded. This can't be undone.`) : ""}
   ${p.status === "draft" && !passes.length ? button("delete", "Delete draft", "danger", `Delete the draft ${p.title}?`) : ""}
 </div>
 ${p.status === "published" && holding ? html`<p class="muted">It can't be unpublished now that passes are sold. Cancel it instead, which emails everyone and lists their refunds.</p>` : ""}`;
@@ -362,7 +364,7 @@ ${editorForm({ draft, action: "/admin/popups/new", isNew: true, errors, ...choic
       error,
       body: html`<p class="crumb"><a href="/admin/popups">Pop-ups</a></p>
 <header class="page-head"><h1>${popup.title}</h1></header>
-${actions(l, passes)}
+${actions(l, passes, c.now)}
 ${popup.status === "draft" ? "" : summary(l, passes)}
 ${refundList(passes)}
 ${passList(popup, passes)}

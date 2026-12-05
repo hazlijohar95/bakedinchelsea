@@ -64,13 +64,13 @@ const passButtons = (siteUrl, pass) => [
 /** @param {Popup} p @param {Pass} pass @param {string} siteUrl @returns {Rendered} */
 export function passConfirmed(p, pass, siteUrl) {
   return renderEmail({
-    subject: `Your pass for ${p.title}: ${whenText(p)} (${pass.id})`,
+    subject: `Your pass for ${p.title}, ${whenText(p)} (${pass.id})`,
     preheader: "Show it at the table and collect your slices. No queue to pay.",
     heading: `You're on the list, ${pass.name}.`,
     blocks: [
       {
         kind: "text",
-        text: "Your slices are set aside. On the day, show your pass at the table and they're yours: no paying, no choosing, no waiting.",
+        text: "Your slices are set aside. On the day, show your pass at the table and collect them. You've already paid, so you skip the queue.",
       },
       { kind: "facts", rows: passFacts(p, pass) },
       slices(pass, true),
@@ -85,7 +85,7 @@ export function passConfirmed(p, pass, siteUrl) {
 export function passReminder(p, pass, siteUrl) {
   const window = windowText(p, pass.windowId);
   return renderEmail({
-    subject: `Tomorrow: ${p.title} at ${p.venue}${window ? `, collect ${window}` : ""}`,
+    subject: `${p.title} is tomorrow at ${p.venue}${window ? `. Collect ${window}` : ""}`,
     preheader: `${whenText(p)}. Your pass is ${pass.id}.`,
     heading: `See you tomorrow, ${pass.name}.`,
     blocks: [
@@ -101,7 +101,7 @@ export function passReminder(p, pass, siteUrl) {
 /** @param {Popup} p @param {Pass} pass @param {string} siteUrl @returns {Rendered} */
 export function popupChanged(p, pass, siteUrl) {
   return renderEmail({
-    subject: `${p.title} has changed: now ${whenText(p)} at ${p.venue}`,
+    subject: `${p.title} is now ${whenText(p)} at ${p.venue}`,
     preheader: "Your pass still works. Here are the new details.",
     heading: `${p.title} has new details.`,
     blocks: [
@@ -119,7 +119,7 @@ export function popupChanged(p, pass, siteUrl) {
 /** @param {Popup} p @param {Pass} pass @returns {Rendered} */
 export function popupCancelled(p, pass) {
   return renderEmail({
-    subject: `Cancelled: ${p.title} on ${whenText(p)}`,
+    subject: `${p.title} on ${whenText(p)} is cancelled`,
     preheader: `We're refunding your ${rm(pass.totalSen)}.`,
     heading: `We're sorry, ${p.title} is cancelled.`,
     blocks: [

@@ -63,7 +63,7 @@ export const ID = /^[a-z0-9][a-z0-9-]{1,39}$/;
 export const NO_SHOW_POLICY =
   "Passes not collected by the end of the pop-up aren't refunded, and the slices go to walk-ins. [Marina to confirm]";
 export const BEARER_NOTE =
-  "This pass works like a ticket: whoever shows it collects the slices. To send a friend, forward them the link.";
+  "This pass works like a ticket. Whoever shows it collects the slices, so to send a friend, forward them the link.";
 export const REFUND_ON_CANCEL =
   "We're refunding {amount} in full to the card or account you paid with. It usually arrives within 7 working days. [Marina to confirm]";
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?(Z|[+-]\d{2}:\d{2})$/;

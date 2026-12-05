@@ -1102,7 +1102,7 @@ input[type="radio"] {
 }
 .door-stock li {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) 6.5rem;
   grid-template-areas: "name left" "add undo";
   gap: 8px 12px;
   align-items: center;
@@ -1115,6 +1115,7 @@ input[type="radio"] {
 }
 .door-left {
   grid-area: left;
+  text-align: right;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -1129,6 +1130,10 @@ input[type="radio"] {
 }
 .door-note {
   text-align: center;
+}
+.door .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 @media print {

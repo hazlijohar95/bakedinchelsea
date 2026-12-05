@@ -1,6 +1,8 @@
 // Pop-ups end to end against a real SQLite: buying passes, paying, the door, cancelling and changing a pop-up, and
 // the rules that have to hold whatever order things happen in.
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
 import { icsFor } from "../site/js/calendar.js";
 import { schedule } from "../site/js/schedule.js";
@@ -274,6 +276,56 @@ const uid = () => `tap-${String(++uids).padStart(8, "0")}`;
 
 // ---- The migration ----
 
+test("0008 widens orders.kind without dropping a row, a child row or a table that points at orders", () => {
+  const dir = new URL("../migrations/", import.meta.url);
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON");
+  for (const file of files.filter((f) => f < "0008")) sqlite.exec(readFileSync(new URL(file, dir), "utf8"));
+  // Stands in for a table another branch adds, such as push subscriptions keyed by order.
+  sqlite.exec("CREATE TABLE order_watchers (order_id TEXT NOT NULL REFERENCES orders (id) ON DELETE CASCADE)");
+  for (const [id, kind] of [
+    ["BIC-MENU01", "menu"],
+    ["BIC-CUST01", "custom"],
+  ]) {
+    sqlite
+      .prepare(
+        `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes,
+           total_sen, created_at, updated_at) VALUES (?, 'k', ?, 'paid', 'A', 'a@example.com', '1', '', '2026-12-10', '11-13', 1, 100, 't', 't')`,
+      )
+      .run(id, kind);
+    sqlite
+      .prepare(
+        "INSERT INTO order_items (order_id, line, slug, name, size, size_label, qty, message, unit_price_sen) VALUES (?, 0, 'x', 'X', '6in', '6', 1, '', 100)",
+      )
+      .run(id);
+    sqlite
+      .prepare("INSERT INTO order_events (order_id, at, status, actor) VALUES (?, 't', 'paid', 'customer')")
+      .run(id);
+    sqlite.prepare("INSERT INTO order_watchers (order_id) VALUES (?)").run(id);
+  }
+  const count = (table) => sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
+  const before = ["orders", "order_items", "order_events", "order_watchers"].map(count);
+
+  sqlite.exec(readFileSync(new URL("0008_popups.sql", dir), "utf8"));
+
+  assert.deepEqual(["orders", "order_items", "order_events", "order_watchers"].map(count), before);
+  assert.deepEqual(
+    sqlite
+      .prepare("SELECT id, kind FROM orders ORDER BY id")
+      .all()
+      .map((r) => [r.id, r.kind]),
+    [
+      ["BIC-CUST01", "custom"],
+      ["BIC-MENU01", "menu"],
+    ],
+  );
+  assert.throws(() => sqlite.prepare("UPDATE orders SET kind = 'other' WHERE id = 'BIC-MENU01'").run(), /CHECK/);
+  assert.deepEqual(sqlite.prepare("PRAGMA foreign_key_check").all(), []);
+});
+
 test("the migration keeps every existing order and moves pop-up №1 into the database", async () => {
   const popup = await getPopup(env.DB, "popup-01");
   assert.ok(popup);
@@ -452,7 +504,7 @@ test("a pass is a bearer ticket on its own page, offline-ready, with a calendar 
   const page = await (await popupRoutes(new Request(url), env, ctx, url)).text();
   assert.match(page, /<svg class="qr"/);
   assert.match(page, new RegExp(`<p class="pass__code"[^>]*>${id}</p>`));
-  assert.match(page, /whoever shows it collects the slices/);
+  assert.match(page, /Whoever shows it collects the slices/);
   assert.match(page, /\/js\/shop\/pass\.js/);
   const wrongKey = new URL(`${ORIGIN}/pass/${id}?k=nope`);
   assert.equal(await popupRoutes(new Request(wrongKey), env, ctx, wrongKey), null);
@@ -733,6 +785,9 @@ test("a damaged slice is swapped from free stock, walk-ins are counted once, and
   assert.deepEqual([bf.walkins, bf.replacements, bf.left], [1, 1, 0]);
   const undone = await a.sync("popup-02", [{ uid: uid(), type: "undo_walkin", target: walk.uid, at }]);
   assert.equal(undone.inventory.find((f) => f.slug === "black-forest").left, 1);
+  const handBack = await a.sync("popup-02", [{ uid: uid(), type: "undo_redeem", orderId: id, at }]);
+  const after = handBack.inventory.find((f) => f.slug === "black-forest");
+  assert.deepEqual([after.replacements, after.left], [0, 2], "an undone hand-over gives its swapped slice back");
   assert.deepEqual(overcommitted("popup-02"), []);
 });
 
@@ -756,7 +811,7 @@ test("a change of time after sales tells pass holders once, ten minutes after th
   await runPopupSchedules(env, new Date(Date.now() + 11 * MIN));
   assert.equal(emails.length, 1);
   assert.equal(emails[0].to, "aisha@example.com");
-  assert.match(emails[0].subject, /changed/i);
+  assert.match(emails[0].subject, /is now/);
   assert.ok(emails[0].text.includes(id));
   await runPopupSchedules(env, new Date(Date.now() + 21 * MIN));
   assert.equal(emails.length, 1, "each change is sent once");
