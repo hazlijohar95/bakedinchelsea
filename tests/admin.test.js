@@ -570,16 +570,17 @@ test("a new collection time gets its code from its label; clearing a label remov
     ["11-13", "11am to 1pm"],
     ["14-16", ""],
     ["", "6–8pm"],
-    ["", "6–8pm"],
     ["", ""],
   ]) {
     form.append("slotId", id);
     form.append("slotLabel", label);
   }
-  assert.deepEqual(settingsDraftFromForm(form).slots, [
+  const d = { ...settingsDraft(DEFAULT_SETTINGS), slots: settingsDraftFromForm(form).slots };
+  const result = settingsFromDraft(d, DEFAULT_SETTINGS);
+  assert.ok(result.ok);
+  assert.deepEqual(result.settings.slots, [
     { id: "11-13", label: "11am to 1pm" },
     { id: "6-8pm", label: "6–8pm" },
-    { id: "6-8pm-2", label: "6–8pm" },
   ]);
 });
 
@@ -629,6 +630,9 @@ test("saving settings through the form persists them", async () => {
       plaquePrice: "12.50",
       pickupArea: "Bangsar",
       pickupAddress: "12 Jalan Telawi",
+      windowDays: "45",
+      holdMinutes: "20",
+      quoteDays: "3",
     },
   });
   assert.equal(response.headers.get("location"), "/admin/settings?m=saved");

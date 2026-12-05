@@ -86,6 +86,8 @@ const FLASH = {
   unpublished: "Back to draft. The pop-up is off the website.",
   popup_cancelled: "Pop-up cancelled. Pass holders are being emailed.",
   deleted: "Draft deleted.",
+  orders_paused: "Orders paused. The menu stays up.",
+  orders_resumed: "Taking orders again.",
 };
 
 /** @param {URL} url */

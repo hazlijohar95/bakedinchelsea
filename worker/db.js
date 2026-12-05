@@ -54,6 +54,10 @@ import { parseSettings } from "./domain/settings.js";
  * @property {string | null} orderId  Set once Marina has quoted it.
  */
 
+/** A collection time's place in the day, as Settings lists the times. Times no longer listed sort last. */
+const SLOT_POSITION = `COALESCE((SELECT CAST(t.key AS INTEGER) FROM settings, json_each(settings.value, '$.slots') AS t
+  WHERE settings.key = 'shop' AND json_extract(t.value, '$.id') = orders.pickup_slot), 999)`;
+
 const HOLDING = `(status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")}) OR (status = 'pending_payment' AND hold_until > ?))`;
 
 /** @param {unknown} v */
@@ -173,6 +177,31 @@ export async function saveProduct(db, p) {
   ]);
 }
 
+/** Menu order as listed: the first slug comes first. @param {D1Database} db @param {string[]} slugs */
+export async function setMenuOrder(db, slugs) {
+  await db.batch(slugs.map((slug, i) => db.prepare("UPDATE products SET sort = ? WHERE slug = ?").bind(i + 1, slug)));
+}
+
+/**
+ * Delete a hidden cake nobody has ordered. Order lines keep their own copy of the name, but a cake that has been sold
+ * stays so its history reads the same. Returns whether it was deleted.
+ * @param {D1Database} db @param {string} slug
+ */
+export async function deleteUnorderedProduct(db, slug) {
+  const unsold =
+    "EXISTS (SELECT 1 FROM products WHERE slug = ?1 AND active = 0 AND NOT EXISTS (SELECT 1 FROM order_items WHERE slug = ?1))";
+  const [, deleted] = await db.batch([
+    db.prepare(`DELETE FROM product_prices WHERE slug = ?1 AND ${unsold}`).bind(slug),
+    db.prepare(`DELETE FROM products WHERE slug = ?1 AND ${unsold}`).bind(slug),
+  ]);
+  return deleted.meta.changes === 1;
+}
+
+/** @param {D1Database} db @param {string} slug */
+export async function productOrdered(db, slug) {
+  return (await db.prepare("SELECT 1 AS hit FROM order_items WHERE slug = ? LIMIT 1").bind(slug).first("hit")) !== null;
+}
+
 // ---- Calendar ----
 
 /**
@@ -191,9 +220,12 @@ export async function dayOverrides(db, from, to) {
   }));
 }
 
-/** `capacity` null removes the override. @param {D1Database} db @param {string} date @param {number | null} capacity @param {string} note */
+/**
+ * `capacity` null keeps the weekly default and only stores the note; with no note either, the day goes back to usual.
+ * @param {D1Database} db @param {string} date @param {number | null} capacity @param {string} note
+ */
 export async function setDayOverride(db, date, capacity, note = "") {
-  if (capacity === null) {
+  if (capacity === null && !note) {
     await db.prepare("DELETE FROM day_overrides WHERE date = ?").bind(date).run();
     return;
   }
@@ -214,6 +246,25 @@ export async function bookedByDay(db, from, to, now) {
     .bind(from, to, now.toISOString())
     .all();
   return new Map(results.map((r) => [text(r.pickup_date), num(r.cakes)]));
+}
+
+/**
+ * Upcoming orders per collection time and the label each was booked with, so Settings can say who a change affects.
+ * @param {D1Database} db @param {string} from @param {Date} now
+ */
+export async function slotBookings(db, from, now) {
+  const { results } = await db
+    .prepare(
+      `SELECT pickup_slot, pickup_slot_label, COUNT(*) AS orders FROM orders
+       WHERE pickup_date >= ? AND kind <> 'popup' AND ${HOLDING} GROUP BY pickup_slot, pickup_slot_label`,
+    )
+    .bind(from, now.toISOString())
+    .all();
+  return results.map((r) => ({
+    slot: text(r.pickup_slot),
+    label: nullable(r.pickup_slot_label),
+    orders: num(r.orders),
+  }));
 }
 
 // ---- Orders ----
@@ -425,7 +476,7 @@ export async function listOrders(db, { from, to, statuses, limit = 200, order = 
     where.push(`status IN (${statuses.map(() => "?").join(", ")})`);
     binds.push(...statuses);
   }
-  const sql = `SELECT * FROM orders WHERE ${where.join(" AND ")} ORDER BY ${order === "desc" ? "pickup_date DESC, pickup_slot DESC, created_at DESC" : "pickup_date, pickup_slot, created_at"} LIMIT ?`;
+  const sql = `SELECT * FROM orders WHERE ${where.join(" AND ")} ORDER BY ${order === "desc" ? `pickup_date DESC, ${SLOT_POSITION} DESC, pickup_slot DESC, created_at DESC` : `pickup_date, ${SLOT_POSITION}, pickup_slot, created_at`} LIMIT ?`;
   const { results } = await db
     .prepare(sql)
     .bind(...binds, limit)

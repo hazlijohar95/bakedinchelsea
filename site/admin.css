@@ -1623,3 +1623,100 @@ input[type="radio"] {
     border: 1px solid var(--ink);
   }
 }
+
+/* ---- Setup lane: settings, calendar and menu ---- */
+
+.setup-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+.setup-switch.paused {
+  background: color-mix(in srgb, var(--sponge) 35%, var(--card));
+}
+.setup-state {
+  margin: 0;
+  flex: 1 1 14em;
+}
+.setup-errors {
+  display: block;
+}
+.setup-errors p {
+  display: inline;
+  margin: 0;
+}
+.setup-errors ul {
+  margin: 6px 0 0;
+  padding-left: 22px;
+}
+.setup-errors a {
+  color: inherit;
+}
+.setup-slots {
+  list-style: none;
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  max-width: 420px;
+}
+.setup-slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+}
+.setup-slot > .hint,
+.setup-slot > .field-error {
+  grid-column: 1 / -1;
+}
+.setup-moves {
+  display: flex;
+  gap: 4px;
+}
+.setup-moves .btn {
+  min-width: var(--tap);
+  padding: 0;
+}
+.setup-moves .btn:disabled {
+  opacity: 0.35;
+}
+.setup-add {
+  align-self: flex-start;
+}
+/* The long forms keep Save in reach on a phone, just above the bottom bar. */
+.save-bar {
+  position: sticky;
+  bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 calc(-1 * var(--gutter));
+  padding: 12px var(--gutter);
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  border-top: 1px solid var(--line);
+}
+.save-bar p {
+  margin: 0;
+  flex: none;
+  font-weight: 500;
+}
+.save-bar .btn {
+  flex: 1;
+}
+@media (min-width: 900px) {
+  .save-bar {
+    bottom: 0;
+    margin: 0;
+    padding: 12px 0;
+  }
+}
+@media (max-width: 899px) {
+  html:has(.save-bar) {
+    scroll-padding-bottom: calc(var(--nav-h) + 100px);
+  }
+}
