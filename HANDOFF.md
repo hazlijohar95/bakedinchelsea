@@ -1,6 +1,6 @@
 # Handoff: customer and admin messages (branch `ordering-comms`)
 
-The work is in commit `20d32a2`. This file is committed on top of it.
+The work is in commits `20d32a2` and `8733222`, on top of base `e1c229c`. This file is committed last, on top of `8733222`.
 
 ## What I built
 
@@ -53,7 +53,7 @@ The work is in commit `20d32a2`. This file is committed on top of it.
   - **The recovery path already exists.** CHIP's failure and cancel redirects bring the customer back to their order page.
   - **A better candidate.** A "your quote expires tomorrow" reminder for custom quotes has none of these problems, because the hold is days long and there is no payment race. I haven't built it.
 - **Digest days.** It goes out when anything is collected today or tomorrow, not on configured pickup weekdays. On a Tuesday, the shop's closed day, Marina still needs to know Wednesday's cakes. No digest goes out when both days are empty.
-- **Late orders skip the reminder.** An order paid after 10am the day before has just received its confirmation, which carries the same date, slot and address.
+- **Late orders skip the reminder.** An order paid after 10am the day before has just received its confirmation, which carries the same date, slot and address. One rule, `getsReminder()` in `worker/emails/schedule.js`, decides this for both the cron and the confirmation email, so the confirmation promises a reminder only when one will be sent.
 - **Reminder scope.** Reminders and the digest cover `paid`, `baking` and `ready` only.
 - **The thank-you is immediate** on "collected". Sending it that evening or the next morning would land after the cake is eaten and might draw more photos. That needs a collected-at time in the schedule, so I kept it simple.
 - **Ledger queries location.** They live in `worker/emails/ledger.js`, not `worker/db.js`, only because `db.js` belongs to another branch. Move the two functions into `db.js` when the branches merge.
@@ -61,7 +61,7 @@ The work is in commit `20d32a2`. This file is committed on top of it.
 
 ## Needs Marina
 
-- **`[Marina to confirm]` in copy.** The reminder says "Can't make your time? Reply to this email and we'll work something out." That is a rescheduling policy.
+- **`[Marina to confirm]` in copy.** The reminder says "Can't make your time? Reply to this email and we'll work something out." That is a rescheduling policy. The marker text goes to customers verbatim until someone edits it out of `collectionReminder` in `worker/emails/messages.js`.
 - **Kept existing wording.** I kept the existing refund line ("If you've paid, we'll be in touch about your refund") and "usually within two days" for custom quotes. Both make promises, so Marina should read them.
 - **Set `pickupAddress` in the admin settings before launch.** Until then, confirmation, ready and reminder emails say only "Kuala Lumpur" under "Where".
 - **Set the `REPLY_TO` secret before launch.** Every footer says "Questions? Reply to this email", and `bakedinchelsea.com` receives no mail.
@@ -72,7 +72,7 @@ Apply migration `0003_notifications.sql` before deploying this code. Without the
 
 ## How I verified it
 
-- **Tests.** `npm test` gives 45 passing, including 10 new tests in `tests/notify.test.js` that run against `tools/d1-local.mjs`:
+- **Tests.** `npm test` gives 47 passing, including 12 new tests in `tests/notify.test.js` that run against `tools/d1-local.mjs`:
   - **Reminder timing.** It goes at 10:00 MYT and not at 09:50. It carries the date, slot, address, maps link and order link.
   - **Reminder filtering.** It skips unpaid, cancelled and other-day orders, and orders paid after 10am.
   - **Digest days.** At 23:00 UTC on the 10th, the digest covers the 11th and 12th, not the 10th.
@@ -83,13 +83,15 @@ Apply migration `0003_notifications.sql` before deploying this code. Without the
   - **Escaping.** Customer input is escaped in email HTML and Telegram, kept verbatim in plain text, and subjects collapse newlines.
   - **Layout.** The structure is checked: 600px width, MSO wrapper, dark-mode styles, escaped hrefs, and text-twin parity.
   - **Digest grouping.** It groups by product and size, keeps custom cakes separate, lists plaques with quantity, includes empty and retired slots, and carries notes.
+  - **Reminder promise.** The confirmation mentions a reminder for an early-paid order and not for one paid at 11am the day before.
+  - **Phone links.** A request phone typed as `019-876 5432` links to `wa.me/60198765432`.
 - **Existing order tests.** `tests/orders.test.js` passes unchanged.
 - **Types.** I ran `tsc` with `checkJs` on every worker file I touched, against types from `cf workers types`, with a config outside the repo. It is clean apart from the missing `worker/shop` and `worker/admin` modules.
-- **Rendering.** I rendered previews with the tool and screenshotted them through `browse` in Chrome:
-  - **Desktop.** Confirmation, reminder, quote and digest at 1280px.
-  - **Mobile.** The same set at 390px.
-  - **Dark mode.** Confirmation at 390px, and the thank-you at 1280px.
-  - **What it caught.** The screenshots found a bug that turned off the card's rounded corners and a "3:45 pm" line break. Both are fixed.
+- **Rendering.** I rendered previews with the tool and screenshotted them through `browse` in Chrome. I looked at every screenshot listed here:
+  - **Light mode, both widths.** All 11 emails, after the final commit, at 1280px and at 390px.
+  - **Dark mode.** Only the confirmation at 390px, from the first pass. The other emails share its layout and styles, but I have not looked at them in dark mode.
+  - **What it caught.** The first pass found that `border-collapse` turned off the card's rounded corners, and that "3:45 pm" broke across lines. Both are fixed.
+  - **Known nit.** On mobile, a slot label like "2–4pm" can wrap at the dash.
 - **Not verified.** I haven't checked the emails in real Gmail, Outlook desktop or Outlook.com. Chrome screenshots don't prove Outlook's Word renderer. Before launch, send one of each to real inboxes, or run the preview HTML through Litmus or Email on Acid.
 
 ## Not passing, and not mine
