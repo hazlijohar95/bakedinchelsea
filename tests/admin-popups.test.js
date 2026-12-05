@@ -8,6 +8,7 @@ import * as db from "../worker/db.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { sendEmail } from "../worker/notify.js";
 import { quoteRequest, updateStatus } from "../worker/orders.js";
+import { runPopupSchedules } from "../worker/popups/schedule.js";
 import { getPopup, insertPassIfRoom, insertPopup, setPopupStatus } from "../worker/popups/store.js";
 
 const ORIGIN = "https://bakedinchelsea.com";
@@ -813,4 +814,14 @@ test("list: only the last ten past pop-ups, with a link to the rest", async () =
   assert.ok(total >= 12);
   assert.match(past, new RegExp(`href="/admin/popups\\?past=all">Show all ${total} past pop-ups`));
   assert.match(await a.text("/admin/popups?past=all"), /Past 12</);
+});
+
+test("change notice: a pass paid in the same millisecond as the change is told", async () => {
+  await createPopup("popup-02");
+  const id = await pass("popup-02");
+  const paidAt = env.DB.sqlite.prepare("SELECT paid_at FROM orders WHERE id = ?").get(id).paid_at;
+  env.DB.sqlite.prepare("UPDATE popups SET changed_at = ?, revision = 1 WHERE id = 'popup-02'").run(paidAt);
+  emails = [];
+  await runPopupSchedules(env, new Date(Date.parse(paidAt) + 11 * MIN));
+  assert.equal(emails.filter((m) => /is now/.test(m.subject)).length, 1);
 });

@@ -60,10 +60,14 @@ export async function passPaid(env, order, late) {
   ]);
 }
 
-/** Paid passes bought before the pop-up last changed. @param {Popup} popup @param {Pass[]} passes */
+/**
+ * Paid passes bought before the pop-up last changed. A payment in the same millisecond as the change was made on the
+ * old details too, so it counts: one email too many beats a holder turning up at the old time.
+ * @param {Popup} popup @param {Pass[]} passes
+ */
 const toldOldDetails = (popup, passes) =>
   passes.filter(
-    (p) => p.status === "paid" && popup.changedAt && p.paidAt && Date.parse(p.paidAt) < Date.parse(popup.changedAt),
+    (p) => p.status === "paid" && popup.changedAt && p.paidAt && Date.parse(p.paidAt) <= Date.parse(popup.changedAt),
   );
 
 /**
