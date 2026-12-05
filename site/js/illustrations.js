@@ -606,6 +606,18 @@ export const glyphs = {
       `<circle cx="16" cy="16" r="11" fill="${C.sage}"/>`,
       `<circle cx="16" cy="16" r="11"/><path d="M10.5 16.5 l4 4 l7.5 -8.5" stroke-width="2.4"/>`,
     ),
+  heart: () =>
+    glyph(
+      "heart",
+      `<path d="M16 27 C7 20.5 3.5 16 3.5 11 a6.2 6.2 0 0 1 12.5 -1.6 a6.2 6.2 0 0 1 12.5 1.6 c0 5 -3.5 9.5 -12.5 16 Z" fill="${C.berry}"/><circle cx="9.6" cy="17.2" r="1.6" fill="${C.berrySoft}"/><circle cx="22.4" cy="17.2" r="1.6" fill="${C.berrySoft}"/>`,
+      `<path d="M16 27 C7 20.5 3.5 16 3.5 11 a6.2 6.2 0 0 1 12.5 -1.6 a6.2 6.2 0 0 1 12.5 1.6 c0 5 -3.5 9.5 -12.5 16 Z"/><path d="M12 13.4 v0.6 M20 13.4 v0.6" stroke-width="2.6"/><path d="M13.6 17.4 q2.4 2.2 4.8 0" stroke-width="1.7"/><path d="M7.4 9.6 q1 -2.4 3.4 -2.6" stroke="#fff" stroke-width="1.6"/>`,
+    ),
+  sparkle: () =>
+    glyph(
+      "sparkle",
+      `<path d="M13 4 C14 11 16 13 23 14 C16 15 14 17 13 24 C12 17 10 15 3 14 C10 13 12 11 13 4 Z" fill="${C.sponge}"/><path d="M24 19 C24.4 22 25 22.6 28 23 C25 23.4 24.4 24 24 27 C23.6 24 23 23.4 20 23 C23 22.6 23.6 22 24 19 Z" fill="${C.berry}"/>`,
+      `<path d="M13 4 C14 11 16 13 23 14 C16 15 14 17 13 24 C12 17 10 15 3 14 C10 13 12 11 13 4 Z"/><path d="M24 19 C24.4 22 25 22.6 28 23 C25 23.4 24.4 24 24 27 C23.6 24 23 23.4 20 23 C23 22.6 23.6 22 24 19 Z" stroke-width="1.6"/>`,
+    ),
   box: () =>
     glyph(
       "box",

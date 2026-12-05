@@ -104,9 +104,9 @@ Run `npm run format` to apply the formatting.
 
 The site runs as an assets-only Cloudflare Worker named `bakedinchelsea`. It serves `bakedinchelsea.com` and `www.bakedinchelsea.com`. Deploys use the [`cf` CLI](https://developers.cloudflare.com/cf/). Sign in once with `cf auth login`. The account and domains live in `cloudflare.config.ts`.
 
-## Share image
+## Logo, icons and share images
 
-`site/assets/og.jpg` is the 1200×630 card that link previews show. To change it, edit [`tools/og-card.html`](tools/og-card.html). Open it through `npm run dev` at <http://127.0.0.1:4173/tools/og-card.html>, screenshot the card at 1200×630 and save it as `site/assets/og.jpg`.
+The logo, the favicons, the email logo and the share cards are generated, never edited by hand. [`tools/brand/README.md`](tools/brand/README.md) lists the files, the rules for using the logo, and the two commands that rebuild everything.
 
 ## Credits
 

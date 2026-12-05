@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { beforeEach, test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
 import * as db from "../worker/db.js";
@@ -219,6 +220,7 @@ test("everything a customer typed is escaped in HTML and Telegram, and kept as t
 
 test("the layout is a 600px table with an Outlook wrapper, dark-mode styles and a matching plain-text twin", () => {
   const email = renderEmail({
+    siteUrl: "https://staging.example",
     subject: "Hello",
     preheader: "Preview line",
     heading: "Heading",
@@ -237,6 +239,15 @@ test("the layout is a 600px table with an Outlook wrapper, dark-mode styles and 
     ],
   });
   assert.match(email.html, /max-width:600px/);
+  const logo = email.html.match(/<img[^>]+>/)?.[0] ?? "";
+  assert.match(
+    logo,
+    /src="https:\/\/staging\.example\/assets\/brand\/logo-email\.png"/,
+    "the logo comes from this site",
+  );
+  assert.match(logo, /alt="Baked in Chelsea"/, "the name still reads with images off");
+  assert.match(logo, /width="\d+" height="\d+"/);
+  assert.ok(existsSync(new URL("../site/assets/brand/logo-email.png", import.meta.url)), "the logo file ships");
   assert.match(email.html, /<!--\[if mso\]><table role="presentation" width="600"/);
   assert.match(email.html, /prefers-color-scheme: dark/);
   assert.match(email.html, /href="https:\/\/example.com\/\?x=1&amp;y=2"/);

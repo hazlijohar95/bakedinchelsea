@@ -94,6 +94,7 @@ const viewOrder = (ctx, order) => ({ kind: "button", label: "View your order", h
 /** @param {Order} order @param {Context} ctx @returns {Rendered} */
 export function orderConfirmed(order, ctx) {
   return renderEmail({
+    siteUrl: ctx.siteUrl,
     subject: `Booked: ${longDate(order.pickupDate)}, ${slotLabel(ctx.settings, order.pickupSlot)} (${order.id})`,
     preheader: `Collect from ${where(ctx.settings, true).value}.`,
     heading: `Your cake is booked, ${order.name}.`,
@@ -120,6 +121,7 @@ export function orderConfirmed(order, ctx) {
 /** @param {Order} order @param {Context} ctx @returns {Rendered} */
 export function orderReady(order, ctx) {
   return renderEmail({
+    siteUrl: ctx.siteUrl,
     subject: `Your cake is ready to collect (${order.id})`,
     preheader: `See you ${longDate(order.pickupDate)}, ${slotLabel(ctx.settings, order.pickupSlot)}.`,
     heading: `Your cake is ready, ${order.name}.`,
@@ -137,6 +139,7 @@ export function orderReady(order, ctx) {
 /** @param {Order} order @param {Context} ctx @returns {Rendered} */
 export function orderCancelled(order, ctx) {
   return renderEmail({
+    siteUrl: ctx.siteUrl,
     subject: `Cancelled: your order for ${longDate(order.pickupDate)} (${order.id})`,
     preheader: "If you've paid, we'll be in touch about your refund.",
     heading: `Your order for ${longDate(order.pickupDate)} is cancelled.`,
@@ -152,6 +155,7 @@ export function orderCancelled(order, ctx) {
 export function collectionReminder(order, ctx) {
   const slot = slotLabel(ctx.settings, order.pickupSlot);
   return renderEmail({
+    siteUrl: ctx.siteUrl,
     subject: `Tomorrow, ${slot}: collect your cake`,
     preheader: `${longDate(order.pickupDate)}, ${slot}, at ${where(ctx.settings, true).value}.`,
     heading: `See you tomorrow, ${order.name}.`,
@@ -174,9 +178,10 @@ export function collectionReminder(order, ctx) {
   });
 }
 
-/** @param {Order} order @returns {Rendered} */
-export function thankYou(order) {
+/** @param {Order} order @param {string} siteUrl @returns {Rendered} */
+export function thankYou(order, siteUrl) {
   return renderEmail({
+    siteUrl,
     subject: "How was the cake?",
     preheader: "If you got a photo before the knife came out, we'd love to see it.",
     heading: `Thanks for ordering, ${order.name}.`,
@@ -203,9 +208,10 @@ const requestFacts = (request) => [
   { label: "Budget", value: request.budget },
 ];
 
-/** @param {CustomRequest} request @returns {Rendered} */
-export function requestReceived(request) {
+/** @param {CustomRequest} request @param {string} siteUrl @returns {Rendered} */
+export function requestReceived(request, siteUrl) {
   return renderEmail({
+    siteUrl,
     subject: "We've got your cake request",
     preheader: "Marina will reply with a quote and a payment link.",
     heading: `We've got your request, ${request.name}.`,
@@ -221,6 +227,7 @@ export function requestReceived(request) {
 export function quote(order, ctx) {
   const pay = order.paymentUrl ?? orderLink(ctx, order);
   return renderEmail({
+    siteUrl: ctx.siteUrl,
     subject: `Your cake quote: ${rm(order.totalSen)} for ${longDate(order.pickupDate)}`,
     preheader: order.holdUntil
       ? `Pay by ${moment(order.holdUntil)} to book ${longDate(order.pickupDate)}.`
@@ -246,6 +253,7 @@ export function quote(order, ctx) {
 export function quoteReminder(order, ctx) {
   const payBy = order.holdUntil ? moment(order.holdUntil) : "";
   return renderEmail({
+    siteUrl: ctx.siteUrl,
     subject: `Your cake quote expires ${payBy}`,
     preheader: `Pay ${rm(order.totalSen)} to book ${longDate(order.pickupDate)}.`,
     heading: `Your quote is still open, ${order.name}.`,
@@ -276,6 +284,7 @@ const phoneLink = (phone) => {
 /** @param {Order} order @param {Context} ctx @param {boolean} late @returns {Rendered} */
 export function newOrderForMarina(order, ctx, late) {
   return renderEmail({
+    siteUrl: ctx.siteUrl,
     subject: `New order ${order.id} · ${rm(order.totalSen)} · ${shortDate(order.pickupDate)}`,
     preheader: `${count(order.cakes, "cake")} for ${longDate(order.pickupDate)}, ${slotLabel(ctx.settings, order.pickupSlot)}.`,
     heading: `New order from ${order.name}`,
@@ -307,6 +316,7 @@ export function newOrderForMarina(order, ctx, late) {
 /** A customer paid for an order that was already cancelled. @param {Order} order @param {Context} ctx @returns {Rendered} */
 export function paidAfterCancelForMarina(order, ctx) {
   return renderEmail({
+    siteUrl: ctx.siteUrl,
     subject: `Payment received for cancelled order ${order.id} · ${rm(order.totalSen)}`,
     preheader: "The customer paid after the order was cancelled. Refund them or reinstate the cake.",
     heading: `${order.name} paid for a cancelled order`,
@@ -333,6 +343,7 @@ export function paidAfterCancelForMarina(order, ctx) {
 /** @param {CustomRequest} request @param {string} siteUrl @returns {Rendered} */
 export function newRequestForMarina(request, siteUrl) {
   return renderEmail({
+    siteUrl,
     subject: `Custom cake request from ${request.name}`,
     preheader: `${request.servings} servings, ${wanted(request.wantedDate)}.`,
     heading: `Custom request from ${request.name}`,
@@ -381,6 +392,7 @@ export function morningDigest(days, siteUrl) {
     return section;
   });
   return renderEmail({
+    siteUrl,
     subject: days.map((d, i) => `${labels[i]} ${count(d.cakes, "cake")}`).join(" · "),
     preheader: days[0]?.plaques.length
       ? `${count(days[0].plaques.length, "plaque")} to pipe today.`

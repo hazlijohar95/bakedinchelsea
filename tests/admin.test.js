@@ -3,15 +3,27 @@ import { test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
 import { createAdminRoutes } from "../worker/admin/app.js";
 import { bakingList, calendarDay, dayStatus, parseDayForm } from "../worker/admin/calendar.js";
+import { needsYou } from "../worker/admin/inbox.js";
 import { productFromDraft, slugify } from "../worker/admin/menu.js";
-import { orderCard } from "../worker/admin/orders.js";
+import { orderDetailBody, pickupCard } from "../worker/admin/orders.js";
 import { quoteFromDraft } from "../worker/admin/requests.js";
-import { settingsDraft, settingsFromDraft } from "../worker/admin/settings.js";
+import { settingsDraft, settingsDraftFromForm, settingsFromDraft } from "../worker/admin/settings.js";
+import { bakeNext, timeline } from "../worker/admin/today.js";
 import { returnPath } from "../worker/admin/ui.js";
-import { dayOverrides, getProduct, getRequest, getSettings, insertOrderIfRoom, insertRequest } from "../worker/db.js";
+import {
+  addEvent,
+  dayOverrides,
+  getOrder,
+  getProduct,
+  getRequest,
+  getSettings,
+  insertOrderIfRoom,
+  insertRequest,
+  moveOrder,
+} from "../worker/db.js";
 import { addDays, todayInMalaysia } from "../worker/domain/calendar.js";
-import { STATUSES } from "../worker/domain/order.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
+import { PAID_AFTER_CANCEL } from "../worker/orders.js";
 
 const ORIGIN = "http://localhost:8787";
 const ADMIN = "marina@example.com";
@@ -180,10 +192,15 @@ test("status buttons move the order as the signed-in admin and land back on the 
   const h = harness();
   await h.signIn();
   const ok = await h.call("/admin/orders/BIC-ABC234/status", {
-    form: { to: "ready", back: "/admin?tab=today#o-BIC-ABC234" },
+    form: { to: "ready", back: "/admin#o-BIC-ABC234" },
   });
   assert.deepEqual(h.moves, [{ id: "BIC-ABC234", to: "ready", actor: ADMIN }]);
-  assert.equal(ok.headers.get("location"), "/admin?tab=today&m=moved#o-BIC-ABC234");
+  assert.equal(ok.headers.get("location"), "/admin?m=moved&o=BIC-ABC234#o-BIC-ABC234");
+  const undone = await h.call("/admin/orders/BIC-ABC234/status", {
+    form: { to: "ready", undo: "1", back: "/admin/orders/BIC-ABC234" },
+  });
+  assert.equal(undone.headers.get("location"), "/admin/orders/BIC-ABC234?m=undone&o=BIC-ABC234");
+  h.moves.pop();
   const stale = await h.call("/admin/orders/BIC-ABC234/status", {
     form: { to: "baking", back: "https://evil.example/" },
   });
@@ -192,35 +209,201 @@ test("status buttons move the order as the signed-in admin and land back on the 
   assert.equal(h.moves.length, 2, "unknown statuses never reach updateStatus");
 });
 
-test("an order card shows the plaque to pipe, WhatsApp, and only the allowed next moves", () => {
-  const card = orderCard(
-    order({
-      name: "<script>x</script>",
-      items: [
-        {
-          slug: "b",
-          name: "Black Forest",
-          size: "6in",
-          sizeLabel: '6"',
-          qty: 2,
-          message: "Happy 30th <3",
-          unitPriceSen: 1,
-        },
-      ],
-    }),
-    DEFAULT_SETTINGS,
-    "/admin?tab=today",
-  ).value;
+const plaqueOrder = (over = {}) =>
+  order({
+    name: "<script>x</script>",
+    items: [
+      {
+        slug: "b",
+        name: "Black Forest",
+        size: "6in",
+        sizeLabel: '6"',
+        qty: 2,
+        message: "Happy 30th <3",
+        unitPriceSen: 1,
+      },
+    ],
+    ...over,
+  });
+const movesIn = (markup) => [...markup.matchAll(/name="to" value="(\w+)"/g)].map((m) => m[1]);
+
+test("a card on today's timeline shows the plaque to pipe and only the next step", () => {
+  const card = pickupCard(plaqueOrder(), "/admin").value;
   assert.match(card, /<mark>Happy 30th &lt;3<\/mark>/);
-  assert.match(card, /href="https:\/\/wa\.me\/60123456789"/);
   assert.match(card, /&lt;script&gt;x&lt;\/script&gt;/);
-  assert.match(card, /11am–1pm/);
-  const buttons = [...card.matchAll(/name="to" value="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(buttons, STATUSES.paid.next);
-  assert.equal(
-    orderCard(order({ status: "cancelled" }), DEFAULT_SETTINGS, "/admin").value.includes('name="to"'),
-    false,
+  assert.match(card, /name="back" value="\/admin#o-BIC-ABC234"/);
+  assert.deepEqual(movesIn(card), ["baking"], "no undo or cancel to hit by mistake");
+  assert.equal(card.includes("wa.me"), false);
+  const ready = pickupCard(plaqueOrder({ status: "ready" }), "/admin").value;
+  assert.deepEqual(movesIn(ready), ["collected"]);
+  assert.match(ready, /href="https:\/\/wa\.me\/60123456789"/, "a ready cake is waiting on the customer");
+  const collected = pickupCard(plaqueOrder({ status: "collected" }), "/admin").value;
+  assert.deepEqual(movesIn(collected), []);
+});
+
+test("an order's page has the contact buttons, every allowed move, and cancel behind a confirmation", () => {
+  const view = (over) =>
+    orderDetailBody({
+      order: { ...plaqueOrder(over), events: [] },
+      settings: DEFAULT_SETTINGS,
+      today: "2026-12-05",
+      admin: ADMIN,
+    }).value;
+  const paid = view();
+  assert.match(paid, /href="https:\/\/wa\.me\/60123456789"/);
+  assert.match(paid, /href="tel:\+60 12-345 6789"/);
+  assert.match(paid, /11am–1pm/);
+  assert.match(paid, /To bake/, "statuses use Marina's words");
+  assert.deepEqual(movesIn(paid), ["baking"]);
+  assert.match(paid, /href="\/admin\/orders\/BIC-ABC234\/cancel"/);
+  assert.deepEqual(movesIn(view({ status: "ready" })), ["collected", "baking"]);
+  assert.equal(view({ status: "ready" }).includes("/cancel"), false);
+  const cancelled = view({ status: "cancelled" });
+  assert.deepEqual(movesIn(cancelled), []);
+  assert.equal(cancelled.includes("/cancel"), false);
+});
+
+test("cancelling asks first: the confirmation page changes nothing until its button is pressed", async () => {
+  const h = harness();
+  await h.signIn();
+  const today = todayInMalaysia(new Date());
+  await insertOrderIfRoom(
+    h.db,
+    { ...order({ pickupDate: today }), holdUntil: new Date(Date.now() + 60_000).toISOString(), lines: order().items },
+    6,
+    new Date(),
+    "customer",
   );
+  const confirm = await h.call("/admin/orders/BIC-ABC234/cancel");
+  assert.equal(confirm.status, 200);
+  const page = await confirm.text();
+  assert.match(page, /Cancel Aisyah's order\?/);
+  assert.deepEqual(movesIn(page), ["cancelled"]);
+  assert.equal(h.moves.length, 0);
+  assert.equal((await getOrder(h.db, "BIC-ABC234")).status, "pending_payment");
+  await moveOrder(h.db, "BIC-ABC234", ["pending_payment"], "expired", "system", new Date());
+  assert.equal(
+    (await h.call("/admin/orders/BIC-ABC234/cancel")).headers.get("location"),
+    "/admin/orders/BIC-ABC234",
+    "nothing to confirm once it can't be cancelled",
+  );
+});
+
+test("today's timeline follows the day's slots, and Bake next leaves out cakes already made", () => {
+  const settings = {
+    ...DEFAULT_SETTINGS,
+    slots: [
+      { id: "pm", label: "Afternoon" },
+      { id: "am", label: "Morning" },
+    ],
+  };
+  const slots = timeline(
+    [
+      order({ id: "A", pickupSlot: "am" }),
+      order({ id: "B", pickupSlot: "pm" }),
+      order({ id: "C", pickupSlot: "gone" }),
+    ],
+    settings,
+  );
+  assert.deepEqual(
+    slots.map((s) => [s.label, s.orders.map((o) => o.id)]),
+    [
+      ["Afternoon", ["B"]],
+      ["Morning", ["A"]],
+      ["Another time", ["C"]],
+    ],
+  );
+  const bake = bakeNext([
+    order({ pickupDate: "2026-12-05", status: "ready" }),
+    order({ pickupDate: "2026-12-06", status: "paid" }),
+    order({ pickupDate: "2026-12-06", status: "baking" }),
+    order({ pickupDate: "2026-12-07", status: "collected" }),
+    order({ pickupDate: "2026-12-08" }),
+    order({ pickupDate: "2026-12-09" }),
+    order({ pickupDate: "2026-12-10" }),
+  ]);
+  assert.deepEqual(
+    bake.map((d) => [d.date, d.list.cakes]),
+    [
+      ["2026-12-06", 2],
+      ["2026-12-08", 1],
+      ["2026-12-09", 1],
+    ],
+  );
+});
+
+test("Needs you lists problems first and folds a long queue of requests into one row", () => {
+  const request = (id) => ({ id, name: `R${id}`, wantedDate: "2026-12-20", servings: "", flavour: "" });
+  const items = needsYou({
+    paidAfterCancel: [{ id: "BIC-AAAAAA", name: "Ravi", totalSen: 27000 }],
+    failedEmails: [{ id: "BIC-BBBBBB", name: "Priya", what: "quote" }],
+    uncollected: [order({ id: "BIC-CCCCCC", pickupDate: "2026-12-04" })],
+    requests: [1, 2, 3, 4, 5].map(request),
+    newOrders: 2,
+  });
+  assert.deepEqual(
+    items.map((i) => [i.tone, i.title, i.href]),
+    [
+      ["problem", "Paid after you cancelled", "/admin/orders/BIC-AAAAAA"],
+      ["problem", "Quote email didn't send", "/admin/orders/BIC-BBBBBB"],
+      ["problem", "Not marked collected", "/admin/orders/BIC-CCCCCC"],
+      ["todo", "Custom cake to quote", "/admin/requests/1"],
+      ["todo", "Custom cake to quote", "/admin/requests/2"],
+      ["todo", "Custom cake to quote", "/admin/requests/3"],
+      ["todo", "2 more requests to quote", "/admin/requests"],
+      ["todo", "2 new orders since yesterday", "/admin/orders?show=new"],
+    ],
+  );
+  assert.deepEqual(
+    needsYou({ paidAfterCancel: [], failedEmails: [], uncollected: [], requests: [], newOrders: 0 }),
+    [],
+  );
+});
+
+test("Today finds its problems in the database, and each one clears when the order moves on", async () => {
+  const h = harness();
+  await h.signIn();
+  const now = new Date();
+  const today = todayInMalaysia(now);
+  const place = async (id, name, day) => {
+    await insertOrderIfRoom(
+      h.db,
+      {
+        ...order({ id, name, pickupDate: addDays(today, day) }),
+        holdUntil: new Date(now.getTime() + 60_000).toISOString(),
+        lines: order().items,
+      },
+      20,
+      now,
+      "customer",
+    );
+    await moveOrder(h.db, id, ["pending_payment"], "paid", "payment", now);
+  };
+  await place("BIC-LATE22", "Jason", -1);
+  await place("BIC-MAIL22", "Priya", 2);
+  await place("BIC-GONE22", "Ravi", 3);
+  await moveOrder(h.db, "BIC-GONE22", ["paid"], "cancelled", ADMIN, now);
+  await addEvent(h.db, "BIC-GONE22", "cancelled", PAID_AFTER_CANCEL, now);
+  await h.db
+    .prepare("INSERT INTO notifications (kind, ref, recipient, sent_at) VALUES ('ops', ?, 'telegram', ?)")
+    .bind("email_failed:confirmation:BIC-MAIL22", now.toISOString())
+    .run();
+  const home = async () => (await (await h.call("/admin")).text()).replace(/\s+/g, " ");
+  const before = await home();
+  assert.match(before, /Paid after you cancelled<\/strong><span class="muted">Ravi · RM258/);
+  assert.match(before, /Confirmation email didn&#39;t send<\/strong><span class="muted">Priya/);
+  assert.match(before, /Not marked collected<\/strong><span class="muted">Jason/);
+  assert.match(before, /1 new order since yesterday/);
+  assert.equal(before.includes("Nothing needs you"), false);
+  for (const id of ["BIC-LATE22", "BIC-MAIL22"]) {
+    await moveOrder(h.db, id, ["paid"], "baking", ADMIN, now);
+    await moveOrder(h.db, id, ["baking"], "ready", ADMIN, now);
+    await moveOrder(h.db, id, ["ready"], "collected", ADMIN, now);
+  }
+  const after = await home();
+  assert.equal(after.includes("Confirmation email"), false);
+  assert.equal(after.includes("Not marked collected"), false);
+  assert.match(after, /Paid after you cancelled/, "money for a cancelled order stays until its window passes");
 });
 
 test("calendar days say why they're closed and still show what's booked", () => {
@@ -380,6 +563,25 @@ test("adding a cake never overwrites an existing one", async () => {
   assert.deepEqual((await getProduct(h.db, "kaya-toast")).prices, { "6in": 10000 });
 });
 
+test("a new collection time gets its code from its label; clearing a label removes the time", () => {
+  const form = new FormData();
+  for (const [id, label] of [
+    ["11-13", "11am to 1pm"],
+    ["14-16", ""],
+    ["", "6–8pm"],
+    ["", "6–8pm"],
+    ["", ""],
+  ]) {
+    form.append("slotId", id);
+    form.append("slotLabel", label);
+  }
+  assert.deepEqual(settingsDraftFromForm(form).slots, [
+    { id: "11-13", label: "11am to 1pm" },
+    { id: "6-8pm", label: "6–8pm" },
+    { id: "6-8pm-2", label: "6–8pm" },
+  ]);
+});
+
 test("settings keep the fields the form doesn't show and allow a free plaque", () => {
   const current = { ...DEFAULT_SETTINGS, windowDays: 60, holdMinutes: 45, quoteDays: 5 };
   const d = { ...settingsDraft(current), plaquePrice: "0", pickupWeekdays: [0, 6, 6], leadDays: "2" };
@@ -478,6 +680,15 @@ test("a quote needs a price, a date from today and a real slot", async () => {
     },
   });
   assert.equal(sent.headers.get("location"), "/admin/orders/BIC-QUOTE2?m=quoted");
+  const rejected = await h.call("/admin/requests/REQ-ABC234/quote", {
+    form: { amount: "lots", pickupDate: "2026-12-20", pickupSlot: "11-13", description: "Chocolate floral" },
+  });
+  assert.equal(rejected.status, 400);
+  const page = await rejected.text();
+  assert.match(page, /name="amount" aria-describedby="e-amount" aria-invalid="true"/);
+  assert.match(page, /<p class="field-error" id="e-amount">Enter the price, like 380 or 380\.50\.<\/p>/);
+  assert.match(page, /value="lots"/, "what she typed comes back");
+  assert.equal(h.quotes.length, 1);
   assert.equal(h.quotes[0].actor, ADMIN);
   assert.equal(h.quotes[0].quote.totalSen, 42000);
   await h.call("/admin/requests/REQ-ABC234/decline", { form: {} });
@@ -500,12 +711,16 @@ test("every signed-in page renders against seeded orders", async () => {
     "customer",
   );
   for (const path of [
-    "/admin?tab=today",
-    "/admin?tab=upcoming",
-    "/admin?tab=pending",
-    "/admin?tab=past",
+    "/admin",
+    "/admin/more",
+    "/admin/orders",
+    "/admin/orders?show=new",
+    "/admin/orders?show=waiting",
+    "/admin/orders?show=past",
     "/admin/orders/BIC-ABC234",
+    "/admin/orders/BIC-ABC234/cancel",
     "/admin/calendar",
+    "/admin/calendar?weeks=8",
     `/admin/calendar/${addDays(today, 2)}`,
     "/admin/menu",
     "/admin/menu/new",
@@ -515,13 +730,13 @@ test("every signed-in page renders against seeded orders", async () => {
   ]) {
     assert.equal((await h.call(path)).status, 200, path);
   }
-  assert.match(await (await h.call("/admin?tab=pending")).text(), /BIC-ABC234/);
+  assert.match(await (await h.call("/admin/orders?show=waiting")).text(), /href="\/admin\/orders\/BIC-ABC234"/);
   assert.equal((await h.call("/admin/orders/BIC-ZZZZZZ")).status, 404);
   assert.equal((await h.call("/admin/nope")).status, 404);
 });
 
 test("redirect targets stay inside the admin", () => {
-  assert.equal(returnPath("/admin?tab=today#o-1", "/x"), "/admin?tab=today#o-1");
+  assert.equal(returnPath("/admin?show=new#o-1", "/x"), "/admin?show=new#o-1");
   assert.equal(returnPath("/admin", "/x"), "/admin");
   assert.equal(returnPath("//evil.example/admin", "/x"), "/x");
   assert.equal(returnPath("/administrator", "/x"), "/x");

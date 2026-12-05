@@ -58,8 +58,8 @@ export function menuPage({ products, settings, collection }) {
     <h1 class="shop-title">Order a cake, <em>baked for your day</em>.</h1>
     <p class="shop-lede">Pick a cake and a collection day at least ${settings.leadDays} days ahead, then collect in ${settings.pickupArea}.</p>
     <div class="actions">
-      <a class="btn btn--ink" href="#menu">Shop the menu</a>
-      <a class="btn btn--card" href="/custom">Custom cakes</a>
+      <a class="btn btn--ink btn--icon" href="#menu"><span class="btn__ill" aria-hidden="true">${raw(glyphs.slice())}</span>Shop the menu</a>
+      <a class="btn btn--card btn--icon" href="/custom"><span class="btn__ill" aria-hidden="true">${raw(glyphs.sparkle())}</span>Custom cakes</a>
     </div>
   </div>
   <picture class="shop-hero__photo">

@@ -201,7 +201,14 @@ test("a blanked order still renders, and sends to no one", async () => {
   await removePersonalData(d1, NOW);
   const order = await db.getOrder(d1, "PAID-2018");
   assert.ok(order);
-  assert.ok(orderDetailBody(order, DEFAULT_SETTINGS, "2026-12-06"));
+  const detail = orderDetailBody({
+    order,
+    settings: DEFAULT_SETTINGS,
+    today: "2026-12-06",
+    admin: "marina@example.com",
+  }).value;
+  assert.match(detail, /<h1>Details removed<\/h1>/);
+  assert.match(detail, /Contact details removed/);
   assert.ok(orderPage(order, DEFAULT_SETTINGS, NOW));
   const env = /** @type {import("../worker/env.js").Env} */ ({
     DB: d1,

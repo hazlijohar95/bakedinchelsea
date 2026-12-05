@@ -169,7 +169,7 @@ export async function notifyStatus(env, order, settings) {
   if (order.status === "cancelled")
     await settle(order.id, [email(env, "cancelled", order.id, order.email, messages.orderCancelled(order, ctx))]);
   if (order.status === "collected")
-    await settle(order.id, [email(env, "thank_you", order.id, order.email, messages.thankYou(order))]);
+    await settle(order.id, [email(env, "thank_you", order.id, order.email, messages.thankYou(order, env.SITE_URL))]);
 }
 
 /** A custom-cake request arrived. @param {Env} env @param {CustomRequest} request */
@@ -178,7 +178,7 @@ export async function notifyRequest(env, request) {
   await settle(request.id, [
     alert(env, "new_request", request.id, messages.newRequestTelegram(request, env.SITE_URL)),
     ...adminEmails(env).map((to) => email(env, "new_request", request.id, to, forMarina)),
-    email(env, "request_received", request.id, request.email, messages.requestReceived(request)),
+    email(env, "request_received", request.id, request.email, messages.requestReceived(request, env.SITE_URL)),
   ]);
 }
 

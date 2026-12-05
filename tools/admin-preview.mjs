@@ -1,12 +1,14 @@
 // The admin against an in-memory D1 seeded with sample orders, for trying it before the real dev server exists.
 //   node tools/admin-preview.mjs serve [port]   Sign in at /admin/login as marina@example.com; the link prints here.
 //   node tools/admin-preview.mjs render <dir>   Writes every admin page as standalone HTML into <dir>.
+//   PREVIEW_EMPTY=1 seeds no orders or requests, for the empty states.
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { createSession } from "../worker/admin/auth.js";
 import { adminRoutes } from "../worker/admin/routes.js";
 import {
+  addEvent,
   insertOrderIfRoom,
   insertRequest,
   listProducts,
@@ -16,6 +18,7 @@ import {
 } from "../worker/db.js";
 import { addDays, todayInMalaysia } from "../worker/domain/calendar.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
+import { PAID_AFTER_CANCEL } from "../worker/orders.js";
 import { localD1 } from "./d1-local.mjs";
 
 const SITE = new URL("../site/", import.meta.url).pathname;
@@ -31,6 +34,7 @@ async function seed(db) {
     pickupArea: "Bangsar, Kuala Lumpur",
     pickupAddress: "12 Jalan Telawi 3, Bangsar Baru, 59100 Kuala Lumpur",
   });
+  if (process.env.PREVIEW_EMPTY) return today;
   let n = 0;
   const order = async ({
     day,
@@ -143,7 +147,7 @@ async function seed(db) {
     name: "Siti Aminah",
     lines: [["black-forest", "6in", 1, "Selamat Hari Jadi"]],
   });
-  await order({ day: -1, status: "collected", name: "Jason Teoh", lines: [["triple-chocolate", "6in", 1]] });
+  await order({ day: -1, status: "ready", name: "Jason Teoh", lines: [["triple-chocolate", "6in", 1]] });
   await order({
     day: -2,
     status: "collected",
@@ -152,6 +156,18 @@ async function seed(db) {
   });
   await order({ day: -3, status: "cancelled", name: "Ravi Kumar", lines: [["chocolate-berries", "6in", 1]] });
   await order({ day: -6, status: "expired", name: "Grace Lee", lines: [["triple-chocolate", "8in", 1]] });
+
+  // The states "Needs you" exists for: money for a cancelled order, a confirmation that never sent, and two orders
+  // that are new today. Everything else was paid days ago.
+  await addEvent(db, "BIC-12TEST", "cancelled", PAID_AFTER_CANCEL, now);
+  await db
+    .prepare("INSERT INTO notifications (kind, ref, recipient, sent_at) VALUES ('ops', ?, 'telegram', ?)")
+    .bind("email_failed:confirmation:BIC-04TEST", now.toISOString())
+    .run();
+  await db
+    .prepare("UPDATE orders SET paid_at = ? WHERE paid_at IS NOT NULL AND id NOT IN ('BIC-05TEST', 'BIC-08TEST')")
+    .bind(new Date(now.getTime() - 3 * 86_400_000).toISOString())
+    .run();
 
   await setDayOverride(db, addDays(today, 4), 0, "Family wedding");
   await setDayOverride(db, addDays(today, 11), 10, "Christmas rush");
@@ -244,11 +260,14 @@ async function render(dir) {
   const css = readFileSync(join(SITE, "admin.css"), "utf8");
   const pages = {
     login: ["/admin/login", false],
-    "orders-today": ["/admin?tab=today", true],
-    "orders-upcoming": ["/admin?tab=upcoming", true],
-    "orders-pending": ["/admin?tab=pending", true],
-    "orders-past": ["/admin?tab=past", true],
+    today: ["/admin", true],
+    more: ["/admin/more", true],
+    orders: ["/admin/orders", true],
+    "orders-new": ["/admin/orders?show=new", true],
+    "orders-waiting": ["/admin/orders?show=waiting", true],
+    "orders-past": ["/admin/orders?show=past", true],
     "order-detail": ["/admin/orders/BIC-01TEST", true],
+    "order-cancel": ["/admin/orders/BIC-03TEST/cancel", true],
     calendar: ["/admin/calendar", true],
     "calendar-day": [`/admin/calendar/${addDays(today, 2)}`, true],
     menu: ["/admin/menu", true],

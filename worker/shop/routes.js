@@ -9,7 +9,7 @@ import { notifyRequest } from "../notify.js";
 import { cakePage, relatedTo } from "./cake.js";
 import { checkoutPage } from "./checkout.js";
 import { customPage, parseRequestForm } from "./custom.js";
-import { imageUrl, onSale, shell } from "./layout.js";
+import { onSale, SHOP_SHARE_IMAGE, shareImage, shell } from "./layout.js";
 import { HERO_PRELOAD, menuPage } from "./menu.js";
 import { orderPage, orderStage } from "./order.js";
 
@@ -63,6 +63,7 @@ export async function shopRoutes(request, env, ctx, url) {
           description: `Whole layer cakes by Marina Malek. Order online and collect in ${settings.pickupArea}.`,
           body: menuPage({ products: products.filter(onSale), settings, collection }),
           url,
+          image: SHOP_SHARE_IMAGE,
           preload: HERO_PRELOAD,
         }),
         { cache: MENU_CACHE },
@@ -83,7 +84,7 @@ export async function shopRoutes(request, env, ctx, url) {
           body: cakePage({ product, related: relatedTo(product, products.filter(onSale)), settings }),
           url,
           script: "cake.js",
-          image: product.images[0] ? `${url.origin}${imageUrl(product.images[0])}` : undefined,
+          image: shareImage(product.images[0]),
           bodyClass: "shop--pdp",
         }),
         { cache: MENU_CACHE },

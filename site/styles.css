@@ -230,6 +230,58 @@ button,
 .btn--card {
   background: var(--card);
 }
+/* A drawn glyph in a paper disc, so its ink line reads on every button colour. */
+.btn--icon {
+  padding-left: 8px;
+  gap: 10px;
+}
+.btn__ill {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--paper);
+  transition: transform var(--press);
+}
+.btn__ill svg {
+  width: 24px;
+  height: 24px;
+}
+.btn--card .btn__ill {
+  background: var(--oat);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .btn--icon:hover .btn__ill {
+    transform: rotate(-8deg) scale(1.06);
+  }
+}
+.label__ill {
+  display: inline-grid;
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+.label__ill svg {
+  width: 100%;
+  height: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .label__ill {
+    animation: heart-beat 2.4s ease-in-out 0.6s 2;
+  }
+}
+@keyframes heart-beat {
+  0%,
+  40%,
+  100% {
+    transform: scale(1);
+  }
+  20% {
+    transform: scale(1.14);
+  }
+}
 
 /* ---------- panels (flat colour blocks) ---------- */
 .panel {
@@ -298,26 +350,21 @@ button,
   -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line);
 }
+/* The logo is outlined artwork (tools/brand/build.py). Its box is centred on the capitals, so centring the box
+   centres the lettering beside the links. Below 900px the header shows the wordmark without the byline. */
 .nav__brand {
   display: flex;
   align-items: center;
+  flex: none;
   min-height: 44px;
-  gap: 10px;
-  text-decoration: none;
 }
-.nav__mark {
-  width: 34px;
-  height: 34px;
+.nav__brand picture {
+  display: flex;
 }
-.nav__mark svg {
-  width: 100%;
-  height: 100%;
-}
-.nav__name {
-  font: 500 22px / 1 var(--display);
-  font-variation-settings: "SOFT" 100;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
+.nav__logo {
+  display: block;
+  width: auto;
+  height: 27px;
 }
 .nav__links {
   display: flex;
@@ -1227,10 +1274,11 @@ button,
   width: 120px;
   margin: 0 auto 8px;
 }
-.foot__name {
-  font: 400 clamp(40px, 6vw, 72px) / 1 var(--display);
-  font-variation-settings: "SOFT" 100;
-  margin: 0 0 8px;
+.foot__logo {
+  display: block;
+  width: clamp(190px, 24vw, 264px);
+  height: auto;
+  margin: 12px auto 20px;
 }
 .foot p {
   margin: 4px 0;
@@ -1345,8 +1393,8 @@ button,
   .nav__links li:not(:last-child) {
     display: none;
   }
-  .nav__name {
-    font-size: 19px;
+  .nav__logo {
+    height: 23px;
   }
   .event__facts {
     grid-template-columns: 1fr;
@@ -1379,13 +1427,10 @@ button,
   }
 }
 
-/* the smallest phones: the wordmark and order button can't share a row with the icon */
+/* the smallest phones: a slightly smaller wordmark leaves the order button its full width */
 @media (max-width: 359px) {
-  .nav__mark {
-    display: none;
-  }
-  .nav__name {
-    font-size: 18px;
+  .nav__logo {
+    height: 20px;
   }
 }
 
