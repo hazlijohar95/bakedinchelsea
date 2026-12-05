@@ -647,3 +647,64 @@ test("menu thumbnails load lazily at their display size", async () => {
   assert.ok(thumbs.length > 0);
   for (const t of thumbs) assert.match(t, /width="56" height="56" loading="lazy" decoding="async"/);
 });
+
+test("unticking the cover takes that photo off the cake, even one missing from disk", async () => {
+  const h = harness();
+  await h.signIn();
+  const before = await getProductOf(h, "caramel-walnut");
+  const [cover, second] = before.images;
+  const base = { ...formOf(before), coverWas: cover };
+  await h.call("/admin/menu/caramel-walnut", { form: { ...base, photo: [second], cover } });
+  assert.deepEqual((await getProductOf(h, "caramel-walnut")).images, [second], "the next photo becomes the cover");
+
+  await h.call("/admin/menu/caramel-walnut", {
+    form: { ...base, coverWas: second, photo: [second], cover: "01_december01" },
+  });
+  assert.deepEqual(
+    (await getProductOf(h, "caramel-walnut")).images,
+    ["01_december01", second],
+    "choosing Cover on an unticked photo uses it",
+  );
+
+  await h.db
+    .prepare("UPDATE products SET images = ?, active = 0 WHERE slug = 'caramel-walnut'")
+    .bind(JSON.stringify(["13_nowhere", second]))
+    .run();
+  const stale = await getProductOf(h, "caramel-walnut");
+  const refused = await h.call("/admin/menu/caramel-walnut", {
+    form: { ...formOf(stale), coverWas: "13_nowhere" },
+  });
+  assert.equal(refused.status, 400);
+  const page = await refused.text();
+  assert.match(page, /name="coverWas" value="13_nowhere"/);
+  const fixed = await h.call("/admin/menu/caramel-walnut", {
+    form: { ...formOf(stale), photo: [second], cover: "13_nowhere", coverWas: "13_nowhere" },
+  });
+  assert.equal(fixed.headers.get("location"), "/admin/menu/caramel-walnut?m=saved");
+  assert.deepEqual((await getProductOf(h, "caramel-walnut")).images, [second]);
+
+  await h.call("/admin/menu/caramel-walnut", {
+    form: { ...formOf(stale), photo: [], cover: second, coverWas: second },
+  });
+  assert.deepEqual((await getProductOf(h, "caramel-walnut")).images, [], "a hidden cake can have no photos");
+});
+
+test("every seeded cake's photos are on file, so each can be saved as it is", async () => {
+  const { PHOTOS } = await import("../worker/admin/photos.js");
+  const h = harness();
+  for (const p of await listProductsOf(h)) for (const stem of p.images) assert.ok(PHOTOS.includes(stem), stem);
+});
+
+test("orders still list when the stored settings are unreadable", async () => {
+  const h = harness();
+  const date = addDays(today(), 4);
+  await book(h.db, { id: "BIC-AAA234", date, slot: "14-16" });
+  await book(h.db, { id: "BIC-BBB234", date, slot: "11-13" });
+  await h.db
+    .prepare("INSERT INTO settings (key, value) VALUES ('shop', '{') ON CONFLICT (key) DO UPDATE SET value = '{'")
+    .run();
+  assert.deepEqual(
+    (await listOrders(h.db, { from: date, to: date })).map((o) => o.id),
+    ["BIC-BBB234", "BIC-AAA234"],
+  );
+});

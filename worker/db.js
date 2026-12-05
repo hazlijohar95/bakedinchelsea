@@ -55,7 +55,8 @@ import { parseSettings } from "./domain/settings.js";
  */
 
 /** A collection time's place in the day, as Settings lists the times. Times no longer listed sort last. */
-const SLOT_POSITION = `COALESCE((SELECT CAST(t.key AS INTEGER) FROM settings, json_each(settings.value, '$.slots') AS t
+const SLOT_POSITION = `COALESCE((SELECT CAST(t.key AS INTEGER)
+  FROM settings, json_each(CASE WHEN json_valid(settings.value) THEN settings.value ELSE '{}' END, '$.slots') AS t
   WHERE settings.key = 'shop' AND json_extract(t.value, '$.id') = orders.pickup_slot), 999)`;
 
 const HOLDING = `(status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")}) OR (status = 'pending_payment' AND hold_until > ?))`;

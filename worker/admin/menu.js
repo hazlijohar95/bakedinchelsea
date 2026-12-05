@@ -81,7 +81,8 @@ export const draftOf = (p) => ({
 });
 
 /**
- * The cover is a radio and the rest are ticks, so picking a cover also uses that photo.
+ * The cover is a radio and the rest are ticks, so picking a cover also uses that photo. A radio can't be cleared, so
+ * the form also carries the cover it was shown with: that cover with its tick removed is a photo taken off the cake.
  * @param {FormData} form @returns {ProductDraft}
  */
 export function draftFromForm(form) {
@@ -93,7 +94,8 @@ export function draftFromForm(form) {
         .map((v) => v.slice(0, 80)),
     ),
   ];
-  const cover = field(form, "cover", 80);
+  const chosen = field(form, "cover", 80);
+  const cover = chosen && !picked.includes(chosen) && chosen === field(form, "coverWas", 80) ? "" : chosen;
   return {
     name: field(form, "name", 80),
     tagline: field(form, "tagline", 160),
@@ -231,6 +233,7 @@ function photoPicker(images, error) {
   </li>`;
   };
   return html`<fieldset class="field" aria-describedby="h-images${bad ? " e-images" : ""}"><legend>Photos</legend>
+  <input type="hidden" name="coverWas" value="${images[0] ?? ""}">
   <p class="hint" id="h-images">Tick the photos to use and choose one as the cover.</p>
   ${bad ? html`<p class="field-error" id="e-images">${error.error}</p>` : ""}
   ${images.length ? html`<ul class="setup-photos">${images.map((s, i) => tile(s, i === 0))}</ul>` : ""}
