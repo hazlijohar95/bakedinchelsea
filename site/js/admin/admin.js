@@ -72,7 +72,7 @@ async function submitInPlace(form, submitter) {
     ? new DOMParser().parseFromString(await response.text(), "text/html")
     : null;
   // A page that isn't the signed-in admin, or runs other scripts (door mode), needs a real navigation.
-  if (!doc || !doc.body.matches(".admin:not(.signin)") || scriptsOf(doc) !== scriptsOf(document)) {
+  if (!doc?.body.matches(".admin:not(.signin)") || scriptsOf(doc) !== scriptsOf(document)) {
     location.assign(url);
     return;
   }

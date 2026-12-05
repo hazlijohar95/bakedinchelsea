@@ -476,10 +476,12 @@ export async function quoteRequest(env, requestId, quote, actor) {
     ],
     clientKey: null,
   };
-  if (!(await db.claimRequest(env.DB, request.id))) {
+  // Order first, then the claim that checks no other live quote exists: two devices quoting at once can't both win.
+  await db.insertOrderIfRoom(env.DB, order, Number.MAX_SAFE_INTEGER, now, actor);
+  if (!(await db.claimRequest(env.DB, request.id, order.id, now))) {
+    await db.discardUnsentOrder(env.DB, order.id);
     return { ok: false, error: "This request has already been quoted or declined." };
   }
-  await db.insertOrderIfRoom(env.DB, order, Number.MAX_SAFE_INTEGER, now, actor);
   try {
     const purchase = await createPurchase(env, {
       orderId: order.id,
@@ -492,7 +494,7 @@ export async function quoteRequest(env, requestId, quote, actor) {
   } catch (error) {
     console.error(error);
     await db.moveOrder(env.DB, order.id, ["pending_payment"], "cancelled", "system", new Date());
-    await db.setRequestStatus(env.DB, request.id, "new");
+    await db.setRequestStatus(env.DB, request.id, request.status);
     return { ok: false, error: "CHIP didn't accept the payment link. Try again in a minute." };
   }
   const saved = await db.getOrder(env.DB, order.id);

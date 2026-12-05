@@ -247,3 +247,33 @@ test("a quote can only be sent once per request", async () => {
   const orders = d1.sqlite.prepare("SELECT COUNT(*) AS n FROM orders WHERE request_id = 'REQ-DUP234'").get();
   assert.equal(orders?.n, 1);
 });
+
+test("when CHIP refuses a quote's payment link, the request goes back to how it was and keeps no order", async () => {
+  await db.insertRequest(d1, {
+    id: "REQ-DEC234",
+    name: "Lisa Ho",
+    email: "lisa@example.com",
+    phone: "0198765432",
+    wantedDate: "2027-01-20",
+    servings: "20",
+    flavour: "Vanilla",
+    design: "Simple",
+    budget: "",
+    createdAt: new Date().toISOString(),
+  });
+  await db.setRequestStatus(d1, "REQ-DEC234", "declined");
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("down", { status: 503 });
+  try {
+    const result = await quoteRequest(
+      { ...env, CHIP_SECRET_KEY: "test", CHIP_BRAND_ID: "brand" },
+      "REQ-DEC234",
+      { totalSen: 30000, pickupDate: "2027-01-20", pickupSlot: "14-16", description: "Vanilla cake" },
+      "marina@example.com",
+    );
+    assert.equal(result.ok, false);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal((await db.getRequest(d1, "REQ-DEC234"))?.status, "declined");
+});

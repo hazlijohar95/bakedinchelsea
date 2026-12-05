@@ -808,20 +808,35 @@ export async function getRequest(db, id) {
 /**
  * Mark a request quoted. A new or declined request can be quoted, and so can one whose every quote lapsed unpaid.
  * Returns false while a quote is paid or still payable, so a double-submitted quote stops here. A quoted request
- * with no order yet is mid-quote, so it is refused too.
- * @param {D1Database} db @param {string} id @param {Date} [now]
+ * with no order yet is mid-quote, so it is refused too. The new quote's own order, already inserted, is left out
+ * of both checks: any other live order means another quote won.
+ * @param {D1Database} db @param {string} id @param {string} orderId @param {Date} [now]
  */
-export async function claimRequest(db, id, now = new Date()) {
+export async function claimRequest(db, id, orderId, now = new Date()) {
   const { meta } = await db
     .prepare(
       `UPDATE custom_requests SET status = 'quoted' WHERE id = ?1 AND (status IN ('new', 'declined') OR (
-         EXISTS (SELECT 1 FROM orders o WHERE o.request_id = ?1) AND NOT EXISTS (
-           SELECT 1 FROM orders o WHERE o.request_id = ?1
+         EXISTS (SELECT 1 FROM orders o WHERE o.request_id = ?1 AND o.id <> ?3) AND NOT EXISTS (
+           SELECT 1 FROM orders o WHERE o.request_id = ?1 AND o.id <> ?3
              AND (o.paid_at IS NOT NULL OR (o.status = 'pending_payment' AND o.hold_until > ?2)))))`,
     )
-    .bind(id, now.toISOString())
+    .bind(id, now.toISOString(), orderId)
     .run();
   return meta.changes === 1;
+}
+
+/**
+ * Remove a quote's order that lost the claim, before any payment link or email existed, so it never reads as the
+ * request's latest quote. Only an unpaid order with no CHIP purchase can go.
+ * @param {D1Database} db @param {string} id
+ */
+export async function discardUnsentOrder(db, id) {
+  const unsent = "SELECT id FROM orders WHERE id = ?1 AND status = 'pending_payment' AND payment_id IS NULL";
+  await db.batch([
+    db.prepare(`DELETE FROM order_items WHERE order_id IN (${unsent})`).bind(id),
+    db.prepare(`DELETE FROM order_events WHERE order_id IN (${unsent})`).bind(id),
+    db.prepare(`DELETE FROM orders WHERE id IN (${unsent})`).bind(id),
+  ]);
 }
 
 /** @param {D1Database} db @param {string} id @param {"new" | "quoted" | "declined"} status */
