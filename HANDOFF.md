@@ -1,6 +1,6 @@
 # Handoff: trust pages
 
-Branch `ordering-trust`. The work is commit `ec53a6e`. This file is committed on top of it.
+Branch `ordering-trust`. The work is two commits: `ec53a6e` adds the pages and `012344b` applies review fixes. This file is committed on top of them.
 
 ## What was built
 
@@ -19,18 +19,18 @@ Supporting files:
 
 - `site/pages.css` holds the long-form layout, sticky table of contents, refund tiers, callouts and the `.tbc` placeholder highlight. It loads after `styles.css` and uses only its tokens.
 - `site/js/pages.js` paints the nav slice and footer mascot from `js/illustrations.js`. These pages don't load `main.js`, which expects home-page elements.
-- `site/index.html` gains a footer row linking all six pages, and the © line now ends with "SSM No. [Marina to confirm]". CHIP asks for the company name and SSM number in the footer, so that line is required, not decoration.
+- `site/index.html` gains a footer row linking all six pages, and the © line now ends with "SSM No. [Marina to confirm]". CHIP asks for the company name and SSM number in the footer. **That line goes beyond the brief's "footer links only"**, so the coordinator can drop it, but CHIP review will then need it back.
 - `site/sitemap.xml` lists the six pages.
-- `tests/pages.test.js` checks that every internal `href` and `src` resolves to a file, every `#anchor` exists on its target page, and the sitemap and the pages match. I planted a broken anchor to confirm the test fails on it.
+- `tests/pages.test.js` checks that every internal `href` and `src` resolves to a file, every `#anchor` exists on its target page, and the sitemap and the pages match. It skips the `runWorkerFirst` paths from `cloudflare.config.ts`, so links to `/shop`, `/custom` or `/order/...` pass once those branches merge. I planted a broken anchor and a link to `/nope/`, and the test failed on both. A planted link to `/shop` passed.
 - `docs/chip-onboarding.md` is the CHIP checklist: documents, website requirements mapped to pages, settlement, test then live keys, and prohibited businesses. Every item is labelled CHIP (with URL and quote), Repo, or Unverified.
 
 ## How it was verified
 
-- `npm test` passes all 37 tests, 35 existing plus 2 new.
+- `npm test` passes all 37 tests: 35 existing plus 2 new.
 - `npx biome check site docs tests/pages.test.js` is clean.
 - **`npx biome check .` fails, and the failure predates this branch.** It reports `noUnsafeOptionalChaining` errors in `tests/orders.test.js` and a format error in `tools/d1-local.mjs`. Both errors are present at `e1c229c`, and I didn't touch either file because I don't own them. Whoever owns them should run `npx biome check --write tools/d1-local.mjs` and fix the six optional chains.
 - Every page was served with `npx vite site --port 4180` and opened in `browse`. At both 375px and 1280px, `document.documentElement.scrollWidth` equalled the viewport width on all seven pages, including home, so nothing scrolls sideways. Both illustrations rendered on every help page. Screenshots are in `/private/tmp/claude-501/s/064230634583/scratchpad/shots/`.
-- I spot-checked the CHIP quotes in the doc against the help-centre pages' JSON, and checked ToS 5.5 against the live terms page. `www.chip-in.asia/privacy-policy` returns 200, while an unknown CHIP path returns 404. `www.pdp.gov.my` timed out from this machine, so that link is unverified.
+- A script checked every quoted string in `docs/chip-onboarding.md` against the saved help-centre JSON, the live Terms of Service and the CHIP docs pages. All quotes match word for word. `www.chip-in.asia/privacy-policy` returns 200, while an unknown CHIP path returns 404. `www.pdp.gov.my` timed out from this machine, so that link is unverified.
 
 ## Decisions needed from Marina
 
@@ -46,8 +46,9 @@ The rest are policy drafts:
 5. The uncollected-cake rule: kept until the end of the slot, then no refund.
 6. Halal status. The draft says "not halal-certified".
 7. Allergens in the plaque, leaving off a fruit on request, no special-diet cakes, storage times, and collection by delivery riders.
-8. Retention: 7 years for paid orders, 90 days for lapsed checkouts and 12 months for unused custom requests. **No code deletes anything yet.** If Marina keeps these periods, the cron job needs a purge task.
-9. "We don't run advertising trackers." This is true of the home page. Recheck it once the shop branch merges.
+8. Other policy lines: sending someone else to collect, the same-day problem report, the liability cap, swapping decorations, the remedy when the shop cancels, the email-receipt time counting for refunds, and the severe-allergy advice.
+9. Retention: 7 years for paid orders, 90 days for lapsed checkouts and 12 months for unused custom requests. **No code deletes anything yet.** If Marina keeps these periods, the cron job needs a purge task.
+10. "We don't run advertising trackers." This is true of the home page. Recheck it once the shop branch merges.
 
 ## Facts I couldn't verify
 
@@ -56,11 +57,15 @@ The rest are policy drafts:
   - Whether a collection-only policy satisfies "shipping or return policy".
   - Which licence applies to a home kitchen.
   - How `cf workers secrets update` takes the secret value.
-  - The fees and settlement figures. The doc points to the pricing page instead of stating them.
+  - The fee and settlement figures in the doc came from the research pass, not from my own check. The doc labels them unverified and points to the pricing page.
 - **Plaque price.** The FAQ says the price is shown at checkout instead of quoting RM10, because `plaquePriceSen` can be changed in the admin. Collection days and slots are described the same way.
+
+## Before go-live
+
+Set the `REPLY_TO` secret to an inbox Marina reads. The refund policy tells customers to cancel by replying to their confirmation email. Without `REPLY_TO`, replies go to `orders@bakedinchelsea.com`, which may have no inbox. This step is also in the CHIP checklist.
 
 ## Notes for the other branches
 
-- The pages link only to static paths. They don't link to `/shop` or `/custom`, because those routes aren't on this branch. The shop agent could link "Order a cake" from the FAQ once the shop merges.
+- The pages don't link to `/shop` or `/custom` yet, because those routes aren't on this branch. The shop agent can add an "Order a cake" link to the FAQ, and the link test allows it.
 - `site/index.html` changed only in the footer. If the storefront branch edits the footer too, keep both the help links row and the SSM line.
 - The terms and FAQ say each cake lists its allergens on its menu page. The `allergens` field exists in `products`, so the shop's product page should display it.
