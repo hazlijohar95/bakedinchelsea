@@ -71,7 +71,7 @@ export const settingsDraft = (s) => ({
 export function settingsDraftFromForm(form) {
   const ids = form.getAll("slotId");
   const labels = form.getAll("slotLabel");
-  const text = (/** @type {FormDataEntryValue | undefined} */ v, /** @type {number} */ max) =>
+  const text = (/** @type {unknown} */ v, /** @type {number} */ max) =>
     typeof v === "string" ? v.trim().slice(0, max) : "";
   const rows = labels.map((label, i) => ({ id: text(ids[i], 20), label: text(label, 60) }));
   return {

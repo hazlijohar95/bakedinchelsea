@@ -90,7 +90,7 @@ export async function sendCancellations(env, popup, now) {
   );
   await settle(
     popup.id,
-    passes.map((p) => email(env, "popup_cancelled", p.id, p.email, words.popupCancelled(popup, p))),
+    passes.map((p) => email(env, "popup_cancelled", p.id, p.email, words.popupCancelled(popup, p, env.SITE_URL))),
   );
 }
 

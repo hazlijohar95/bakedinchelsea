@@ -64,6 +64,7 @@ const passButtons = (siteUrl, pass) => [
 /** @param {Popup} p @param {Pass} pass @param {string} siteUrl @returns {Rendered} */
 export function passConfirmed(p, pass, siteUrl) {
   return renderEmail({
+    siteUrl,
     subject: `Your pass for ${p.title}, ${whenText(p)} (${pass.id})`,
     preheader: "Show it at the table and collect your slices. No queue to pay.",
     heading: `You're on the list, ${pass.name}.`,
@@ -85,6 +86,7 @@ export function passConfirmed(p, pass, siteUrl) {
 export function passReminder(p, pass, siteUrl) {
   const window = windowText(p, pass.windowId);
   return renderEmail({
+    siteUrl,
     subject: `${p.title} is tomorrow at ${p.venue}${window ? `. Collect ${window}` : ""}`,
     preheader: `${whenText(p)}. Your pass is ${pass.id}.`,
     heading: `See you tomorrow, ${pass.name}.`,
@@ -101,6 +103,7 @@ export function passReminder(p, pass, siteUrl) {
 /** @param {Popup} p @param {Pass} pass @param {string} siteUrl @returns {Rendered} */
 export function popupChanged(p, pass, siteUrl) {
   return renderEmail({
+    siteUrl,
     subject: `${p.title} is now ${whenText(p)} at ${p.venue}`,
     preheader: "Your pass still works. Here are the new details.",
     heading: `${p.title} has new details.`,
@@ -116,9 +119,10 @@ export function popupChanged(p, pass, siteUrl) {
   });
 }
 
-/** @param {Popup} p @param {Pass} pass @returns {Rendered} */
-export function popupCancelled(p, pass) {
+/** @param {Popup} p @param {Pass} pass @param {string} siteUrl @returns {Rendered} */
+export function popupCancelled(p, pass, siteUrl) {
   return renderEmail({
+    siteUrl,
     subject: `${p.title} on ${whenText(p)} is cancelled`,
     preheader: `We're refunding your ${rm(pass.totalSen)}.`,
     heading: `We're sorry, ${p.title} is cancelled.`,
