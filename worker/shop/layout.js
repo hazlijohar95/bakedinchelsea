@@ -25,6 +25,7 @@ const FONTS =
  * @param {{ href: string, media: string }[]} [p.preload]  Images the page paints first.
  * @param {string} [p.bodyClass]
  * @param {Html} [p.bodyAttrs]
+ * @param {string} [p.stylesheet]  An extra stylesheet at the site root for this page.
  */
 export function shell({
   title,
@@ -37,6 +38,7 @@ export function shell({
   preload = [],
   bodyClass = "",
   bodyAttrs,
+  stylesheet,
 }) {
   const canonical = `${url.origin}${url.pathname}`;
   return html`<html lang="en">
@@ -66,6 +68,7 @@ ${noindex ? raw('<meta name="robots" content="noindex">') : html`<link rel="cano
 <link rel="stylesheet" href="/shop.css">
 ${preload.map((p) => html`<link rel="preload" as="image" href="${p.href}" media="${p.media}" fetchpriority="high">`)}
 ${raw(PWA_HEAD)}
+${stylesheet ? html`<link rel="stylesheet" href="/${stylesheet}">` : ""}
 </head>
 <body class="shop ${bodyClass}" ${bodyAttrs}>
 <a class="skip" href="#main">Skip to content</a>

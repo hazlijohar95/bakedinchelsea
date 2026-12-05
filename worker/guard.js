@@ -28,6 +28,7 @@ const POLICIES = {
   "/api/days": { methods: READ },
   "/api/health": { methods: READ },
   "/api/orders": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 16 * KB, turnstile: true } },
+  "/api/popup-orders": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 16 * KB, turnstile: true } },
   // CHIP retries failed callbacks and sends them all from a few addresses, so this limit is effectively global.
   "/api/chip/callback": { methods: ["POST"], post: { limiter: "CHIP_LIMITER", maxBytes: 256 * KB } },
   "/custom": { methods: FORM, post: { limiter: "CUSTOM_LIMITER", maxBytes: 32 * KB, turnstile: true } },
@@ -61,7 +62,7 @@ export const SECURITY_HEADERS = {
   "content-security-policy": CSP,
   "strict-transport-security": "max-age=31536000",
   "referrer-policy": "strict-origin-when-cross-origin",
-  "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+  "permissions-policy": "camera=(self), microphone=(), geolocation=(), payment=(), usb=()",
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
 };
@@ -236,7 +237,7 @@ function purchaseIdIn(body) {
 
 /** An order that reached CHIP is the one key event visible from the router. @param {string} path @param {Response} response */
 async function logOrderPlaced(path, response) {
-  if (path !== "/api/orders" || !response.ok) return;
+  if ((path !== "/api/orders" && path !== "/api/popup-orders") || !response.ok) return;
   const placed = /** @type {{ orderId?: unknown }} */ (
     await response
       .clone()

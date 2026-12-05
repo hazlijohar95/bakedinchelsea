@@ -6,7 +6,7 @@ import { html, page, raw } from "../http.js";
 /** @typedef {import("../http.js").Html} Html */
 /** @typedef {import("../domain/order.js").Status} Status */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
-/** @typedef {"today" | "orders" | "calendar" | "requests" | "menu" | "settings" | "more"} Section */
+/** @typedef {"today" | "orders" | "calendar" | "requests" | "popups" | "menu" | "settings" | "more"} Section */
 /** A rejected form: what to say, and the field to say it beside. @typedef {{ error: string, field?: string }} FormError */
 
 const icon = (/** @type {string} */ d) =>
@@ -45,6 +45,7 @@ const NAV = [
   { id: "orders", href: "/admin/orders", label: "Orders", place: "main" },
   { id: "calendar", href: "/admin/calendar", label: "Calendar", place: "main" },
   { id: "requests", href: "/admin/requests", label: "Custom requests", place: "rare" },
+  { id: "popups", href: "/admin/popups", label: "Pop-ups", place: "rare" },
   { id: "menu", href: "/admin/menu", label: "Menu", place: "rare" },
   { id: "settings", href: "/admin/settings", label: "Settings", place: "rare" },
   { id: "more", href: "/admin/more", label: "More", place: "more" },
@@ -76,6 +77,11 @@ const FLASH = {
   quoted: "Quote sent. The customer has an email with the payment link.",
   declined: "Request declined.",
   added: "Cake added to the menu.",
+  popup_created: "Pop-up saved as a draft.",
+  published: "Published. The pop-up is on the website.",
+  unpublished: "Back to draft. The pop-up is off the website.",
+  popup_cancelled: "Pop-up cancelled. Pass holders are being emailed.",
+  deleted: "Draft deleted.",
 };
 
 /** @param {URL} url */

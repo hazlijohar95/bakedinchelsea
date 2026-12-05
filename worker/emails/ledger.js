@@ -3,7 +3,9 @@
 
 /**
  * @typedef {"confirmed" | "new_order" | "ready" | "cancelled" | "thank_you" | "request_received" | "new_request"
- *   | "quote" | "quote_reminder" | "reminder" | "digest" | "paid_after_cancel" | "ops"} Kind
+ *   | "quote" | "quote_reminder" | "reminder" | "digest" | "paid_after_cancel" | "ops" | "pass" | "popup_reminder"
+ *   | "popup_changed" | "popup_cancelled" | "popup_soldout" | "popup_cutoff" | "popup_late"} Kind
+ * `ref` starts with the order id for messages about an order (a change notice adds "~revision"); retention relies on it.
  * @typedef {{ kind: Kind, ref: string, recipient: string }} Delivery
  */
 

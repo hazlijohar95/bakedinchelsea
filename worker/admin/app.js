@@ -3,6 +3,8 @@
 
 import { field, isEmail, redirect, sameOrigin } from "../http.js";
 import { adminEmails } from "../notify.js";
+import { popupAdminRoutes } from "../popups/admin.js";
+import { doorRoutes } from "../popups/door.js";
 import {
   createSession,
   deleteSession,
@@ -44,7 +46,16 @@ import { checkEmailPage, confirmSigninPage, linkExpiredPage, loginPage, notFound
 
 /** @typedef {{ method: "GET" | "POST", path: RegExp, handle: (c: Ctx) => Promise<Response> }} Route */
 
-const ROUTES = [...todayRoutes, ...orderRoutes, ...calendarRoutes, ...menuRoutes, ...requestRoutes, ...settingsRoutes];
+const ROUTES = [
+  ...todayRoutes,
+  ...orderRoutes,
+  ...calendarRoutes,
+  ...menuRoutes,
+  ...requestRoutes,
+  ...popupAdminRoutes,
+  ...doorRoutes,
+  ...settingsRoutes,
+];
 
 /** @param {Request} request */
 async function formOf(request) {

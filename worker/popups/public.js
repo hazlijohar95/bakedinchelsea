@@ -1,0 +1,273 @@
+// @ts-check
+// The customer side of pop-ups: the pop-up page and its live state, buying a pass, the pass page and its calendar file.
+
+import { icsFor } from "../../site/js/calendar.js";
+import { createPurchase } from "../chip.js";
+import * as db from "../db.js";
+import { newAccessKey, newOrderId } from "../domain/order.js";
+import {
+  cutoffAt,
+  emailKey,
+  eventDate,
+  MIN_HOLD_MS,
+  opensAt,
+  parsePreorder,
+  passport,
+  preorderProblem,
+  windowsOf,
+} from "../domain/popup.js";
+import { limitKey } from "../guard.js";
+import { isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
+import { cancelUnpaid } from "../orders.js";
+import { shell } from "../shop/layout.js";
+import { sameSecret } from "../shop/routes.js";
+import { liveState, publicView } from "./live.js";
+import { passPage, popupPage } from "./pages.js";
+import { getPass, getPopup, insertPassIfRoom, listPopups, openCheckouts, passesOf, passportOf } from "./store.js";
+
+/** @typedef {import("../env.js").Env} Env */
+/** @typedef {import("../index.js").Routes} Routes */
+/** @typedef {import("../domain/popup.js").Popup} Popup */
+
+/** Unpaid pop-up checkouts one network may hold at once, as for cake orders. */
+const OPEN_CHECKOUTS_PER_CLIENT = 2;
+
+/** @param {Request} request */
+async function clientKeyOf(request) {
+  const ip = request.headers.get("cf-connecting-ip");
+  if (!ip) return null;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(limitKey(ip)));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const time = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+  timeZone: "Asia/Kuala_Lumpur",
+});
+/** "Sat 9 Jan, 10:00 am". @param {string | null} iso */
+export const momentText = (iso) => (iso ? time.format(new Date(iso)).replace(" at ", ", ") : "");
+
+/** @type {Routes} */
+export async function popupRoutes(request, env, _ctx, url) {
+  const get = request.method === "GET" || request.method === "HEAD";
+  const path = url.pathname.replace(/\/+$/, "");
+  if (path === "/api/popups" && get) return listApi(env);
+  if (path === "/api/popup-orders" && request.method === "POST") {
+    if (!sameOrigin(request)) return json({ error: "Please order from bakedinchelsea.com." }, { status: 403 });
+    return placePreorder(request, env);
+  }
+  const api = path.match(/^\/api\/popups\/([a-z0-9-]{2,40})$/);
+  if (api && get) {
+    const popup = await getPopup(env.DB, api[1]);
+    if (!popup || popup.status === "draft") return json({ error: "Not found" }, { status: 404 });
+    return json(publicView(await liveState(env.DB, popup, new Date())));
+  }
+  const show = path.match(/^\/popups\/([a-z0-9-]{2,40})$/);
+  if (show && get) {
+    const popup = await getPopup(env.DB, show[1]);
+    if (!popup || popup.status === "draft") return null;
+    const view = publicView(await liveState(env.DB, popup, new Date()));
+    return page(
+      shell({
+        title: `${popup.title} · Baked in Chelsea`,
+        description: `${popup.title} at ${popup.venue}, ${popup.area}. Pre-order your slices, then just collect.`,
+        body: popupPage(view, {
+          turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? "",
+          cancelled: popup.status === "cancelled",
+        }),
+        url,
+        script: "popup.js",
+        stylesheet: "popups.css",
+        image: popup.cover ? `${url.origin}/assets/img/${popup.cover}.webp` : undefined,
+      }),
+    );
+  }
+  const pass = path.match(/^\/pass\/(BIC-[A-Z0-9]{6})(\/calendar\.ics)?$/);
+  if (pass && get) return passRoute(env, url, pass[1], Boolean(pass[2]));
+  return null;
+}
+
+/** Published pop-ups for the home page, oldest first, as the content.js list used to be. @param {Env} env */
+async function listApi(env) {
+  const now = new Date();
+  const yearAgo = new Date(now.getTime() - 365 * 24 * 60 * 60_000).toISOString();
+  const popups = await listPopups(env.DB, { statuses: ["published"], endedAfter: yearAgo });
+  const views = await Promise.all(popups.map(async (p) => publicView(await liveState(env.DB, p, now))));
+  return json({ popups: views }, { headers: { "cache-control": "public, max-age=30" } });
+}
+
+/** @param {Env} env @param {URL} url @param {string} id @param {boolean} ics */
+async function passRoute(env, url, id, ics) {
+  const found = await getPass(env.DB, id);
+  if (!found || !sameSecret(url.searchParams.get("k") ?? "", found.pass.accessKey)) return null;
+  const popup = await getPopup(env.DB, found.popupId);
+  if (!popup) return null;
+  const { pass } = found;
+  const link = `${env.SITE_URL}/pass/${pass.id}?k=${pass.accessKey}`;
+  if (ics) {
+    const window = windowsOf(popup).find((w) => w.id === pass.windowId);
+    const body = icsFor(
+      {
+        id: popup.id,
+        title: `${popup.title}, pass ${pass.id}`,
+        start: popup.startsAt,
+        end: popup.endsAt,
+        startAt: new Date(window?.startsAt ?? popup.startsAt),
+        endAt: new Date(window?.endsAt ?? popup.endsAt),
+        venue: popup.venue,
+        area: popup.area,
+        mapsQuery: popup.mapsQuery,
+        notes: [],
+        partners: [],
+      },
+      { siteName: "Baked in Chelsea", pageUrl: link, now: new Date() },
+    );
+    return new Response(body, {
+      headers: {
+        "content-type": "text/calendar; charset=utf-8",
+        "content-disposition": `attachment; filename="${popup.id}.ics"`,
+        "cache-control": "no-store",
+      },
+    });
+  }
+  const card = await passportOf(env.DB, found.emailKey);
+  return page(
+    shell({
+      title: `Pass ${pass.id} · Baked in Chelsea`,
+      description: `Your pass for ${popup.title}.`,
+      body: passPage({ popup, pass, link, passport: passport(card.stamps, card.used), now: new Date() }),
+      url,
+      script: "pass.js",
+      stylesheet: "popups.css",
+      noindex: true,
+      bodyClass: "shop--pass",
+    }),
+  );
+}
+
+/** @param {string} error @param {number} [status] */
+const refuse = (error, status = 400) => json({ error }, { status });
+
+/** @param {Request} request @param {Env} env */
+async function placePreorder(request, env) {
+  /** @type {Record<string, unknown>} */
+  let body;
+  try {
+    const parsed = await request.json();
+    body = parsed !== null && typeof parsed === "object" ? /** @type {Record<string, unknown>} */ (parsed) : {};
+  } catch {
+    return refuse("Something went wrong. Please refresh and try again.");
+  }
+  const str = (/** @type {unknown} */ v, /** @type {number} */ max) =>
+    typeof v === "string" ? v.trim().slice(0, max) : "";
+  const now = new Date();
+  const popup = await getPopup(env.DB, str(body.popupId, 40));
+  if (!popup || popup.status === "draft") return refuse("That pop-up isn't taking pre-orders.", 404);
+  const settings = await db.getSettings(env.DB);
+  if (!settings.ordersOpen) return refuse("Pre-orders are paused for a moment. Please try again soon.");
+
+  const name = str(body.name, 100);
+  const email = str(body.email, 254).toLowerCase();
+  const phone = normalisePhone(str(body.phone, 30));
+  if (!name) return refuse("Please add your name.");
+  if (!isEmail(email)) return refuse("Please check your email address.");
+  if (!phone) return refuse("Please check your phone number, for example 012 345 6789.");
+  const key = emailKey(email);
+
+  const parsed = parsePreorder(body.lines, body.windowId, popup);
+  if (!parsed.ok) return refuse(parsed.error);
+  const preorder = parsed.value;
+
+  let live = await liveState(env.DB, popup, now);
+  if (live.phase === "early") {
+    const card = await passportOf(env.DB, key);
+    if (passport(card.stamps, card.used).rewards < 1 || !card.phones.includes(phone)) {
+      return refuse(
+        `Pre-orders open to everyone ${momentText(opensAt(popup))}. Right now they're open to passport holders with five stamps, using the email and phone they collected with.`,
+        403,
+      );
+    }
+  } else if (live.phase !== "open") {
+    return refuse(closedMessage(popup, live.phase), 409);
+  }
+
+  const cutoff = Date.parse(cutoffAt(popup));
+  const holdUntil = new Date(Math.min(now.getTime() + settings.holdMinutes * 60_000, cutoff));
+  if (holdUntil.getTime() - now.getTime() < MIN_HOLD_MS)
+    return refuse("Pre-orders close in a few minutes, which isn't enough time to pay. Walk-ins are welcome.", 409);
+
+  // A buyer who goes back and checks out again replaces their earlier checkout for this pop-up. Both email and phone
+  // must match, so someone who knows only an email can't cancel another person's checkout.
+  const clientKey = await clientKeyOf(request);
+  const open = await openCheckouts(env.DB, { emailKey: key, clientKey }, now);
+  const mine = open.filter((o) => o.emailKey === key && o.phone === phone && o.popupId === popup.id);
+  for (const o of mine) await cancelUnpaid(env, o, "customer", now);
+  if (clientKey && open.length - mine.length >= OPEN_CHECKOUTS_PER_CLIENT)
+    return refuse(
+      "There are already checkouts open from your connection. Finish paying for those, or try again later.",
+      429,
+    );
+  if (mine.length) live = await liveState(env.DB, popup, now);
+
+  const personSlices = async () =>
+    (await passesOf(env.DB, popup.id, now))
+      .filter((p) => p.status !== "cancelled" && (emailKey(p.email) === key || p.phone === phone))
+      .reduce((n, p) => n + p.slices, 0);
+  const before = preorderProblem(popup, live, preorder, await personSlices());
+  if (before) return refuse(before, 409);
+
+  const pass = {
+    id: newOrderId(),
+    accessKey: newAccessKey(),
+    popupId: popup.id,
+    name,
+    email,
+    emailKey: key,
+    phone,
+    pickupDate: eventDate(popup),
+    windowId: preorder.windowId,
+    lines: preorder.lines,
+    slices: preorder.slices,
+    unitPriceSen: popup.priceSen,
+    holdUntil: holdUntil.toISOString(),
+    clientKey,
+  };
+  if (!(await insertPassIfRoom(env.DB, pass, now))) {
+    const after = preorderProblem(popup, await liveState(env.DB, popup, now), preorder, await personSlices());
+    return refuse(after ?? "Those slices have just gone. Please refresh and choose again.", 409);
+  }
+
+  try {
+    const purchase = await createPurchase(env, {
+      orderId: pass.id,
+      accessKey: pass.accessKey,
+      customer: { name, email, phone },
+      products: preorder.lines.map((l) => ({
+        name: `${l.name} slice, ${popup.title}`,
+        priceSen: popup.priceSen,
+        qty: l.qty,
+      })),
+      due: holdUntil,
+    });
+    await db.setPayment(env.DB, pass.id, purchase.id, purchase.checkoutUrl);
+    return json({ url: purchase.checkoutUrl, orderId: pass.id });
+  } catch (error) {
+    console.error(error);
+    await db.moveOrder(env.DB, pass.id, ["pending_payment"], "cancelled", "system", new Date());
+    return refuse("We couldn't start the payment. Please try again in a minute.", 502);
+  }
+}
+
+/** @param {Popup} popup @param {import("../domain/popup.js").Phase} phase */
+export function closedMessage(popup, phase) {
+  if (phase === "upcoming") return `Pre-orders open ${momentText(opensAt(popup))}.`;
+  if (phase === "sold_out") return "Pre-orders are sold out. Walk-ins are welcome while slices last.";
+  if (phase === "closed" || phase === "live") return "Pre-orders are closed. Walk-ins are welcome while slices last.";
+  if (phase === "cancelled") return "This pop-up is cancelled.";
+  return "This pop-up has ended.";
+}

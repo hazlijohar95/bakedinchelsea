@@ -363,6 +363,7 @@ export function cancelBody(order) {
 async function detail(c) {
   const [order, settings] = await Promise.all([getOrder(c.env.DB, c.params[0]), getSettings(c.env.DB)]);
   if (!order) return notFound(c.url);
+  if (order.kind === "popup") return redirect("/admin/popups");
   const here = `/admin/orders/${order.id}`;
   return adminPage({
     title: nameOf(order),

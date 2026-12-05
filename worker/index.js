@@ -6,6 +6,8 @@ import { adminRoutes } from "./admin/routes.js";
 import { guard } from "./guard.js";
 import { notifyOps } from "./notify.js";
 import { devPayRoutes, expireHolds, handleChipCallback, orderApi, reconcilePayments, runSchedules } from "./orders.js";
+import { popupRoutes } from "./popups/public.js";
+import { runPopupSchedules } from "./popups/schedule.js";
 import { enforceRetention } from "./retention.js";
 import { healthRoute } from "./security/health.js";
 import { errorFrames, errorName, logEvent } from "./security/log.js";
@@ -16,7 +18,7 @@ import { shopRoutes } from "./shop/routes.js";
 /** @typedef {(request: Request, env: Env, ctx: ExecutionContext, url: URL) => Promise<Response | null>} Routes */
 
 /** Each returns null when the path isn't theirs. @type {Routes[]} */
-const ROUTES = [healthRoute, orderApi, handleChipCallback, devPayRoutes, adminRoutes, shopRoutes];
+const ROUTES = [healthRoute, orderApi, handleChipCallback, devPayRoutes, adminRoutes, popupRoutes, shopRoutes];
 
 /** The guard turns a thrown error into a generic page and logs it; this tells Marina, once an hour per section. @param {Request} request @param {GuardEnv} env @param {ExecutionContext} ctx */
 async function route(request, env, ctx) {
@@ -56,6 +58,7 @@ export default {
           .catch(report("payment check"))
           .then(() => expireHolds(env).catch(report("hold expiry"))),
         runSchedules(env, now).catch(report("digest and reminders")),
+        runPopupSchedules(env, now).catch(report("pop-ups")),
         enforceRetention(env, now).catch(report("data retention")),
       ]),
     );

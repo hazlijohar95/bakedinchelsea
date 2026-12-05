@@ -1,0 +1,112 @@
+// @ts-check
+// When pop-up messages go out. Every send goes through the once-only ledger in worker/notify.js, so the payment
+// callback, the return redirect and the cron can all call these without anyone hearing twice.
+
+import { getSettings, moveOrder } from "../db.js";
+import { eventDate } from "../domain/popup.js";
+import * as words from "../emails/popups.js";
+import { getsReminder } from "../emails/schedule.js";
+import { alert, email, notifyOps, notifyPaidAfterCancel, settle } from "../notify.js";
+import { PAID_AFTER_CANCEL } from "../orders.js";
+import { liveState } from "./live.js";
+import { getPass, getPopup, passesOf } from "./store.js";
+
+/** @typedef {import("../env.js").Env} Env */
+/** @typedef {import("../domain/popup.js").Popup} Popup */
+/** @typedef {import("./store.js").Pass} Pass */
+/** @typedef {Omit<import("../db.js").Order, "events">} Order */
+
+/**
+ * A pass was paid. Sends the pass, warns Marina if a late payment oversold a flavour, and tells her once when the
+ * pop-up sells out.
+ * @param {Env} env @param {Order} order @param {boolean} late  Paid after its hold lapsed.
+ */
+export async function passPaid(env, order, late) {
+  const found = await getPass(env.DB, order.id);
+  const popup = found && (await getPopup(env.DB, found.popupId));
+  if (!found || !popup) return;
+  const { pass } = found;
+  const now = new Date();
+  if (popup.status === "cancelled" || now.getTime() >= Date.parse(popup.endsAt)) {
+    // An expired checkout paid too late to collect: refund it rather than confirm a pass nobody can use.
+    await moveOrder(env.DB, pass.id, ["paid"], "cancelled", PAID_AFTER_CANCEL, now);
+    await notifyPaidAfterCancel(env, order, await getSettings(env.DB));
+    await sendCancellations(env, popup, now);
+    return;
+  }
+  const live = await liveState(env.DB, popup, now);
+  const short = popup.flavours
+    .map((f) => {
+      const use = live.usage.flavours.get(f.slug) ?? { held: 0, tally: 0 };
+      return { name: f.name, by: use.held + use.tally - f.stock };
+    })
+    .filter((s) => s.by > 0);
+  const confirmation = email(env, "pass", pass.id, pass.email, words.passConfirmed(popup, pass, env.SITE_URL)).catch(
+    async (error) => {
+      await notifyOps(env, { kind: "email_failed", orderId: pass.id, what: "confirmation" }, now);
+      throw error;
+    },
+  );
+  const passes = await passesOf(env.DB, popup.id, now);
+  const waiting = passes.some((p) => p.status === "pending_payment");
+  await settle(pass.id, [
+    confirmation,
+    ...(late || short.length
+      ? [alert(env, "popup_late", pass.id, words.latePassTelegram(popup, pass, short, env.SITE_URL))]
+      : []),
+    ...(live.phase === "sold_out" && !waiting
+      ? [alert(env, "popup_soldout", popup.id, words.soldOutTelegram(live, env.SITE_URL))]
+      : []),
+  ]);
+}
+
+/** Paid passes bought before the pop-up last changed. @param {Popup} popup @param {Pass[]} passes */
+const toldOldDetails = (popup, passes) =>
+  passes.filter(
+    (p) => p.status === "paid" && popup.changedAt && p.paidAt && Date.parse(p.paidAt) < Date.parse(popup.changedAt),
+  );
+
+/**
+ * Tell pass holders the time or place changed. Keyed by revision, so each change is its own notice and a repeat
+ * run sends nothing new.
+ * @param {Env} env @param {Popup} popup @param {Date} now
+ */
+export async function sendChangeNotices(env, popup, now) {
+  if (popup.status !== "published" || !popup.changedAt) return;
+  const passes = toldOldDetails(popup, await passesOf(env.DB, popup.id, now));
+  await settle(
+    popup.id,
+    passes.map((p) =>
+      email(env, "popup_changed", `${p.id}~${popup.revision}`, p.email, words.popupChanged(popup, p, env.SITE_URL)),
+    ),
+  );
+}
+
+/** Tell everyone who paid that the pop-up is off and they're being refunded. @param {Env} env @param {Popup} popup @param {Date} now */
+export async function sendCancellations(env, popup, now) {
+  if (popup.status !== "cancelled") return;
+  const passes = (await passesOf(env.DB, popup.id, now)).filter(
+    (p) => p.status === "cancelled" && (p.paidAt || p.paidAfterCancel),
+  );
+  await settle(
+    popup.id,
+    passes.map((p) => email(env, "popup_cancelled", p.id, p.email, words.popupCancelled(popup, p))),
+  );
+}
+
+/** The day-before reminder to every paid pass, with its window. @param {Env} env @param {Popup} popup @param {Date} now */
+export async function sendReminders(env, popup, now) {
+  const passes = (await passesOf(env.DB, popup.id, now)).filter(
+    (p) => p.status === "paid" && getsReminder({ pickupDate: eventDate(popup), paidAt: p.paidAt }),
+  );
+  await settle(
+    popup.id,
+    passes.map((p) => email(env, "popup_reminder", p.id, p.email, words.passReminder(popup, p, env.SITE_URL))),
+  );
+}
+
+/** Marina's prep list once pre-orders close. @param {Env} env @param {Popup} popup @param {Date} now */
+export async function sendCutoffSummary(env, popup, now) {
+  const live = await liveState(env.DB, popup, now);
+  await settle(popup.id, [alert(env, "popup_cutoff", popup.id, words.cutoffTelegram(live, env.SITE_URL))]);
+}
