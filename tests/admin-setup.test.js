@@ -330,3 +330,144 @@ test("the booking window, checkout hold and quote length are editable under Adva
   const tooShort = await h.call("/admin/settings", { form: settingsForm(saved, { leadDays: "10", windowDays: "9" }) });
   assert.match(await tooShort.text(), /The booking window has to be longer than the days&#39; notice\./);
 });
+
+// ---- Calendar ----
+
+const rows = async (db, date) =>
+  (await db.prepare("SELECT capacity, note FROM day_overrides WHERE date = ?").bind(date).all()).results.map((r) => ({
+    ...r,
+  }));
+
+/** The next day, `from` days ahead or later, that the default week is open on. */
+const openDay = (from) => {
+  let date = addDays(today(), from);
+  while (!DEFAULT_SETTINGS.pickupWeekdays.includes(new Date(`${date}T00:00:00Z`).getUTCDay())) date = addDays(date, 1);
+  return date;
+};
+
+test("a note saved at the usual number doesn't pin the day, and clearing it leaves no override", async () => {
+  const h = harness();
+  await h.signIn();
+  const date = openDay(5);
+  await h.call(`/admin/calendar/${date}`, { form: { action: "save", capacity: "6", note: "Van booked" } });
+  assert.deepEqual(await rows(h.db, date), [{ capacity: null, note: "Van booked" }]);
+  const s = await getSettings(h.db);
+  await h.call("/admin/settings", { form: settingsForm(s, { dailyCapacity: "9" }) });
+  assert.match(await (await h.call(`/admin/calendar/${date}`)).text(), /0 of 9 cakes · Van booked/);
+  await h.call(`/admin/calendar/${date}`, { form: { action: "save", capacity: "9", note: "" } });
+  assert.deepEqual(await rows(h.db, date), []);
+  await h.call(`/admin/calendar/${date}`, { form: { action: "save", capacity: "4", note: "" } });
+  assert.deepEqual(await rows(h.db, date), [{ capacity: 4, note: "" }], "a different number still sticks");
+});
+
+test("opening a closed day at the usual number takes it back to usual, closure note and all", async () => {
+  const h = harness();
+  await h.signIn();
+  const date = openDay(5);
+  await h.call(`/admin/calendar/${date}`, { form: { action: "close", note: "Wedding" } });
+  const closed = await (await h.call(`/admin/calendar/${date}`)).text();
+  assert.match(closed, /Open this day/);
+  await h.call(`/admin/calendar/${date}`, { form: { action: "save", capacity: "6", note: "Wedding" } });
+  assert.deepEqual(await rows(h.db, date), []);
+  assert.match(await (await h.call(`/admin/calendar/${date}`)).text(), /<p class="lede">0 of 6 cakes<\/p>/);
+});
+
+test("a past day shows what was baked but can't be changed", async () => {
+  const h = harness();
+  await h.signIn();
+  const yesterday = addDays(today(), -1);
+  await book(h.db, {
+    id: "BIC-PAST23",
+    date: yesterday,
+    slot: "11-13",
+    status: "collected",
+    note: "Candles in a separate bag",
+  });
+  const page = await (await h.call(`/admin/calendar/${yesterday}`)).text();
+  assert.match(page, /<h2>Baked<\/h2>/);
+  assert.match(page, /Black Forest/);
+  assert.match(page, /href="\/admin\/orders\/BIC-PAST23"/);
+  assert.match(page, /This day has passed, so it can't be changed\./);
+  assert.doesNotMatch(page, /Close this day|name="capacity"/);
+  const refused = await h.call(`/admin/calendar/${yesterday}`, { form: { action: "close", note: "x" } });
+  assert.equal(refused.status, 400);
+  assert.deepEqual(await rows(h.db, yesterday), []);
+});
+
+test("the day form shows what's booked before saving, and saving fewer than that says so", async () => {
+  const h = harness();
+  await h.signIn();
+  const date = openDay(5);
+  await book(h.db, { id: "BIC-AAA234", date, slot: "11-13", cakes: 3 });
+  assert.match(
+    await (await h.call(`/admin/calendar/${date}`)).text(),
+    /3 cakes booked so far\. A lower number doesn&#39;t cancel them\./,
+  );
+  const saved = await h.call(`/admin/calendar/${date}`, { form: { action: "save", capacity: "2", note: "" } });
+  assert.equal(saved.headers.get("location"), `/admin/calendar/${date}?m=saved_overbooked`);
+  const page = await (await h.call(saved.headers.get("location"))).text();
+  assert.match(page, /More cakes are booked than this day now takes; they stay booked\./);
+  assert.match(page, /3 cakes booked, more than the 2 this day takes\. Booked cakes stay booked\./);
+});
+
+test("the calendar marks closed days that still have bookings, days too soon to book, and can show last week", async () => {
+  const h = harness();
+  await h.signIn();
+  const closed = openDay(5);
+  await book(h.db, { id: "BIC-AAA234", date: closed, slot: "11-13", cakes: 3 });
+  await h.call(`/admin/calendar/${closed}`, { form: { action: "close", note: "Wedding" } });
+  const page = await (await h.call("/admin/calendar")).text();
+  assert.match(
+    page,
+    new RegExp(`<a class="day-cell warn" href="/admin/calendar/${closed}">[\\s\\S]*?Closed · Wedding · 3 cakes booked`),
+  );
+  // The default week never leaves a gap longer than the default notice, so an open day always falls inside it.
+  const soon = openDay(0);
+  assert.ok(soon < addDays(today(), DEFAULT_SETTINGS.leadDays));
+  const cellOf = (date) => {
+    const at = page.indexOf(`/admin/calendar/${date}"`);
+    return page.slice(at, page.indexOf("</a>", at));
+  };
+  assert.match(cellOf(soon), /<span class="day-soon">Too soon for new orders<\/span>/);
+  const cell = cellOf(openDay(DEFAULT_SETTINGS.leadDays));
+  assert.doesNotMatch(cell, /day-soon/, "the first bookable day isn't tagged");
+
+  assert.doesNotMatch(page, new RegExp(`/admin/calendar/${addDays(today(), -1)}"`));
+  assert.match(page, /href="\/admin\/calendar\?past=1">Past week<\/a>/);
+  const withPast = await (await h.call("/admin/calendar?past=1")).text();
+  assert.match(
+    withPast,
+    new RegExp(`<a class="day-cell[^"]* past[^"]*" href="/admin/calendar/${addDays(today(), -1)}"`),
+  );
+});
+
+test("To bake leaves out cakes already made, and the print sheet has a block per order with its note", async () => {
+  const h = harness();
+  await h.signIn();
+  const date = openDay(5);
+  const plaque = [
+    {
+      slug: "black-forest",
+      name: "Black Forest",
+      size: "8in",
+      sizeLabel: '8"',
+      qty: 1,
+      message: "Happy 7th Sara",
+      unitPriceSen: 1,
+    },
+  ];
+  await book(h.db, { id: "BIC-AAA234", date, slot: "14-16", label: "2–4pm", items: plaque, note: "Nut allergy" });
+  await book(h.db, { id: "BIC-BBB234", date, slot: "11-13", label: "11am–1pm", status: "ready", cakes: 2 });
+  const page = await (await h.call(`/admin/calendar/${date}`)).text();
+  const toBake = page.slice(page.indexOf("<h2>To bake</h2>"), page.indexOf('class="print-only'));
+  assert.match(toBake, /<span class="qty">1×<\/span>/);
+  assert.match(toBake, /Already made: 2 cakes\./);
+  const sheet = page.slice(
+    page.indexOf('class="print-only'),
+    page.indexOf("</section>", page.indexOf('class="print-only')),
+  );
+  const blocks = [...sheet.matchAll(/<h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
+  assert.deepEqual(blocks, ["11am–1pm · Customer BIC-BBB234", "2–4pm · Customer BIC-AAA234"]);
+  assert.match(sheet, /plaque: <mark>Happy 7th Sara<\/mark>/);
+  assert.match(sheet, /<p class="note">Nut allergy<\/p>/);
+});

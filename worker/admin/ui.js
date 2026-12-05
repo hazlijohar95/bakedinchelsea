@@ -88,6 +88,7 @@ const FLASH = {
   deleted: "Draft deleted.",
   orders_paused: "Orders paused. The menu stays up.",
   orders_resumed: "Taking orders again.",
+  saved_overbooked: "Saved. More cakes are booked than this day now takes; they stay booked.",
 };
 
 /** @param {URL} url */

@@ -485,15 +485,22 @@ test("the day form sets, closes or resets a day", async () => {
   };
   assert.deepEqual(parseDayForm(form({ action: "save", capacity: "8", note: " busy " })), {
     ok: true,
+    action: "save",
     capacity: 8,
     note: "busy",
   });
   assert.deepEqual(parseDayForm(form({ action: "close", capacity: "8", note: "Away" })), {
     ok: true,
+    action: "close",
     capacity: 0,
     note: "Away",
   });
-  assert.deepEqual(parseDayForm(form({ action: "reset", capacity: "8" })), { ok: true, capacity: null, note: "" });
+  assert.deepEqual(parseDayForm(form({ action: "reset", capacity: "8" })), {
+    ok: true,
+    action: "reset",
+    capacity: null,
+    note: "",
+  });
   assert.equal(parseDayForm(form({ action: "save", capacity: "-1" })).ok, false);
   assert.equal(parseDayForm(form({ action: "save", capacity: "" })).ok, false);
 
