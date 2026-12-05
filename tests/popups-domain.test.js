@@ -179,13 +179,13 @@ test("stock can't be edited below what is sold, and windows can't move under boo
   const sold = usage({ "black-forest": [3, 2] }, { 0: 3 });
   const next = (over) => ({ ...p, ...over });
   assert.match(
-    editProblem(p, next({ flavours: [{ slug: "black-forest", name: "Black Forest", stock: 4 }] }), sold) ?? "",
+    editProblem(p, next({ flavours: [{ slug: "black-forest", name: "Black Forest", stock: 4 }] }), sold)?.error ?? "",
     /can't go below 5/,
   );
-  assert.match(editProblem(p, next({ flavours: [p.flavours[1]] }), sold) ?? "", /can't be removed/);
-  assert.match(editProblem(p, next({ windowMinutes: 15 }), sold) ?? "", /windows can't be changed/);
-  assert.match(editProblem(p, next({ windowCapacity: 2 }), sold) ?? "", /capacity/);
-  assert.match(editProblem(p, next({ walkinReserve: 18 }), sold) ?? "", /Pre-orders already hold 3/);
+  assert.match(editProblem(p, next({ flavours: [p.flavours[1]] }), sold)?.error ?? "", /can't be removed/);
+  assert.match(editProblem(p, next({ windowMinutes: 15 }), sold)?.error ?? "", /windows can't be changed/);
+  assert.match(editProblem(p, next({ windowCapacity: 2 }), sold)?.error ?? "", /capacity/);
+  assert.match(editProblem(p, next({ walkinReserve: 18 }), sold)?.error ?? "", /Pre-orders already hold 3/);
   assert.equal(editProblem(p, next({ title: "New name" }), sold), null);
 });
 

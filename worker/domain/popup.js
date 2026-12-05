@@ -215,10 +215,11 @@ export const scheduleChanged = (a, b) =>
   a.mapsQuery !== b.mapsQuery;
 
 /**
- * Why an edit can't be saved, given what is already sold, or null when it can. Sold slices and passes can't be
- * edited away: Marina would be promising slices she doesn't have.
+ * Why an edit can't be saved, and the field to say it beside, or null when it can. `field` is a form field's name, or
+ * "flavour:<slug>" for a flavour's row. Sold slices and passes can't be edited away, and a flavour with slices sold
+ * keeps its name: the passes say what they bought.
  * @param {Popup} current @param {PopupFields} next @param {Usage} usage
- * @returns {string | null}
+ * @returns {{ error: string, field: string } | null}
  */
 export function editProblem(current, next, usage) {
   for (const [slug, use] of usage.flavours) {
@@ -226,21 +227,40 @@ export function editProblem(current, next, usage) {
     if (used === 0) continue;
     const name = current.flavours.find((f) => f.slug === slug)?.name ?? slug;
     const kept = next.flavours.find((f) => f.slug === slug);
-    if (!kept) return `${name} can't be removed: ${used} slice${used === 1 ? " is" : "s are"} already sold or held.`;
+    const field = `flavour:${slug}`;
+    const sold = `${used} slice${used === 1 ? " is" : "s are"} already sold or held`;
+    if (!kept) return { error: `${name} can't be removed: ${sold}.`, field };
+    if (kept.name !== name)
+      return { error: `${name} can't be renamed: ${sold}. Add ${kept.name} on an empty row instead.`, field };
     if (kept.stock < used)
-      return `${name} can't go below ${used} slice${used === 1 ? "" : "s"}: that many are already sold or held.`;
+      return {
+        error: `${name} can't go below ${used} slice${used === 1 ? "" : "s"}: that many are already sold or held.`,
+        field,
+      };
   }
   const stock = next.flavours.reduce((n, f) => n + f.stock, 0);
   if (stock - next.walkinReserve < usage.held)
-    return `Pre-orders already hold ${usage.held} slices, so total stock minus the walk-in reserve can't be less than that.`;
+    return {
+      error: `Pre-orders already hold ${usage.held} slices, so total stock minus the walk-in reserve can't be less than that.`,
+      field: "walkinReserve",
+    };
   if (usage.passes > 0 && next.windowMinutes !== current.windowMinutes)
-    return "Collection windows can't be changed once passes are sold, because passes are booked into them.";
+    return {
+      error: "Collection windows can't be changed once passes are sold, because passes are booked into them.",
+      field: "windowMinutes",
+    };
   const kept = new Set(windowsOf(next).map((w) => w.id));
   for (const [id, count] of usage.windows) {
     if (count > 0 && id !== "any" && !kept.has(id))
-      return `That time would drop a collection window that ${count} pass${count === 1 ? " is" : "es are"} booked into.`;
+      return {
+        error: `That time would drop a collection window that ${count} pass${count === 1 ? " is" : "es are"} booked into.`,
+        field: "end",
+      };
     if (count > next.windowCapacity && id !== "any")
-      return `A collection window already has ${count} passes, so its capacity can't be less than that.`;
+      return {
+        error: `A collection window already has ${count} passes, so its capacity can't be less than that.`,
+        field: "windowCapacity",
+      };
   }
   return null;
 }
@@ -358,13 +378,15 @@ export function parsePopupForm(read, readAll) {
     if (!name && !stockRaw) return;
     const slug = (slugs[i] ?? "").trim() || slugify(name);
     const stock = Number(stockRaw);
-    if (!name || !slug) errors.flavours = "Every flavour needs a name.";
-    else if (!/^\d+$/.test(stockRaw) || stock > 2000) errors.flavours = `${name}: slices must be a whole number.`;
-    else if (flavours.some((f) => f.slug === slug)) errors.flavours = `${name} is listed twice.`;
+    const row = `flavour-${i}`;
+    if (!name || !slug) errors[row] = "Give this flavour a name.";
+    else if (!/^\d+$/.test(stockRaw) || stock > 2000)
+      errors[row] = `${name}: slices must be a whole number up to 2000.`;
+    else if (flavours.some((f) => f.slug === slug)) errors[row] = `${name} is listed twice.`;
     else flavours.push({ slug, name, stock });
   });
   const stock = flavours.reduce((n, f) => n + f.stock, 0);
-  if (!errors.walkinReserve && !errors.flavours && walkinReserve > stock)
+  if (!errors.walkinReserve && !Object.keys(errors).some((k) => k.startsWith("flavour-")) && walkinReserve > stock)
     errors.walkinReserve = "The walk-in reserve can't be more than the slices you have.";
 
   /** @type {{ icon: Icon, text: string }[]} */
