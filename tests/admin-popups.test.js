@@ -391,3 +391,141 @@ test("door: a long offline queue is applied in parts that fit D1's per-request l
   const left = env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM popup_tally WHERE popup_id = 'popup-02'").get();
   assert.equal(left.n, 40);
 });
+
+// ---- Custom requests ----
+
+/** @param {string} id @param {Partial<Parameters<typeof db.insertRequest>[1]>} [over] */
+async function request(id, over = {}) {
+  await db.insertRequest(env.DB, {
+    id,
+    name: "Hana Yusof",
+    email: "hana@example.com",
+    phone: "+60122223333",
+    wantedDate: "2027-03-20",
+    servings: "20",
+    flavour: "Chocolate",
+    design: "Flowers",
+    budget: "RM400",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    ...over,
+  });
+}
+
+const collectDay = () => new Date(Date.now() + 10 * DAY + 8 * HOUR).toISOString().slice(0, 10);
+const quoteForm = () => ({
+  amount: "420",
+  pickupDate: collectDay(),
+  pickupSlot: "11-13",
+  description: "Chocolate floral",
+});
+
+test("requests: a declined request can still be quoted", async () => {
+  await request("REQ-DEC234");
+  const a = admin();
+  await a.signIn();
+  await a.call("/admin/requests/REQ-DEC234/decline", { form: {} });
+  const page = await a.text("/admin/requests/REQ-DEC234");
+  assert.match(page, /Send a quote/);
+  const sent = await a.call("/admin/requests/REQ-DEC234/quote", { form: quoteForm() });
+  assert.match(sent.headers.get("location") ?? "", /^\/admin\/orders\/BIC-[A-Z0-9]{6}\?m=quoted$/);
+  assert.equal((await db.getRequest(env.DB, "REQ-DEC234"))?.status, "quoted");
+  assert.ok(
+    emails.some((m) => m.to === "hana@example.com"),
+    "the customer has the quote",
+  );
+});
+
+test("requests: a quote that lapsed unpaid says so and can be sent again as it was", async () => {
+  await request("REQ-LAP234");
+  const a = admin();
+  await a.signIn();
+  const sent = await a.call("/admin/requests/REQ-LAP234/quote", { form: quoteForm() });
+  const orderId = (sent.headers.get("location") ?? "").match(/BIC-[A-Z0-9]{6}/)?.[0];
+  assert.ok(orderId);
+  let list = await a.text("/admin/requests");
+  assert.match(list, /Waiting for payment/);
+  assert.doesNotMatch(await a.text("/admin/requests/REQ-LAP234"), /Send the quote again|Send a quote/);
+
+  env.DB.sqlite.prepare("UPDATE orders SET status = 'expired' WHERE id = ?").run(orderId);
+  const page = await a.text("/admin/requests/REQ-LAP234");
+  assert.match(page, /Quote lapsed/);
+  assert.match(page, /<button class="btn primary big">Send the quote again<\/button>/);
+  assert.match(page, /name="amount"[^>]*value="420"/, "last time's price is filled in");
+  assert.match(page, new RegExp(`value="${collectDay()}"`));
+  list = await a.text("/admin/requests");
+  assert.match(list, /Quote lapsed/);
+  const again = await a.call("/admin/requests/REQ-LAP234/quote", { form: quoteForm() });
+  const second = (again.headers.get("location") ?? "").match(/BIC-[A-Z0-9]{6}/)?.[0];
+  assert.ok(second && second !== orderId, "a new order, a new payment link");
+});
+
+test("requests: the list and the page say when a quote was paid, with a link to the order", async () => {
+  await request("REQ-PAY234");
+  const a = admin();
+  await a.signIn();
+  const sent = await a.call("/admin/requests/REQ-PAY234/quote", { form: quoteForm() });
+  const orderId = (sent.headers.get("location") ?? "").match(/BIC-[A-Z0-9]{6}/)?.[0];
+  env.DB.sqlite
+    .prepare("UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ?")
+    .run(new Date().toISOString(), orderId);
+  assert.match(await a.text("/admin/requests"), /<span class="pill done">Paid<\/span>/);
+  const page = await a.text("/admin/requests/REQ-PAY234");
+  assert.match(page, /RM420(\.00)? for Chocolate floral/);
+  assert.match(page, new RegExp(`href="/admin/orders/${orderId}"`));
+  assert.equal((await a.call("/admin/requests/REQ-PAY234/quote", { form: quoteForm() })).status, 303);
+  assert.equal(
+    env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM orders").get().n,
+    1,
+    "a paid quote can't be quoted twice",
+  );
+});
+
+test("requests: declining says so only when it declined, and offers a message to send", async () => {
+  await request("REQ-NO2345");
+  const a = admin();
+  await a.signIn();
+  const first = await a.call("/admin/requests/REQ-NO2345/decline", { form: {} });
+  assert.equal(first.headers.get("location"), "/admin/requests/REQ-NO2345?m=declined");
+  const second = await a.call("/admin/requests/REQ-NO2345/decline", { form: {} });
+  assert.equal(second.headers.get("location"), "/admin/requests/REQ-NO2345");
+  const page = await a.text("/admin/requests/REQ-NO2345");
+  assert.match(page, /href="https:\/\/wa\.me\/60122223333\?text=Hi%20Hana%2C/);
+  assert.match(page, /href="mailto:hana@example\.com\?subject=Your%20cake%20request&body=Hi%20Hana/);
+});
+
+test("requests: to quote, soonest wanted date first, with a passed date flagged", async () => {
+  await request("REQ-LATE22", { name: "Later", wantedDate: "2027-06-01" });
+  await request("REQ-SOON22", { name: "Sooner", wantedDate: "2027-01-10" });
+  await request("REQ-PAST22", { name: "Missed", wantedDate: "2026-01-02" });
+  const a = admin();
+  await a.signIn();
+  const list = await a.text("/admin/requests");
+  const order = ["Missed", "Sooner", "Later"].map((n) => list.indexOf(`<strong>${n}</strong>`));
+  assert.deepEqual(
+    [...order].sort((x, y) => x - y),
+    order,
+  );
+  assert.match(list, /Missed<\/strong>[\s\S]*?date passed[\s\S]*?Sooner/);
+  assert.equal((list.match(/date passed/g) ?? []).length, 1);
+});
+
+test("requests: the quote form shows what is booked on the collection day, and Check day works without JS", async () => {
+  await request("REQ-DAY234", { wantedDate: collectDay() });
+  for (const [i, cakes] of [2, 1].entries())
+    env.DB.sqlite
+      .prepare(
+        `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes, total_sen, created_at, updated_at)
+         VALUES (?, 'k', 'menu', 'paid', 'X', 'x@example.com', '', '', ?, '11-13', ?, 1000, ?, ?)`,
+      )
+      .run(`BIC-DAY22${i + 2}`, collectDay(), cakes, new Date().toISOString(), new Date().toISOString());
+  const a = admin();
+  await a.signIn();
+  assert.match(await a.text("/admin/requests/REQ-DAY234"), /Booked that day: 3 cakes/);
+  const other = new Date(Date.now() + 11 * DAY + 8 * HOUR).toISOString().slice(0, 10);
+  const checked = await a.text(
+    `/admin/requests/REQ-DAY234?amount=500&pickupDate=${other}&pickupSlot=11-13&description=Tall`,
+  );
+  assert.match(checked, /Booked that day: 0 cakes/);
+  assert.match(checked, /name="amount"[^>]*value="500"/, "what she typed comes back");
+  assert.match(checked, /formmethod="get"[^>]*>Check day/);
+});

@@ -52,6 +52,17 @@ import { parseSettings } from "./domain/settings.js";
  * @property {string} budget
  * @property {string} createdAt
  * @property {string | null} orderId  Set once Marina has quoted it.
+ * @property {RequestQuote | null} quote  The latest order quoted from it.
+ *
+ * @typedef {object} RequestQuote
+ * @property {string} orderId
+ * @property {Status} status
+ * @property {string | null} paidAt
+ * @property {string | null} holdUntil
+ * @property {number} totalSen
+ * @property {string} pickupDate
+ * @property {string} pickupSlot
+ * @property {string} description  The line the customer saw on the quote.
  */
 
 const HOLDING = `(status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")}) OR (status = 'pending_payment' AND hold_until > ?))`;
@@ -528,10 +539,23 @@ function toRequest(r) {
     budget: text(r.budget),
     createdAt: text(r.created_at),
     orderId: nullable(r.order_id),
+    quote:
+      typeof r.order_id === "string"
+        ? {
+            orderId: r.order_id,
+            status: /** @type {Status} */ (text(r.order_status)),
+            paidAt: nullable(r.order_paid_at),
+            holdUntil: nullable(r.order_hold_until),
+            totalSen: num(r.order_total_sen),
+            pickupDate: text(r.order_pickup_date),
+            pickupSlot: text(r.order_pickup_slot),
+            description: text(r.order_description),
+          }
+        : null,
   };
 }
 
-/** @param {D1Database} db @param {Omit<CustomRequest, "status" | "orderId">} r */
+/** @param {D1Database} db @param {Omit<CustomRequest, "status" | "orderId" | "quote">} r */
 export async function insertRequest(db, r) {
   await db
     .prepare(
@@ -542,8 +566,13 @@ export async function insertRequest(db, r) {
     .run();
 }
 
-const REQUEST_SELECT =
-  "SELECT r.*, (SELECT id FROM orders o WHERE o.request_id = r.id ORDER BY o.created_at DESC LIMIT 1) AS order_id FROM custom_requests r";
+/** Each request with its latest quote. The inner lookup is a search of orders_by_request, not a scan of orders. */
+const REQUEST_SELECT = `SELECT r.*, q.id AS order_id, q.status AS order_status, q.paid_at AS order_paid_at,
+    q.hold_until AS order_hold_until, q.total_sen AS order_total_sen, q.pickup_date AS order_pickup_date,
+    q.pickup_slot AS order_pickup_slot,
+    (SELECT i.name FROM order_items i WHERE i.order_id = q.id ORDER BY i.line LIMIT 1) AS order_description
+  FROM custom_requests r
+  LEFT JOIN orders q ON q.id = (SELECT o.id FROM orders o WHERE o.request_id = r.id ORDER BY o.created_at DESC LIMIT 1)`;
 
 /** @param {D1Database} db */
 export async function listRequests(db) {
@@ -558,13 +587,20 @@ export async function getRequest(db, id) {
 }
 
 /**
- * Mark a new request quoted. Returns false if it was already quoted or declined, so a double-submitted quote stops here.
- * @param {D1Database} db @param {string} id
+ * Mark a request quoted. A new or declined request can be quoted, and so can one whose every quote lapsed unpaid.
+ * Returns false while a quote is paid or still payable, so a double-submitted quote stops here. A quoted request
+ * with no order yet is mid-quote, so it is refused too.
+ * @param {D1Database} db @param {string} id @param {Date} [now]
  */
-export async function claimRequest(db, id) {
+export async function claimRequest(db, id, now = new Date()) {
   const { meta } = await db
-    .prepare("UPDATE custom_requests SET status = 'quoted' WHERE id = ? AND status = 'new'")
-    .bind(id)
+    .prepare(
+      `UPDATE custom_requests SET status = 'quoted' WHERE id = ?1 AND (status IN ('new', 'declined') OR (
+         EXISTS (SELECT 1 FROM orders o WHERE o.request_id = ?1) AND NOT EXISTS (
+           SELECT 1 FROM orders o WHERE o.request_id = ?1
+             AND (o.paid_at IS NOT NULL OR (o.status = 'pending_payment' AND o.hold_until > ?2)))))`,
+    )
+    .bind(id, now.toISOString())
     .run();
   return meta.changes === 1;
 }

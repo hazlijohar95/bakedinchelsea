@@ -1690,3 +1690,15 @@ body:has(.door) .main {
     border: 1px solid var(--ink);
   }
 }
+
+/* Pop-ups lane: custom requests and the pop-up pages */
+.date-passed {
+  color: var(--cherry);
+  font-weight: 500;
+}
+.quote-text {
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--r-sm);
+  background: var(--oat);
+}
