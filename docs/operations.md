@@ -2,6 +2,12 @@
 
 How to see what the shop is doing, what its log events mean, and what to do when payments or emails go wrong.
 
+## Testing password
+
+While the site is tested in production, every page asks for a username and password in the browser's own sign-in prompt: `baked` / `baked`. The browser remembers it until it's closed. CHIP's payment callback and `/api/health` stay open, so payments still confirm and uptime checks still work.
+
+To open the site to the public, set `PREVIEW_LOCK` to `""` in `cloudflare.config.ts` and deploy. That also returns the static pages to the assets layer, which serves them without running the Worker.
+
 ## Health check
 
 `GET https://bakedinchelsea.com/api/health` runs a D1 query and reports the deployed version:

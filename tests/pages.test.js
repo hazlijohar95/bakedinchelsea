@@ -11,7 +11,7 @@ const pages = ["index.html", ...readdirSync(site, { recursive: true }).filter((f
 const ids = (html) => new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
 // Paths the Worker answers before static assets, read from the config so a link to /shop needs no file in site/.
 const config = readFileSync(new URL("../cloudflare.config.ts", import.meta.url), "utf8");
-const workerPaths = [...(config.match(/runWorkerFirst:\s*\[([^\]]*)\]/)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map(
+const workerPaths = [...(config.match(/WORKER_PATHS = \[([^\]]*)\]/)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map(
   (m) => m[1],
 );
 const servedByWorker = (path) =>

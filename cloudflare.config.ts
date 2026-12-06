@@ -9,6 +9,25 @@ const DATABASE = { name: "bakedinchelsea", id: "5eb4e06c-f6c5-4529-903a-a286a89d
 
 const SENDER = "orders@bakedinchelsea.com";
 
+// While the site is tested in production, every page asks for this "username:password" first. Set it to "" and
+// deploy to open the site to the public. Not a real secret: it only keeps visitors out during testing.
+const PREVIEW_LOCK = "baked:baked";
+
+// Paths the Worker answers before the static assets. While PREVIEW_LOCK is set, it answers every path instead.
+const WORKER_PATHS = [
+  "/api/*",
+  "/admin",
+  "/admin/*",
+  "/shop",
+  "/shop/*",
+  "/checkout",
+  "/order/*",
+  "/popups/*",
+  "/pass/*",
+  "/custom",
+  "/dev/*",
+];
+
 // Per client IP, per Cloudflare location, per minute. Namespaces are account-wide.
 const rateLimit = (namespace: number, limit: number) =>
   bindings.rateLimit({ namespace: String(namespace), simple: { limit, period: 60 } });
@@ -26,19 +45,7 @@ export default defineConfig(({ mode }) => {
       assets: {
         htmlHandling: "auto-trailing-slash",
         notFoundHandling: "404-page",
-        runWorkerFirst: [
-          "/api/*",
-          "/admin",
-          "/admin/*",
-          "/shop",
-          "/shop/*",
-          "/checkout",
-          "/order/*",
-          "/popups/*",
-          "/pass/*",
-          "/custom",
-          "/dev/*",
-        ],
+        runWorkerFirst: PREVIEW_LOCK && !development ? true : WORKER_PATHS,
       },
       observability: {
         enabled: true,
@@ -56,6 +63,7 @@ export default defineConfig(({ mode }) => {
         SITE_URL: bindings.text(development ? "http://localhost:4173" : "https://bakedinchelsea.com"),
         MAIL_FROM: bindings.text(SENDER),
         DEV: bindings.text(development ? "1" : "0"),
+        PREVIEW_LOCK: bindings.text(development ? "" : PREVIEW_LOCK),
         ADMIN_EMAILS: bindings.secret(),
         REPLY_TO: bindings.secret(),
         CHIP_BRAND_ID: bindings.secret(),

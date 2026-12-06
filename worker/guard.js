@@ -1,5 +1,5 @@
 // @ts-check
-// Runs in front of every route: canonical host, allowed methods, rate limits, body caps, Turnstile on the custom
+// Runs in front of every route: canonical host, the testing password, allowed methods, rate limits, body caps, Turnstile on the custom
 // request form, security headers, and a generic error page. Route handlers never see a request that fails these.
 
 import { html, json, page } from "./http.js";
@@ -106,6 +106,32 @@ function canonicalRedirect(url, method, env) {
   const canonical = new URL(env.SITE_URL);
   if (url.hostname !== `www.${canonical.hostname}`) return null;
   return new Response(null, { status: 301, headers: { location: `${canonical.origin}${url.pathname}${url.search}` } });
+}
+
+// CHIP's servers post payment results and uptime checks call health; neither can answer a password prompt.
+const UNLOCKED = new Set(["/api/chip/callback", "/api/health"]);
+
+/**
+ * While PREVIEW_LOCK holds "username:password", every other path asks for it with the browser's own sign-in prompt.
+ * Returns the 401 to send, or null when the request may go on.
+ * @param {Request} request @param {string} path @param {GuardEnv} env
+ */
+function previewLock(request, path, env) {
+  if (!env.PREVIEW_LOCK || UNLOCKED.has(path)) return null;
+  const [scheme, encoded] = (request.headers.get("authorization") ?? "").split(" ");
+  if (scheme?.toLowerCase() === "basic" && encoded) {
+    try {
+      if (atob(encoded) === env.PREVIEW_LOCK) return null;
+    } catch {}
+  }
+  return new Response("This site is being tested and isn't open yet.", {
+    status: 401,
+    headers: {
+      "www-authenticate": 'Basic realm="Baked in Chelsea", charset="UTF-8"',
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "no-store",
+    },
+  });
 }
 
 /** @param {Request} request */
@@ -256,6 +282,9 @@ async function screen(request, env, ctx, next) {
   if (redirect) return redirect;
 
   const path = normalisePath(url.pathname);
+  const locked = previewLock(request, path, env);
+  if (locked) return locked;
+
   const policy = POLICIES[path] ?? DEFAULT;
   if (!policy.methods.includes(method)) {
     return refuse(url, 405, "That isn't something this page can do.", { allow: policy.methods.join(", ") });

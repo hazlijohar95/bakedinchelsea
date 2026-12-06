@@ -373,3 +373,36 @@ test("GET /api/health checks D1 and reports the deployed version", async () => {
     null,
   );
 });
+
+test("the preview lock asks every page for the password, except CHIP's callback and the health check", async () => {
+  env.PREVIEW_LOCK = "baked:baked";
+  const basic = (pair) => ({ headers: { authorization: `Basic ${btoa(pair)}` } });
+
+  for (const path of ["/", "/shop", "/styles.css", "/admin"]) {
+    const refused = await call(path);
+    assert.equal(refused.status, 401, path);
+    assert.match(refused.headers.get("www-authenticate") ?? "", /^Basic realm=/);
+    assert.equal(refused.headers.get("x-frame-options"), "DENY");
+  }
+  assert.equal((await call("/", basic("baked:wrong"))).status, 401);
+  assert.equal((await call("/", { headers: { authorization: "Basic %%%" } })).status, 401);
+  assert.equal((await call("/", { headers: { authorization: "Bearer baked:baked" } })).status, 401);
+  assert.equal(seen.length, 0);
+
+  assert.equal((await call("/shop", basic("baked:baked"))).status, 200);
+  assert.equal((await call("/api/health")).status, 200);
+  assert.equal((await call("/api/chip/callback", json({ id: "p1" }))).status, 200);
+  assert.deepEqual(
+    seen.map((r) => r.path),
+    ["/shop", "/api/health", "/api/chip/callback"],
+  );
+
+  // www still moves to the apex first, so the prompt appears once, on the apex.
+  const moved = await call("https://www.bakedinchelsea.com/shop");
+  assert.equal(moved.status, 301);
+});
+
+test("with no preview lock, pages need no password", async () => {
+  env.PREVIEW_LOCK = "";
+  assert.equal((await call("/")).status, 200);
+});
