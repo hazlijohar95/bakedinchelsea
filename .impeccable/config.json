@@ -1,0 +1,113 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "tools/brand/og.html"
+        ],
+        "createdAt": "2026-12-08T10:04:48.774Z",
+        "reason": "Claude verified: #photo src is set by the inline script from ?card=, per tools/brand/og.mjs"
+      },
+      {
+        "rule": "overused-font",
+        "value": "fraunces",
+        "createdAt": "2026-12-08T10:04:48.801Z",
+        "reason": "Claude verified: Fraunces is the incumbent site-wide display face (site/styles.css, Google Fonts link on every page); changing it is a rebrand"
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "site/allergens/index.html"
+        ],
+        "createdAt": "2026-12-08T10:04:48.813Z",
+        "reason": "Claude verified: static scan doesn't load root-absolute /styles.css and /pages.css; real h1/h2 are clamp(28-104px) vs 17px body"
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "site/contact/index.html"
+        ],
+        "createdAt": "2026-12-08T10:04:48.826Z",
+        "reason": "Claude verified: static scan doesn't load root-absolute /styles.css and /pages.css; real h1/h2 are clamp(28-104px) vs 17px body"
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "site/faq/index.html"
+        ],
+        "createdAt": "2026-12-08T10:04:48.839Z",
+        "reason": "Claude verified: static scan doesn't load root-absolute /styles.css and /pages.css; real h1/h2 are clamp(28-104px) vs 17px body"
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "site/index.html"
+        ],
+        "createdAt": "2026-12-08T10:04:48.851Z",
+        "reason": "Claude verified: static scan doesn't load root-absolute /styles.css and /pages.css; real h1/h2 are clamp(28-104px) vs 17px body"
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "site/privacy/index.html"
+        ],
+        "createdAt": "2026-12-08T10:04:48.864Z",
+        "reason": "Claude verified: static scan doesn't load root-absolute /styles.css and /pages.css; real h1/h2 are clamp(28-104px) vs 17px body"
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "site/refunds/index.html"
+        ],
+        "createdAt": "2026-12-08T10:04:48.876Z",
+        "reason": "Claude verified: static scan doesn't load root-absolute /styles.css and /pages.css; real h1/h2 are clamp(28-104px) vs 17px body"
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "site/terms/index.html"
+        ],
+        "createdAt": "2026-12-08T10:04:48.889Z",
+        "reason": "Claude verified: static scan doesn't load root-absolute /styles.css and /pages.css; real h1/h2 are clamp(28-104px) vs 17px body"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "site/**/*.html"
+        ],
+        "createdAt": "2026-12-08T10:04:53.387Z",
+        "reason": "Claude verified: incumbent brand token --paper (#faf7f0) in site/styles.css; no redesign requested"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "tools/brand/og.html"
+        ],
+        "createdAt": "2026-12-08T10:04:53.401Z",
+        "reason": "Claude verified: incumbent brand token --paper (#faf7f0) in site/styles.css; no redesign requested"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "tools/illustrations.html"
+        ],
+        "createdAt": "2026-12-08T10:04:53.414Z",
+        "reason": "Claude verified: incumbent brand token --paper (#faf7f0) in site/styles.css; no redesign requested"
+      }
+    ]
+  }
+}

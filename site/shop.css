@@ -1913,6 +1913,8 @@ textarea.input {
     display: block;
     margin: 4px 0 10px;
     font-size: 14px;
+    /* --ink-2 is 4.29:1 on the card's pink; this is 8.57:1 */
+    color: var(--ink-soft);
   }
   .card--custom .card__link {
     min-height: 44px;

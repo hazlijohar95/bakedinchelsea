@@ -9,3 +9,4 @@ originals/
 dist/
 __pycache__/
 node_modules
+.impeccable/hook.cache.json
