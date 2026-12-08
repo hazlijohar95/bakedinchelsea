@@ -19,7 +19,7 @@ import {
 import { addDays, todayInMalaysia } from "../worker/domain/calendar.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
-import { PAID_AFTER_CANCEL } from "../worker/orders.js";
+import { PAID_AFTER_CANCEL } from "../worker/orders/commands.js";
 import { insertPassIfRoom, insertPopup, setPopupStatus } from "../worker/popups/store.js";
 import { localD1 } from "./d1-local.mjs";
 

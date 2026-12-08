@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
 import * as db from "../worker/db.js";
-import { confirmPayment, devPayRoutes, expireHolds, orderApi, quoteRequest, updateStatus } from "../worker/orders.js";
+import { confirmPayment } from "../worker/orders/commands.js";
+import { expireHolds } from "../worker/orders/jobs.js";
+import { devPayRoutes, orderApi } from "../worker/orders/routes.js";
+import { moveNow, quoteNow } from "./support/act.js";
 
 const ORIGIN = "http://localhost:4173";
 /** @type {string[]} */
@@ -157,11 +160,11 @@ test("an unpaid checkout expires, frees its cakes, and a late payment is still a
 
 test("Marina moves orders only along allowed steps", async () => {
   const { orderId } = await (await order()).json();
-  assert.equal(await updateStatus(env, orderId, "baking", "marina@example.com"), false);
+  assert.equal(await moveNow(env, orderId, "baking", "marina@example.com"), false);
   await confirmPayment(env, orderId, "payment");
-  assert.equal(await updateStatus(env, orderId, "baking", "marina@example.com"), true);
-  assert.equal(await updateStatus(env, orderId, "collected", "marina@example.com"), false);
-  assert.equal(await updateStatus(env, orderId, "ready", "marina@example.com"), true);
+  assert.equal(await moveNow(env, orderId, "baking", "marina@example.com"), true);
+  assert.equal(await moveNow(env, orderId, "collected", "marina@example.com"), false);
+  assert.equal(await moveNow(env, orderId, "ready", "marina@example.com"), true);
   assert.ok(logs.some((l) => l.includes("Your cake is ready")));
   const events = (await db.getOrder(d1, orderId))?.events ?? [];
   assert.equal(events.at(-1)?.actor, "marina@example.com");
@@ -180,7 +183,7 @@ test("a custom request becomes a payable order with a quote email", async () => 
     budget: "RM500",
     createdAt: new Date().toISOString(),
   });
-  const result = await quoteRequest(
+  const result = await quoteNow(
     env,
     "REQ-ABC234",
     { totalSen: 48000, pickupDate: "2027-01-20", pickupSlot: "14-16", description: "Two-tier chocolate" },
@@ -216,7 +219,7 @@ test("one connection can't hold more than two open checkouts", async () => {
 
 test("paying for a cancelled order alerts Marina once and leaves it cancelled", async () => {
   const { orderId } = await (await order()).json();
-  assert.equal(await updateStatus(env, orderId, "cancelled", "marina@example.com"), true);
+  assert.equal(await moveNow(env, orderId, "cancelled", "marina@example.com"), true);
   await confirmPayment(env, orderId, "payment");
   await confirmPayment(env, orderId, "payment");
   const saved = await db.getOrder(d1, orderId);
@@ -240,8 +243,8 @@ test("a quote can only be sent once per request", async () => {
   });
   const quote = { totalSen: 48000, pickupDate: "2027-01-20", pickupSlot: "14-16", description: "Two-tier chocolate" };
   const [a, b] = await Promise.all([
-    quoteRequest(env, "REQ-DUP234", quote, "marina@example.com"),
-    quoteRequest(env, "REQ-DUP234", quote, "marina@example.com"),
+    quoteNow(env, "REQ-DUP234", quote, "marina@example.com"),
+    quoteNow(env, "REQ-DUP234", quote, "marina@example.com"),
   ]);
   assert.equal([a, b].filter((r) => r.ok).length, 1);
   const orders = d1.sqlite.prepare("SELECT COUNT(*) AS n FROM orders WHERE request_id = 'REQ-DUP234'").get();
@@ -265,7 +268,7 @@ test("when CHIP refuses a quote's payment link, the request goes back to how it 
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response("down", { status: 503 });
   try {
-    const result = await quoteRequest(
+    const result = await quoteNow(
       { ...env, CHIP_SECRET_KEY: "test", CHIP_BRAND_ID: "brand" },
       "REQ-DEC234",
       { totalSen: 30000, pickupDate: "2027-01-20", pickupSlot: "14-16", description: "Vanilla cake" },

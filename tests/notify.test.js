@@ -7,7 +7,8 @@ import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { buildDigest } from "../worker/emails/digest.js";
 import { renderEmail } from "../worker/emails/layout.js";
 import { notifyPaid, notifyRequest } from "../worker/notify.js";
-import { runSchedules, updateStatus } from "../worker/orders.js";
+import { runSchedules } from "../worker/orders/jobs.js";
+import { moveNow } from "./support/act.js";
 
 /** @type {string[]} */
 let logs = [];
@@ -170,7 +171,7 @@ test("a failed send is released and retried by the next run, then never repeated
 test("the thank-you goes once when an order is collected, even if Marina moves it back and forth", async () => {
   const id = await paidOrder();
   for (const step of /** @type {const} */ (["baking", "ready", "collected", "ready", "collected"])) {
-    assert.equal(await updateStatus(env, id, step, "marina@example.com"), true);
+    assert.equal(await moveNow(env, id, step, "marina@example.com"), true);
   }
   assert.deepEqual(
     to("aisha@example.com").map((m) => m.subject),

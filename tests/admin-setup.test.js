@@ -5,6 +5,7 @@ import { createAdminRoutes } from "../worker/admin/app.js";
 import { getProduct, getSettings, insertOrderIfRoom, listOrders, listProducts } from "../worker/db.js";
 import { addDays, todayInMalaysia } from "../worker/domain/calendar.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
+import * as orders from "../worker/orders/commands.js";
 
 const ORIGIN = "http://localhost:8787";
 const ADMIN = "marina@example.com";
@@ -15,8 +16,7 @@ function harness() {
   const mails = [];
   const routes = createAdminRoutes({
     sendEmail: async (_env, mail) => void mails.push(mail),
-    updateStatus: async () => true,
-    quoteRequest: async () => ({ ok: true, orderId: "BIC-QUOTE2" }),
+    orders: { ...orders, move: async () => ({ ok: true }), quote: async () => ({ ok: true, orderId: "BIC-QUOTE2" }) },
   });
   let cookie = "";
   /** @param {string} path @param {{ form?: Record<string, string | string[]> }} [o] */

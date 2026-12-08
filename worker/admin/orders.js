@@ -2,17 +2,7 @@
 // Orders: the lists and search, one order at a glance, and what Marina does to it: move it along, take a move back,
 // change its day or plaques, keep a private note, sort out a refund, send a failed email again, print a box label.
 
-import {
-  bookedByDay,
-  dayOverrides,
-  getOrder,
-  getSettings,
-  listOrders,
-  markRefunded,
-  orderCounts,
-  searchOrders,
-  setAdminNote,
-} from "../db.js";
+import { bookedByDay, dayOverrides, getOrder, getSettings, listOrders, orderCounts, searchOrders } from "../db.js";
 import { addDays, capacityOn, isDate, todayInMalaysia } from "../domain/calendar.js";
 import { MESSAGE_MAX } from "../domain/catalog.js";
 import { rm } from "../domain/money.js";
@@ -20,8 +10,8 @@ import { CONFIRMED, EDITABLE, isStanding, refundOwed, standingOf } from "../doma
 import { slotText } from "../domain/settings.js";
 import { whatsappText } from "../emails/messages.js";
 import { field, html, redirect } from "../http.js";
-import { longDate, resendEmail } from "../notify.js";
-import { bakeAfterAll, changeBooking, PAID_AFTER_CANCEL } from "../orders.js";
+import { longDate } from "../notify.js";
+import { NOTE_MAX, PAID_AFTER_CANCEL } from "../orders/commands.js";
 import { FAILED, failedEmails } from "./inbox.js";
 import {
   adminPage,
@@ -67,7 +57,6 @@ const PAGE = 100;
 /** Search results shown; enough to find someone, few enough to scan. */
 const SEARCH_LIMIT = 50;
 /** Marina's note on an order: a line or two, not a diary. */
-export const NOTE_MAX = 300;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The one step forward from each standing, and its button. @type {Partial<Record<Standing, { to: Standing, label: string }>>} */
@@ -674,9 +663,7 @@ async function move(c) {
   const back = new URL(returnPath(field(c.form, "back"), `/admin/orders/${id}`), "http://admin.invalid");
   // A form without `from` comes from a page older than this check: treat it as stale rather than guess.
   const moved =
-    isStanding(to) &&
-    isStanding(from) &&
-    (await c.deps.updateStatus(c.env, id, to, c.admin, { from, later: c.waitUntil }));
+    isStanding(to) && isStanding(from) && (await c.deps.orders.move(c.env, { orderId: id, to, from }, c.act)).ok;
   // An undo says "Undone" and offers nothing further: a second Undo would be a different move, not a redo.
   back.searchParams.set("m", !moved ? "stale" : c.form.has("undo") ? "undone" : "moved");
   back.searchParams.set("o", id);
@@ -687,35 +674,33 @@ async function move(c) {
 /** @param {Ctx} c */
 async function saveNote(c) {
   const id = c.params[0];
-  if (!(await getOrder(c.env.DB, id))) return notFound(c.url);
-  await setAdminNote(c.env.DB, id, field(c.form, "note", NOTE_MAX));
-  return redirect(withFlash(`/admin/orders/${id}`, "noted"));
+  const result = await c.deps.orders.setNote(c.env, { orderId: id, note: field(c.form, "note", NOTE_MAX) }, c.act);
+  return result.ok ? redirect(withFlash(`/admin/orders/${id}`, "noted")) : notFound(c.url);
 }
 
 /** @param {Ctx} c */
 async function refunded(c) {
   const id = c.params[0];
-  const done = await markRefunded(c.env.DB, id, c.admin, c.now);
-  return redirect(withFlash(`/admin/orders/${id}`, done ? "refunded" : "stale"));
+  const { ok } = await c.deps.orders.markRefunded(c.env, { orderId: id }, c.act);
+  return redirect(withFlash(`/admin/orders/${id}`, ok ? "refunded" : "stale"));
 }
 
 /** @param {Ctx} c */
 async function reinstate(c) {
   const id = c.params[0];
-  const done = await bakeAfterAll(c.env, id, c.admin, c.waitUntil);
-  return redirect(withFlash(`/admin/orders/${id}`, done ? "reinstated" : "stale"));
+  const { ok } = await c.deps.orders.reinstate(c.env, { orderId: id }, c.act);
+  return redirect(withFlash(`/admin/orders/${id}`, ok ? "reinstated" : "stale"));
 }
 
 /** @param {Ctx} c */
 async function resend(c) {
   const id = c.params[0];
-  const what = field(c.form, "what", 20);
-  const [order, settings] = await Promise.all([getOrder(c.env.DB, id), getSettings(c.env.DB)]);
-  if (!order) return notFound(c.url);
-  if (!Object.hasOwn(FAILED, what)) return redirect(`/admin/orders/${id}`);
-  const outcome = await resendEmail(c.env, order, settings, /** @type {WatchedEmail} */ (what), c.now);
-  if (outcome === "not_failed") return redirect(`/admin/orders/${id}`);
-  return redirect(withFlash(`/admin/orders/${id}`, outcome === "sent" ? "resent" : "resend_failed"));
+  const result = await c.deps.orders.resend(c.env, { orderId: id, what: field(c.form, "what", 20) }, c.act);
+  if (result.ok) return redirect(withFlash(`/admin/orders/${id}`, "resent"));
+  if (result.code === "not_found") return notFound(c.url);
+  // An unknown email, or one that isn't failing any more: the page shows where things stand.
+  if (result.code !== "upstream") return redirect(`/admin/orders/${id}`);
+  return redirect(withFlash(`/admin/orders/${id}`, "resend_failed"));
 }
 
 /**
@@ -818,15 +803,19 @@ async function saveEdit(c) {
     const warning = overWarning(await dayLoad(c, draft.date, settings), order.cakes, "Moving it there");
     if (warning) return editPage(c, order, settings, draft, { warning });
   }
-  const result = await changeBooking(
+  const result = await c.deps.orders.changeBooking(
     c.env,
-    order.id,
-    { pickupDate: draft.date, pickupSlot: draft.slot, messages: draft.messages },
-    c.admin,
-    c.now,
-    c.waitUntil,
+    { orderId: order.id, pickupDate: draft.date, pickupSlot: draft.slot, messages: draft.messages },
+    c.act,
   );
-  if (!result.ok) return editPage(c, order, settings, draft, { error: { error: result.error, field: result.field } });
+  if (!result.ok) {
+    // The command names fields by its input; the form names them its own way.
+    const field = result.field
+      ?.replace(/^messages\.(\d+)$/, "message-$1")
+      .replace(/^pickupDate$/, "date")
+      .replace(/^pickupSlot$/, "slot");
+    return editPage(c, order, settings, draft, { error: { error: result.error, field } });
+  }
   return redirect(result.changed ? withFlash(`/admin/orders/${order.id}`, "changed") : `/admin/orders/${order.id}`);
 }
 

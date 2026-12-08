@@ -4,7 +4,7 @@
 
 import { CONFIRMED } from "../domain/order.js";
 import { isIcon } from "../domain/popup.js";
-import { PAID_AFTER_CANCEL } from "../orders.js";
+import { PAID_AFTER_CANCEL } from "../orders/commands.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("../domain/popup.js").PopupFields} PopupFields */

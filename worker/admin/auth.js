@@ -1,6 +1,8 @@
 // @ts-check
 // Magic-link sign-in. Tokens and session ids are random secrets; only their SHA-256 hashes are stored.
 
+import { adminEmails } from "../notify.js";
+
 /** @typedef {import("../env.js").Env} Env */
 
 export const TOKEN_TTL_MS = 15 * 60_000;
@@ -156,4 +158,29 @@ export async function purgeExpired(db, now) {
     db.prepare("DELETE FROM login_tokens WHERE expires_at <= ?").bind(at),
     db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(at),
   ]);
+}
+
+/**
+ * Who is signed in to the admin, from the session cookie. Only an address still on ADMIN_EMAILS counts.
+ * @param {Request} request @param {Env} env @param {Date} now
+ * @returns {Promise<{ sessionId: string | null, admin: string | null, renew: boolean }>}
+ */
+export async function adminSession(request, env, now) {
+  const sessionId = sessionCookie(env).read(request);
+  const session = sessionId ? await checkSession(env.DB, sessionId, now) : null;
+  const admin = session && adminEmails(env).includes(session.email) ? session.email : null;
+  return { sessionId, admin, renew: Boolean(session?.renew) };
+}
+
+/**
+ * Renew a session that is due, alongside the response that carries its cookie, so the row and the browser never
+ * disagree.
+ * @param {Response} response @param {Env} env @param {{ sessionId: string | null, renew: boolean }} session @param {Date} now
+ */
+export async function withRenewal(response, env, { sessionId, renew }, now) {
+  if (!sessionId || !renew) return response;
+  await renewSession(env.DB, sessionId, now);
+  const renewed = new Response(response.body, response);
+  renewed.headers.append("set-cookie", sessionCookie(env).set(sessionId));
+  return renewed;
 }

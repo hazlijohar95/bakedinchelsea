@@ -1,8 +1,13 @@
 // @ts-check
-// The admin bound to the real order and email code. Tests build their own with createAdminRoutes.
+// The admin, HTML and JSON, bound to the real order commands and email. Tests build their own with createAdminRoutes
+// and createAdminApi.
 
+import { createAdminApi } from "../api/admin.js";
 import { sendEmail } from "../notify.js";
-import { quoteRequest, updateStatus } from "../orders.js";
+import * as orders from "../orders/commands.js";
 import { createAdminRoutes } from "./app.js";
 
-export const adminRoutes = createAdminRoutes({ updateStatus, quoteRequest, sendEmail });
+const deps = { orders, sendEmail };
+
+export const adminRoutes = createAdminRoutes(deps);
+export const adminApi = createAdminApi(deps);

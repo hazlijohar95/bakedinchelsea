@@ -25,7 +25,7 @@ import {
 } from "../domain/popup.js";
 import { whenText, windowText } from "../emails/popups.js";
 import { html, page, raw, redirect } from "../http.js";
-import { cancelUnpaid } from "../orders.js";
+import { cancelUnpaid } from "../orders/commands.js";
 import { shell } from "../shop/layout.js";
 import { liveState, publicView } from "./live.js";
 import { sendCancellations } from "./notify.js";

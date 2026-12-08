@@ -7,7 +7,7 @@ import { eventDate } from "../domain/popup.js";
 import * as words from "../emails/popups.js";
 import { getsReminder } from "../emails/schedule.js";
 import { alert, email, notifyOps, notifyPaidAfterCancel, settle } from "../notify.js";
-import { PAID_AFTER_CANCEL } from "../orders.js";
+import { PAID_AFTER_CANCEL } from "../orders/commands.js";
 import { liveState } from "./live.js";
 import { getPass, getPopup, passesOf } from "./store.js";
 

@@ -7,7 +7,7 @@ import { createAdminRoutes } from "../worker/admin/app.js";
 import * as db from "../worker/db.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { sendEmail } from "../worker/notify.js";
-import { quoteRequest, updateStatus } from "../worker/orders.js";
+import * as orders from "../worker/orders/commands.js";
 import { runPopupSchedules } from "../worker/popups/schedule.js";
 import { getPopup, insertPassIfRoom, insertPopup, setPopupStatus } from "../worker/popups/store.js";
 
@@ -168,8 +168,7 @@ function admin() {
       if (mail.to === ADMIN) mails.push(mail);
       else await sendEmail(e, mail);
     },
-    updateStatus,
-    quoteRequest,
+    orders,
   });
   let cookie = "";
   /** @param {string} path @param {{ form?: Record<string, string | string[]> }} [o] */

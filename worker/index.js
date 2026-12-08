@@ -2,10 +2,11 @@
 // Routes. Static files in site/ are served by the assets layer; only the paths below reach this Worker.
 // Every request passes worker/guard.js first.
 
-import { adminRoutes } from "./admin/routes.js";
+import { adminApi, adminRoutes } from "./admin/routes.js";
 import { guard } from "./guard.js";
 import { notifyOps } from "./notify.js";
-import { devPayRoutes, expireHolds, handleChipCallback, orderApi, reconcilePayments, runSchedules } from "./orders.js";
+import { expireHolds, reconcilePayments, runSchedules } from "./orders/jobs.js";
+import { devPayRoutes, handleChipCallback, orderApi } from "./orders/routes.js";
 import { popupRoutes } from "./popups/public.js";
 import { runPopupSchedules } from "./popups/schedule.js";
 import { enforceRetention } from "./retention.js";
@@ -18,7 +19,16 @@ import { shopRoutes } from "./shop/routes.js";
 /** @typedef {(request: Request, env: Env, ctx: ExecutionContext, url: URL) => Promise<Response | null>} Routes */
 
 /** Each returns null when the path isn't theirs. @type {Routes[]} */
-const ROUTES = [healthRoute, orderApi, handleChipCallback, devPayRoutes, adminRoutes, popupRoutes, shopRoutes];
+const ROUTES = [
+  healthRoute,
+  orderApi,
+  handleChipCallback,
+  devPayRoutes,
+  adminApi,
+  adminRoutes,
+  popupRoutes,
+  shopRoutes,
+];
 
 /** The guard turns a thrown error into a generic page and logs it; this tells Marina, once an hour per section. @param {Request} request @param {GuardEnv} env @param {ExecutionContext} ctx */
 async function route(request, env, ctx) {

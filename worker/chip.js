@@ -2,7 +2,7 @@
 // CHIP Collect (gate.chip-in.asia). Docs: https://docs.chip-in.asia/openapi/chip-collect.yaml
 // We never trust a callback body: it only tells us which purchase to re-fetch with our secret key.
 
-import { logEvent } from "./security/log.js";
+import { errorName, logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */
 /** @typedef {import("./domain/order.js").OrderLine} OrderLine */
@@ -100,9 +100,15 @@ export async function purchaseStatus(env, purchaseId) {
  */
 export async function cancelPurchase(env, purchaseId) {
   if (isFake(env)) return;
-  const response = await fetch(`${API}/purchases/${encodeURIComponent(purchaseId)}/cancel/`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${env.CHIP_SECRET_KEY}` },
-  });
-  if (!response.ok) logEvent("chip_cancel_failed", { purchaseId, status: response.status });
+  // The order is already cancelled here, so a failure is logged, not thrown: a payment that still arrives is caught as
+  // paid after cancellation.
+  try {
+    const response = await fetch(`${API}/purchases/${encodeURIComponent(purchaseId)}/cancel/`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.CHIP_SECRET_KEY}` },
+    });
+    if (!response.ok) logEvent("chip_cancel_failed", { purchaseId, status: response.status });
+  } catch (error) {
+    logEvent("chip_cancel_failed", { purchaseId, error: errorName(error) });
+  }
 }

@@ -187,11 +187,13 @@ async function popupsSoon(db, now, today) {
   );
 }
 
-/** @param {Ctx} c */
-async function home(c) {
-  const db = c.env.DB;
-  const today = todayInMalaysia(c.now);
-  const paidSince = new Date(c.now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+/**
+ * Everything Today shows, as data. The admin renders it; the JSON API returns it.
+ * @param {D1Database} db @param {Date} now
+ */
+export async function loadToday(db, now) {
+  const today = todayInMalaysia(now);
+  const paidSince = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
   const [settings, confirmed, uncollected, requests, requestCount, refunds, emails, counts, popups] = await Promise.all(
     [
       getSettings(db),
@@ -199,14 +201,29 @@ async function home(c) {
       listOrders(db, { from: uncollectedFrom(today), to: addDays(today, -1), statuses: ["paid", "baking", "ready"] }),
       latestRequests(db, "new", REQUESTS_SHOWN),
       countNewRequests(db),
-      refundsOwed(db, c.now),
-      failedEmails(db, c.now, today),
+      refundsOwed(db, now),
+      failedEmails(db, now, today),
       orderCounts(db, today, paidSince),
-      popupsSoon(db, c.now, today),
+      popupsSoon(db, now, today),
     ],
   );
-  const collecting = confirmed.filter((o) => o.pickupDate === today);
-  const card = collecting.find((o) => o.id === c.url.searchParams.get("o"));
+  return {
+    today,
+    settings,
+    requestCount,
+    collecting: confirmed.filter((o) => o.pickupDate === today),
+    inbox: needsYou({ refunds, failedEmails: emails, uncollected, requests, requestCount }),
+    news: newsOf(counts.new),
+    popups,
+    bake: bakeNext(confirmed),
+    nextDay: confirmed.find((o) => o.pickupDate > today)?.pickupDate,
+  };
+}
+
+/** @param {Ctx} c */
+async function home(c) {
+  const { requestCount, ...view } = await loadToday(c.env.DB, c.now);
+  const card = view.collecting.find((o) => o.id === c.url.searchParams.get("o"));
   const notice = card ? noticeFor(c.url, card, `/admin#o-${card.id}`) : null;
   return adminPage({
     title: "Today",
@@ -215,17 +232,7 @@ async function home(c) {
     badges: { requests: requestCount },
     // The page lands on the card she acted on, so the card carries the message and the top of the page stays quiet.
     flash: notice ? null : undefined,
-    body: todayBody({
-      today,
-      settings,
-      collecting,
-      inbox: needsYou({ refunds, failedEmails: emails, uncollected, requests, requestCount }),
-      news: newsOf(counts.new),
-      popups,
-      bake: bakeNext(confirmed),
-      nextDay: confirmed.find((o) => o.pickupDate > today)?.pickupDate,
-      acted: card && notice ? { id: card.id, notice } : undefined,
-    }),
+    body: todayBody({ ...view, acted: card && notice ? { id: card.id, notice } : undefined }),
   });
 }
 

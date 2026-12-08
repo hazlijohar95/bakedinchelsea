@@ -6,15 +6,15 @@ import { adminEmails } from "../notify.js";
 import { popupAdminRoutes } from "../popups/admin.js";
 import { doorRoutes } from "../popups/door.js";
 import {
-  checkSession,
+  adminSession,
   createSession,
   deleteSession,
   issueLoginToken,
   linkSentCookie,
   purgeExpired,
   redeemLoginToken,
-  renewSession,
   sessionCookie,
+  withRenewal,
 } from "./auth.js";
 import { calendarRoutes } from "./calendar.js";
 import { menuRoutes } from "./menu.js";
@@ -37,8 +37,7 @@ import {
 /**
  * What the admin needs from the rest of the Worker, passed in so tests can run the admin without CHIP or email.
  * @typedef {object} Deps
- * @property {typeof import("../orders.js").updateStatus} updateStatus
- * @property {typeof import("../orders.js").quoteRequest} quoteRequest
+ * @property {typeof import("../orders/commands.js")} orders  Every command that changes an order.
  * @property {typeof import("../notify.js").sendEmail} sendEmail
  */
 
@@ -53,6 +52,7 @@ import {
  * @property {Deps} deps
  * @property {Date} now
  * @property {(work: Promise<unknown>) => void} waitUntil  Work to finish after the response, such as customer emails.
+ * @property {import("../result.js").Act} act  Her, now, and waitUntil, as the order commands take them.
  */
 
 /** @typedef {{ method: "GET" | "POST", path: RegExp, handle: (c: Ctx) => Promise<Response> }} Route */
@@ -101,9 +101,8 @@ export function createAdminRoutes(deps) {
     if (method === "POST" && !sameOrigin(request)) return new Response("Forbidden", { status: 403 });
     const now = new Date();
     const cookie = sessionCookie(env);
-    const sessionId = cookie.read(request);
-    const session = sessionId ? await checkSession(env.DB, sessionId, now) : null;
-    const admin = session && allowed(env, session.email) ? session.email : null;
+    const session = await adminSession(request, env, now);
+    const { sessionId, admin } = session;
     const form = await formOf(request);
 
     if (path === "/admin/login") {
@@ -140,6 +139,8 @@ export function createAdminRoutes(deps) {
     if (!admin) return redirect("/admin/login");
 
     const route = ROUTES.find((r) => r.method === method && r.path.test(path));
+    /** @param {Promise<unknown>} work */
+    const waitUntil = (work) => ctx.waitUntil(work);
     const response = route
       ? await route.handle({
           env,
@@ -149,14 +150,10 @@ export function createAdminRoutes(deps) {
           admin,
           deps,
           now,
-          waitUntil: (work) => ctx.waitUntil(work),
+          waitUntil,
+          act: { actor: admin, now, later: waitUntil },
         })
       : notFound(url);
-    if (!sessionId || !session?.renew) return response;
-    // Renewed only here, where the cookie goes out with it, so the row and the browser never disagree.
-    await renewSession(env.DB, sessionId, now);
-    const renewed = new Response(response.body, response);
-    renewed.headers.append("set-cookie", cookie.set(sessionId));
-    return renewed;
+    return withRenewal(response, env, session, now);
   };
 }

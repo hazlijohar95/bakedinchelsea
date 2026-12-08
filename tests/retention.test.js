@@ -6,9 +6,10 @@ import { requestBody, requestsBody } from "../worker/admin/requests.js";
 import * as db from "../worker/db.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { notifyStatus } from "../worker/notify.js";
-import { PAID_AFTER_CANCEL, quoteRequest } from "../worker/orders.js";
+import { PAID_AFTER_CANCEL } from "../worker/orders/commands.js";
 import { enforceRetention, removePersonalData } from "../worker/retention.js";
 import { orderPage } from "../worker/shop/order.js";
+import { quoteNow } from "./support/act.js";
 
 /** @type {string[]} */
 let logs = [];
@@ -230,7 +231,7 @@ test("a blanked custom request still renders, and can't be quoted", async () => 
   assert.ok(requestBody({ request, settings: DEFAULT_SETTINGS, draft, today: "2026-12-06" }));
   const env = /** @type {import("../worker/env.js").Env} */ ({ DB: d1, DEV: "1", SITE_URL: "http://localhost:8787" });
   const quote = { totalSen: 48000, pickupDate: "2027-01-20", pickupSlot: "14-16", description: "Two tiers" };
-  const result = await quoteRequest(env, "REQ-OLD", quote, "marina@example.com");
+  const result = await quoteNow(env, "REQ-OLD", quote, "marina@example.com");
   assert.equal(result.ok, false);
   assert.equal(d1.sqlite.prepare("SELECT COUNT(*) AS n FROM orders").get()?.n, 0);
 });

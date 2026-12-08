@@ -11,7 +11,9 @@ import { createAdminRoutes } from "../worker/admin/app.js";
 import * as db from "../worker/db.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { sendEmail } from "../worker/notify.js";
-import { confirmPayment, expireHolds, quoteRequest, reconcilePayments, updateStatus } from "../worker/orders.js";
+import * as orders from "../worker/orders/commands.js";
+import { confirmPayment } from "../worker/orders/commands.js";
+import { expireHolds, reconcilePayments } from "../worker/orders/jobs.js";
 import { popupRoutes } from "../worker/popups/public.js";
 import { runPopupSchedules } from "../worker/popups/schedule.js";
 import {
@@ -26,6 +28,7 @@ import {
 } from "../worker/popups/store.js";
 import { removePersonalData } from "../worker/retention.js";
 import { shopRoutes } from "../worker/shop/routes.js";
+import { moveNow } from "./support/act.js";
 
 const ORIGIN = "https://bakedinchelsea.com";
 const ADMIN = "marina@example.com";
@@ -205,8 +208,7 @@ function admin() {
       if (mail.to === ADMIN) mails.push(mail);
       else await sendEmail(e, mail);
     },
-    updateStatus,
-    quoteRequest,
+    orders,
   });
   let cookie = "";
   /** @param {string} path @param {{ form?: Record<string, string | string[]> }} [o] */
@@ -565,7 +567,7 @@ test("a pass stays out of the cake workflow in the admin", async () => {
   const detail = await a.call(`/admin/orders/${id}`);
   assert.equal(detail.status, 303);
   assert.equal(detail.headers.get("location"), "/admin/popups/popup-02");
-  assert.equal(await updateStatus(env, id, "baking", ADMIN), false);
+  assert.equal(await moveNow(env, id, "baking", ADMIN), false);
   assert.equal(await statusOf(id), "paid");
   const page = await (await a.call("/admin/popups/popup-02")).text();
   assert.ok(page.includes(`href="/pass/${id}?k=`), "the pass list opens the pass");

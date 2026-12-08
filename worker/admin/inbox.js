@@ -4,7 +4,7 @@
 
 import { addDays, isDate, todayInMalaysia } from "../domain/calendar.js";
 import { rm } from "../domain/money.js";
-import { PAID_AFTER_CANCEL } from "../orders.js";
+import { PAID_AFTER_CANCEL } from "../orders/commands.js";
 import { count, shortDate } from "./ui.js";
 
 /** @typedef {import("../db.js").Order} Order */

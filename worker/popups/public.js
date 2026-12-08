@@ -18,7 +18,7 @@ import {
 } from "../domain/popup.js";
 import { limitKey } from "../guard.js";
 import { isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
-import { cancelUnpaid } from "../orders.js";
+import { cancelUnpaid } from "../orders/commands.js";
 import { shell } from "../shop/layout.js";
 import { sameSecret } from "../shop/routes.js";
 import { liveState, publicView } from "./live.js";

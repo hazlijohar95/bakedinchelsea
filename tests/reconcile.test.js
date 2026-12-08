@@ -4,7 +4,9 @@ import { localD1 } from "../tools/d1-local.mjs";
 import * as db from "../worker/db.js";
 import worker from "../worker/index.js";
 import { notifyOps } from "../worker/notify.js";
-import { expireHolds, handleChipCallback, orderApi, reconcilePayments, updateStatus } from "../worker/orders.js";
+import { expireHolds, reconcilePayments } from "../worker/orders/jobs.js";
+import { handleChipCallback, orderApi } from "../worker/orders/routes.js";
+import { moveNow } from "./support/act.js";
 
 const ORIGIN = "https://bakedinchelsea.com";
 const realFetch = globalThis.fetch;
@@ -163,7 +165,7 @@ test("an order whose hold already lapsed is still confirmed, flagged late", asyn
 
 test("a payment on a cancelled order reaches Marina once, however many checks run", async () => {
   const { orderId, paymentId } = await placeOrder();
-  await updateStatus(env, orderId, "cancelled", "marina@example.com");
+  await moveNow(env, orderId, "cancelled", "marina@example.com");
   chip.set(paymentId, "paid");
   telegrams = [];
   await reconcilePayments(env, new Date());
@@ -312,7 +314,7 @@ test("cancelling an order that was already paid never looks like a new payment",
   const { orderId, paymentId } = await placeOrder();
   chip.set(paymentId, "paid");
   await reconcilePayments(env, new Date());
-  await updateStatus(env, orderId, "cancelled", "marina@example.com");
+  await moveNow(env, orderId, "cancelled", "marina@example.com");
   telegrams = [];
   emails = [];
   const lookups = await lookupsDuring(() => reconcilePayments(env, new Date()));

@@ -1,0 +1,292 @@
+// @ts-check
+// Commands that change an order: payment arriving, and everything Marina does from the admin or its JSON API.
+
+import { cancelPurchase, createPurchase } from "../chip.js";
+import * as db from "../db.js";
+import { isDate, todayInMalaysia } from "../domain/calendar.js";
+import { MESSAGE_MAX } from "../domain/catalog.js";
+import {
+  acceptsPayment,
+  canMove,
+  EDITABLE,
+  newAccessKey,
+  newOrderId,
+  refundOwed,
+  standingOf,
+} from "../domain/order.js";
+import { slotText } from "../domain/settings.js";
+import { isWatchedEmail, WATCHED_EMAILS } from "../emails/messages.js";
+import { normalisePhone } from "../http.js";
+import {
+  notifyChanged,
+  notifyPaid,
+  notifyPaidAfterCancel,
+  notifyQuote,
+  notifyReinstated,
+  notifyStatus,
+  resendEmail,
+} from "../notify.js";
+import { passPaid } from "../popups/notify.js";
+import { fail } from "../result.js";
+import { logEvent } from "../security/log.js";
+
+/** @typedef {import("../env.js").Env} Env */
+/** @typedef {import("../domain/order.js").Standing} Standing */
+/** @typedef {import("../result.js").Act} Act */
+/** @template {object} [T={}] @typedef {import("../result.js").Result<T>} Result */
+
+export const PAID_AFTER_CANCEL = "payment received after cancellation";
+
+/**
+ * Cancel an unpaid order and its CHIP purchase, so the purchase can't be paid afterwards.
+ * @param {Env} env @param {{ id: string, paymentId: string | null }} order @param {string} actor @param {Date} now
+ */
+export async function cancelUnpaid(env, order, actor, now) {
+  const cancelled = await db.moveOrder(env.DB, order.id, ["pending_payment"], "cancelled", actor, now);
+  if (cancelled && order.paymentId) await cancelPurchase(env, order.paymentId);
+  return cancelled;
+}
+
+/**
+ * Mark an order paid and tell everyone, once. Safe to call from the callback, the return redirect and a retry.
+ * @param {Env} env @param {string} orderId @param {string} actor
+ */
+export async function confirmPayment(env, orderId, actor) {
+  const before = await db.getOrder(env.DB, orderId);
+  if (!before) return;
+  if (before.status === "cancelled") {
+    // The money is real, so Marina must hear about it; the ledger keeps a repeated callback from alerting twice.
+    const settings = await db.getSettings(env.DB);
+    if (!before.events.some((e) => e.actor === PAID_AFTER_CANCEL)) {
+      await db.addEvent(env.DB, orderId, "cancelled", PAID_AFTER_CANCEL, new Date());
+    }
+    await notifyPaidAfterCancel(env, before, settings);
+    return;
+  }
+  if (!acceptsPayment(before.status)) return;
+  const changed = await db.moveOrder(env.DB, orderId, ["pending_payment", "expired"], "paid", actor, new Date());
+  if (!changed) return;
+  logEvent("payment_confirmed", { orderId, late: before.status === "expired" });
+  const [order, settings] = await Promise.all([db.getOrder(env.DB, orderId), db.getSettings(env.DB)]);
+  if (order?.kind === "popup") await passPaid(env, order, before.status === "expired");
+  else if (order) await notifyPaid(env, order, settings, before.status === "expired");
+}
+
+// ---- Marina's commands ----
+// Each takes what to do and who is doing it, and answers a Result. Customer emails go to `act.later`.
+
+/** The cake order a command acts on. Pop-up passes move on the pop-up's own pages. @param {Env} env @param {string} orderId */
+async function cakeOrder(env, orderId) {
+  const order = await db.getOrder(env.DB, orderId);
+  return order && order.kind !== "popup" ? order : null;
+}
+
+const GONE = "This order can't be changed any more.";
+const NO_ORDER = "Order not found.";
+
+/**
+ * Move an order to another standing. `from` is the standing the caller last saw, so a tap on a stale page never
+ * undoes someone else's move; leave it out only where there is no page, as in tests.
+ * @param {Env} env @param {{ orderId: string, to: Standing, from?: Standing }} input @param {Act} act
+ * @returns {Promise<Result>}
+ */
+export async function move(env, { orderId, to, from }, { actor, now, later }) {
+  const order = await cakeOrder(env, orderId);
+  if (!order) return fail("not_found", NO_ORDER);
+  const was = standingOf(order);
+  if ((from !== undefined && from !== was) || !canMove(was, to))
+    return fail("conflict", `This order is ${was.replace("_", " ")} and can't move to ${to.replace("_", " ")}.`);
+  const changed =
+    to === "no_show" || was === "no_show"
+      ? await db.setNoShow(env.DB, orderId, to === "no_show", actor, now)
+      : was === "pending_payment" && to === "cancelled"
+        ? await cancelUnpaid(env, order, actor, now)
+        : await db.moveOrder(env.DB, orderId, [order.status], to, actor, now);
+  if (!changed) return fail("conflict", "This order changed while you were looking at it.");
+  // Nobody is told about a cake they didn't come for.
+  if (to !== "no_show") {
+    const moved = { ...order, status: to, closedReason: null };
+    later(db.getSettings(env.DB).then((settings) => notifyStatus(env, moved, settings)));
+  }
+  return { ok: true };
+}
+
+/**
+ * The customer paid after Marina cancelled, and she has agreed to bake it after all: back to To bake, with the booking
+ * confirmation they never got. Only while its day is still ahead. Capacity isn't checked; the admin warns her first.
+ * @param {Env} env @param {{ orderId: string }} input @param {Act} act
+ * @returns {Promise<Result>}
+ */
+export async function reinstate(env, { orderId }, { actor, now, later }) {
+  const order = await cakeOrder(env, orderId);
+  if (!order) return fail("not_found", NO_ORDER);
+  const paidLate = order.events.some((e) => e.actor === PAID_AFTER_CANCEL);
+  // A day that has passed can't be baked for: that money can only go back.
+  if (!paidLate || !refundOwed(order, paidLate) || order.pickupDate < todayInMalaysia(now))
+    return fail("conflict", "Only a cancelled order paid afterwards, for a day still ahead, can be baked after all.");
+  if (!(await db.moveOrder(env.DB, orderId, ["cancelled"], "paid", actor, now)))
+    return fail("conflict", "This order changed while you were looking at it.");
+  later(
+    Promise.all([db.getOrder(env.DB, orderId), db.getSettings(env.DB)]).then(([saved, settings]) =>
+      saved ? notifyReinstated(env, saved, settings) : undefined,
+    ),
+  );
+  return { ok: true };
+}
+
+/**
+ * Change a booked order's day, time or plaque messages, usually because the customer asked. Capacity and closed days
+ * are the admin's to warn about, not to refuse. `messages` are by line; a missing one keeps what the line says.
+ * @param {Env} env @param {{ orderId: string, pickupDate: string, pickupSlot: string, messages: string[] }} input
+ * @param {Act} act
+ * @returns {Promise<Result<{ changed: boolean }>>}
+ */
+export async function changeBooking(env, { orderId, ...change }, { actor, now, later }) {
+  const [order, settings] = await Promise.all([cakeOrder(env, orderId), db.getSettings(env.DB)]);
+  if (!order) return fail("not_found", NO_ORDER);
+  if (!EDITABLE.includes(order.status)) return fail("conflict", GONE);
+  if (!isDate(change.pickupDate) || change.pickupDate < todayInMalaysia(now))
+    return fail("invalid", "Choose a day from today on.", "pickupDate");
+  const slot = settings.slots.find((s) => s.id === change.pickupSlot);
+  const keepsSlot = change.pickupSlot === order.pickupSlot;
+  if (!slot && !keepsSlot) return fail("invalid", "Choose a collection time.", "pickupSlot");
+  const messages = order.items.map((item, i) => (change.messages[i] ?? item.message).trim().replace(/\s+/g, " "));
+  const long = messages.findIndex((m) => m.length > MESSAGE_MAX);
+  if (long >= 0) return fail("invalid", `Plaque messages fit ${MESSAGE_MAX} characters.`, `messages.${long}`);
+  const pickupSlotLabel = keepsSlot ? slotText(settings, order) : (slot?.label ?? change.pickupSlot);
+  const same =
+    change.pickupDate === order.pickupDate && keepsSlot && messages.every((m, i) => m === order.items[i]?.message);
+  if (same) return { ok: true, changed: false };
+  const saved = await db.changeOrder(
+    env.DB,
+    orderId,
+    { pickupDate: change.pickupDate, pickupSlot: change.pickupSlot, pickupSlotLabel, messages },
+    actor,
+    now,
+  );
+  if (!saved) return fail("conflict", GONE);
+  later(
+    db.getOrder(env.DB, orderId).then((updated) => (updated ? notifyChanged(env, updated, settings, now) : undefined)),
+  );
+  return { ok: true, changed: true };
+}
+
+export const NOTE_MAX = 300;
+
+/**
+ * Marina's private note on an order. Pop-up passes take notes too.
+ * @param {Env} env @param {{ orderId: string, note: string }} input @param {Act} _act
+ * @returns {Promise<Result>}
+ */
+export async function setNote(env, { orderId, note }, _act) {
+  if (!(await db.getOrder(env.DB, orderId))) return fail("not_found", NO_ORDER);
+  const trimmed = note.trim();
+  if (trimmed.length > NOTE_MAX) return fail("invalid", `Notes fit ${NOTE_MAX} characters.`, "note");
+  await db.setAdminNote(env.DB, orderId, trimmed);
+  return { ok: true };
+}
+
+/**
+ * Marina refunded a cancelled order in CHIP and records it here. Pop-up passes are refunded from the pop-up.
+ * @param {Env} env @param {{ orderId: string }} input @param {Act} act
+ * @returns {Promise<Result>}
+ */
+export async function markRefunded(env, { orderId }, { actor, now }) {
+  if (!(await cakeOrder(env, orderId))) return fail("not_found", NO_ORDER);
+  if (!(await db.markRefunded(env.DB, orderId, actor, now)))
+    return fail("conflict", "Only a cancelled order not yet refunded can be marked refunded.");
+  return { ok: true };
+}
+
+/**
+ * Send a failed email again. Only an email that failed can be sent again, and of two taps only one sends.
+ * @param {Env} env @param {{ orderId: string, what: string }} input @param {Act} act
+ * @returns {Promise<Result>}
+ */
+export async function resend(env, { orderId, what }, { now }) {
+  const [order, settings] = await Promise.all([db.getOrder(env.DB, orderId), db.getSettings(env.DB)]);
+  if (!order) return fail("not_found", NO_ORDER);
+  if (!isWatchedEmail(what)) return fail("invalid", `what is any of ${WATCHED_EMAILS.join(", ")}.`, "what");
+  const outcome = await resendEmail(env, order, settings, what, now);
+  if (outcome === "not_failed") return fail("conflict", "That email hasn't failed, so there's nothing to send again.");
+  if (outcome === "failed") return fail("upstream", "The email failed again. Try again in a minute.");
+  return { ok: true };
+}
+
+/**
+ * Turn a custom request into a payable order and email the customer a CHIP link. Capacity is not enforced: Marina
+ * is choosing to take it on.
+ * @param {Env} env
+ * @param {{ requestId: string, totalSen: number, pickupDate: string, pickupSlot: string, description: string }} input
+ * @param {Act} act
+ * @returns {Promise<Result<{ orderId: string }>>}
+ */
+export async function quote(env, { requestId, ...quote }, { actor, now }) {
+  const [request, settings] = await Promise.all([db.getRequest(env.DB, requestId), db.getSettings(env.DB)]);
+  if (!request) return fail("not_found", "Request not found.");
+  if (!request.email)
+    return fail("conflict", "This request's contact details were removed under the retention policy.");
+  if (!Number.isSafeInteger(quote.totalSen))
+    return fail("invalid", "Enter the price as a whole number of sen.", "totalSen");
+  if (quote.totalSen < 100) return fail("invalid", "Enter an amount of at least RM1.", "totalSen");
+  if (!isDate(quote.pickupDate) || quote.pickupDate < todayInMalaysia(now))
+    return fail("invalid", "Choose a collection date from today on.", "pickupDate");
+  if (!settings.slots.some((s) => s.id === quote.pickupSlot))
+    return fail("invalid", "Choose a collection time.", "pickupSlot");
+  const description = quote.description.trim().slice(0, 200);
+  if (!description) return fail("invalid", "Describe the cake in a line, as the customer will see it.", "description");
+  const phone = normalisePhone(request.phone) ?? request.phone;
+  const holdUntil = new Date(now.getTime() + settings.quoteDays * 24 * 60 * 60_000);
+  const order = {
+    id: newOrderId(),
+    accessKey: newAccessKey(),
+    kind: /** @type {const} */ ("custom"),
+    name: request.name,
+    email: request.email,
+    phone,
+    note: "",
+    pickupDate: quote.pickupDate,
+    pickupSlot: quote.pickupSlot,
+    pickupSlotLabel: slotText(settings, { pickupSlot: quote.pickupSlot, pickupSlotLabel: null }),
+    cakes: 1,
+    totalSen: quote.totalSen,
+    holdUntil: holdUntil.toISOString(),
+    requestId: request.id,
+    lines: [
+      {
+        slug: "custom",
+        name: description,
+        size: /** @type {const} */ ("custom"),
+        sizeLabel: "Custom",
+        qty: 1,
+        message: "",
+        unitPriceSen: quote.totalSen,
+      },
+    ],
+    clientKey: null,
+  };
+  // Order first, then the claim that checks no other live quote exists: two devices quoting at once can't both win.
+  await db.insertOrderIfRoom(env.DB, order, Number.MAX_SAFE_INTEGER, now, actor);
+  if (!(await db.claimRequest(env.DB, request.id, order.id, now))) {
+    await db.discardUnsentOrder(env.DB, order.id);
+    return fail("conflict", "This request has already been quoted or declined.");
+  }
+  try {
+    const purchase = await createPurchase(env, {
+      orderId: order.id,
+      accessKey: order.accessKey,
+      customer: { name: order.name, email: order.email, phone },
+      products: [{ name: description, priceSen: quote.totalSen, qty: 1 }],
+      due: holdUntil,
+    });
+    await db.setPayment(env.DB, order.id, purchase.id, purchase.checkoutUrl);
+  } catch (error) {
+    console.error(error);
+    await db.moveOrder(env.DB, order.id, ["pending_payment"], "cancelled", "system", now);
+    await db.setRequestStatus(env.DB, request.id, request.status);
+    return fail("upstream", "CHIP didn't accept the payment link. Try again in a minute.");
+  }
+  const saved = await db.getOrder(env.DB, order.id);
+  if (saved) await notifyQuote(env, saved, settings);
+  return { ok: true, orderId: order.id };
+}

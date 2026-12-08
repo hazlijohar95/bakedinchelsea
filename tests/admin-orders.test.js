@@ -6,7 +6,8 @@ import { addEvent, getOrder, insertOrderIfRoom, moveOrder, saveSettings, setDayO
 import { addDays, todayInMalaysia } from "../worker/domain/calendar.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
-import { PAID_AFTER_CANCEL, quoteRequest, updateStatus } from "../worker/orders.js";
+import * as orders from "../worker/orders/commands.js";
+import { PAID_AFTER_CANCEL } from "../worker/orders/commands.js";
 import { insertPassIfRoom, insertPopup, setPopupStatus } from "../worker/popups/store.js";
 
 console.log = () => {};
@@ -49,8 +50,7 @@ function harness() {
   };
   const links = [];
   const routes = createAdminRoutes({
-    updateStatus,
-    quoteRequest,
+    orders,
     sendEmail: async (_env, mail) => void links.push(mail),
   });
   let cookie = "";
@@ -283,7 +283,17 @@ test("cards say who gets emailed, and the customer's email waits until after the
     /Ready to collect<\/button> <\/form>.*The customer gets an email that it&#39;s ready\./,
   );
   const later = [];
-  assert.equal(await updateStatus(h.env, id, "ready", ADMIN, { from: "baking", later: (p) => later.push(p) }), true);
+  const { move } = orders;
+  assert.equal(
+    (
+      await move(
+        h.env,
+        { orderId: id, to: "ready", from: "baking" },
+        { actor: ADMIN, now: new Date(), later: (p) => void later.push(p) },
+      )
+    ).ok,
+    true,
+  );
   assert.equal(customerMail(h, id).length, 0, "not sent while the admin answers");
   await Promise.all(later);
   assert.equal(customerMail(h, id).length, 1);

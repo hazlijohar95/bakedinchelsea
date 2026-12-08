@@ -4,7 +4,7 @@
 import { createReadStream, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
-import { devPayRoutes, orderApi } from "../worker/orders.js";
+import { devPayRoutes, orderApi } from "../worker/orders/routes.js";
 import { shopRoutes } from "../worker/shop/routes.js";
 import { localD1 } from "./d1-local.mjs";
 

@@ -321,8 +321,13 @@ async function quote(c) {
   const draft = quoteDraftFromForm(c.form);
   const parsed = quoteFromDraft(draft, settings, todayInMalaysia(c.now));
   if (!parsed.ok) return detailPage(c, request, settings, draft, parsed);
-  const result = await c.deps.quoteRequest(c.env, request.id, parsed.quote, c.admin);
-  if (!result.ok) return detailPage(c, request, settings, draft, result);
+  const result = await c.deps.orders.quote(c.env, { requestId: request.id, ...parsed.quote }, c.act);
+  // The form asks for an amount in ringgit; the command names it in sen.
+  if (!result.ok)
+    return detailPage(c, request, settings, draft, {
+      ...result,
+      field: result.field === "totalSen" ? "amount" : result.field,
+    });
   return redirect(withFlash(`/admin/orders/${result.orderId}`, "quoted"));
 }
 

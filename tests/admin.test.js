@@ -24,7 +24,8 @@ import {
 } from "../worker/db.js";
 import { addDays, todayInMalaysia } from "../worker/domain/calendar.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
-import { PAID_AFTER_CANCEL } from "../worker/orders.js";
+import * as orders from "../worker/orders/commands.js";
+import { PAID_AFTER_CANCEL } from "../worker/orders/commands.js";
 
 const ORIGIN = "http://localhost:8787";
 const ADMIN = "marina@example.com";
@@ -72,13 +73,16 @@ function harness() {
   const quotes = [];
   const routes = createAdminRoutes({
     sendEmail: async (_env, mail) => void mails.push(mail),
-    updateStatus: async (_env, id, to, actor) => {
-      moves.push({ id, to, actor });
-      return to !== "baking";
-    },
-    quoteRequest: async (_env, id, quote, actor) => {
-      quotes.push({ id, quote, actor });
-      return { ok: true, orderId: "BIC-QUOTE2" };
+    orders: {
+      ...orders,
+      move: async (_env, { orderId: id, to }, { actor }) => {
+        moves.push({ id, to, actor });
+        return to !== "baking" ? { ok: true } : { ok: false, code: "conflict", error: "stale" };
+      },
+      quote: async (_env, { requestId: id, ...quote }, { actor }) => {
+        quotes.push({ id, quote, actor });
+        return { ok: true, orderId: "BIC-QUOTE2" };
+      },
     },
   });
   let cookie = "";
@@ -207,7 +211,7 @@ test("status buttons move the order as the signed-in admin and land back on the 
   });
   assert.equal(stale.headers.get("location"), "/admin/orders/BIC-ABC234?m=stale&o=BIC-ABC234");
   await h.call("/admin/orders/BIC-ABC234/status", { form: { to: "eaten", from: "paid" } });
-  assert.equal(h.moves.length, 2, "unknown statuses never reach updateStatus");
+  assert.equal(h.moves.length, 2, "unknown statuses never reach the move command");
 });
 
 const plaqueOrder = (over = {}) =>

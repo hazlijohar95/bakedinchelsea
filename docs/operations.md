@@ -109,7 +109,7 @@ Methods other than GET, HEAD and POST get a `405`. So does a GET to a POST-only 
 
 ## Turnstile on the custom request form and checkout
 
-The custom request form emails whatever address the visitor types in. Without a check, a bot can use the form to send mail from bakedinchelsea.com to strangers, and that damages the domain's reputation. Each checkout also holds cakes against a day until it is paid or expires. The per-email and per-network caps in `worker/orders.js` stop one visitor from holding many days, but not a bot spread across many networks. Turnstile stops both, is free, and most visitors never see a challenge.
+The custom request form emails whatever address the visitor types in. Without a check, a bot can use the form to send mail from bakedinchelsea.com to strangers, and that damages the domain's reputation. Each checkout also holds cakes against a day until it is paid or expires. The per-email and per-network caps in `worker/orders/routes.js` stop one visitor from holding many days, but not a bot spread across many networks. Turnstile stops both, is free, and most visitors never see a challenge.
 
 `TURNSTILE_SECRET` is declared in `cloudflare.config.ts`, so `cf deploy` refuses to run until it exists. Like the other secrets, set it before the first deploy. Both checks stay off until `TURNSTILE_SITE_KEY` is set too, and the site key is the one switch for both. To set it up:
 

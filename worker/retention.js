@@ -4,7 +4,7 @@
 // Travel restore is wiped again by the next run.
 
 import { hourInMalaysia } from "./emails/schedule.js";
-import { PAID_AFTER_CANCEL } from "./orders.js";
+import { PAID_AFTER_CANCEL } from "./orders/commands.js";
 import { logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */

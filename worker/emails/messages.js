@@ -503,6 +503,12 @@ const MISSED = {
   changed: "The customer didn't get the email with their order's new details. Please let them know.",
 };
 
+/** @param {string} what @returns {what is WatchedEmail} */
+export const isWatchedEmail = (what) => Object.hasOwn(MISSED, what);
+
+/** Every watched email, for error messages. */
+export const WATCHED_EMAILS = Object.keys(MISSED);
+
 /** @param {OpsAlert} alert @param {string} siteUrl */
 export function opsAlertTelegram(alert, siteUrl) {
   if (alert.kind === "chip_unreachable")

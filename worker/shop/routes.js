@@ -6,7 +6,7 @@ import { isCollectionId } from "../domain/catalog.js";
 import { newOrderId } from "../domain/order.js";
 import { html, page, redirect, sameOrigin } from "../http.js";
 import { notifyRequest } from "../notify.js";
-import { availability, checkoutDays } from "../orders.js";
+import { availability, checkoutDays } from "../orders/routes.js";
 import { cakePage, relatedTo } from "./cake.js";
 import { checkoutPage } from "./checkout.js";
 import { customPage, parseRequestForm } from "./custom.js";
