@@ -92,6 +92,71 @@ function render(form) {
   }
 }
 
+// A new pop-up's typing is kept in this tab until it's created, so a refresh or a lost connection doesn't cost her the
+// whole form. `SENT` marks a create on its way: a page without the new form after it means the pop-up was made.
+const KEPT = "popup-editor:new";
+const SENT = "popup-editor:new:sent";
+
+/** @param {HTMLFormElement} form */
+function keep(form) {
+  if (!form.hasAttribute("data-new")) return;
+  const values = [...new FormData(form)].flatMap(([name, value]) => (typeof value === "string" ? [[name, value]] : []));
+  sessionStorage.setItem(KEPT, JSON.stringify(values));
+}
+
+/** @returns {[string, string][]} */
+function kept() {
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(KEPT) ?? "[]");
+    return Array.isArray(parsed)
+      ? parsed.filter((pair) => Array.isArray(pair) && typeof pair[0] === "string" && typeof pair[1] === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function forget() {
+  sessionStorage.removeItem(KEPT);
+  sessionStorage.removeItem(SENT);
+}
+
+/** Puts back what she typed, each repeated field (flavour rows) in its order on the page. @param {HTMLFormElement} form */
+function restore(form) {
+  const values = kept();
+  if (!values.length) return false;
+  /** @type {Map<string, string[]>} */
+  const byName = new Map();
+  for (const [name, value] of values) byName.set(name, [...(byName.get(name) ?? []), value]);
+  for (const el of form.elements) {
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement))
+      continue;
+    const queue = byName.get(el.name);
+    if (!queue || el.disabled) continue;
+    if (el instanceof HTMLInputElement && el.type === "radio") el.checked = queue.includes(el.value);
+    else if (queue.length) el.value = queue.shift() ?? "";
+  }
+  const note = document.createElement("p");
+  note.className = "notice";
+  note.setAttribute("role", "status");
+  note.append("This is what you typed before, kept on this device. ");
+  note.classList.add("popup-kept");
+  const again = document.createElement("button");
+  again.type = "button";
+  again.className = "btn quiet small";
+  again.textContent = "Start again";
+  again.addEventListener("click", () => {
+    forget();
+    dirty = false;
+    location.reload();
+  });
+  note.append(again);
+  form.prepend(note);
+  const picked = form.querySelector('input[name="cover"]:checked');
+  if (picked instanceof HTMLInputElement) showCover(form, picked, false);
+  return true;
+}
+
 /** The body set up last, so a node added to <html> by anything else doesn't set it up again. */
 let started = /** @type {HTMLElement | null} */ (null);
 
@@ -100,15 +165,21 @@ function start() {
   if (document.body === started) return;
   started = document.body;
   const form = editorForm();
+  const creating = form?.hasAttribute("data-new") ?? false;
+  if (!creating && sessionStorage.getItem(SENT)) forget();
   if (!form) return;
+  // A refused save comes back with her typing in it, still unsaved.
+  const refused = Boolean(form.querySelector('[aria-invalid="true"]'));
+  sessionStorage.removeItem(SENT);
+  const restored = creating && !refused && restore(form);
   for (const group of form.querySelectorAll("[data-rows]")) fold(group);
   render(form);
-  // A refused save comes back with her typing in it, still unsaved.
-  dirty = Boolean(form.querySelector('[aria-invalid="true"]'));
+  dirty = refused || restored;
+  if (refused) keep(form);
 }
 
-/** @param {HTMLFormElement} form @param {HTMLInputElement} picked */
-function showCover(form, picked) {
+/** @param {HTMLFormElement} form @param {HTMLInputElement} picked @param {boolean} [byHand] */
+function showCover(form, picked, byHand = true) {
   const pick = picked.closest(".cover-pick");
   const now = pick?.querySelector('[data-out="cover"]');
   const name = pick?.querySelector(".cover-pick__text .muted");
@@ -129,7 +200,7 @@ function showCover(form, picked) {
   }
   if (name) name.textContent = img ? img.alt : "None: the page shows the date";
   // A tap picks and folds the photos away. Arrow keys step through them, so the keyboard keeps them open.
-  if (pick instanceof HTMLDetailsElement && !picked.matches(":focus-visible")) {
+  if (byHand && pick instanceof HTMLDetailsElement && !picked.matches(":focus-visible")) {
     pick.open = false;
     pick.querySelector("summary")?.focus();
   }
@@ -141,6 +212,11 @@ document.addEventListener("input", (event) => {
   if (!form || !(event.target instanceof Element) || !form.contains(event.target)) return;
   dirty = true;
   render(form);
+  keep(form);
+});
+
+document.addEventListener("submit", (event) => {
+  if (event.target === editorForm() && editorForm()?.hasAttribute("data-new")) sessionStorage.setItem(SENT, "1");
 });
 
 document.addEventListener("change", (event) => {

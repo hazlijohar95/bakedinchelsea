@@ -54,8 +54,16 @@ function inPlace(form, submitter) {
   );
 }
 
-/** @param {Document} doc */
-const scriptsOf = (doc) => [...doc.querySelectorAll("script")].map((s) => s.getAttribute("src") ?? s.text).join("\n");
+/**
+ * The shop's own scripts on a page. Cloudflare adds its analytics script to a page the browser opens but not to one
+ * fetched here, so a script from elsewhere says nothing about whether the page can be swapped in.
+ * @param {Document} doc
+ */
+const scriptsOf = (doc) =>
+  [...doc.querySelectorAll("script[src]")]
+    .map((s) => s.getAttribute("src") ?? "")
+    .filter((src) => src.startsWith("/"))
+    .join("\n");
 
 /** @param {HTMLFormElement} form @param {HTMLElement | null} submitter */
 async function submitInPlace(form, submitter) {

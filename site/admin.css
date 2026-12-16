@@ -1423,6 +1423,12 @@ input[type="radio"] {
   border-radius: var(--r-md);
   background: color-mix(in srgb, var(--sponge) 35%, var(--card));
 }
+.popup-kept {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
 .notice--action {
   background: color-mix(in srgb, var(--berry-soft) 45%, var(--card));
 }
