@@ -670,7 +670,7 @@ test("a pass is a bearer ticket on its own page, offline-ready, with a calendar 
   const url = new URL(`${ORIGIN}/pass/${id}?k=${order.accessKey}`);
   const page = await (await popupRoutes(new Request(url), env, ctx, url)).text();
   assert.match(page, /<svg class="qr"/);
-  assert.match(page, new RegExp(`<p class="pass__code"[^>]*>${id}</p>`));
+  assert.match(page, new RegExp(`<p class="pass__code"><span class="visually-hidden">Pass code </span>${id}</p>`));
   assert.match(page, /Whoever shows it collects the slices/);
   assert.match(page, /\/js\/shop\/pass\.js/);
   const popup = await getPopup(env.DB, "popup-02");

@@ -97,6 +97,7 @@ ${settings.ordersOpen ? "" : paused()}
       <a class="card__link btn btn--berry" href="/custom">Request a custom cake</a>
     </li>
   </ul>
+  <p class="visually-hidden" role="status" id="menu-status"></p>
   <p class="muted" id="menu-empty" ${shown.length ? raw("hidden") : ""}>Nothing in this collection right now. <a href="/shop#menu" data-collection="">See every cake</a>.</p>
 </section>
 </div>

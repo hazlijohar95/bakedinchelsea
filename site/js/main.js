@@ -123,7 +123,7 @@ function popupCard(next, phase) {
         ${partners ? `<div class="event__partners">${partners}</div>` : ""}
         <div class="actions">
           ${next.preorders && next.url ? `<a class="btn btn--ink" href="${escapeHtml(next.url)}">${preorderLabel(next.phase)}</a>` : ""}
-          <a class="btn${next.preorders ? "" : " btn--ink"}" href="${mapsUrl(next)}" ${external}>Directions ↗</a>
+          <a class="btn${next.preorders ? "" : " btn--ink"}" href="${mapsUrl(next)}" ${external}>Directions <span aria-hidden="true">↗</span><span class="visually-hidden"> (opens in a new tab)</span></a>
           <button class="btn" type="button" id="add-cal">Add to calendar</button>
         </div>
       </div>
@@ -247,7 +247,7 @@ function renderPress() {
   $("#press").hidden = false;
   $("#press-list").innerHTML = PRESS.map((p) => {
     const source = p.url
-      ? `<a href="${escapeHtml(p.url)}" ${external}>${escapeHtml(p.outlet)} ↗</a>`
+      ? `<a href="${escapeHtml(p.url)}" ${external}>${escapeHtml(p.outlet)} <span aria-hidden="true">↗</span><span class="visually-hidden"> (opens in a new tab)</span></a>`
       : escapeHtml(p.outlet);
     return `<li class="press__item"><div><p class="press__quote">“${escapeHtml(p.quote)}”</p><p class="press__src">${source} · ${escapeHtml(p.date)}</p></div></li>`;
   }).join("");
@@ -257,7 +257,16 @@ function renderPress() {
 
 function bringMascotsToLife() {
   const hero = $(".hero__mascot");
-  const hop = () => hero.classList.add("is-hopping");
+  // With reduced motion there is no hop, so the mascot answers with a surprised face instead.
+  let faceTimer = 0;
+  const hop = () => {
+    if (!reducedMotion) return hero.classList.add("is-hopping");
+    clearTimeout(faceTimer);
+    hero.innerHTML = illustration("mascot", { pose: hero.dataset.pose, face: "wow" });
+    faceTimer = setTimeout(() => {
+      hero.innerHTML = illustration("mascot", { pose: hero.dataset.pose, face: hero.dataset.face });
+    }, 900);
+  };
   hero.addEventListener("pointerdown", hop);
   hero.addEventListener("click", (e) => {
     if (e.detail === 0) hop();
@@ -338,7 +347,7 @@ function startMusic() {
   const button = $("#music");
   const label = $(".music__label", button);
   const music = createMusic((playing) => {
-    button.setAttribute("aria-pressed", String(playing));
+    button.dataset.playing = String(playing);
     label.textContent = playing ? "Pause music" : "Play music";
   });
   button.hidden = false;

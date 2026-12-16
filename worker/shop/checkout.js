@@ -16,7 +16,7 @@ const scriptJson = (data) => raw(JSON.stringify(data).replace(/</g, "\\u003c"));
 export function checkoutPage(settings, days) {
   return html`<div class="checkout" id="checkout">
   <header class="checkout__head">
-    <p class="label"><a href="/shop">← Back to the menu</a></p>
+    <p class="label"><a href="/shop"><span aria-hidden="true">←</span> Back to the menu</a></p>
     <h1 class="shop-title shop-title--sm">Checkout</h1>
   </header>
   <script type="application/json" id="days-data">${scriptJson(days)}</script>

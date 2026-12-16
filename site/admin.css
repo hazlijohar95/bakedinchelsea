@@ -28,6 +28,7 @@
   --oat-deep: #e6ddce;
   --ink: #1a1714;
   --ink-soft: #2e2924;
+  --on-dark: #fff;
   --ink-2: #5e564d;
   --line: rgba(26, 23, 20, 0.1);
   --line-strong: #857b6e;
@@ -253,7 +254,7 @@ strong {
   padding: 0 6px;
   border-radius: var(--r-pill);
   background: var(--berry-ink);
-  color: #fff;
+  color: var(--on-dark);
   font-size: 0.875rem;
   font-weight: 700;
   line-height: 20px;
@@ -276,6 +277,12 @@ strong {
   }
   html {
     scroll-padding-bottom: 0;
+  }
+  html:has(.save-bar) {
+    scroll-padding-bottom: 100px;
+  }
+  html:has(.door-walkins:not(:empty)) {
+    scroll-padding-bottom: 120px;
   }
   body {
     padding-left: calc(var(--side-w) + env(safe-area-inset-left));
@@ -421,6 +428,8 @@ strong {
 .field-error::before,
 .alert::before {
   content: "!";
+  /* biome-ignore lint/suspicious/noDuplicateProperties: the plain value is the fallback where alt text is unsupported */
+  content: "!" / "";
   flex: none;
   display: inline-grid;
   place-items: center;
@@ -429,7 +438,7 @@ strong {
   margin-right: 8px;
   border-radius: 50%;
   background: var(--cherry);
-  color: #fff;
+  color: var(--on-dark);
   font-weight: 700;
   font-size: 0.875rem;
   line-height: 1;
@@ -451,6 +460,8 @@ strong {
 }
 .crumb a::before {
   content: "‹";
+  /* biome-ignore lint/suspicious/noDuplicateProperties: the plain value is the fallback where alt text is unsupported */
+  content: "‹" / "";
   font-size: 1.4em;
   line-height: 1;
   margin-right: 6px;
@@ -600,7 +611,7 @@ strong {
 }
 .btn.danger.solid {
   background: var(--cherry);
-  color: #fff;
+  color: var(--on-dark);
 }
 .btn.quiet {
   background: transparent;
@@ -705,7 +716,7 @@ form[data-sending] button {
   padding: 0 7px;
   border-radius: var(--r-pill);
   background: var(--berry-ink);
-  color: #fff;
+  color: var(--on-dark);
   font: 700 0.875rem / 1 var(--sans);
 }
 
@@ -767,7 +778,7 @@ form[data-sending] button {
 }
 .problem .row-mark {
   background: var(--cherry);
-  color: #fff;
+  color: var(--on-dark);
 }
 .todo .row-mark::before {
   content: "";
@@ -1188,7 +1199,12 @@ mark {
     padding: 10px 12px 12px;
   }
   .day-dow {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .day-date {
     font-size: 1.125rem;
@@ -1222,18 +1238,6 @@ mark {
   flex: none;
   width: 56px;
   height: 56px;
-  border-radius: var(--r-xs);
-  object-fit: cover;
-  background: var(--oat);
-}
-.thumbs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.thumbs img {
-  width: 72px;
-  height: 72px;
   border-radius: var(--r-xs);
   object-fit: cover;
   background: var(--oat);
@@ -1313,8 +1317,8 @@ select:focus,
 textarea:focus {
   border-color: var(--berry-ink);
 }
-[aria-invalid="true"],
-[aria-invalid="true"]:focus {
+:is(input, select, textarea)[aria-invalid="true"],
+:is(input, select, textarea)[aria-invalid="true"]:focus {
   border: 2px solid var(--cherry);
 }
 ::placeholder {
@@ -1357,10 +1361,6 @@ input[type="radio"] {
 .toggle > span {
   display: flex;
   flex-direction: column;
-}
-.toggle.big > span {
-  font-size: 1.125rem;
-  font-weight: 700;
 }
 .choices {
   display: flex;
@@ -1428,19 +1428,6 @@ input[type="radio"] {
 }
 .small {
   font-size: 0.875rem;
-}
-.popup-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-.popup-row__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 .popup-editor fieldset[disabled] {
   opacity: 0.6;
@@ -1510,7 +1497,7 @@ body:has(.door) .side {
   display: none;
 }
 body:has(.door) .main {
-  padding-bottom: 24px;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
 }
 @media (min-width: 900px) {
   body:has(.door) {
@@ -1558,10 +1545,14 @@ body:has(.door) .main {
 }
 .door-sync::before {
   content: "\25CF  ";
+  /* biome-ignore lint/suspicious/noDuplicateProperties: the plain value is the fallback where alt text is unsupported */
+  content: "\25CF  " / "";
   color: var(--ink-2);
 }
 .door-sync[data-state="synced"]::before {
   content: "\2713  ";
+  /* biome-ignore lint/suspicious/noDuplicateProperties: the plain value is the fallback where alt text is unsupported */
+  content: "\2713  " / "";
   color: var(--leaf);
 }
 .door-sync[data-state="waiting"] {
@@ -1572,6 +1563,8 @@ body:has(.door) .main {
 }
 .door-sync[data-state="problem"]::before {
   content: "!  ";
+  /* biome-ignore lint/suspicious/noDuplicateProperties: the plain value is the fallback where alt text is unsupported */
+  content: "!  " / "";
   color: var(--cherry);
 }
 .door-find {
@@ -1607,7 +1600,7 @@ body:has(.door) .main {
 }
 .door-camera video {
   width: 100%;
-  height: 45vh;
+  height: 45svh;
   object-fit: cover;
   border-radius: var(--r-md);
   background: var(--ink);
@@ -1617,7 +1610,8 @@ body:has(.door) .main {
   gap: 12px;
   scroll-margin-top: 12px;
 }
-.door-guest[data-status="paid"] {
+.door-guest[data-status="paid"],
+.door-guest[data-status="handed"] {
   background: color-mix(in srgb, var(--sage) 30%, var(--card));
 }
 .door-guest[data-status="collected"],
@@ -1982,7 +1976,7 @@ body:has(.door) .main {
 .popup-today .muted {
   margin: 0 0 12px;
 }
-.news {
+.rows.news {
   margin-top: 20px;
 }
 .print-label {
@@ -2115,7 +2109,11 @@ body:has(.door) .main {
   background: var(--berry-tint);
 }
 .day-cell.past {
-  opacity: 0.7;
+  box-shadow: none;
+  color: var(--ink-2);
+}
+.day-cell.past:not(.warn) {
+  background: transparent;
 }
 .day-soon {
   display: block;

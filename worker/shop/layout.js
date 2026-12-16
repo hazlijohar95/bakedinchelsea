@@ -146,7 +146,7 @@ function footer() {
   <ul class="foot__social">
     ${SOCIAL.map((s) => html`<li><a href="${s.url}" target="_blank" rel="noopener"><svg viewBox="0 0 256 256" aria-hidden="true"><path fill="currentColor" d="${s.d}"/></svg><span class="visually-hidden">${s.label}</span></a></li>`)}
   </ul>
-  <p class="muted small">© ${new Date().getFullYear()} Baked in Chelsea · SSM No. [Marina to confirm]</p>
+  <p class="muted small">© ${new Date().getFullYear()} Baked in Chelsea · SSM No. <mark class="tbc">[Marina to confirm]</mark></p>
 </footer>`;
 }
 

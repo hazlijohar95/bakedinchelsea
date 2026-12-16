@@ -17,6 +17,22 @@ const isDetail = (id) => /** @type {string[]} */ (DETAILS).includes(id);
 
 const smooth = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
+/**
+ * Whether the latest input in `root` came from a tap or click. Arrow keys fire "change" on every step through a radio
+ * group, so focus may only be moved on for a pointer; a keyboard user stays where they are.
+ * @param {HTMLElement} root
+ */
+export function pointerIntent(root) {
+  let pointer = false;
+  root.addEventListener("pointerdown", () => {
+    pointer = true;
+  });
+  root.addEventListener("keydown", () => {
+    pointer = false;
+  });
+  return () => pointer;
+}
+
 /** Bring a step into view and hand it focus, wherever on the page the customer is. @param {HTMLElement | null} el */
 export function goTo(el) {
   if (!el) return;
@@ -39,6 +55,11 @@ export function detailsForm(form, { missing, onChange }) {
   const field = (/** @type {DetailId} */ id) => /** @type {HTMLInputElement} */ (el(id));
   const suggest = el("email-suggest");
   const saved = el("saved");
+  // Errors and suggestions on leaving a field appear after focus has moved on, so one quiet status line reads them out.
+  const status = document.createElement("p");
+  status.className = "visually-hidden";
+  status.setAttribute("role", "status");
+  form.append(status);
 
   /** Mark a field as wrong, or clear it with an empty message. @param {DetailId} id @param {string} message */
   function flag(id, message) {
@@ -91,13 +112,17 @@ export function detailsForm(form, { missing, onChange }) {
   form.addEventListener("focusout", (event) => {
     const { id } = /** @type {HTMLElement} */ (event.target);
     if (!isDetail(id) || !field(id).value.trim()) return;
-    flag(id, detailsError(id, field(id).value));
-    if (id !== "email") return;
-    const suggestion = suggestEmail(field("email").value);
-    suggest.hidden = !suggestion;
-    suggest.innerHTML = suggestion
-      ? `Did you mean <button class="link-btn" type="button" data-email="${esc(suggestion)}">${esc(suggestion)}</button>?`
-      : "";
+    const error = detailsError(id, field(id).value);
+    flag(id, error);
+    const suggestion = id === "email" ? suggestEmail(field("email").value) : "";
+    if (id === "email") {
+      suggest.hidden = !suggestion;
+      suggest.innerHTML = suggestion
+        ? `Did you mean <button class="link-btn" type="button" data-email="${esc(suggestion)}">${esc(suggestion)}</button>?`
+        : "";
+    }
+    const said = error || (suggestion ? `Did you mean ${suggestion}?` : "");
+    if (said && status.textContent !== said) status.textContent = said;
   });
 
   suggest.addEventListener("click", (event) => {

@@ -117,6 +117,7 @@ ${settings.ordersOpen ? "" : paused()}
         <button class="btn btn--ink btn--block buy__cta is-waiting" id="buy-cta" type="submit" ${settings.ordersOpen ? "" : raw("disabled")}>${settings.ordersOpen ? "Choose a size" : "Ordering is paused"}</button>
       </div>
       <p class="buy__error" id="buy-error" role="alert"></p>
+      <p class="visually-hidden" role="status" id="buy-status"></p>
     </form>
 
     <ul class="assure">

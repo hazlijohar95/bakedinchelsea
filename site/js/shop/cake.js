@@ -2,11 +2,13 @@
 // The cake page: size, plaque and quantity drive one button that names the next missing step, then adds to the box.
 
 import { cleanMessage, MESSAGE_MAX, QTY_MAX, rm } from "./box.js";
+import { pointerIntent } from "./details-form.js";
 import { addToBox } from "./shell.js";
 
 const form = /** @type {HTMLFormElement} */ (document.getElementById("buy"));
 const cta = /** @type {HTMLButtonElement} */ (document.getElementById("buy-cta"));
 const error = /** @type {HTMLElement} */ (document.getElementById("buy-error"));
+const status = /** @type {HTMLElement} */ (document.getElementById("buy-status"));
 const plaqueOn = /** @type {HTMLInputElement} */ (document.getElementById("plaque-on"));
 const message = /** @type {HTMLInputElement} */ (document.getElementById("message"));
 const used = /** @type {HTMLElement} */ (document.getElementById("message-used"));
@@ -51,6 +53,7 @@ function render() {
 }
 
 form.addEventListener("input", () => {
+  message.removeAttribute("aria-invalid");
   error.textContent = "";
   render();
 });
@@ -69,6 +72,10 @@ form.addEventListener("click", (event) => {
   if (!(step instanceof HTMLElement)) return;
   qty.value = String(Math.min(QTY_MAX, Math.max(1, (Number(qty.value) || 1) + Number(step.dataset.step))));
   render();
+  // The price is in the button pinned to the screen's foot; say the new count and price where the tap was.
+  const s = state();
+  const n = Number(qty.value);
+  status.textContent = `${n} ${n === 1 ? "cake" : "cakes"}${s.line ? `, ${rm(s.line.unitPriceSen * s.line.qty)}` : ""}`;
 });
 
 qty.addEventListener("change", () => {
@@ -76,8 +83,9 @@ qty.addEventListener("change", () => {
   render();
 });
 
+const byPointer = pointerIntent(form);
 plaqueOn.addEventListener("change", () => {
-  if (plaqueOn.checked) message.focus();
+  if (plaqueOn.checked && byPointer()) message.focus();
 });
 
 message.maxLength = MESSAGE_MAX;
@@ -86,6 +94,10 @@ form.addEventListener("submit", (event) => {
   event.preventDefault();
   const s = state();
   if (!s.line) {
+    if (s.focus === message) {
+      message.setAttribute("aria-invalid", "true");
+      error.textContent = "Write your plaque message, or untick the plaque.";
+    }
     // The button is pinned to the bottom of a phone screen, far from what it asks for, so bring that into view.
     s.focus?.scrollIntoView({ block: "center", behavior: smooth() ? "smooth" : "auto" });
     s.focus?.focus({ preventScroll: true });

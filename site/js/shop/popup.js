@@ -4,7 +4,7 @@
 // the phase changes, so what the buyer has chosen and typed is kept for this tab and put back.
 
 import { detailsError, loadPreorder, savePreorder, sessionStore } from "./details.js";
-import { detailsForm, goTo } from "./details-form.js";
+import { detailsForm, goTo, pointerIntent } from "./details-form.js";
 
 const $ = (/** @type {string} */ id) => document.getElementById(id);
 const form = /** @type {HTMLFormElement | null} */ ($("pop-form"));
@@ -187,6 +187,10 @@ if (form) {
     error.hidden = true;
     keep();
     render();
+    // The count and total sit in the pay bar, away from the stepper, so a screen reader hears them here.
+    const n = total();
+    /** @type {HTMLElement} */ ($("pop-status")).textContent =
+      `${n} slice${n === 1 ? "" : "s"}, ${rm(n * price)}${n >= max ? `. That's the limit of ${max}.` : ""}`;
   });
   form.addEventListener("input", () => {
     error.hidden = true;
@@ -194,13 +198,15 @@ if (form) {
     checkEarly();
     render();
   });
+  const byPointer = pointerIntent(form);
   form.addEventListener("change", (event) => {
-    // Choosing a time for the first time leads straight on to the details, if they still need filling in.
+    // Choosing a time with a tap leads straight on to the details, if they still need filling in.
     const target = /** @type {HTMLInputElement} */ (event.target);
     keep();
     render();
     const next = missing();
-    if (target.name === "windowId" && next?.input && !details.field(next.input).value) goTo(next.focus());
+    if (target.name === "windowId" && byPointer() && next?.input && !details.field(next.input).value)
+      goTo(next.focus());
   });
 
   /** @param {Live} live */

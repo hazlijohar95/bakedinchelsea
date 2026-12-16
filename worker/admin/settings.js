@@ -317,13 +317,15 @@ export function settingsBody({ draft: d, ordersOpen, notices, upcoming, errors =
     return html`<li class="setup-slot">
       <input type="hidden" name="slotId" value="${s.id}">
       <input type="text" name="slotLabel" id="f-${name}" maxlength="40" aria-label="Collection time ${i + 1}"${
-        error ? html` aria-invalid="true" aria-describedby="e-${name}" autofocus` : ""
-      } placeholder="${s.id && !s.label ? "Removed. Type a time to keep it." : ""}" value="${s.label}">
+        booked || error
+          ? html` aria-describedby="${[booked ? `h-${name}` : "", error ? `e-${name}` : ""].filter(Boolean).join(" ")}"`
+          : ""
+      }${error ? html` aria-invalid="true" autofocus` : ""} placeholder="${s.id && !s.label ? "Removed. Type a time to keep it." : ""}" value="${s.label}">
       <span class="setup-moves">
         <button class="btn small soft" name="edit" value="up:${i}" formaction="/admin/settings#times" aria-label="Move ${label} earlier"${i === 0 ? html` disabled` : ""}>↑</button>
         <button class="btn small soft" name="edit" value="down:${i}" formaction="/admin/settings#times" aria-label="Move ${label} later"${i === last ? html` disabled` : ""}>↓</button>
       </span>
-      ${booked ? html`<span class="hint">${count(booked, "upcoming order")} at this time.</span>` : ""}
+      ${booked ? html`<span class="hint" id="h-${name}">${count(booked, "upcoming order")} at this time.</span>` : ""}
       ${error ? html`<p class="field-error" id="e-${name}">${error.error}</p>` : ""}
     </li>`;
   };

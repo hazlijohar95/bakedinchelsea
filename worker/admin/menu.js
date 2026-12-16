@@ -6,7 +6,7 @@ import { COLLECTIONS, isCollectionId, SIZES } from "../domain/catalog.js";
 import { parseRm, rm } from "../domain/money.js";
 import { field, html, redirect } from "../http.js";
 import { PHOTOS } from "./photos.js";
-import { adminPage, formField, ICONS, moneyInput, notFound, withFlash } from "./ui.js";
+import { adminPage, formField, ICONS, moneyInput, notFound, photoLabel, withFlash } from "./ui.js";
 
 /** @typedef {import("./app.js").Route} Route */
 /** @typedef {import("./app.js").Ctx} Ctx */
@@ -228,8 +228,8 @@ function photoPicker(images, error) {
     const missing = !ON_FILE.has(stem);
     return html`<li class="${missing ? "missing" : ""}">
     ${missing ? html`<span class="thumb-empty"></span><span class="setup-photo-name">Missing: ${stem}</span>` : thumb(stem, 96)}
-    <label><input type="checkbox" name="photo" value="${stem}"${first ? html` id="f-images"` : ""}${images.includes(stem) ? html` checked` : ""}${first && bad ? html` autofocus` : ""}> Use<span class="sr-only"> ${stem}</span></label>
-    <label><input type="radio" name="cover" value="${stem}"${images[0] === stem ? html` checked` : ""}> Cover<span class="sr-only"> ${stem}</span></label>
+    <label><input type="checkbox" name="photo" value="${stem}"${first ? html` id="f-images"` : ""}${images.includes(stem) ? html` checked` : ""}${first && bad ? html` autofocus` : ""}> Use<span class="sr-only"> ${photoLabel(stem)}</span></label>
+    <label><input type="radio" name="cover" value="${stem}"${images[0] === stem ? html` checked` : ""}> Cover<span class="sr-only"> ${photoLabel(stem)}</span></label>
   </li>`;
   };
   return html`<fieldset class="field" aria-describedby="h-images${bad ? " e-images" : ""}"><legend>Photos</legend>

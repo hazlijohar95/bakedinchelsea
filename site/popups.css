@@ -17,8 +17,20 @@
     gap: 48px;
   }
 }
-.pop-hero__photo,
-.pop-hero__photo img {
+/* the count and total stay beside Pay on a wide screen; checkout shows them in its summary instead */
+.pop-form .pay-bar__total {
+  display: grid;
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+  line-height: 1.2;
+}
+.pop-form .pay-bar__total strong {
+  font: 500 19px / 1.2 var(--sans);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.pop-hero__photo {
   display: block;
   width: 100%;
   border-radius: var(--r-xl);
@@ -201,6 +213,8 @@
 }
 .pop-flavour.is-chosen .pop-flavour__name::after {
   content: " \2713";
+  /* biome-ignore lint/suspicious/noDuplicateProperties: the plain value is the fallback where alt text is unsupported */
+  content: " \2713" / "";
   color: var(--berry-ink);
 }
 .pop-flavour.is-out .pop-flavour__name {

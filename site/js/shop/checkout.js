@@ -6,7 +6,7 @@ import { orderLink, saveOrder, summarise } from "../app/orders.js";
 import { boxTotals, browserStorage, markPlaced, rm, toCartLines } from "./box.js";
 import { addMonths, longDate, monthGrid, monthLabel, monthsOf } from "./calendar.js";
 import { loadDraft, saveDraft, sessionStore } from "./details.js";
-import { detailsForm, goTo } from "./details-form.js";
+import { detailsForm, goTo, pointerIntent } from "./details-form.js";
 import { currentBox, openBox } from "./shell.js";
 
 /** @typedef {import("./calendar.js").Day} Day */
@@ -284,8 +284,10 @@ $("cal").addEventListener("click", (event) => {
     state.month = addMonths(state.month, Number(button.dataset.month));
     renderCalendar();
     $("cal-status").textContent = monthLabel(state.month);
+    // At the last month this button is now disabled, so focus goes to the other one rather than the page.
     /** @type {HTMLElement | null} */ (
-      $("cal").querySelector(`[data-month="${button.dataset.month}"]:not(:disabled)`)
+      $("cal").querySelector(`[data-month="${button.dataset.month}"]:not(:disabled)`) ??
+        $("cal").querySelector("[data-month]:not(:disabled)")
     )?.focus();
     return;
   }
@@ -300,6 +302,7 @@ $("cal").addEventListener("click", (event) => {
   }
 });
 
+const byPointer = pointerIntent(form);
 form.addEventListener("change", (event) => {
   const target = /** @type {HTMLInputElement} */ (event.target);
   if (target.name === "slot") {
@@ -308,7 +311,7 @@ form.addEventListener("change", (event) => {
     $("day-error").textContent = "";
     // Choosing a time for the first time leads straight on to the details, if they still need filling in.
     const next = missing();
-    if (first && next?.input && !details.field(next.input).value) goTo(next.focus());
+    if (first && byPointer() && next?.input && !details.field(next.input).value) goTo(next.focus());
   }
   keepDraft();
   renderSummary();

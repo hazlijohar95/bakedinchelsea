@@ -6,6 +6,7 @@ const cards = /** @type {HTMLElement[]} */ ([...document.querySelectorAll(".menu
 const blurb = /** @type {HTMLElement} */ (document.getElementById("menu-blurb"));
 const empty = /** @type {HTMLElement} */ (document.getElementById("menu-empty"));
 const browse = /** @type {HTMLElement} */ (document.getElementById("menu"));
+const status = /** @type {HTMLElement} */ (document.getElementById("menu-status"));
 
 /** @param {string} collection  Empty for every cake. */
 function show(collection) {
@@ -22,6 +23,7 @@ function show(collection) {
   blurb.textContent = chip?.dataset.blurb ?? "";
   blurb.hidden = !blurb.textContent;
   empty.hidden = shown > 0;
+  status.textContent = shown ? `${shown} ${shown === 1 ? "cake" : "cakes"}` : "Nothing in this collection right now";
   chip?.scrollIntoView({ block: "nearest", inline: "nearest" });
   history.replaceState(history.state, "", collection ? `/shop?c=${collection}#menu` : "/shop#menu");
   // Keep the chips where they are; only bring the grid's top back into view if it scrolled away.

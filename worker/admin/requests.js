@@ -178,11 +178,11 @@ function declineMessage(r) {
 </section>`;
 }
 
-/** @param {DayLoad | null} load */
+/** How full the chosen day is, as the date field's hint. @param {DayLoad | null} load */
 const dayLoad = (load) =>
   load
-    ? html`<p class="hint" id="booked-day">Booked that day: ${count(load.booked, "cake")}${load.capacity ? ` of ${load.capacity}` : ", and it's normally closed"}.</p>`
-    : "";
+    ? `Booked that day: ${count(load.booked, "cake")}${load.capacity ? ` of ${load.capacity}` : ", and it's normally closed"}.`
+    : undefined;
 
 /**
  * @param {{ request: QuotedRequest, settings: Settings, draft: QuoteDraft, today: string, error?: FormError,
@@ -225,9 +225,10 @@ ${
       label: "Collection date",
       name: "pickupDate",
       cls: "narrow",
+      hint: dayLoad(load),
       error,
       control: (a) =>
-        html`<span class="row"><input type="date" min="${today}" required${a} value="${draft.pickupDate}"><button class="btn small quiet" formmethod="get" formaction="/admin/requests/${r.id}" formnovalidate>Check day</button></span>${dayLoad(load)}`,
+        html`<span class="row"><input type="date" min="${today}" required${a} value="${draft.pickupDate}"><button class="btn small quiet" formmethod="get" formaction="/admin/requests/${r.id}" formnovalidate>Check day</button></span>`,
     })}
     <fieldset class="field" id="f-pickupSlot"${slotError ? html` aria-describedby="e-pickupSlot"` : ""}><legend>Collection time</legend>
       <div class="choices">${settings.slots.map(

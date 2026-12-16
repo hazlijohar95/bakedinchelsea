@@ -123,6 +123,12 @@ function installCard(offer, moment) {
     <button class="btn" type="button" data-act="dismiss">Not now</button>
   </div>
 </div>`;
+  // Floating over the page, the card closes with Escape like any other popover.
+  card.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !card.classList.contains("app-card--dock")) return;
+    updateMemory(storage, { dismissed: true });
+    card.remove();
+  });
   card.addEventListener("click", async (event) => {
     const act = /** @type {HTMLElement} */ (event.target).closest("button")?.dataset.act;
     if (act === "dismiss") {

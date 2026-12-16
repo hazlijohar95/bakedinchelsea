@@ -59,7 +59,7 @@ function flavourRows(v, enabled) {
   ${v.flavours.map(
     (f) => html`<li class="pop-flavour" data-slug="${f.slug}">
     <span class="pop-flavour__name">${f.name}</span>
-    <span class="pop-flavour__left" data-left aria-live="polite">${leftText(f.left)}</span>
+    <span class="pop-flavour__left" data-left>${leftText(f.left)}</span>
     <div class="stepper stepper--sm" role="group" aria-label="${f.name} slices">
       <button class="stepper__btn" type="button" data-step="-1" aria-label="One fewer ${f.name}" disabled>−</button>
       <output class="stepper__value" data-qty>0</output>
@@ -126,6 +126,7 @@ function preorderForm(v, turnstileSiteKey) {
   ${enabled && turnstileSiteKey ? html`<div class="cf-turnstile" data-sitekey="${turnstileSiteKey}" data-theme="light"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : ""}
   <div class="pay-bar" ${enabled ? "" : raw("hidden")}>
     <p class="notice notice--error" id="pop-error" role="alert" hidden></p>
+    <p class="visually-hidden" role="status" id="pop-status"></p>
     <div class="pay-bar__row">
       <p class="pay-bar__total"><span id="pop-count">0 slices</span><strong id="pop-total">${rm(0)}</strong></p>
       <button class="btn btn--ink btn--block summary__pay" id="pop-pay" type="submit" disabled>Choose a slice</button>
@@ -152,10 +153,10 @@ export function popupPage(v, { turnstileSiteKey, cancelled }) {
       <dl class="pop-facts">
         <div><dt><span class="pop-glyph" aria-hidden="true">${raw(spots.clock())}</span><span class="visually-hidden">When</span></dt><dd>${whenText({ startsAt: v.start, endsAt: v.end })}</dd></div>
         <div><dt><span class="pop-glyph" aria-hidden="true">${raw(spots.pin())}</span><span class="visually-hidden">Where</span></dt><dd>${v.venue}<br><span class="muted">${v.area}</span></dd></div>
-        ${v.notes.map((n) => html`<div><dt><span class="pop-glyph" aria-hidden="true">${raw(spots[n.icon]())}</span></dt><dd>${n.text}</dd></div>`)}
+        ${v.notes.map((n) => html`<div><dt><span class="pop-glyph" aria-hidden="true">${raw(spots[n.icon]())}</span><span class="visually-hidden">Note</span></dt><dd>${n.text}</dd></div>`)}
       </dl>
       ${v.partners.length ? html`<ul class="pop-partners">${v.partners.map((p) => html`<li><a href="${p.url}" ${external}>${p.label} <strong>@${p.handle}</strong></a></li>`)}</ul>` : ""}
-      <p class="pop-actions"><a class="btn" href="${mapsUrl({ mapsQuery: v.mapsQuery, venue: v.venue, area: v.area })}" ${external}>Directions ↗</a></p>
+      <p class="pop-actions"><a class="btn" href="${mapsUrl({ mapsQuery: v.mapsQuery, venue: v.venue, area: v.area })}" ${external}>Directions <span aria-hidden="true">↗</span><span class="visually-hidden"> (opens in a new tab)</span></a></p>
     </div>
   </header>
 
@@ -253,7 +254,7 @@ export function passPage({ popup, pass, link, passport, now }) {
         ? html`<div class="pass__qr ${stage === "collected" ? "is-used" : ""}">${raw(qrSvg(link, { label: `Pass ${pass.id}` }))}${stage === "collected" ? html`<span class="pass__used">Collected ${pass.collectedAt ? clock.format(new Date(pass.collectedAt)).replace(" ", "") : ""}</span>` : ""}</div>`
         : ""
     }
-    <p class="pass__code" aria-label="Pass code">${pass.id}</p>
+    <p class="pass__code"><span class="visually-hidden">Pass code </span>${pass.id}</p>
     <p class="pass__name">${pass.name}</p>
     <ul class="pass__slices">
       ${pass.lines.map((l) => html`<li><span class="pass__qty">${l.qty}</span> ${l.name}</li>`)}
@@ -281,7 +282,7 @@ export function passPage({ popup, pass, link, passport, now }) {
   ${stage === "ready" || stage === "collected" ? passportCard(passport) : ""}
 
   <p class="pass__links">
-    <a class="btn" href="${mapsUrl(popup)}" ${external}>Directions ↗</a>
+    <a class="btn" href="${mapsUrl(popup)}" ${external}>Directions <span aria-hidden="true">↗</span><span class="visually-hidden"> (opens in a new tab)</span></a>
     ${stage === "ready" ? html`<a class="btn" href="/pass/${pass.id}/calendar.ics?k=${pass.accessKey}">Add to calendar</a>` : ""}
   </p>
 </article>`;

@@ -278,7 +278,7 @@ test("door: a hand-over queued on this phone shows at once, so a second tap find
     handedHere: true,
   });
   assert.ok(panel);
-  assert.equal(panel.status, "collected");
+  assert.equal(panel.status, "handed");
   assert.doesNotMatch(panel.html, /data-redeem/);
   assert.match(panel.html, /Handed over at/);
 });

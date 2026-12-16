@@ -27,9 +27,9 @@ const opener = /** @type {HTMLAnchorElement} */ (document.getElementById("box-op
 const status = /** @type {HTMLElement} */ (document.getElementById("box-status"));
 
 /**
- * The line last added, or the line just removed and where it sat so it can be put back. Cleared when the box next
- * changes or closes.
- * @type {{ kind: "added", line: BoxLine } | { kind: "removed", line: BoxLine, index: number } | null}
+ * The line last added, the line just removed and where it sat so it can be put back, or a line whose quantity changed
+ * (said only to screen readers). Cleared when the box next changes or closes.
+ * @type {{ kind: "added", line: BoxLine } | { kind: "removed", line: BoxLine, index: number } | { kind: "qty", line: BoxLine } | null}
  */
 let notice = null;
 
@@ -64,7 +64,7 @@ function lineHtml(l) {
     <div class="line__row">
       <div class="stepper stepper--sm" role="group" aria-label="Quantity of ${esc(l.name)}">
         <button class="stepper__btn" type="button" data-dir="-1" aria-label="One fewer" ${l.qty <= 1 ? "disabled" : ""}>−</button>
-        <span class="stepper__value" aria-live="polite">${l.qty}</span>
+        <span class="stepper__value">${l.qty}</span>
         <button class="stepper__btn" type="button" data-dir="1" aria-label="One more" ${l.qty >= QTY_MAX ? "disabled" : ""}>+</button>
       </div>
       <button class="line__remove" type="button" data-remove>Remove<span class="visually-hidden"> ${esc(l.name)}</span></button>
@@ -82,7 +82,9 @@ function renderDrawer(lines) {
       ? `<span>${esc(notice.line.name)} removed.</span><button class="link-btn" type="button" data-undo>Undo<span class="visually-hidden"> removing ${esc(notice.line.name)}</span></button>`
       : notice?.kind === "added"
         ? `<span class="box__added">Added ${esc(notice.line.name)}, ${esc(notice.line.sizeLabel)}.</span>`
-        : "";
+        : notice?.kind === "qty"
+          ? `<span class="visually-hidden">${esc(notice.line.name)}, ${notice.line.qty} ${notice.line.qty === 1 ? "cake" : "cakes"}. Subtotal ${rm(boxTotals(lines).subtotalSen)}.</span>`
+          : "";
   if (!lines.length) {
     body.innerHTML = `<div class="box__empty"><div class="box__empty-art" aria-hidden="true">${scenes.emptyBox()}</div><p class="box__empty-title">Your box is empty.</p><p>Every cake is baked to order for the day you collect.</p><a class="btn btn--ink" href="/shop">See the menu</a></div>`;
     return;
@@ -106,7 +108,14 @@ function render() {
 
 export function openBox() {
   render();
-  if (!dialog.open) dialog.showModal();
+  if (dialog.open) return;
+  dialog.showModal();
+  // The status was written while the dialog was closed, which screen readers skip; write it again now it is open.
+  const said = status.innerHTML;
+  status.textContent = "";
+  requestAnimationFrame(() => {
+    status.innerHTML = said;
+  });
 }
 
 /**
@@ -154,8 +163,10 @@ dialog.addEventListener("click", (event) => {
   const line = lines[index];
   if (!line) return;
   if (dir) {
-    notice = null;
-    commit(setQty(lines, key, line.qty + dir));
+    const next = setQty(lines, key, line.qty + dir);
+    const changed = next.find((l) => lineKey(l) === key);
+    notice = changed ? { kind: "qty", line: changed } : null;
+    commit(next);
   } else if (button.hasAttribute("data-remove")) {
     notice = { kind: "removed", line, index };
     commit(removeLine(lines, key));

@@ -198,8 +198,8 @@ export function guestPanel({ selection, view: v, popup, now, handedHere, checkin
   if (selection.kind === "missing")
     return {
       status: "missing",
-      html: `<div class="door-guest__head"><div><p class="door-code-text">${esc(selection.code)}</p><h2>Not on the guest list</h2></div>
-    <button class="btn small" type="button" data-close>Done</button></div>
+      html: `<div class="door-guest__head"><div><p class="door-code-text">${esc(selection.code)}</p><h2 tabindex="-1">Not on the guest list</h2></div>
+    <button class="btn small" type="button" data-close>Close pass</button></div>
   <p>It may be for another pop-up, or bought in the last few minutes. It opens here by itself once it arrives.</p>
   <button class="btn primary" type="button" data-sync>Sync now</button>
   ${check}`,
@@ -226,10 +226,11 @@ export function guestPanel({ selection, view: v, popup, now, handedHere, checkin
   <button class="btn primary big" type="button" data-redeem ${hours.open ? "" : "disabled"}>Hand over ${slices(g.slices)}</button>
   ${popup.flavours.length > 1 ? `<details class="door-swap"><summary>A slice is damaged? Swap it</summary>${swaps}</details>` : ""}`;
   return {
-    status: g.status,
-    html: `<div class="door-guest__head"><div><p class="door-code-text">${esc(g.id)}</p><h2>${esc(g.name)}</h2>
+    // Handed over just now on this phone is good news, so it isn't drawn in the warning colour of "already collected".
+    status: g.status === "collected" && handedHere && g.handovers <= 1 ? "handed" : g.status,
+    html: `<div class="door-guest__head"><div><p class="door-code-text">${esc(g.id)}</p><h2 tabindex="-1">${esc(g.name)}</h2>
     <p class="muted">${esc(g.phone)}${g.window ? ` · ${esc(g.window)}` : ""}</p></div>
-    <button class="btn small" type="button" data-close>Done</button></div>
+    <button class="btn small" type="button" data-close>Close pass</button></div>
   ${statusLine(g, handedHere)}
   <ul class="door-lines">${g.lines.map((l) => `<li><b>${l.qty}</b> ${esc(l.name)}</li>`).join("")}</ul>
   ${handover}
@@ -263,7 +264,7 @@ export function walkinBar(v, popup, now) {
   return `${hours.open ? "" : `<p class="door-hours">${esc(hours.message)}</p>`}<div class="door-walkins__row">${v.stock
     .map(
       (s) =>
-        `<button class="btn primary" type="button" data-walkin="${esc(s.slug)}" ${s.left > 0 && hours.open ? "" : "disabled"} aria-label="Sold one ${esc(s.name)} to a walk-in"><span>+1 ${esc(s.name)}</span><small>${s.left === 0 ? "None free" : `${s.left} free`}</small></button>`,
+        `<button class="btn primary" type="button" data-walkin="${esc(s.slug)}" ${s.left > 0 && hours.open ? "" : "disabled"}><span>+1 ${esc(s.name)}<span class="sr-only"> walk-in slice, </span></span><small>${s.left === 0 ? "None free" : `${s.left} free`}</small></button>`,
     )
     .join("")}</div>`;
 }
@@ -283,7 +284,7 @@ export function tally(v, myWalkins) {
       (s) => `<li>
       <div><strong>${esc(s.name)}</strong><span class="muted small">${s.held} on passes · ${s.walkins} walk-in${s.replacements ? ` · ${s.replacements} swapped` : ""}</span></div>
       <span class="door-left ${s.left === 0 ? "is-out" : ""}">${s.left === 0 ? "None free" : `${s.left} free`}</span>
-      <button class="btn small" type="button" data-unwalkin="${esc(s.slug)}" ${myWalkins.some((w) => w.slug === s.slug) ? "" : "disabled"} aria-label="Undo the last ${esc(s.name)} walk-in">Undo last walk-in</button>
+      <button class="btn small" type="button" data-unwalkin="${esc(s.slug)}" ${myWalkins.some((w) => w.slug === s.slug) ? "" : "disabled"}>Undo last walk-in<span class="sr-only"> of ${esc(s.name)}</span></button>
     </li>`,
     )
     .join("")}</ul>`;
@@ -291,4 +292,4 @@ export function tally(v, myWalkins) {
 
 /** @param {string[]} issues */
 export const issuesList = (issues) =>
-  `<h2>Check these</h2><ul>${issues.map((i) => `<li>${esc(i)}</li>`).join("")}</ul><button class="btn small" type="button" data-clear-issues>Clear</button>`;
+  `<h2>Check these</h2><ul>${issues.map((i) => `<li>${esc(i)}</li>`).join("")}</ul><button class="btn small" type="button" data-clear-issues>Clear warnings</button>`;

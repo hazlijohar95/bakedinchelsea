@@ -4,7 +4,16 @@
 
 import { CAKES } from "../../site/content.js";
 import { timeRange } from "../../site/js/schedule.js";
-import { ICONS as ADMIN_ICONS, adminPage, contact, dateTime, formField, notFound, withFlash } from "../admin/ui.js";
+import {
+  ICONS as ADMIN_ICONS,
+  adminPage,
+  contact,
+  dateTime,
+  formField,
+  notFound,
+  photoLabel,
+  withFlash,
+} from "../admin/ui.js";
 import { ChipError, refundPurchase } from "../chip.js";
 import { listProducts, moveOrder } from "../db.js";
 import { rm } from "../domain/money.js";
@@ -257,9 +266,9 @@ const invalid = (errors, key) => (errors[key] ? raw(` aria-describedby="e-${key}
 /** @param {Record<string, string>} errors @param {string} key */
 const errorText = (errors, key) => (errors[key] ? html`<p class="field-error" id="e-${key}">${errors[key]}</p>` : "");
 
-/** @param {string} name @param {string} value */
-const iconSelect = (name, value) =>
-  html`<select name="${name}" aria-label="Icon">${ICONS.map((i) => html`<option${i === value ? raw(" selected") : ""}>${i}</option>`)}</select>`;
+/** @param {string} name @param {string} value @param {string} label */
+const iconSelect = (name, value, label) =>
+  html`<select name="${name}" aria-label="${label}">${ICONS.map((i) => html`<option${i === value ? raw(" selected") : ""}>${i}</option>`)}</select>`;
 
 /**
  * @param {{ draft: Draft, action: string, isNew: boolean, errors: Record<string, string>, covers: string[], flavourNames: string[] }} v
@@ -303,15 +312,16 @@ function editorForm({ draft: d, action, isNew, errors, covers, flavourNames }) {
     <fieldset class="field cover-picker" id="f-cover"${invalid(errors, "cover")}><legend>Cover photo <span class="muted">(optional)</span></legend>
       <div class="covers">
         <label class="cover-card cover-card--none"><input type="radio" name="cover" value=""${one(d, "cover") ? "" : raw(" checked")}><span>No photo, show the date</span></label>
-        ${covers.map((s) => html`<label class="cover-card"><input type="radio" name="cover" value="${s}"${s === one(d, "cover") ? raw(" checked") : ""}><img src="/assets/img/${s}_s.webp" alt="${s}" width="80" height="100" loading="lazy" decoding="async"></label>`)}
+        ${covers.map((s) => html`<label class="cover-card"><input type="radio" name="cover" value="${s}"${s === one(d, "cover") ? raw(" checked") : ""}><img src="/assets/img/${s}_s.webp" alt="${photoLabel(s)}" width="80" height="100" loading="lazy" decoding="async"></label>`)}
       </div>
       ${errorText(errors, "cover")}
     </fieldset>
     <fieldset class="field"><legend>Notes <span class="muted">(short lines with an icon)</span></legend>
-      ${[0, 1, 2].map((i) => html`<div class="row popup-pair">${iconSelect("noteIcon", at(d, "noteIcon", i) || "slice")}<input type="text" name="noteText" maxlength="80" value="${at(d, "noteText", i)}" aria-label="Note ${i + 1}"></div>`)}
+      ${[0, 1, 2].map((i) => html`<div class="row popup-pair">${iconSelect("noteIcon", at(d, "noteIcon", i) || "slice", `Note ${i + 1} icon`)}<input type="text" name="noteText" maxlength="80" value="${at(d, "noteText", i)}" aria-label="Note ${i + 1}"></div>`)}
     </fieldset>
     <fieldset class="field" id="f-partners"${invalid(errors, "partners")}><legend>Partners <span class="muted">(coffee, gelato…)</span></legend>
-      ${[0, 1, 2].map((i) => html`<div class="row popup-pair">${iconSelect("partnerIcon", at(d, "partnerIcon", i) || "coffee")}<input type="text" name="partnerLabel" maxlength="30" placeholder="Coffee by" value="${at(d, "partnerLabel", i)}" aria-label="Partner ${i + 1} label"><input type="text" name="partnerHandle" maxlength="40" placeholder="Instagram handle" value="${at(d, "partnerHandle", i)}" aria-label="Partner ${i + 1} handle"><input type="text" name="partnerUrl" maxlength="200" placeholder="https://… (optional)" value="${at(d, "partnerUrl", i)}" aria-label="Partner ${i + 1} link"></div>`)}
+      <p class="muted" id="h-partners">Each row: what they bring (“Coffee by”), their Instagram handle, then a link if you like.</p>
+      ${[0, 1, 2].map((i) => html`<div class="row popup-pair">${iconSelect("partnerIcon", at(d, "partnerIcon", i) || "coffee", `Partner ${i + 1} icon`)}<input type="text" name="partnerLabel" maxlength="30" placeholder="Coffee by" value="${at(d, "partnerLabel", i)}" aria-label="Partner ${i + 1} label" aria-describedby="h-partners"><input type="text" name="partnerHandle" maxlength="40" placeholder="Instagram handle" value="${at(d, "partnerHandle", i)}" aria-label="Partner ${i + 1} handle"><input type="text" name="partnerUrl" maxlength="200" placeholder="https://… (optional)" value="${at(d, "partnerUrl", i)}" aria-label="Partner ${i + 1} link"></div>`)}
       ${errorText(errors, "partners")}
     </fieldset>
   </fieldset>
@@ -333,8 +343,8 @@ function editorForm({ draft: d, action, isNew, errors, covers, flavourNames }) {
       ${number("walkinReserve", "Keep back for walk-ins", 0, 2000)}
     </div>
     <div class="row popup-when">
-      <div class="field"><label for="f-opens">Pre-orders open <span class="muted">(empty: when you publish)</span></label><span class="row"><input type="date" id="f-opens" name="opensDate" value="${one(d, "opensDate")}" aria-label="Opening date"${invalid(errors, "opens")}><input type="time" name="opensTime" value="${one(d, "opensTime")}" aria-label="Opening time"></span>${errorText(errors, "opens")}</div>
-      <div class="field"><label for="f-cutoff">Cut-off <span class="muted">(empty: ${isNew ? "8pm the evening before" : "at the start"})</span></label><span class="row"><input type="date" id="f-cutoff" name="cutoffDate" value="${one(d, "cutoffDate")}" aria-label="Cut-off date"${invalid(errors, "cutoff")}><input type="time" name="cutoffTime" value="${one(d, "cutoffTime")}" aria-label="Cut-off time"></span>${errorText(errors, "cutoff")}</div>
+      <div class="field"><label for="f-opens">Pre-orders open <span class="muted">(empty: when you publish)</span></label><span class="row"><input type="date" id="f-opens" name="opensDate" value="${one(d, "opensDate")}"${invalid(errors, "opens")}><input type="time" name="opensTime" value="${one(d, "opensTime")}" aria-label="Pre-orders open time"></span>${errorText(errors, "opens")}</div>
+      <div class="field"><label for="f-cutoff">Cut-off <span class="muted">(empty: ${isNew ? "8pm the evening before" : "at the start"})</span></label><span class="row"><input type="date" id="f-cutoff" name="cutoffDate" value="${one(d, "cutoffDate")}"${invalid(errors, "cutoff")}><input type="time" name="cutoffTime" value="${one(d, "cutoffTime")}" aria-label="Cut-off time"></span>${errorText(errors, "cutoff")}</div>
     </div>
     ${formField({
       label: "Passport early access, hours before opening",
@@ -393,10 +403,10 @@ function summary(l, passes) {
   </dl>
   ${
     p.flavours.length
-      ? html`<table class="popup-table">
+      ? html`<div class="table-scroll" tabindex="0" role="region" aria-label="Slices by flavour"><table class="popup-table">
     <thead><tr><th scope="col">Flavour</th><th scope="col">Cut</th><th scope="col">On passes</th><th scope="col">Walk-in or swapped</th><th scope="col">Left</th></tr></thead>
     <tbody>${l.inv.flavours.map((f) => html`<tr><th scope="row">${f.name}</th><td>${f.stock}</td><td>${f.held}</td><td>${f.tally}</td><td><strong>${f.left}</strong></td></tr>`)}</tbody>
-  </table>`
+  </table></div>`
       : html`<p class="muted">Walk-in only: no flavours listed.</p>`
   }
   ${
@@ -474,11 +484,11 @@ function passList(p, passes, url, now) {
   <form method="get" action="/admin/popups/${p.id}#passes" class="row passes-filter" role="search">
     <input type="search" name="q" value="${q}" placeholder="Name, code or phone" aria-label="Find a pass">
     <select name="show" aria-label="Which passes"><option value="">All passes</option><option value="waiting"${waitingOnly ? raw(" selected") : ""}>Not collected yet</option></select>
-    <button class="btn">Show</button>
+    <button class="btn">Filter passes</button>
   </form>
   ${
     shown.length
-      ? html`<div class="table-scroll"><table class="popup-table passes-table">
+      ? html`<div class="table-scroll" tabindex="0" role="region" aria-label="Passes"><table class="popup-table passes-table">
     <thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">Slices</th>${p.windowMinutes ? html`<th scope="col">Window</th>` : ""}</tr></thead>
     <tbody>${shown.map(
       (x) =>
@@ -512,7 +522,7 @@ function refundList(p, passes) {
   ${
     toDo.length
       ? html`<p class="muted">Refund each one through CHIP here. If you refunded one in the CHIP portal instead, mark it refunded. Customers have been emailed.</p>
-  <div class="table-scroll"><table class="popup-table">
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Refunds to make"><table class="popup-table">
     <thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">CHIP purchase</th><th scope="col">Amount</th><th scope="col"><span class="sr-only">Done</span></th></tr></thead>
     <tbody>${toDo.map((x) => html`<tr><td class="nowrap">${x.id}</td><td>${x.name}<br><span class="muted nowrap">${x.phone}</span></td><td>${purchase(x)}</td><td class="nowrap">${rm(x.totalSen)}</td><td><div class="row refund-actions">${x.paymentId ? html`<form method="post" action="/admin/popups/${p.id}/refund"><input type="hidden" name="order" value="${x.id}"><button class="btn small primary" data-confirm="Refund ${rm(x.totalSen)} to ${x.name} through CHIP? It goes back to the card or account they paid with.">Refund ${rm(x.totalSen)}</button></form>` : ""}<form method="post" action="/admin/popups/${p.id}/refunded"><input type="hidden" name="order" value="${x.id}"><button class="btn small quiet">Mark refunded</button></form></div></td></tr>`)}</tbody>
   </table></div>`
@@ -521,7 +531,8 @@ function refundList(p, passes) {
   ${
     done.length
       ? html`<details class="refunded"><summary>Refunded (${done.length})</summary>
-    <div class="table-scroll"><table class="popup-table">
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Refunded passes"><table class="popup-table">
+      <thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">Amount</th><th scope="col">Refunded</th></tr></thead>
       <tbody>${done.map((x) => html`<tr><td class="nowrap">${x.id}</td><td>${x.name}</td><td class="nowrap">${rm(x.totalSen)}</td><td class="muted">${x.refundedAt ? dateTime(x.refundedAt) : ""}</td></tr>`)}</tbody>
     </table></div>
   </details>`
@@ -542,7 +553,7 @@ function actions(l, passes, now) {
   ${p.status === "draft" ? button("publish", "Publish", "primary", `Publish ${p.title}? It goes on the website straight away.`) : ""}
   ${doorOpen ? html`<a class="btn primary" href="/admin/popups/${p.id}/door">Door mode</a>` : ""}
   <a class="btn quiet" href="/admin/popups/${p.id}/preview">Preview</a>
-  ${p.status !== "draft" ? html`<a class="btn quiet" href="/popups/${p.id}" target="_blank" rel="noopener">View on site ↗</a>` : ""}
+  ${p.status !== "draft" ? html`<a class="btn quiet" href="/popups/${p.id}" target="_blank" rel="noopener">View on site <span aria-hidden="true">↗</span><span class="sr-only"> (opens in a new tab)</span></a>` : ""}
   ${p.flavours.length && p.status !== "draft" ? html`<a class="btn quiet" href="/admin/popups/${p.id}/prep">Prep list</a>` : ""}
   ${button("duplicate", "Duplicate", "quiet")}
 </div>
@@ -938,7 +949,7 @@ async function prep(c) {
       .filter((f) => f.qty);
   /** @param {Pass[]} xs */
   const passRows = (xs) =>
-    html`<table class="popup-table prep-table"><tbody>${xs.map((x) => html`<tr><td class="nowrap">${x.id}</td><td>${x.name}</td><td>${x.lines.map((li) => `${li.qty} ${li.name}`).join(", ")}</td><td class="prep-tick" aria-hidden="true"></td></tr>`)}</tbody></table>`;
+    html`<table class="popup-table prep-table"><thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">Slices</th><th scope="col"><span class="sr-only">Handed over</span></th></tr></thead><tbody>${xs.map((x) => html`<tr><td class="nowrap">${x.id}</td><td>${x.name}</td><td>${x.lines.map((li) => `${li.qty} ${li.name}`).join(", ")}</td><td class="prep-tick" aria-hidden="true"></td></tr>`)}</tbody></table>`;
   return adminPage({
     title: `Prep list · ${popup.title}`,
     section: "popups",
@@ -948,10 +959,10 @@ async function prep(c) {
 <p class="lede">${popup.title} · ${whenText(popup)} · ${popup.venue}</p>
 <section class="card stack prep">
   <h2>By flavour</h2>
-  <table class="popup-table">
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Slices by flavour"><table class="popup-table">
     <thead><tr><th scope="col">Flavour</th><th scope="col" class="num">On paid passes</th><th scope="col" class="num">Cut</th><th scope="col" class="num">For walk-ins</th></tr></thead>
     <tbody>${l.inv.flavours.map((f) => html`<tr><th scope="row">${f.name}</th><td class="num"><strong>${byFlavour(passes).find((b) => b.name === f.name)?.qty ?? 0}</strong></td><td class="num">${f.stock}</td><td class="num">${f.left}</td></tr>`)}</tbody>
-  </table>
+  </table></div>
 </section>
 ${
   windows.length

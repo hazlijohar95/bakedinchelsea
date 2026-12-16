@@ -23,6 +23,12 @@
 .page__head > .page__art + .page__title {
   grid-column: 2;
 }
+/* beside the drawing, a long word like "cancellations" is wider than a 320px phone has room for */
+@media (max-width: 400px) {
+  .page__head > .page__art + .page__title {
+    grid-column: 1 / -1;
+  }
+}
 .page__piping {
   width: min(248px, 60%);
   margin: -4px 0 22px;
@@ -63,6 +69,8 @@
   .toc {
     position: sticky;
     top: 96px;
+    max-height: calc(100dvh - 112px);
+    overflow-y: auto;
   }
 }
 
@@ -150,11 +158,6 @@
 }
 .callout--alert {
   background: var(--berry-soft);
-}
-.callout__title {
-  font: 400 clamp(24px, 2.6vw, 30px) / 1.15 var(--display);
-  font-variation-settings: "SOFT" 100;
-  margin: 0 0 10px;
 }
 
 .prose .tiers {

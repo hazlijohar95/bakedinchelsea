@@ -108,7 +108,7 @@ async function doorPage(c) {
       <label class="door-keep"><input type="checkbox" id="door-keep"> Keep the camera on between passes</label>
     </div>
     <div class="door-camera" id="door-camera" hidden>
-      <video id="door-video" playsinline muted></video>
+      <video id="door-video" playsinline muted aria-label="Camera view"></video>
       <button class="btn" type="button" id="door-camera-close">Close camera</button>
     </div>
     <form class="door-code" id="door-code" autocomplete="off">
@@ -117,18 +117,20 @@ async function doorPage(c) {
       </label>
     </form>
     <ul class="door-results" id="door-results"></ul>
+    <p class="sr-only" role="status" id="door-found"></p>
   </section>
-  <section class="door-guest card" id="door-guest" hidden aria-live="polite"></section>
-  <section class="door-issues card" id="door-issues" hidden></section>
+  <section class="door-guest card" id="door-guest" tabindex="-1" hidden aria-label="Pass"></section>
+  <section class="door-issues card" id="door-issues" tabindex="-1" hidden></section>
+  <p class="sr-only" role="alert" id="door-alert"></p>
   <section class="card" aria-labelledby="tally-title">
     <h2 id="tally-title">Tally</h2>
     <p class="muted">Tap a flavour in the bar below for each slice you sell to a walk-in. Slices on passes not yet collected are never counted as free.</p>
-    <div id="door-tally"></div>
+    <div id="door-tally" tabindex="-1"></div>
   </section>
   <p class="muted door-note">Keep this page open. It works without signal and syncs when the connection comes back.</p>
-  <section class="door-walkins" id="door-walkins" aria-label="Walk-ins"></section>
+  <section class="door-walkins" id="door-walkins" tabindex="-1" aria-label="Walk-ins"></section>
 </div>
-<script type="module" src="/js/admin/door.js?v=4b6266014d"></script>`,
+<script type="module" src="/js/admin/door.js?v=89b5d9dcfd"></script>`,
   });
 }
 

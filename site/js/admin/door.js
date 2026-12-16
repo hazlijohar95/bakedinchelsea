@@ -21,6 +21,7 @@ import {
 /** @typedef {import("./door-view.js").Snapshot} Snapshot */
 /** @typedef {import("./door-view.js").Item} Item */
 /** @typedef {import("./door-view.js").Selection} Selection */
+/** @typedef {import("./door-view.js").View} View */
 /** @typedef {Item & { popupId: string, queuedAt: number }} Queued */
 /** @typedef {{ uid: string, outcome: string, collectedAt?: string | null, detail?: string }} Result */
 /**
@@ -72,6 +73,9 @@ let queue = [];
 /** @type {Selection | null} */
 let selection = null;
 let syncing = false;
+/** Whether Marina asked for this sync herself; only then does the status say it is checking. */
+let manualSync = false;
+const scrollMode = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 /** @type {{ at: number, problem: string | null }} */
 let lastSync = { at: 0, problem: null };
 /** @type {Device} */
@@ -90,6 +94,7 @@ const saveDevice = () => tx("device", "readwrite", (s) => s.put(device, popupId)
 function warn(issue) {
   device.issues.push(issue);
   saveDevice();
+  $("door-alert").textContent = issue;
 }
 
 // ---- Rendering ----
@@ -97,11 +102,37 @@ function warn(issue) {
 /** @type {WeakMap<HTMLElement, string>} */
 const drawn = new WeakMap();
 
-/** Replace an element's markup only when it changed, so a background sync doesn't reset what Marina is doing. @param {HTMLElement} el @param {string} markup */
+const FOCUS_KEYS = ["walkin", "unwalkin", "check", "guest"];
+const FOCUS_FLAGS = ["data-undo", "data-redeem", "data-close", "data-sync", "data-clear-issues"];
+
+/** A selector that finds the same control again after a redraw. @param {Element} el */
+function selectorFor(el) {
+  if (!(el instanceof HTMLElement)) return null;
+  for (const key of FOCUS_KEYS) {
+    const value = el.dataset[key];
+    if (value !== undefined) return `[data-${key}="${CSS.escape(value)}"]`;
+  }
+  const flag = FOCUS_FLAGS.find((f) => el.hasAttribute(f));
+  return flag ? `[${flag}]` : null;
+}
+
+/**
+ * Replace an element's markup only when it changed, so a background sync doesn't reset what Marina is doing. A control
+ * that had keyboard focus keeps it across the redraw; if it is gone or disabled, focus stays in the section.
+ * @param {HTMLElement} el @param {string} markup
+ */
 function setHtml(el, markup) {
   if (drawn.get(el) === markup) return false;
   drawn.set(el, markup);
+  const focused = document.activeElement;
+  const refocus = focused && el.contains(focused) ? selectorFor(focused) : null;
+  const hadFocus = Boolean(focused && el.contains(focused));
   el.innerHTML = markup;
+  if (hadFocus) {
+    const again = refocus ? el.querySelector(refocus) : null;
+    if (again instanceof HTMLElement && !again.matches(":disabled")) again.focus({ preventScroll: true });
+    else el.focus({ preventScroll: true });
+  }
   return true;
 }
 
@@ -109,21 +140,31 @@ function renderSync() {
   const el = $("door-sync");
   const waiting = queue.length;
   const taps = `${waiting} tap${waiting === 1 ? "" : "s"}`;
+  // The line is a live region: it is written only when its words change, and a background check leaves it alone.
+  if (snap && !lastSync.problem && syncing && !waiting && !manualSync) return;
   el.dataset.state = lastSync.problem ? "problem" : waiting ? "waiting" : "synced";
-  if (!snap) el.textContent = lastSync.problem ?? "Loading the guest list…";
-  else if (lastSync.problem) el.textContent = `${lastSync.problem}${waiting ? ` ${taps} saved on this phone.` : ""}`;
-  else if (syncing) el.textContent = waiting ? `Sending ${taps}…` : "Checking…";
-  else if (waiting) el.textContent = `${taps} saved on this phone, waiting for signal.`;
-  else el.textContent = `All synced at ${timeOf(new Date(lastSync.at).toISOString())}.`;
+  const text = !snap
+    ? (lastSync.problem ?? "Loading the guest list…")
+    : lastSync.problem
+      ? `${lastSync.problem}${waiting ? ` ${taps} saved on this phone.` : ""}`
+      : syncing
+        ? waiting
+          ? `Sending ${taps}…`
+          : "Checking…"
+        : waiting
+          ? `${taps} saved on this phone, waiting for signal.`
+          : `All synced at ${timeOf(new Date(lastSync.at).toISOString())}.`;
+  if (el.textContent !== text) el.textContent = text;
 }
 
-function renderGuest() {
+/** @param {View | null} v */
+function renderGuest(v) {
   const panel = $("door-guest");
   const panelView =
-    snap && selection
+    snap && selection && v
       ? guestPanel({
           selection,
-          view: view(snap, queue),
+          view: v,
           popup: snap.popup,
           now: Date.now(),
           handedHere: selection.kind === "guest" && device.handed.includes(selection.id),
@@ -158,16 +199,24 @@ function renderGuest() {
 }
 
 function render() {
+  const v = snap ? view(snap, queue) : null;
   renderSync();
-  renderGuest();
+  renderGuest(v);
   const issues = $("door-issues");
   issues.hidden = device.issues.length === 0;
   setHtml(issues, device.issues.length ? issuesList(device.issues) : "");
-  if (!snap) return;
-  const v = view(snap, queue);
+  if (!snap || !v) return;
   setHtml($("door-walkins"), walkinBar(v, snap.popup, Date.now()));
   setHtml($("door-tally"), tally(v, device.walkins));
-  setHtml($("door-results"), resultsList(query.value, v));
+  if (setHtml($("door-results"), resultsList(query.value, v))) {
+    const found = $("door-results").querySelectorAll("[data-guest]").length;
+    $("door-found").textContent =
+      query.value.trim().length < 2
+        ? ""
+        : found
+          ? `${found} ${found === 1 ? "pass matches" : "passes match"}`
+          : "No pass matches";
+  }
 }
 
 // ---- Queue and sync ----
@@ -226,9 +275,10 @@ function noteResult(r, item) {
 
 const BATCH = 25;
 
-async function sync() {
+async function sync(manual = false) {
   if (syncing) return;
   syncing = true;
+  manualSync = manual;
   renderSync();
   try {
     do {
@@ -261,7 +311,8 @@ async function sync() {
       await tx("snapshots", "readwrite", (s) => s.put(snap, popupId));
       lastSync = { at: Date.now(), problem: null };
       const awaited = selection?.kind === "missing" ? selection.code : null;
-      if (awaited && snap.guests.some((g) => g.id === awaited)) openPass({ kind: "guest", id: awaited });
+      if (awaited && snap.guests.some((g) => g.id === awaited))
+        openPass({ kind: "guest", id: awaited }, { quiet: true });
       render();
       // The server answers as many taps as it can each time; a reply that answers none means try again later.
       if (batch.length && !done.size) break;
@@ -270,6 +321,7 @@ async function sync() {
     lastSync = { at: lastSync.at, problem: navigator.onLine ? "Couldn't reach the shop." : "No signal." };
   } finally {
     syncing = false;
+    manualSync = false;
     render();
   }
 }
@@ -363,7 +415,7 @@ async function startCamera() {
     return;
   }
   camera = "on";
-  $("door-camera").scrollIntoView({ block: "start", behavior: "smooth" });
+  $("door-camera").scrollIntoView({ block: "start", behavior: scrollMode });
   const tick = async () => {
     if (camera !== "on" || !detector) return;
     try {
@@ -382,20 +434,24 @@ async function startCamera() {
 
 // ---- Opening a pass ----
 
-/** @param {Selection} next */
-function openPass(next) {
+/** @param {Selection} next @param {{ quiet?: boolean }} [opts]  quiet: opened by a background sync, so focus stays put. */
+function openPass(next, { quiet = false } = {}) {
   selection = next;
   if (next.kind === "missing") sync();
   else navigator.vibrate?.(60);
   render();
-  $("door-guest").scrollIntoView({ block: "start", behavior: "smooth" });
+  const panel = $("door-guest");
+  if (quiet) return;
+  panel.scrollIntoView({ block: "start", behavior: scrollMode });
+  // Focus goes to the pass's heading, so a screen reader reads who it is once instead of the whole panel.
+  panel.querySelector("h2")?.focus({ preventScroll: true });
 }
 
 /** Ready for the next person: the box cleared, or the camera back in view when it stays on. */
 function nextPerson() {
   query.value = "";
   render();
-  if (camera === "on") $("door-camera").scrollIntoView({ block: "start", behavior: "smooth" });
+  if (camera === "on") $("door-camera").scrollIntoView({ block: "start", behavior: scrollMode });
   else query.focus();
 }
 
@@ -412,7 +468,7 @@ root.addEventListener("click", (event) => {
   const hoursOpen = snap ? doorHours(snap.popup, Date.parse(at)).open : false;
   if (button.id === "door-scan") startCamera();
   else if (button.id === "door-camera-close") stopCamera();
-  else if (button.hasAttribute("data-sync")) sync();
+  else if (button.hasAttribute("data-sync")) sync(true);
   else if (button.dataset.check) checkPayment(button.dataset.check);
   else if (button.dataset.guest) openPass({ kind: "guest", id: button.dataset.guest });
   else if (button.hasAttribute("data-close")) {
