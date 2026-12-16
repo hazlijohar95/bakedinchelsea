@@ -336,7 +336,8 @@ export async function deleteDraft(db, id) {
     )
     .bind(id, id)
     .run();
-  return meta.changes === 1;
+  // D1 counts the flavour rows the delete takes with it, so a draft with flavours reports more than one change.
+  return meta.changes > 0;
 }
 
 /** What passes and the tally hold right now. @param {D1Database} db @param {string} popupId @param {Date} now @returns {Promise<Usage>} */
