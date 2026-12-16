@@ -4,7 +4,7 @@
 /** @typedef {import("../content.js").PopUp} PopUp */
 /** @typedef {PopUp & { startAt: Date, endAt: Date }} ScheduledPopUp */
 /** @typedef {"before" | "live" | "none"} Phase */
-/** @typedef {{ next: ScheduledPopUp | null, past: ScheduledPopUp[], phase: Phase }} ScheduleState */
+/** @typedef {{ next: ScheduledPopUp | null, later: ScheduledPopUp[], past: ScheduledPopUp[], phase: Phase }} ScheduleState */
 
 export const TIME_ZONE = "Asia/Kuala_Lumpur";
 
@@ -39,10 +39,11 @@ export function schedule(popups) {
  * @returns {ScheduleState}
  */
 export function stateAt(popups, at) {
-  const next = popups.find((p) => p.endAt > at) ?? null;
+  const coming = popups.filter((p) => p.endAt > at);
+  const next = coming[0] ?? null;
   const past = popups.filter((p) => p.endAt <= at).reverse();
   const phase = next === null ? "none" : at < next.startAt ? "before" : "live";
-  return { next, past, phase };
+  return { next, later: coming.slice(1), past, phase };
 }
 
 /** @param {Intl.DateTimeFormatOptions} options */

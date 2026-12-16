@@ -54,6 +54,9 @@ export async function cancelUnpaid(env, order, actor, now) {
 export async function confirmPayment(env, orderId, actor) {
   const before = await db.getOrder(env.DB, orderId);
   if (!before) return;
+  // Paid before it was cancelled, as a pass Marina cancels on its own: a repeated callback or a revisited return page
+  // is the same payment again, not new money.
+  if (before.status === "cancelled" && before.paidAt) return;
   if (before.status === "cancelled") {
     // The money is real, so Marina must hear about it; the ledger keeps a repeated callback from alerting twice.
     const settings = await db.getSettings(env.DB);

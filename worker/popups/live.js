@@ -10,6 +10,7 @@ import {
   opensAt,
   phaseOf,
   selling,
+  usageWithout,
   windowsOf,
 } from "../domain/popup.js";
 import { usageOf } from "./store.js";
@@ -26,6 +27,17 @@ export async function liveState(db, popup, now) {
   const usage = await usageOf(db, popup.id, now);
   const inv = inventory(popup, usage);
   return { popup, usage, inv, phase: phaseOf(popup, inv, now) };
+}
+
+/**
+ * The pop-up as it would stand if these passes let go of their slices.
+ * @param {Live} live @param {Parameters<typeof usageWithout>[1]} passes @param {Date} now @returns {Live}
+ */
+export function liveWithout(live, passes, now) {
+  if (!passes.length) return live;
+  const usage = usageWithout(live.usage, passes);
+  const inv = inventory(live.popup, usage);
+  return { popup: live.popup, usage, inv, phase: phaseOf(live.popup, inv, now) };
 }
 
 /**

@@ -198,18 +198,27 @@ export function passStage(pass, popup, now) {
   return "ready";
 }
 
-/** @param {Passport} card */
-function passportCard(card) {
-  const filled = card.onCard === 0 && card.stamps > 0 ? STAMPS_FOR_REWARD : card.onCard;
+/**
+ * The passport on a pass. A card fills to five, shows full while its reward waits, and starts afresh once the reward
+ * is used, so it never shows a full card for early access already spent.
+ * @param {Passport} card
+ */
+export function passportCard(card) {
+  const filled = card.rewards > 0 && card.onCard === 0 ? STAMPS_FOR_REWARD : card.onCard;
+  const more = `${card.toNext} more and the next pop-up opens to you early.`;
   return html`<section class="passport" aria-labelledby="passport-title">
   <h2 class="passport__title" id="passport-title">Pop-up passport</h2>
-  <ol class="passport__stamps" aria-label="${card.stamps} stamp${card.stamps === 1 ? "" : "s"}">
+  <ol class="passport__stamps" aria-label="${filled} of ${STAMPS_FOR_REWARD} stamps on this card">
     ${Array.from({ length: STAMPS_FOR_REWARD }, (_, i) => html`<li class="passport__stamp ${i < filled ? "is-stamped" : ""}">${i < filled ? raw(glyphs.slice()) : ""}</li>`)}
   </ol>
   <p class="passport__text">${
     card.rewards > 0
       ? html`<strong>You've earned early access.</strong> Your next pop-up opens to you before everyone else.`
-      : html`${card.stamps === 0 ? "Collect this pass for your first stamp." : `${card.stamps} stamp${card.stamps === 1 ? "" : "s"}.`} At ${STAMPS_FOR_REWARD}, the next pop-up opens to you early.`
+      : card.stamps === 0
+        ? `Collect this pass for your first stamp. At ${STAMPS_FOR_REWARD}, the next pop-up opens to you early.`
+        : card.onCard === 0
+          ? `You've used your early access. ${STAMPS_FOR_REWARD} more stamps earn the next.`
+          : `${card.onCard} of ${STAMPS_FOR_REWARD} stamps. ${more}`
   }</p>
 </section>`;
 }
@@ -228,7 +237,11 @@ export function passPage({ popup, pass, link, passport, now }) {
   const stage = passStage(pass, popup, now);
   const window = windowText(popup, pass.windowId);
   const showCode = stage === "ready" || stage === "collected";
-  return html`<article class="pass" data-stage="${stage}" data-pass="${pass.id}">
+  const awake = {
+    from: new Date(Date.parse(popup.startsAt) - DOOR_GRACE_MS).toISOString(),
+    until: new Date(Date.parse(popup.endsAt) + DOOR_GRACE_MS).toISOString(),
+  };
+  return html`<article class="pass" data-stage="${stage}" data-pass="${pass.id}" data-awake-from="${awake.from}" data-awake-until="${awake.until}">
   <div class="pass__card">
     <header class="pass__head">
       <p class="pass__brand">Baked in Chelsea</p>

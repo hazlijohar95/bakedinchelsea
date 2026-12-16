@@ -3,7 +3,7 @@
 
 import { cutoffAt, eventDate, offersPreorders } from "../domain/popup.js";
 import { dueNow } from "../emails/schedule.js";
-import { sendCancellations, sendChangeNotices, sendCutoffSummary, sendReminders } from "./notify.js";
+import { sendCancellations, sendChangeNotices, sendCutoffSummary, sendPassCancelled, sendReminders } from "./notify.js";
 import { listPopups } from "./store.js";
 
 /** @typedef {import("../env.js").Env} Env */
@@ -26,6 +26,7 @@ export async function runPopupSchedules(env, now) {
     }
     const ended = Date.parse(popup.endsAt) <= now.getTime();
     if (ended) continue;
+    await sendPassCancelled(env, popup, now);
     if (popup.changedAt && now.getTime() - Date.parse(popup.changedAt) >= CHANGE_SETTLE_MS)
       await sendChangeNotices(env, popup, now);
     if (offersPreorders(popup) && Date.parse(cutoffAt(popup)) <= now.getTime())

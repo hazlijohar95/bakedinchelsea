@@ -260,9 +260,10 @@ export async function insertPopup(db, id, f, now) {
 }
 
 /**
- * Save Marina's edit. `notify` bumps the revision, which sends pass holders a change notice. The stock and name checks
- * are repeated inside the statement against live counts, so a pass bought while she was editing can't be edited away
- * or renamed. Returns false if the stock no longer fits.
+ * Save Marina's edit. `notify` bumps the revision, which sends pass holders a change notice. The checks of
+ * `editProblem()` are repeated inside the statement against live counts, so a pass bought while she was editing can't
+ * be edited away, renamed, or left in a collection window that no longer exists or is over capacity. Returns false if
+ * the edit no longer fits.
  * @param {D1Database} db @param {string} id @param {PopupFields} f @param {{ notify: boolean }} options @param {Date} now
  */
 export async function updatePopup(db, id, f, { notify }, now) {
@@ -286,6 +287,15 @@ export async function updatePopup(db, id, f, { notify }, now) {
                  (SELECT json_extract(j.value, '$.stock') FROM json_each(?23) j WHERE json_extract(j.value, '$.slug') = f.slug), 0)
                OR f.name <> COALESCE(
                  (SELECT json_extract(j.value, '$.name') FROM json_each(?23) j WHERE json_extract(j.value, '$.slug') = f.slug), '')
+             )
+           )
+           AND (window_minutes = ?17 OR NOT EXISTS (SELECT 1 FROM orders o WHERE o.popup_id = ?21 AND ${holding("o")}))
+           AND NOT EXISTS (
+             SELECT 1 FROM orders o
+             WHERE o.popup_id = ?21 AND o.pickup_slot <> 'any' AND ${holding("o")} AND (
+               CAST(o.pickup_slot AS INTEGER) >= CAST(round((julianday(?7) - julianday(?6)) * 1440) AS INTEGER)
+               OR (SELECT COUNT(*) FROM orders o2
+                   WHERE o2.popup_id = ?21 AND o2.pickup_slot = o.pickup_slot AND ${holding("o2")}) > ?18
              )
            )`,
       )
@@ -484,6 +494,7 @@ export async function openCheckouts(db, { emailKey, clientKey }, now) {
  * @property {number} handovers  Hand-overs recorded. More than one means two devices handed it over offline.
  * @property {boolean} paidAfterCancel
  * @property {string | null} refundedAt  When Marina recorded refunding it in CHIP.
+ * @property {boolean} toldCancelled  Its holder was emailed that this pass alone is cancelled.
  */
 
 /** @param {Record<string, unknown>} r @param {Record<string, unknown>[]} items @returns {Pass} */
@@ -510,6 +521,7 @@ function toPass(r, items) {
     handovers: num(r.handovers),
     paidAfterCancel: num(r.paid_after_cancel) > 0,
     refundedAt: nullable(r.refunded_at),
+    toldCancelled: num(r.told_cancelled) > 0,
   };
 }
 
@@ -520,7 +532,8 @@ const SINCE_UNDO = `e.order_id = o.id AND e.status = 'collected' AND e.rowid > C
 const PASS_SELECT = `SELECT o.*,
   (SELECT MIN(e.at) FROM order_events e WHERE ${SINCE_UNDO}) AS collected_at,
   (SELECT COUNT(*) FROM order_events e WHERE ${SINCE_UNDO}) AS handovers,
-  (SELECT COUNT(*) FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1) AS paid_after_cancel
+  (SELECT COUNT(*) FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1) AS paid_after_cancel,
+  EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'pass_cancelled' AND n.ref = o.id) AS told_cancelled
   FROM orders o`;
 
 /**
@@ -547,17 +560,36 @@ export async function passesOf(db, popupId, now) {
 }
 
 /**
- * Record that Marina refunded a cancelled pass in CHIP. Only a cancelled pass of this pop-up, once.
- * @param {D1Database} db @param {string} popupId @param {string} orderId @param {Date} now
+ * Record that a cancelled pass of this pop-up is refunded, once, with who did it in its history. A refund sent through
+ * CHIP marks it first, so a second click finds it taken and can't send the money twice.
+ * @param {D1Database} db @param {string} popupId @param {string} orderId @param {string} actor @param {Date} now
  */
-export async function markRefunded(db, popupId, orderId, now) {
-  const { meta } = await db
-    .prepare(
-      "UPDATE orders SET refunded_at = ? WHERE id = ? AND popup_id = ? AND status = 'cancelled' AND refunded_at IS NULL",
-    )
-    .bind(now.toISOString(), orderId, popupId)
-    .run();
-  return meta.changes === 1;
+export async function markRefunded(db, popupId, orderId, actor, now) {
+  const at = now.toISOString();
+  const [updated] = await db.batch([
+    db
+      .prepare(
+        `UPDATE orders SET refunded_at = ?, updated_at = ?
+         WHERE id = ? AND popup_id = ? AND status = 'cancelled' AND refunded_at IS NULL`,
+      )
+      .bind(at, at, orderId, popupId),
+    db
+      .prepare("INSERT INTO order_events (order_id, at, status, actor) SELECT ?, ?, 'refunded', ? WHERE changes() = 1")
+      .bind(orderId, at, actor),
+  ]);
+  return updated.meta.changes === 1;
+}
+
+/**
+ * Take back a refund mark that CHIP then refused, so the pass is owed again. Only the mark made at `at`.
+ * @param {D1Database} db @param {string} orderId @param {Date} at
+ */
+export async function unmarkRefunded(db, orderId, at) {
+  const iso = at.toISOString();
+  await db.batch([
+    db.prepare("DELETE FROM order_events WHERE order_id = ? AND status = 'refunded' AND at = ?").bind(orderId, iso),
+    db.prepare("UPDATE orders SET refunded_at = NULL WHERE id = ? AND refunded_at = ?").bind(orderId, iso),
+  ]);
 }
 
 /** One pass with its pop-up id, or null if it isn't a pass. @param {D1Database} db @param {string} id */
@@ -703,10 +735,12 @@ export async function tallyCounts(db, popupId) {
 
 /**
  * The passport behind an email key: pop-ups collected, early-access passes already bought, and the phones that
- * collected its stamps (early access needs one of them).
- * @param {D1Database} db @param {string} emailKey
+ * collected its stamps (early access needs one of them). An unpaid early checkout still holding its slices uses a
+ * reward too, or one reward could open checkouts at two pop-ups and pay for both; `except` leaves out the checkouts a
+ * new one is about to replace.
+ * @param {D1Database} db @param {string} emailKey @param {Date} now @param {string[]} [except]  Order ids.
  */
-export async function passportOf(db, emailKey) {
+export async function passportOf(db, emailKey, now, except = []) {
   const [stamps, used, phones] = await db.batch([
     db
       .prepare(
@@ -716,10 +750,11 @@ export async function passportOf(db, emailKey) {
     db
       .prepare(
         `SELECT COUNT(*) AS n FROM orders o JOIN popups p ON p.id = o.popup_id
-         WHERE o.email_key = ? AND o.status IN ('paid', 'collected') AND p.opens_at IS NOT NULL
-           AND julianday(o.created_at) < julianday(p.opens_at)`,
+         WHERE o.email_key = ?2 AND ${holding("o")} AND p.opens_at IS NOT NULL
+           AND julianday(o.created_at) < julianday(p.opens_at)
+           AND o.id NOT IN (SELECT value FROM json_each(?3))`,
       )
-      .bind(emailKey),
+      .bind(now.toISOString(), emailKey, JSON.stringify(except)),
     db
       .prepare(
         "SELECT DISTINCT phone FROM orders WHERE kind = 'popup' AND email_key = ? AND status = 'collected' AND phone <> ''",

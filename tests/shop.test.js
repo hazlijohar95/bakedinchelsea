@@ -22,8 +22,10 @@ import {
   forgetDetails,
   loadDetails,
   loadDraft,
+  loadPreorder,
   saveDetails,
   saveDraft,
+  savePreorder,
   suggestEmail,
 } from "../site/js/shop/details.js";
 import { localD1 } from "../tools/d1-local.mjs";
@@ -207,6 +209,44 @@ test("details are remembered after an order and forgotten on request; the draft 
   assert.deepEqual(loadDraft(storage), empty, "a malformed draft starts afresh");
   saveDraft(storage, null);
   assert.equal(storage.getItem("bic.checkout"), null);
+});
+
+test("a pop-up pre-order is kept for its own pop-up only, and a bad one starts afresh", () => {
+  const storage = memoryStorage();
+  const draft = {
+    popupId: "popup-02",
+    lines: [{ slug: "mango", qty: 2 }],
+    windowId: "15",
+    name: "Mia",
+    email: "mia@gmail.com",
+    phone: "0123456789",
+  };
+  assert.equal(loadPreorder(storage, "popup-02"), null);
+  savePreorder(storage, draft);
+  assert.deepEqual(loadPreorder(storage, "popup-02"), draft);
+  assert.equal(loadPreorder(storage, "popup-03"), null, "another pop-up's choice isn't put back");
+
+  storage.setItem(
+    "bic.preorder",
+    JSON.stringify({
+      popupId: "popup-02",
+      lines: [{ slug: "mango", qty: 1.5 }, { slug: 3, qty: 1 }, "x", { slug: "ube", qty: 99 }],
+    }),
+  );
+  assert.deepEqual(loadPreorder(storage, "popup-02"), {
+    popupId: "popup-02",
+    lines: [{ slug: "ube", qty: 20 }],
+    windowId: "",
+    name: "",
+    email: "",
+    phone: "",
+  });
+  storage.setItem("bic.preorder", "{not json");
+  assert.equal(loadPreorder(storage, "popup-02"), null);
+  assert.equal(loadPreorder(hostile, "popup-02"), null);
+  savePreorder(hostile, draft);
+  savePreorder(storage, null);
+  assert.equal(storage.getItem("bic.preorder"), null);
 });
 
 test("the calendar starts weeks on Monday and marks days the box won't fit", () => {

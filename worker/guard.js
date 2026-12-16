@@ -29,6 +29,8 @@ const POLICIES = {
   "/api/health": { methods: READ },
   "/api/orders": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 16 * KB, turnstile: true } },
   "/api/popup-orders": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 16 * KB, turnstile: true } },
+  // Answers only yes or no for an email and phone together, the same as a checkout would, so it shares its limiter.
+  "/api/popup-early": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 4 * KB } },
   // CHIP retries failed callbacks and sends them all from a few addresses, so this limit is effectively global.
   "/api/chip/callback": { methods: ["POST"], post: { limiter: "CHIP_LIMITER", maxBytes: 256 * KB } },
   "/custom": { methods: FORM, post: { limiter: "CUSTOM_LIMITER", maxBytes: 32 * KB, turnstile: true } },

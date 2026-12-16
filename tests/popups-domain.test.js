@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { spots } from "../site/js/illustrations.js";
 import { encodeQr, formatBits, qrSvg, rsRemainder } from "../site/js/qr.js";
 import {
+  defaultCutoff,
   editProblem,
   emailKey,
   ICONS,
@@ -15,6 +16,7 @@ import {
   windowsOf,
 } from "../worker/domain/popup.js";
 import { parseItem } from "../worker/popups/door.js";
+import { passportCard } from "../worker/popups/pages.js";
 
 const HOUR = 60 * 60_000;
 
@@ -248,4 +250,45 @@ test("door taps are parsed strictly, and a device clock ahead of the server is p
     { uid: "abcdefgh1", type: "delete_everything", at: now.toISOString() },
   ])
     assert.equal(parseItem(bad, now), null, JSON.stringify(bad));
+});
+
+test("a new pop-up's cut-off is 8pm the evening before, unless that evening has gone or comes before opening", () => {
+  const now = new Date("2026-12-16T02:00:00Z");
+  assert.equal(
+    defaultCutoff({ startsAt: "2026-12-19T15:00:00+08:00", opensAt: null }, now),
+    "2026-12-18T20:00:00+08:00",
+  );
+  assert.equal(
+    defaultCutoff({ startsAt: "2026-12-19T00:30:00+08:00", opensAt: null }, now),
+    "2026-12-18T20:00:00+08:00",
+    "a start just after midnight still closes the evening before",
+  );
+  assert.equal(
+    defaultCutoff({ startsAt: "2026-12-17T01:00:00+08:00", opensAt: null }, new Date("2026-12-16T12:30:00Z")),
+    null,
+    "8:30pm the evening before: it has gone, so pre-orders run to the start",
+  );
+  assert.equal(
+    defaultCutoff({ startsAt: "2026-12-19T15:00:00+08:00", opensAt: "2026-12-18T21:00:00+08:00" }, now),
+    null,
+    "pre-orders that open later that evening run to the start",
+  );
+});
+
+test("the passport card fills to five, stays full while its reward waits, and starts afresh once it's used", () => {
+  const card = (/** @type {number} */ stamps, /** @type {number} */ used) => {
+    const out = String(passportCard(passport(stamps, used)));
+    return {
+      stamped: (out.match(/is-stamped/g) ?? []).length,
+      text: out.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
+    };
+  };
+  assert.match(card(0, 0).text, /Collect this pass for your first stamp/);
+  assert.deepEqual([card(3, 0).stamped, /3 of 5 stamps\. 2 more/.test(card(3, 0).text)], [3, true]);
+  assert.deepEqual([card(5, 0).stamped, /earned early access/.test(card(5, 0).text)], [5, true]);
+  assert.equal(card(5, 1).stamped, 0, "a used reward doesn't leave a full card");
+  assert.match(card(5, 1).text, /used your early access\. 5 more stamps earn the next/);
+  assert.equal(card(6, 1).stamped, 1);
+  assert.match(card(6, 1).text, /1 of 5 stamps\. 4 more/);
+  assert.doesNotMatch(card(6, 1).text, /6 stamps\. At 5/);
 });

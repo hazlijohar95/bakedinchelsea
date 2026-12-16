@@ -4,12 +4,15 @@
 // set of rules: each item carries an id made on the device, and each is applied with a compare-and-set.
 
 import { adminPage, notFound } from "../admin/ui.js";
+import { isFake, isPaid, purchaseStatus } from "../chip.js";
 import { DOOR_GRACE_MS, windowsOf } from "../domain/popup.js";
 import { windowText } from "../emails/popups.js";
 import { field, html, json } from "../http.js";
+import { confirmPayment } from "../orders/commands.js";
 import { liveState } from "./live.js";
 import {
   addTally,
+  getPass,
   getPopup,
   passesOf,
   recordTap,
@@ -125,7 +128,7 @@ async function doorPage(c) {
   <p class="muted door-note">Keep this page open. It works without signal and syncs when the connection comes back.</p>
   <section class="door-walkins" id="door-walkins" aria-label="Walk-ins"></section>
 </div>
-<script type="module" src="/js/admin/door.js?v=e82e94fdb1"></script>`,
+<script type="module" src="/js/admin/door.js?v=4b6266014d"></script>`,
   });
 }
 
@@ -296,6 +299,46 @@ async function doorSync(c) {
   return json({ results: [...results, ...rejected], ...(await snapshot(c, popup)) });
 }
 
+/**
+ * Ask CHIP about one pass the door can't hand over because it isn't paid here yet: a payment whose confirmation is
+ * late, or that landed after its checkout lapsed. A paid answer confirms it the way the payment check does, then the
+ * fresh guest list comes back. Needs signal, unlike the rest of door mode.
+ * @param {Ctx} c
+ */
+async function doorCheck(c) {
+  const popup = await getPopup(c.env.DB, c.params[0]);
+  if (!popup || popup.status === "draft") return json({ error: "Not found" }, { status: 404 });
+  const orderId = field(c.form, "order", 20);
+  if (!ORDER.test(orderId)) return json({ error: "Bad pass code" }, { status: 400 });
+  const found = await getPass(c.env.DB, orderId);
+  /** @type {"paid" | "not_paid" | "refunding" | "cancelled" | "unknown" | "unreachable"} */
+  let outcome = "unknown";
+  if (found && found.popupId === popup.id) {
+    const { pass } = found;
+    // A cancelled checkout is asked about too: one paid after it was replaced is money Marina must refund.
+    const ask =
+      ["pending_payment", "expired", "cancelled"].includes(pass.status) && !pass.paidAt && !pass.paidAfterCancel;
+    if (ask && pass.paymentId && !isFake(c.env)) {
+      try {
+        if (isPaid(await purchaseStatus(c.env, pass.paymentId))) await confirmPayment(c.env, pass.id, "door check");
+      } catch {
+        outcome = "unreachable";
+      }
+    }
+    const after = (await getPass(c.env.DB, orderId))?.pass;
+    if (outcome !== "unreachable" && after)
+      outcome =
+        after.status === "paid" || after.status === "collected"
+          ? "paid"
+          : after.status !== "cancelled"
+            ? "not_paid"
+            : after.paidAt || after.paidAfterCancel
+              ? "refunding"
+              : "cancelled";
+  }
+  return json({ outcome, ...(await snapshot(c, popup)) });
+}
+
 const POPUP = "([a-z0-9][a-z0-9-]{1,39})";
 
 /** @type {Route[]} */
@@ -303,4 +346,5 @@ export const doorRoutes = [
   { method: "GET", path: new RegExp(`^/admin/popups/${POPUP}/door$`), handle: doorPage },
   { method: "GET", path: new RegExp(`^/admin/popups/${POPUP}/door/data$`), handle: doorData },
   { method: "POST", path: new RegExp(`^/admin/popups/${POPUP}/door/sync$`), handle: doorSync },
+  { method: "POST", path: new RegExp(`^/admin/popups/${POPUP}/door/check$`), handle: doorCheck },
 ];

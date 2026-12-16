@@ -130,13 +130,24 @@ function popupCard(next, phase) {
     </article>`;
 }
 
-function renderPopups({ next, past, phase }) {
+function renderPopups({ next, later, past, phase }) {
   const slot = $("#event-slot");
   slot.innerHTML = next ? popupCard(next, phase) : emptyState();
   paintIllustrations(slot);
   if (next) {
     $("#add-cal").addEventListener("click", () => downloadCalendar(next));
     startCountdown(next, phase);
+  }
+  // Every pop-up after the next, each linked to its own page, so a second one's pre-orders are found from here too.
+  if (later.length) {
+    $("#later").hidden = false;
+    $("#later-list").innerHTML = later
+      .map((p) => {
+        const what = `<strong>${escapeHtml(p.title)}</strong> · ${escapeHtml(p.venue)}`;
+        const link = p.preorders && p.url ? ` <a href="${escapeHtml(p.url)}">${preorderLabel(p.phase)}</a>` : "";
+        return `<li><time datetime="${p.start}">${format.date.format(p.startAt)}</time><span>${what}${link}</span><span class="muted">${timeRange(p)}</span></li>`;
+      })
+      .join("");
   }
   if (past.length) {
     $("#past").hidden = false;

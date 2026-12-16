@@ -5,17 +5,22 @@
 import { CAKES } from "../../site/content.js";
 import { timeRange } from "../../site/js/schedule.js";
 import { ICONS as ADMIN_ICONS, adminPage, contact, dateTime, formField, notFound, withFlash } from "../admin/ui.js";
+import { ChipError, refundPurchase } from "../chip.js";
 import { listProducts, moveOrder } from "../db.js";
 import { rm } from "../domain/money.js";
 import {
   asMyt,
+  cutoffAt,
+  cutoffFollowsDate,
   DOOR_GRACE_MS,
+  defaultCutoff,
   editProblem,
   eventDate,
   ICONS,
   ID,
   inventory,
   mytParts,
+  offersPreorders,
   parsePopupForm,
   phaseOf,
   scheduleChanged,
@@ -26,12 +31,14 @@ import {
 import { whenText, windowText } from "../emails/popups.js";
 import { html, page, raw, redirect } from "../http.js";
 import { cancelUnpaid } from "../orders/commands.js";
+import { errorName, logEvent } from "../security/log.js";
 import { shell } from "../shop/layout.js";
 import { liveState, publicView } from "./live.js";
-import { sendCancellations } from "./notify.js";
+import { sendCancellations, sendPassCancelled } from "./notify.js";
 import { popupPage } from "./pages.js";
 import {
   deleteDraft,
+  getPass,
   getPopup,
   insertPopup,
   markRefunded,
@@ -39,6 +46,7 @@ import {
   popupsForList,
   setPopupStatus,
   tallyCounts,
+  unmarkRefunded,
   updatePopup,
   usageOf,
 } from "./store.js";
@@ -326,7 +334,7 @@ function editorForm({ draft: d, action, isNew, errors, covers, flavourNames }) {
     </div>
     <div class="row popup-when">
       <div class="field"><label for="f-opens">Pre-orders open <span class="muted">(empty: when you publish)</span></label><span class="row"><input type="date" id="f-opens" name="opensDate" value="${one(d, "opensDate")}" aria-label="Opening date"${invalid(errors, "opens")}><input type="time" name="opensTime" value="${one(d, "opensTime")}" aria-label="Opening time"></span>${errorText(errors, "opens")}</div>
-      <div class="field"><label for="f-cutoff">Cut-off <span class="muted">(empty: at the start)</span></label><span class="row"><input type="date" id="f-cutoff" name="cutoffDate" value="${one(d, "cutoffDate")}" aria-label="Cut-off date"${invalid(errors, "cutoff")}><input type="time" name="cutoffTime" value="${one(d, "cutoffTime")}" aria-label="Cut-off time"></span>${errorText(errors, "cutoff")}</div>
+      <div class="field"><label for="f-cutoff">Cut-off <span class="muted">(empty: ${isNew ? "8pm the evening before" : "at the start"})</span></label><span class="row"><input type="date" id="f-cutoff" name="cutoffDate" value="${one(d, "cutoffDate")}" aria-label="Cut-off date"${invalid(errors, "cutoff")}><input type="time" name="cutoffTime" value="${one(d, "cutoffTime")}" aria-label="Cut-off time"></span>${errorText(errors, "cutoff")}</div>
     </div>
     ${formField({
       label: "Passport early access, hours before opening",
@@ -441,9 +449,10 @@ const tableOrder = (a, b) =>
 
 /**
  * Passes, filtered by a search and by "not collected yet". The filters are a GET form, so they work without JS.
- * @param {Popup} p @param {Pass[]} passes @param {URL} url
+ * @param {Popup} p @param {Pass[]} passes @param {URL} url @param {Date} now
  */
-function passList(p, passes, url) {
+function passList(p, passes, url, now) {
+  const cancellable = p.status === "published" && Date.parse(p.endsAt) > now.getTime();
   const live = passes.filter((x) => x.status !== "cancelled");
   if (!live.length) return "";
   const q = (url.searchParams.get("q") ?? "").trim().slice(0, 60);
@@ -473,13 +482,21 @@ function passList(p, passes, url) {
     <thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">Slices</th>${p.windowMinutes ? html`<th scope="col">Window</th>` : ""}</tr></thead>
     <tbody>${shown.map(
       (x) =>
-        html`<tr><td class="nowrap"><a href="/pass/${x.id}?k=${x.accessKey}" target="_blank" rel="noopener">${x.id}</a><br>${passStatus(x)}</td><td>${x.name}${waitingOnly ? contact(x) : html`<br><span class="muted nowrap">${x.phone}</span>`}</td><td>${x.lines.map((l) => `${l.qty} ${l.name}`).join(", ")}</td>${p.windowMinutes ? html`<td class="nowrap">${windowText(p, x.windowId) ?? ""}</td>` : ""}</tr>`,
+        html`<tr><td class="nowrap"><a href="/pass/${x.id}?k=${x.accessKey}" target="_blank" rel="noopener">${x.id}</a><br>${passStatus(x)}${cancellable && x.status === "paid" ? cancelPassButton(p, x) : ""}</td><td>${x.name}${waitingOnly ? contact(x) : html`<br><span class="muted nowrap">${x.phone}</span>`}</td><td>${x.lines.map((l) => `${l.qty} ${l.name}`).join(", ")}</td>${p.windowMinutes ? html`<td class="nowrap">${windowText(p, x.windowId) ?? ""}</td>` : ""}</tr>`,
     )}</tbody>
   </table></div>`
       : html`<p class="muted">No pass matches.${q || waitingOnly ? html` <a class="tap" href="/admin/popups/${p.id}#passes">Show all</a>` : ""}</p>`
   }
 </section>`;
 }
+
+/**
+ * Cancel one pass, usually because its holder asked: the slices go back on sale and the holder is emailed. Its refund
+ * then waits in "Refunds to make".
+ * @param {Popup} p @param {Pass} x
+ */
+const cancelPassButton = (p, x) =>
+  html`<form method="post" action="/admin/popups/${p.id}/cancel-pass" class="pass-cancel"><input type="hidden" name="order" value="${x.id}"><button class="btn small quiet" data-confirm="Cancel ${x.id} for ${x.name}? Their ${slicesText(x.slices)} go back on sale and they're emailed that the pass is cancelled and refunded. You then send the refund under Refunds to make.">Cancel pass</button></form>`;
 
 /** @param {Popup} p @param {Pass[]} passes */
 function refundList(p, passes) {
@@ -490,14 +507,14 @@ function refundList(p, passes) {
   /** @param {Pass} x */
   const purchase = (x) =>
     html`<code class="nowrap">${x.paymentId ?? ""}</code>${x.paidAfterCancel && !x.paidAt ? html`<br><span class="muted">Paid after cancelling</span>` : ""}`;
-  return html`<section class="card stack">
+  return html`<section class="card stack" id="refunds">
   <div class="row spread"><h2>Refunds to make</h2><strong>${rm(toDo.reduce((n, x) => n + x.totalSen, 0))}</strong></div>
   ${
     toDo.length
-      ? html`<p class="muted">Refund each one in the CHIP portal by its purchase id, then mark it here. Customers have been emailed.</p>
+      ? html`<p class="muted">Refund each one through CHIP here. If you refunded one in the CHIP portal instead, mark it refunded. Customers have been emailed.</p>
   <div class="table-scroll"><table class="popup-table">
     <thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">CHIP purchase</th><th scope="col">Amount</th><th scope="col"><span class="sr-only">Done</span></th></tr></thead>
-    <tbody>${toDo.map((x) => html`<tr><td class="nowrap">${x.id}</td><td>${x.name}<br><span class="muted nowrap">${x.phone}</span></td><td>${purchase(x)}</td><td class="nowrap">${rm(x.totalSen)}</td><td><form method="post" action="/admin/popups/${p.id}/refunded"><input type="hidden" name="order" value="${x.id}"><button class="btn small">Mark refunded</button></form></td></tr>`)}</tbody>
+    <tbody>${toDo.map((x) => html`<tr><td class="nowrap">${x.id}</td><td>${x.name}<br><span class="muted nowrap">${x.phone}</span></td><td>${purchase(x)}</td><td class="nowrap">${rm(x.totalSen)}</td><td><div class="row refund-actions">${x.paymentId ? html`<form method="post" action="/admin/popups/${p.id}/refund"><input type="hidden" name="order" value="${x.id}"><button class="btn small primary" data-confirm="Refund ${rm(x.totalSen)} to ${x.name} through CHIP? It goes back to the card or account they paid with.">Refund ${rm(x.totalSen)}</button></form>` : ""}<form method="post" action="/admin/popups/${p.id}/refunded"><input type="hidden" name="order" value="${x.id}"><button class="btn small quiet">Mark refunded</button></form></div></td></tr>`)}</tbody>
   </table></div>`
       : html`<p class="calm">${ADMIN_ICONS.check}Every refund is done.</p>`
   }
@@ -614,7 +631,7 @@ ${actions(l, passes, c.now)}
 ${dayEnd(l, passes, tally, c.now)}
 ${popup.status === "draft" ? "" : summary(l, passes)}
 ${refundList(popup, passes)}
-${passList(popup, passes, c.url)}
+${passList(popup, passes, c.url, c.now)}
 ${editor}
 ${popup.status === "published" && popup.changedAt ? html`<p class="muted">Time or place last changed ${dateTime(popup.changedAt)}. Pass holders get a change notice about 10 minutes after your last edit.</p>` : ""}
 ${otherActions(l, passes)}`,
@@ -654,7 +671,8 @@ async function create(c) {
   const errors = parsed.ok ? {} : { ...parsed.errors };
   if (!ID.test(id) || id === "new") errors.id = "Use lower-case letters, numbers and dashes, like popup-02.";
   if (!parsed.ok || Object.keys(errors).length) return editorPage(c, { popup: null, draft, errors });
-  if (!(await insertPopup(c.env.DB, id, parsed.value, c.now)))
+  const fields = { ...parsed.value, cutoffAt: parsed.value.cutoffAt ?? defaultCutoff(parsed.value, c.now) };
+  if (!(await insertPopup(c.env.DB, id, fields, c.now)))
     return editorPage(c, { popup: null, draft, errors: { id: "That address is taken." } });
   return redirect(withFlash(`/admin/popups/${id}`, "popup_created"));
 }
@@ -672,26 +690,37 @@ async function save(c) {
   if (!popup) return notFound(c.url);
   const draft = draftFromForm(c.form);
   if (popup.status === "cancelled") return redirect(`/admin/popups/${popup.id}`);
-  const { read, readAll } = readers(draft);
+  const follows = cutoffFollowsDate(popup, {
+    date: one(draft, "date"),
+    start: one(draft, "start"),
+    cutoffDate: one(draft, "cutoffDate"),
+    cutoffTime: one(draft, "cutoffTime"),
+  });
+  // A default cut-off that follows the date is left out of the parse, so the old evening isn't checked against the
+  // new start, and is worked out again from it.
+  const { read, readAll } = readers(follows ? { ...draft, cutoffDate: "", cutoffTime: "" } : draft);
   const parsed = parsePopupForm(read, readAll);
   if (!parsed.ok) return editorPage(c, { popup, draft, errors: parsed.errors });
   const [usage, passes] = await Promise.all([usageOf(c.env.DB, popup.id, c.now), passesOf(c.env.DB, popup.id, c.now)]);
-  const problem = editProblem(popup, parsed.value, usage);
+  const fields = follows ? { ...parsed.value, cutoffAt: defaultCutoff(parsed.value, c.now) } : parsed.value;
+  const problem = editProblem(popup, fields, usage);
   if (problem) return editorPage(c, { popup, draft, errors: problemErrors(draft, problem) });
   const notify =
     popup.status === "published" &&
     Date.parse(popup.endsAt) > c.now.getTime() &&
-    scheduleChanged(popup, parsed.value) &&
+    scheduleChanged(popup, fields) &&
     passes.some((x) => x.status === "paid");
-  if (!(await updatePopup(c.env.DB, popup.id, parsed.value, { notify }, c.now)))
+  if (!(await updatePopup(c.env.DB, popup.id, fields, { notify }, c.now))) {
+    // Passes were bought while she edited. Ask again with today's counts, so the message sits by what no longer fits.
+    const late = editProblem(popup, fields, await usageOf(c.env.DB, popup.id, c.now));
     return editorPage(c, {
       popup,
       draft,
-      errors: {
-        "flavour-0":
-          "Slices sold while you were editing, so that stock or name no longer fits. Check the flavours and save again.",
-      },
+      errors: late
+        ? problemErrors(draft, { ...late, error: `Passes were bought while you were editing. ${late.error}` })
+        : { title: "Passes were bought while you were editing, so this no longer fits. Check it and save again." },
     });
+  }
   return redirect(withFlash(`/admin/popups/${popup.id}`, "saved"));
 }
 
@@ -705,36 +734,52 @@ async function publish(c) {
       draft: draftOf(popup),
       errors: { date: "That pop-up's time has passed. Change the date first, save, then publish." },
     });
+  if (offersPreorders(popup) && Date.parse(cutoffAt(popup)) <= c.now.getTime())
+    return editorPage(c, {
+      popup,
+      draft: draftOf(popup),
+      errors: {
+        cutoff: `The cut-off, ${dateTime(cutoffAt(popup))}, has passed, so pre-orders would open already closed. Move it later or clear it, save, then publish.`,
+      },
+    });
   await setPopupStatus(c.env.DB, popup.id, ["draft"], "published", c.now);
   return redirect(withFlash(`/admin/popups/${popup.id}`, "published"));
 }
+
+/** An action that can't be done, said at the top of a page that leads back. @param {Ctx} c @param {Popup} popup @param {string} error */
+const refused = (c, popup, error) =>
+  adminPage(
+    {
+      title: popup.title,
+      section: "popups",
+      url: c.url,
+      error: { error },
+      body: html`<p><a class="tap" href="/admin/popups/${popup.id}">Back to ${popup.title}</a></p>`,
+    },
+    { status: 400 },
+  );
 
 /** @param {Ctx} c */
 async function unpublish(c) {
   const popup = await getPopup(c.env.DB, c.params[0]);
   if (!popup) return notFound(c.url);
   if (!(await setPopupStatus(c.env.DB, popup.id, ["published"], "draft", c.now)))
-    return adminPage(
-      {
-        title: popup.title,
-        section: "popups",
-        url: c.url,
-        error: { error: "Passes are sold, so it can't be unpublished. Cancel it instead." },
-        body: html`<p><a class="tap" href="/admin/popups/${popup.id}">Back to ${popup.title}</a></p>`,
-      },
-      { status: 400 },
-    );
+    return refused(c, popup, "Passes are sold, so it can't be unpublished. Cancel it instead.");
   return redirect(withFlash(`/admin/popups/${popup.id}`, "unpublished"));
 }
 
 /**
  * Cancel the pop-up and every pass. Unpaid checkouts are cancelled at CHIP so they can't be paid; paid passes are
- * cancelled and their holders emailed. The refund list on the page comes from the same passes.
+ * cancelled and their holders emailed. The refund list on the page comes from the same passes. A pop-up that has
+ * ended can't be cancelled: its uncollected passes are no-shows, not refunds. Sending it again for a cancelled
+ * pop-up finishes any pass a failed first try left behind.
  * @param {Ctx} c
  */
 async function cancel(c) {
   const popup = await getPopup(c.env.DB, c.params[0]);
   if (!popup) return notFound(c.url);
+  if (popup.status !== "cancelled" && Date.parse(popup.endsAt) <= c.now.getTime())
+    return refused(c, popup, "This pop-up has ended, so it can't be cancelled. Passes not collected are no-shows.");
   await setPopupStatus(c.env.DB, popup.id, ["draft", "published"], "cancelled", c.now);
   for (const pass of await passesOf(c.env.DB, popup.id, c.now)) {
     if (pass.status === "pending_payment") await cancelUnpaid(c.env, pass, c.admin, c.now);
@@ -754,8 +799,76 @@ async function remove(c) {
 /** @param {Ctx} c */
 async function refunded(c) {
   const order = c.form.get("order");
-  if (typeof order === "string") await markRefunded(c.env.DB, c.params[0], order, c.now);
+  if (typeof order === "string") await markRefunded(c.env.DB, c.params[0], order, c.admin, c.now);
   return redirect(withFlash(`/admin/popups/${c.params[0]}`, "refunded"));
+}
+
+/** The pass a form names, if it belongs to this pop-up. @param {Ctx} c @param {Popup} popup */
+async function namedPass(c, popup) {
+  const order = c.form.get("order");
+  const found = typeof order === "string" ? await getPass(c.env.DB, order) : null;
+  return found && found.popupId === popup.id ? found.pass : null;
+}
+
+/**
+ * Cancel one paid pass that hasn't been collected, and email its holder. Compare-and-set, so a pass handed over at
+ * the door a moment before stays collected.
+ * @param {Ctx} c
+ */
+async function cancelPass(c) {
+  const popup = await getPopup(c.env.DB, c.params[0]);
+  if (!popup) return notFound(c.url);
+  const pass = await namedPass(c, popup);
+  if (!pass) return redirect(`/admin/popups/${popup.id}`);
+  if (Date.parse(popup.endsAt) <= c.now.getTime())
+    return refused(
+      c,
+      popup,
+      `This pop-up has ended, so ${pass.id} can't be cancelled. A pass not collected is a no-show.`,
+    );
+  if (!(await moveOrder(c.env.DB, pass.id, ["paid"], "cancelled", c.admin, c.now)))
+    return refused(
+      c,
+      popup,
+      pass.status === "collected"
+        ? `${pass.id} has been collected, so it can't be cancelled.`
+        : `${pass.id} isn't a paid pass waiting to be collected, so there's nothing to cancel.`,
+    );
+  await sendPassCancelled(c.env, popup, c.now, pass.id);
+  return redirect(withFlash(`/admin/popups/${popup.id}`, "pass_cancelled", "refunds"));
+}
+
+/**
+ * Send a cancelled pass's refund through CHIP. The pass is marked refunded first, so a second click can't send the
+ * money twice; if CHIP refuses or doesn't answer, the mark comes off and the refund stays owed.
+ * @param {Ctx} c
+ */
+async function refund(c) {
+  const popup = await getPopup(c.env.DB, c.params[0]);
+  if (!popup) return notFound(c.url);
+  const pass = await namedPass(c, popup);
+  if (!pass?.paymentId || !(pass.paidAt || pass.paidAfterCancel))
+    return refused(c, popup, "That pass has no payment to refund.");
+  if (!(await markRefunded(c.env.DB, popup.id, pass.id, `${c.admin} through CHIP`, c.now)))
+    return redirect(`/admin/popups/${popup.id}#refunds`);
+  try {
+    const { pending } = await refundPurchase(c.env, pass.paymentId, pass.totalSen);
+    return redirect(withFlash(`/admin/popups/${popup.id}`, pending ? "refund_pending" : "refund_sent", "refunds"));
+  } catch (error) {
+    await unmarkRefunded(c.env.DB, pass.id, c.now);
+    logEvent("chip_refund_failed", {
+      orderId: pass.id,
+      status: error instanceof ChipError ? error.status : undefined,
+      error: errorName(error),
+    });
+    return refused(
+      c,
+      popup,
+      error instanceof ChipError && error.status < 500
+        ? `CHIP refused the refund for ${pass.id} (status ${error.status}). Check purchase ${pass.paymentId} in the CHIP portal: it may already be refunded.`
+        : `CHIP didn't answer, so the refund for ${pass.id} may or may not have gone through. Check purchase ${pass.paymentId} in the CHIP portal before trying again.`,
+    );
+  }
 }
 
 /**
@@ -781,7 +894,9 @@ export function duplicateFields(p, now) {
     perPersonMax: p.perPersonMax,
     walkinReserve: p.walkinReserve,
     opensAt: p.opensAt ? shift(p.opensAt) : null,
-    cutoffAt: p.cutoffAt ? shift(p.cutoffAt) : null,
+    cutoffAt: p.cutoffAt
+      ? shift(p.cutoffAt)
+      : defaultCutoff({ startsAt: shift(p.startsAt), opensAt: p.opensAt ? shift(p.opensAt) : null }, now),
     earlyHours: p.earlyHours,
     windowMinutes: p.windowMinutes,
     windowCapacity: p.windowCapacity,
@@ -891,6 +1006,8 @@ export const popupAdminRoutes = [
   { method: "POST", path: new RegExp(`^/admin/popups/${POPUP}/cancel$`), handle: cancel },
   { method: "POST", path: new RegExp(`^/admin/popups/${POPUP}/delete$`), handle: remove },
   { method: "POST", path: new RegExp(`^/admin/popups/${POPUP}/refunded$`), handle: refunded },
+  { method: "POST", path: new RegExp(`^/admin/popups/${POPUP}/refund$`), handle: refund },
+  { method: "POST", path: new RegExp(`^/admin/popups/${POPUP}/cancel-pass$`), handle: cancelPass },
   { method: "POST", path: new RegExp(`^/admin/popups/${POPUP}/duplicate$`), handle: duplicate },
   { method: "GET", path: new RegExp(`^/admin/popups/${POPUP}/prep$`), handle: prep },
   { method: "GET", path: new RegExp(`^/admin/popups/${POPUP}/preview$`), handle: preview },

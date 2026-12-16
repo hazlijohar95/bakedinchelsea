@@ -93,6 +93,27 @@ export async function purchaseStatus(env, purchaseId) {
 }
 
 /**
+ * Refund a paid purchase in full: `amountSen` is the whole amount, sent so CHIP refuses rather than refunds a
+ * different sum. CHIP answers 200 when it has taken the refund, with a Purchase whose status is "pending_refund" when
+ * the money is still on its way; anything else throws. Its error body can echo the customer's details, so only the
+ * status is kept. Docs: https://docs.chip-in.asia/chip-collect/api-reference/purchases/refund
+ * @param {Env} env @param {string} purchaseId @param {number} amountSen
+ * @returns {Promise<{ pending: boolean }>}
+ */
+export async function refundPurchase(env, purchaseId, amountSen) {
+  if (isFake(env)) return { pending: false };
+  const response = await fetch(`${API}/purchases/${encodeURIComponent(purchaseId)}/refund/`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.CHIP_SECRET_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify({ amount: amountSen }),
+    signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new ChipError(`CHIP refund failed: ${response.status}`, response.status);
+  const body = /** @type {{ status?: unknown }} */ (await response.json().catch(() => ({})));
+  return { pending: body.status === "pending_refund" };
+}
+
+/**
  * Stop an unpaid purchase being paid, after its order is cancelled or replaced. Best effort: a purchase that can't be
  * cancelled still expires at its due time, and a payment that slips through is reported to Marina.
  * @param {Env} env

@@ -86,15 +86,36 @@ export async function sendChangeNotices(env, popup, now) {
   );
 }
 
-/** Tell everyone who paid that the pop-up is off and they're being refunded. @param {Env} env @param {Popup} popup @param {Date} now */
+/**
+ * Tell everyone who paid that the pop-up is off and they're being refunded. A pass cancelled on its own before was
+ * told then, and isn't told again.
+ * @param {Env} env @param {Popup} popup @param {Date} now
+ */
 export async function sendCancellations(env, popup, now) {
   if (popup.status !== "cancelled") return;
   const passes = (await passesOf(env.DB, popup.id, now)).filter(
-    (p) => p.status === "cancelled" && (p.paidAt || p.paidAfterCancel),
+    (p) => p.status === "cancelled" && (p.paidAt || p.paidAfterCancel) && !p.toldCancelled,
   );
   await settle(
     popup.id,
     passes.map((p) => email(env, "popup_cancelled", p.id, p.email, words.popupCancelled(popup, p, env.SITE_URL))),
+  );
+}
+
+/**
+ * Tell holders whose paid pass Marina cancelled on its own that it's off and refunded. With `orderId`, just that pass;
+ * without, every such pass, so the cron retries one whose email failed. A pass paid after it was cancelled is told
+ * through Marina's refund instead, and isn't one of these.
+ * @param {Env} env @param {Popup} popup @param {Date} now @param {string} [orderId]
+ */
+export async function sendPassCancelled(env, popup, now, orderId) {
+  if (popup.status !== "published") return;
+  const passes = (await passesOf(env.DB, popup.id, now)).filter(
+    (p) => p.status === "cancelled" && p.paidAt && !p.paidAfterCancel && (!orderId || p.id === orderId),
+  );
+  await settle(
+    popup.id,
+    passes.map((p) => email(env, "pass_cancelled", p.id, p.email, words.passCancelled(popup, p, env.SITE_URL))),
   );
 }
 

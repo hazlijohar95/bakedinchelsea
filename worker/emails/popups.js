@@ -3,7 +3,7 @@
 
 import { format, timeRange } from "../../site/js/schedule.js";
 import { rm } from "../domain/money.js";
-import { BEARER_NOTE, NO_SHOW_POLICY, REFUND_ON_CANCEL, windowsOf } from "../domain/popup.js";
+import { BEARER_NOTE, NO_SHOW_POLICY, REFUND_ON_CANCEL, REFUND_ON_CHANGE, windowsOf } from "../domain/popup.js";
 import { html } from "../http.js";
 import { renderEmail } from "./layout.js";
 
@@ -110,10 +110,7 @@ export function popupChanged(p, pass, siteUrl) {
     blocks: [
       { kind: "text", text: "We've had to change the time or place. Your pass and your slices are unchanged." },
       { kind: "facts", rows: passFacts(p, pass), label: "Now" },
-      {
-        kind: "text",
-        text: "If the new time doesn't work for you, reply to this email and we'll refund you. [Marina to confirm]",
-      },
+      { kind: "text", text: REFUND_ON_CHANGE },
       ...passButtons(siteUrl, pass),
     ],
   });
@@ -137,6 +134,28 @@ export function popupCancelled(p, pass, siteUrl) {
       },
       slices(pass, true),
       { kind: "text", text: "We'll post the next pop-up on Instagram first." },
+    ],
+  });
+}
+
+/** One pass cancelled while the pop-up goes ahead, usually because its holder asked. @param {Popup} p @param {Pass} pass @param {string} siteUrl @returns {Rendered} */
+export function passCancelled(p, pass, siteUrl) {
+  return renderEmail({
+    siteUrl,
+    subject: `Your pass ${pass.id} for ${p.title} is cancelled`,
+    preheader: `We're refunding your ${rm(pass.totalSen)}.`,
+    heading: `Your pass is cancelled, ${pass.name}.`,
+    blocks: [
+      { kind: "text", text: REFUND_ON_CANCEL.replace("{amount}", rm(pass.totalSen)) },
+      {
+        kind: "facts",
+        rows: [
+          { label: "Pop-up", value: `${p.title}, ${whenText(p)}` },
+          { label: "Pass", value: pass.id },
+        ],
+      },
+      slices(pass, true),
+      { kind: "text", text: "The pop-up itself goes ahead. Walk-ins are welcome while slices last." },
     ],
   });
 }

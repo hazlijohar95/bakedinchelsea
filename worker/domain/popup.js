@@ -59,13 +59,15 @@ export const DOOR_GRACE_MS = 2 * 60 * 60_000;
 export const MIN_HOLD_MS = 5 * 60_000;
 export const ID = /^[a-z0-9][a-z0-9-]{1,39}$/;
 
-// Policy shown at purchase, on the pass and in emails. One place to change each. [Marina to confirm] all three.
+// Policy shown at purchase, on the pass and in emails. One place to change each. [Marina to confirm] the three marked.
 export const NO_SHOW_POLICY =
   "Passes not collected by the end of the pop-up aren't refunded, and the slices go to walk-ins. [Marina to confirm]";
 export const BEARER_NOTE =
   "This pass works like a ticket. Whoever shows it collects the slices, so to send a friend, forward them the link.";
 export const REFUND_ON_CANCEL =
   "We're refunding {amount} in full to the card or account you paid with. It usually arrives within 7 working days. [Marina to confirm]";
+export const REFUND_ON_CHANGE =
+  "If the new time doesn't work for you, reply to this email and we'll refund you. [Marina to confirm]";
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?(Z|[+-]\d{2}:\d{2})$/;
 const MYT_MS = 8 * 60 * 60_000;
 
@@ -119,6 +121,29 @@ export function inventory(p, usage) {
   });
   for (const f of flavours) f.preorderable = Math.min(f.left, poolLeft);
   return { flavours, stock, poolLeft, left: flavours.reduce((n, f) => n + f.left, 0) };
+}
+
+/**
+ * What passes and the tally would hold without these passes: a buyer's own unpaid checkout, which a new checkout
+ * replaces, so the new one is judged as if the old one had already let go.
+ * @param {Usage} usage @param {{ lines: { slug: string, qty: number }[], slices: number, windowId: string }[]} passes
+ * @returns {Usage}
+ */
+export function usageWithout(usage, passes) {
+  const flavours = new Map(Array.from(usage.flavours, ([slug, use]) => [slug, { ...use }]));
+  const windows = new Map(usage.windows);
+  let held = usage.held;
+  let count = usage.passes;
+  for (const pass of passes) {
+    for (const line of pass.lines) {
+      const use = flavours.get(line.slug);
+      if (use) use.held = Math.max(0, use.held - line.qty);
+    }
+    windows.set(pass.windowId, Math.max(0, (windows.get(pass.windowId) ?? 0) - 1));
+    held = Math.max(0, held - pass.slices);
+    count = Math.max(0, count - 1);
+  }
+  return { flavours, held, passes: count, windows };
 }
 
 /**
@@ -288,6 +313,42 @@ export function mytInstant(date, time) {
   const t = Date.parse(iso);
   if (Number.isNaN(t) || new Date(t + MYT_MS).toISOString().slice(0, 16) !== `${date}T${time}`) return null;
   return iso;
+}
+
+/** 8pm Malaysia time the evening before a start. @param {string} startsAt @returns {string | null} */
+export function eveningBefore(startsAt) {
+  const day = new Date(ms(`${mytParts(startsAt).date}T00:00:00+08:00`) - 24 * 60 * 60_000);
+  return mytInstant(new Date(day.getTime() + MYT_MS).toISOString().slice(0, 10), "20:00");
+}
+
+/**
+ * The cut-off a new pop-up gets when Marina leaves it empty: 8pm the evening before, so the prep list reaches her the
+ * night before rather than as she opens. Null, meaning "at the start", when that evening has already gone or comes
+ * before pre-orders open.
+ * @param {Pick<PopupFields, "startsAt" | "opensAt">} p @param {Date} now
+ */
+export function defaultCutoff(p, now) {
+  const evening = eveningBefore(p.startsAt);
+  if (!evening) return null;
+  const opens = p.opensAt ? ms(p.opensAt) : now.getTime();
+  return ms(evening) > Math.max(opens, now.getTime()) ? evening : null;
+}
+
+/**
+ * Whether an edit moves the pop-up while its cut-off is still the default, 8pm the evening before, left as it was: then
+ * the cut-off follows the new date, so moving the pop-up doesn't leave pre-orders closing on the old evening, or fail
+ * as a cut-off after the start when it moves earlier. One Marina set herself stays put.
+ * @param {Popup} before @param {{ date: string, start: string, cutoffDate: string, cutoffTime: string }} posted
+ */
+export function cutoffFollowsDate(before, posted) {
+  if (!before.cutoffAt || before.cutoffAt !== eveningBefore(before.startsAt)) return false;
+  const cutoff = mytParts(before.cutoffAt);
+  const start = mytParts(before.startsAt);
+  return (
+    posted.cutoffDate === cutoff.date &&
+    posted.cutoffTime === cutoff.time &&
+    (posted.date !== start.date || posted.start !== start.time)
+  );
 }
 
 /** The Malaysia date and time of an instant, for form fields. @param {string} iso */

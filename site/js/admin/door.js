@@ -5,6 +5,7 @@
 // door-view.js; this file holds the state, storage, camera and taps.
 
 import {
+  checkText,
   codeInLink,
   doorHours,
   guestPanel,
@@ -77,6 +78,8 @@ let lastSync = { at: 0, problem: null };
 let device = { walkins: [], issues: [], handed: [] };
 /** Taps this page queued and hasn't posted yet. Only these can be dropped on undo; once posted, the server may already have applied one. */
 const unsent = new Set();
+/** What asking CHIP about the open pass has said, keyed by its code, so a redraw keeps it. */
+let checking = { id: "", text: "" };
 /** When the open pass last changed state, so a tap meant for the button that was just there is ignored. */
 let panelChangedAt = 0;
 const newId = () => crypto.randomUUID();
@@ -124,6 +127,7 @@ function renderGuest() {
           popup: snap.popup,
           now: Date.now(),
           handedHere: selection.kind === "guest" && device.handed.includes(selection.id),
+          checking: checking.id === (selection.kind === "guest" ? selection.id : selection.code) ? checking.text : "",
         })
       : null;
   if (!panelView) {
@@ -270,6 +274,37 @@ async function sync() {
   }
 }
 
+/**
+ * Ask CHIP whether a pass is paid. Online only: the answer brings the fresh guest list, so a pass confirmed now opens
+ * ready to hand over.
+ * @param {string} id
+ */
+async function checkPayment(id) {
+  checking = { id, text: "Asking CHIP…" };
+  render();
+  try {
+    const body = new FormData();
+    body.set("order", id);
+    const response = await fetch(`/admin/popups/${popupId}/door/check`, {
+      method: "POST",
+      body,
+      headers: { accept: "application/json" },
+    });
+    if (!(response.headers.get("content-type") ?? "").includes("application/json")) {
+      checking = { id, text: "Signed out. Open the admin in a new tab, sign in, then come back." };
+    } else {
+      const data = /** @type {Snapshot & { outcome: string }} */ (await response.json());
+      snap = { serverTime: data.serverTime, popup: data.popup, inventory: data.inventory, guests: data.guests };
+      await tx("snapshots", "readwrite", (s) => s.put(snap, popupId)).catch(() => {});
+      checking = { id, text: checkText(data.outcome) };
+      if (selection?.kind === "missing" && snap.guests.some((g) => g.id === id)) selection = { kind: "guest", id };
+    }
+  } catch {
+    checking = { id, text: checkText("offline") };
+  }
+  render();
+}
+
 // ---- Camera ----
 
 /** @typedef {{ detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> }} Detector */
@@ -378,6 +413,7 @@ root.addEventListener("click", (event) => {
   if (button.id === "door-scan") startCamera();
   else if (button.id === "door-camera-close") stopCamera();
   else if (button.hasAttribute("data-sync")) sync();
+  else if (button.dataset.check) checkPayment(button.dataset.check);
   else if (button.dataset.guest) openPass({ kind: "guest", id: button.dataset.guest });
   else if (button.hasAttribute("data-close")) {
     selection = null;

@@ -6,6 +6,7 @@ import { read, write } from "./box.js";
 
 /** @typedef {{ name: string, email: string, phone: string }} Details */
 /** @typedef {Details & { date: string, slot: string, note: string }} Draft */
+/** @typedef {Details & { popupId: string, lines: { slug: string, qty: number }[], windowId: string }} PreorderDraft */
 
 /** Mirror of worker/http.js isEmail. */
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -82,6 +83,7 @@ export function suggestEmail(email) {
 
 const DETAILS_KEY = "bic.details";
 const DRAFT_KEY = "bic.checkout";
+const PREORDER_KEY = "bic.preorder";
 
 /** @param {unknown} value */
 const str = (value) => (typeof value === "string" ? value.slice(0, 500) : "");
@@ -125,6 +127,33 @@ export function loadDraft(storage) {
 
 /** @param {Storage | undefined} storage @param {Draft | null} draft  null clears it. */
 export const saveDraft = (storage, draft) => write(storage, DRAFT_KEY, draft ? JSON.stringify(draft) : null);
+
+/**
+ * The pop-up pre-order as it was left in this tab. The page reloads when a pop-up changes phase, as slices go to
+ * checkouts and come back, so this is what keeps a buyer's choice across it. Null when there is none for this pop-up.
+ * @param {Storage | undefined} storage @param {string} popupId @returns {PreorderDraft | null}
+ */
+export function loadPreorder(storage, popupId) {
+  const raw = parse(read(storage, PREORDER_KEY));
+  if (raw.popupId !== popupId) return null;
+  const lines = (Array.isArray(raw.lines) ? raw.lines : []).flatMap((/** @type {unknown} */ line) => {
+    const l = line && typeof line === "object" ? /** @type {Record<string, unknown>} */ (line) : {};
+    return typeof l.slug === "string" && typeof l.qty === "number" && Number.isInteger(l.qty) && l.qty > 0
+      ? [{ slug: l.slug.slice(0, 64), qty: Math.min(l.qty, 20) }]
+      : [];
+  });
+  return {
+    popupId,
+    lines,
+    windowId: str(raw.windowId),
+    name: str(raw.name),
+    email: str(raw.email),
+    phone: str(raw.phone),
+  };
+}
+
+/** @param {Storage | undefined} storage @param {PreorderDraft | null} draft  null clears it. */
+export const savePreorder = (storage, draft) => write(storage, PREORDER_KEY, draft ? JSON.stringify(draft) : null);
 
 /** sessionStorage, which throws in some private modes, guarded the same way as localStorage. */
 export function sessionStore() {

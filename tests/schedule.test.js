@@ -31,6 +31,11 @@ test("before a pop-up starts, it is next and upcoming", () => {
   assert.equal(state.phase, "before");
   assert.equal(state.next?.id, "popup-01");
   assert.deepEqual(state.past, []);
+  assert.deepEqual(
+    state.later.map((p) => p.id),
+    ["popup-02"],
+    "every pop-up after the next is listed too",
+  );
 });
 
 test("while a pop-up runs, it is live", () => {

@@ -119,6 +119,22 @@ export function findGuests(query, guests) {
 }
 
 /**
+ * What door mode says after asking CHIP about a pass. @param {string} outcome  From POST …/door/check.
+ */
+export function checkText(outcome) {
+  if (outcome === "paid") return "CHIP says it's paid. It's on the guest list now.";
+  if (outcome === "not_paid")
+    return "CHIP has no payment for it yet. Ask them to finish paying, or check again in a minute.";
+  if (outcome === "refunding")
+    return "It was paid, but the pass is cancelled, so the money is being refunded. Don't hand over.";
+  if (outcome === "cancelled")
+    return "This checkout was cancelled before it was paid. Don't hand over. If they changed their order, search their name for the newer pass.";
+  if (outcome === "unreachable") return "CHIP didn't answer. Try again in a minute.";
+  if (outcome === "offline") return "No signal. Checking a payment needs the internet.";
+  return "That code isn't a pass for this pop-up.";
+}
+
+/**
  * What Enter in the search box opens: the one pass that matches, or a code to look up when the text is one. A name
  * with several matches opens nothing; the list below the box shows them.
  * @param {string} query @param {Guest[]} guests @returns {Selection | null}
@@ -170,18 +186,23 @@ function statusLine(g, handedHere) {
 
 /**
  * The opened pass. "Undo hand-over" sits at the foot of the panel, well away from where "Hand over" was, so a
- * double tap on one can't land on the other.
- * @param {{ selection: Selection, view: View, popup: DoorPopup, now: number, handedHere: boolean }} s
+ * double tap on one can't land on the other. A pass that isn't paid here, or a code not on the list, offers to ask
+ * CHIP, because a payment can land before its confirmation does; `checking` is what that check has said so far.
+ * @param {{ selection: Selection, view: View, popup: DoorPopup, now: number, handedHere: boolean, checking?: string }} s
  * @returns {{ status: string, html: string } | null}
  */
-export function guestPanel({ selection, view: v, popup, now, handedHere }) {
+export function guestPanel({ selection, view: v, popup, now, handedHere, checking = "" }) {
+  const id = selection.kind === "missing" ? selection.code : selection.id;
+  const check = `${checking ? `<p class="door-check" role="status">${esc(checking)}</p>` : ""}
+  <button class="btn" type="button" data-check="${esc(id)}">Check payment with CHIP</button>`;
   if (selection.kind === "missing")
     return {
       status: "missing",
       html: `<div class="door-guest__head"><div><p class="door-code-text">${esc(selection.code)}</p><h2>Not on the guest list</h2></div>
     <button class="btn small" type="button" data-close>Done</button></div>
   <p>It may be for another pop-up, or bought in the last few minutes. It opens here by itself once it arrives.</p>
-  <button class="btn primary" type="button" data-sync>Sync now</button>`,
+  <button class="btn primary" type="button" data-sync>Sync now</button>
+  ${check}`,
     };
   const g = v.guests.find((x) => x.id === selection.id);
   if (!g) return null;
@@ -212,6 +233,7 @@ export function guestPanel({ selection, view: v, popup, now, handedHere }) {
   ${statusLine(g, handedHere)}
   <ul class="door-lines">${g.lines.map((l) => `<li><b>${l.qty}</b> ${esc(l.name)}</li>`).join("")}</ul>
   ${handover}
+  ${g.status === "unpaid" ? check : ""}
   <p class="muted small">Whoever shows the pass collects it. A friend collecting is fine.</p>
   ${g.status === "collected" ? `<div class="door-guest__foot"><button class="btn small quiet" type="button" data-undo>Undo hand-over</button></div>` : ""}`,
   };

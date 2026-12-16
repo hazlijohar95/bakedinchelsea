@@ -1,7 +1,9 @@
 // @ts-check
 // The pop-up page: choose slices within the per-person limit, pick a collection time, then pay through
-// POST /api/popup-orders. The counts refresh from /api/popups/:id while the page is open.
+// POST /api/popup-orders. The counts refresh from /api/popups/:id while the page is open, and the page reloads when
+// the phase changes, so what the buyer has chosen and typed is kept for this tab and put back.
 
+import { detailsError, loadPreorder, savePreorder, sessionStore } from "./details.js";
 import { detailsForm, goTo } from "./details-form.js";
 
 const $ = (/** @type {string} */ id) => document.getElementById(id);
@@ -60,7 +62,60 @@ if (form) {
         focus: () => windowsGroup.querySelector("input:not(:disabled)"),
       };
     const problem = details.firstProblem();
-    return problem && { ...problem, label: LABELS[problem.input] };
+    if (problem) return { ...problem, label: LABELS[problem.input] };
+    if (early.state === "checking")
+      return { label: "Checking your passport…", error: "Checking your passport. One moment.", focus: () => null };
+    if (early.state === "no")
+      return {
+        label: "No early access yet",
+        error: early.message,
+        input: "email",
+        focus: () => details.field("email"),
+      };
+    return null;
+  };
+
+  /**
+   * In the early window, whether the email and phone typed have early access, asked as soon as both look right, so
+   * someone without it learns before Pay. `key` is the email and phone it was asked for.
+   * @type {{ key: string, state: "" | "checking" | "yes" | "no", message: string }}
+   */
+  const early = { key: "", state: "", message: "" };
+  const isEarly = form.closest(".pop")?.getAttribute("data-phase") === "early";
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let earlyTimer;
+  const checkEarly = () => {
+    if (!isEarly) return;
+    const { email, phone } = details.values();
+    const key = detailsError("email", email) || detailsError("phone", phone) ? "" : `${email.toLowerCase()} ${phone}`;
+    if (key === early.key) return;
+    if (early.state === "no") details.flag("email", "");
+    Object.assign(early, { key, state: key ? "checking" : "", message: "" });
+    clearTimeout(earlyTimer);
+    if (!key) return;
+    earlyTimer = setTimeout(async () => {
+      try {
+        const response = await fetch("/api/popup-early", {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ popupId, email, phone }),
+        });
+        const data = /** @type {{ early?: boolean, message?: string }} */ (await response.json());
+        if (early.key !== key) return;
+        // An answer that isn't a clear no lets checkout decide, as it always has.
+        Object.assign(
+          early,
+          response.ok && data.early === false
+            ? { state: "no", message: data.message ?? "" }
+            : { state: "yes", message: "" },
+        );
+      } catch {
+        if (early.key === key) early.state = "yes";
+      }
+      // The error under Email is this check's own, so it goes when the answer changes.
+      details.flag("email", early.state === "no" ? early.message : "");
+      render();
+    }, 500);
   };
 
   const render = () => {
@@ -87,8 +142,41 @@ if (form) {
     /** @type {HTMLElement} */ ($("pop-total")).textContent = rm(n * price);
   };
 
-  const details = detailsForm(form, { missing, onChange: render });
-  if (selling) details.restore();
+  // A change made without typing, such as taking the suggested email, is checked for early access too.
+  const details = detailsForm(form, {
+    missing,
+    onChange: () => {
+      checkEarly();
+      render();
+    },
+  });
+  const session = sessionStore();
+
+  /** Keep the choice for this tab, so a reload for a new phase doesn't lose it. */
+  const keep = () =>
+    savePreorder(session, {
+      popupId,
+      lines: [...qty].filter(([, q]) => q > 0).map(([slug, q]) => ({ slug, qty: q })),
+      windowId: chosenWindow(),
+      ...details.values(),
+    });
+
+  /** Put back what was chosen in this tab, within what's left now and the limit. */
+  const restore = () => {
+    const draft = loadPreorder(session, popupId);
+    details.restore(draft ?? undefined);
+    if (!draft) return;
+    for (const line of draft.lines) {
+      if (!qty.has(line.slug)) continue;
+      qty.set(line.slug, Math.max(0, Math.min(line.qty, left.get(line.slug) ?? 0, max - total())));
+    }
+    const slot = /** @type {HTMLInputElement | null} */ (
+      form.querySelector(`input[name="windowId"][value="${CSS.escape(draft.windowId)}"]`)
+    );
+    if (slot && !slot.disabled) slot.checked = true;
+  };
+  if (selling) restore();
+  checkEarly();
 
   form.addEventListener("click", (event) => {
     const button = /** @type {HTMLElement} */ (event.target).closest("[data-step]");
@@ -97,15 +185,19 @@ if (form) {
     const next = (qty.get(slug) ?? 0) + Number(button.dataset.step);
     qty.set(slug, Math.max(0, Math.min(next, left.get(slug) ?? 0, max - total() + (qty.get(slug) ?? 0))));
     error.hidden = true;
+    keep();
     render();
   });
   form.addEventListener("input", () => {
     error.hidden = true;
+    keep();
+    checkEarly();
     render();
   });
   form.addEventListener("change", (event) => {
     // Choosing a time for the first time leads straight on to the details, if they still need filling in.
     const target = /** @type {HTMLInputElement} */ (event.target);
+    keep();
     render();
     const next = missing();
     if (target.name === "windowId" && next?.input && !details.field(next.input).value) goTo(next.focus());
@@ -197,6 +289,7 @@ if (form) {
       const data = /** @type {{ url?: string, error?: string }} */ (await response.json().catch(() => ({})));
       if (response.ok && data.url) {
         details.remember();
+        savePreorder(session, null);
         location.href = data.url;
         return;
       }

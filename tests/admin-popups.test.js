@@ -1,7 +1,7 @@
 // The pop-up lane of the admin: door mode, the pop-up pages and custom requests, against a real SQLite.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { codeInLink, doorHours, guestPanel, onEnter, view, walkinBar } from "../site/js/admin/door-view.js";
+import { checkText, codeInLink, doorHours, guestPanel, onEnter, view, walkinBar } from "../site/js/admin/door-view.js";
 import { localD1 } from "../tools/d1-local.mjs";
 import { createAdminRoutes } from "../worker/admin/app.js";
 import * as db from "../worker/db.js";
@@ -9,7 +9,7 @@ import { emailKey } from "../worker/domain/popup.js";
 import { sendEmail } from "../worker/notify.js";
 import * as orders from "../worker/orders/commands.js";
 import { runPopupSchedules } from "../worker/popups/schedule.js";
-import { getPopup, insertPassIfRoom, insertPopup, setPopupStatus } from "../worker/popups/store.js";
+import { getPopup, insertPassIfRoom, insertPopup, setPopupStatus, updatePopup } from "../worker/popups/store.js";
 
 const ORIGIN = "https://bakedinchelsea.com";
 const ADMIN = "marina@example.com";
@@ -332,6 +332,21 @@ test("door: a code not on the list offers Sync now and says it will open when it
   assert.match(panel.html, /opens here by itself/);
 });
 
+test("door: an unpaid pass or an unknown code offers a payment check, and its answer stays on the panel", () => {
+  const snap = snapshot();
+  const unpaid = snap.guests.find((g) => g.status === "unpaid") ?? { ...snap.guests[0], status: "unpaid" };
+  const base = { view: view({ ...snap, guests: [unpaid] }, []), popup: snap.popup, now: Date.now(), handedHere: false };
+  const panel = guestPanel({ ...base, selection: { kind: "guest", id: unpaid.id }, checking: checkText("not_paid") });
+  assert.ok(panel);
+  assert.match(panel.html, new RegExp(`data-check="${unpaid.id}"[^>]*>Check payment with CHIP`));
+  assert.match(panel.html, /role="status">CHIP has no payment for it yet/);
+  assert.doesNotMatch(panel.html, /data-redeem/);
+  const missing = guestPanel({ ...base, selection: { kind: "missing", code: "BIC-ZZZZ22" } });
+  assert.match(missing?.html ?? "", /data-check="BIC-ZZZZ22"/);
+  const paid = guestPanel({ ...base, view: view(snap, []), selection: { kind: "guest", id: snap.guests[0].id } });
+  assert.doesNotMatch(paid?.html ?? "", /data-check/, "a paid pass needs no check");
+});
+
 test("door: before hand-over hours, Hand over and +1 are off and say when they open", () => {
   const snap = snapshot();
   const early = Date.parse(snap.popup.doorOpensAt) - 26 * HOUR;
@@ -630,6 +645,110 @@ test("editor: errors sit beside their fields, tied to them, and the top message 
   assert.match(page, /<p class="field-error" id="e-title">Required\.<\/p>/);
   assert.match(page, /id="f-flavour-1"[^>]*aria-describedby="e-flavour-1" aria-invalid="true"/);
   assert.match(page, /id="e-flavour-1">Mango &amp; Cream: slices must be a whole number/);
+});
+
+test("editor: a new pop-up with no cut-off closes pre-orders at 8pm the evening before, and says so", async () => {
+  const a = admin();
+  await a.signIn();
+  assert.match(await a.text("/admin/popups/new"), /Cut-off <span class="muted">\(empty: 8pm the evening before\)/);
+  const start = new Date(hourFrom(Date.now() + 3 * DAY));
+  const date = new Date(start.getTime() + 8 * HOUR).toISOString().slice(0, 10);
+  const evening = new Date(Date.parse(`${date}T00:00:00Z`) - DAY).toISOString().slice(0, 10);
+  const form = {
+    ...editForm(await createPopup("template", {}, { publish: false })),
+    id: "popup-new",
+    date,
+    start: "15:00",
+    end: "18:00",
+  };
+  const created = await a.call("/admin/popups/new", { form });
+  assert.equal(created.status, 303);
+  assert.equal((await getPopup(env.DB, "popup-new"))?.cutoffAt, `${evening}T20:00:00+08:00`);
+  assert.match(await a.text("/admin/popups/popup-new"), /Cut-off <span class="muted">\(empty: at the start\)/);
+
+  await a.call("/admin/popups/new", { form: { ...form, id: "popup-own", cutoffDate: date, cutoffTime: "12:00" } });
+  assert.equal((await getPopup(env.DB, "popup-own"))?.cutoffAt, `${date}T12:00:00+08:00`, "a cut-off she sets is kept");
+});
+
+test("editor: a default cut-off follows a new date, one Marina set stays, and a duplicate gets the default", async () => {
+  const a = admin();
+  await a.signIn();
+  const start = hourFrom(Date.now() + 5 * DAY);
+  const evening = (/** @type {number} */ t) =>
+    `${new Date(t + 8 * HOUR - DAY).toISOString().slice(0, 10)}T20:00:00+08:00`;
+  await createPopup(
+    "moved",
+    { startsAt: myt(start), endsAt: myt(start + 3 * HOUR), cutoffAt: evening(start) },
+    { publish: false },
+  );
+  const moved = await getPopup(env.DB, "moved");
+  assert.ok(moved);
+  const later = start + 2 * DAY;
+  const date = new Date(later + 8 * HOUR).toISOString().slice(0, 10);
+  const cutoffParts = { cutoffDate: evening(start).slice(0, 10), cutoffTime: "20:00" };
+  await a.call("/admin/popups/moved", { form: { ...editForm(moved), ...cutoffParts, date } });
+  assert.equal((await getPopup(env.DB, "moved"))?.cutoffAt, evening(later));
+  const earlier = start - 2 * DAY;
+  const back = await a.call("/admin/popups/moved", {
+    form: {
+      ...editForm(/** @type {import("../worker/domain/popup.js").Popup} */ (await getPopup(env.DB, "moved"))),
+      cutoffDate: evening(later).slice(0, 10),
+      cutoffTime: "20:00",
+      date: new Date(earlier + 8 * HOUR).toISOString().slice(0, 10),
+    },
+  });
+  assert.equal(back.status, 303, "moving it earlier isn't refused for a cut-off after the new start");
+  assert.equal((await getPopup(env.DB, "moved"))?.cutoffAt, evening(earlier));
+
+  await createPopup(
+    "own",
+    { startsAt: myt(start), endsAt: myt(start + 3 * HOUR), cutoffAt: myt(start - 2 * HOUR) },
+    { publish: false },
+  );
+  const own = await getPopup(env.DB, "own");
+  assert.ok(own);
+  const ownParts = { cutoffDate: myt(start - 2 * HOUR).slice(0, 10), cutoffTime: myt(start - 2 * HOUR).slice(11, 16) };
+  await a.call("/admin/popups/own", { form: { ...editForm(own), ...ownParts, date } });
+  assert.equal((await getPopup(env.DB, "own"))?.cutoffAt, own.cutoffAt, "her own cut-off stays");
+
+  await pastPopup("old-1", 3);
+  const copied = await a.call("/admin/popups/old-1/duplicate", { form: {} });
+  const id = new URL(copied.headers.get("location") ?? "", "http://x").pathname.split("/").pop() ?? "";
+  const copy = await getPopup(env.DB, id);
+  assert.equal(copy?.cutoffAt, copy && evening(Date.parse(copy.startsAt)));
+});
+
+test("editor: a save checks collection windows against live passes too, not only in JS", async () => {
+  const popup = await createPopup("windows-1", { windowMinutes: 20, windowCapacity: 3 });
+  await pass("windows-1", { windowId: "0" });
+  await pass("windows-1", { windowId: "0" });
+  await pass("windows-1", { windowId: "160" });
+  const save = (/** @type {Partial<import("../worker/domain/popup.js").PopupFields>} */ over) =>
+    updatePopup(env.DB, "windows-1", { ...popup, ...over }, { notify: false }, new Date());
+  assert.equal(await save({ windowCapacity: 1 }), false, "two passes in one window");
+  assert.equal(await save({ windowMinutes: 15 }), false, "passes are booked into 20-minute windows");
+  assert.equal(
+    await save({ endsAt: new Date(Date.parse(popup.startsAt) + 2 * HOUR).toISOString() }),
+    false,
+    "a pass in the 160-minute window",
+  );
+  assert.equal(await save({ windowCapacity: 2, title: "Renamed" }), true);
+  assert.equal((await getPopup(env.DB, "windows-1"))?.title, "Renamed");
+});
+
+test("editor: a draft whose cut-off has passed can't be published into a closed sale", async () => {
+  const start = hourFrom(Date.now() + 3 * DAY);
+  await createPopup(
+    "late-1",
+    { startsAt: myt(start), endsAt: myt(start + HOUR), cutoffAt: myt(Date.now() - HOUR) },
+    { publish: false },
+  );
+  const a = admin();
+  await a.signIn();
+  const response = await a.call("/admin/popups/late-1/publish", { form: {} });
+  assert.equal(response.status, 400);
+  assert.match(await response.text(), /has passed, so pre-orders would open already closed/);
+  assert.equal((await getPopup(env.DB, "late-1"))?.status, "draft");
 });
 
 test("editor: delete sits at the foot, unpublish asks first, and early access says when it's off", async () => {
