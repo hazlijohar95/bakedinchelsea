@@ -608,7 +608,7 @@ test("editor: a flavour with slices sold can't be renamed, and a new row gets it
   const page = await renamed.text();
   assert.match(
     page,
-    /<p class="field-error popup-flavours__error" id="e-flavour-0">Black Forest can&#39;t be renamed: 2 slices are already sold or held\./,
+    /<p class="field-error popup-flavour__error" id="e-flavour-0">Black Forest can&#39;t be renamed: 2 slices are already sold or held\./,
   );
   assert.match(page, /<a href="#f-flavour-0">Black Forest can&#39;t be renamed/);
   assert.equal((await getPopup(env.DB, "popup-02"))?.flavours[0].name, "Black Forest");
@@ -650,7 +650,7 @@ test("editor: errors sit beside their fields, tied to them, and the top message 
 test("editor: a new pop-up with no cut-off closes pre-orders at 8pm the evening before, and says so", async () => {
   const a = admin();
   await a.signIn();
-  assert.match(await a.text("/admin/popups/new"), /Cut-off <span class="muted">\(empty: 8pm the evening before\)/);
+  assert.match(await a.text("/admin/popups/new"), /Leave empty to close them at 8pm the evening before\./);
   const start = new Date(hourFrom(Date.now() + 3 * DAY));
   const date = new Date(start.getTime() + 8 * HOUR).toISOString().slice(0, 10);
   const evening = new Date(Date.parse(`${date}T00:00:00Z`) - DAY).toISOString().slice(0, 10);
@@ -664,7 +664,7 @@ test("editor: a new pop-up with no cut-off closes pre-orders at 8pm the evening 
   const created = await a.call("/admin/popups/new", { form });
   assert.equal(created.status, 303);
   assert.equal((await getPopup(env.DB, "popup-new"))?.cutoffAt, `${evening}T20:00:00+08:00`);
-  assert.match(await a.text("/admin/popups/popup-new"), /Cut-off <span class="muted">\(empty: at the start\)/);
+  assert.match(await a.text("/admin/popups/popup-new"), /Leave empty to close them at the start\./);
 
   await a.call("/admin/popups/new", { form: { ...form, id: "popup-own", cutoffDate: date, cutoffTime: "12:00" } });
   assert.equal((await getPopup(env.DB, "popup-own"))?.cutoffAt, `${date}T12:00:00+08:00`, "a cut-off she sets is kept");
@@ -763,7 +763,7 @@ test("editor: delete sits at the foot, unpublish asks first, and early access sa
   );
   assert.ok(draft.indexOf("Delete draft") > draft.indexOf("Publish"), "delete is nowhere near Publish");
   assert.match(draft, /class="other-actions"[\s\S]*Delete draft/);
-  assert.match(draft, /Off for now: set when pre-orders open to use it\./);
+  assert.match(draft, /data-out="early">Off until you set when pre-orders open\./);
   const live = await a.text("/admin/popups/live-1");
   assert.match(live, /data-confirm="Take Pop-up №2 off the website\? It goes back to a draft\.">Unpublish/);
 });
@@ -781,7 +781,7 @@ test("editor: on a published pop-up it folds behind Edit details; a cancelled on
   const refused = await (await a.call("/admin/popups/popup-02", { form: editForm(popup, { title: "" }) })).text();
   assert.match(refused, /<details class="popup-edit" open>/, "a refused save shows its own errors");
   const cancelled = await a.text("/admin/popups/gone-1");
-  assert.doesNotMatch(cancelled, /popup-editor/);
+  assert.doesNotMatch(cancelled, /<form[^>]*popup-editor/);
   assert.match(cancelled, /<h2>Details<\/h2>/);
 });
 
@@ -795,6 +795,48 @@ test("editor: cover photos are small lazy thumbnails to tap", async () => {
     /<input type="radio" name="cover" value="01_december01" checked><img src="\/assets\/img\/01_december01_s\.webp"[^>]*loading="lazy"/,
   );
   assert.doesNotMatch(page, /<option value="01_december01"/);
+});
+
+test("editor: without JS every row is there to fill, and the summaries are worked out on the server", async () => {
+  await createPopup("draft-1", { windowMinutes: 0, windowCapacity: 0 }, { publish: false });
+  const a = admin();
+  await a.signIn();
+  const blank = await a.text("/admin/popups/new");
+  assert.equal(blank.match(/class="popup-flavour" data-row/g)?.length, 6, "six flavour rows, none hidden");
+  assert.doesNotMatch(blank, /data-row hidden/);
+  assert.equal(blank.match(/data-add hidden>/g)?.length, 3, "Add buttons wait for the script");
+  assert.match(blank, /<div class="popup-grid__cell" data-needs-windows>/, "capacity stays reachable without JS");
+  const draft = await a.text("/admin/popups/draft-1");
+  assert.match(draft, /data-out="slices">12 slices: 12 for pre-orders\. RM360 if every slice sells\.</);
+  assert.match(draft, /<dt>Pre-orders open<\/dt><dd>as soon as you publish<\/dd>/);
+  assert.doesNotMatch(draft, /data-out="address"/, "a saved pop-up's address can't change, so there's no preview");
+});
+
+test("editor: a pop-up at the same time as another says so on both pages, and links to the other", async () => {
+  const start = hourFrom(Date.now() + 3 * DAY);
+  await createPopup("first-1", { title: "First", startsAt: myt(start), endsAt: myt(start + 3 * HOUR) });
+  await createPopup(
+    "second-1",
+    { title: "Second", startsAt: myt(start + 2 * HOUR), endsAt: myt(start + 4 * HOUR) },
+    { publish: false },
+  );
+  await createPopup("after-1", { title: "After", startsAt: myt(start + 4 * HOUR), endsAt: myt(start + 6 * HOUR) });
+  await createPopup("gone-1", { title: "Gone", startsAt: myt(start), endsAt: myt(start + 3 * HOUR) });
+  env.DB.sqlite
+    .prepare("UPDATE popups SET status = 'cancelled', cancelled_at = ? WHERE id = 'gone-1'")
+    .run(new Date().toISOString());
+  const a = admin();
+  await a.signIn();
+  const first = await a.text("/admin/popups/first-1");
+  assert.match(
+    first,
+    /<p class="notice" role="note">Same time as <a href="\/admin\/popups\/second-1">Second<\/a> \(draft\),/,
+  );
+  assert.doesNotMatch(first, /Same time as <a[^>]*>(After|Gone)</, "back to back or cancelled isn't a clash");
+  const second = await a.text("/admin/popups/second-1");
+  assert.match(second, /Same time as <a href="\/admin\/popups\/first-1">First<\/a>,/);
+  assert.doesNotMatch(second, /Same time as <a[^>]*>After</, "ending as the other starts isn't a clash");
+  assert.doesNotMatch(await a.text("/admin/popups/gone-1"), /Same time as/, "a cancelled one isn't warned");
 });
 
 test("passes: by window then name, codes on one line, with a search and a not-collected list to message", async () => {

@@ -3,6 +3,7 @@
 // owed back and how the day went.
 
 import { CAKES } from "../../site/content.js";
+import { summarise, valuesFrom } from "../../site/js/admin/popup-form.js";
 import { timeRange } from "../../site/js/schedule.js";
 import {
   ICONS as ADMIN_ICONS,
@@ -10,6 +11,7 @@ import {
   contact,
   dateTime,
   formField,
+  moneyInput,
   notFound,
   photoLabel,
   withFlash,
@@ -29,7 +31,9 @@ import {
   ID,
   inventory,
   mytParts,
+  newPopupId,
   offersPreorders,
+  overlaps,
   parsePopupForm,
   phaseOf,
   scheduleChanged,
@@ -50,6 +54,7 @@ import {
   getPass,
   getPopup,
   insertPopup,
+  listPopups,
   markRefunded,
   passesOf,
   popupsForList,
@@ -66,6 +71,8 @@ import {
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("../domain/popup.js").PopupFields} PopupFields */
 /** @typedef {import("../domain/popup.js").Phase} Phase */
+/** @typedef {import("../domain/popup.js").Icon} Icon */
+/** @typedef {import("../../site/js/admin/popup-form.js").Summary} Summary */
 /** @typedef {import("./store.js").Pass} Pass */
 /** @typedef {import("./live.js").Live} Live */
 /** @typedef {import("../http.js").Html} Html */
@@ -218,8 +225,8 @@ const at = (d, key, i) => many(d, key)[i] ?? "";
  * @param {Draft} d
  */
 const fieldOrder = (d) => [
-  "id",
   "title",
+  "id",
   "venue",
   "area",
   "mapsQuery",
@@ -229,9 +236,9 @@ const fieldOrder = (d) => [
   "cover",
   "partners",
   ...many(d, "flavourName").map((_, i) => `flavour-${i}`),
-  "walkinReserve",
   "price",
   "perPersonMax",
+  "walkinReserve",
   "opens",
   "cutoff",
   "earlyHours",
@@ -266,15 +273,56 @@ const invalid = (errors, key) => (errors[key] ? raw(` aria-describedby="e-${key}
 /** @param {Record<string, string>} errors @param {string} key */
 const errorText = (errors, key) => (errors[key] ? html`<p class="field-error" id="e-${key}">${errors[key]}</p>` : "");
 
+/** Icon names as Marina reads them. @type {Record<Icon, string>} */
+const ICON_LABELS = {
+  slice: "Slice",
+  calendar: "Calendar",
+  clock: "Clock",
+  pin: "Pin",
+  coffee: "Coffee",
+  gelato: "Gelato",
+};
+
 /** @param {string} name @param {string} value @param {string} label */
 const iconSelect = (name, value, label) =>
-  html`<select name="${name}" aria-label="${label}">${ICONS.map((i) => html`<option${i === value ? raw(" selected") : ""}>${i}</option>`)}</select>`;
+  html`<select name="${name}" aria-label="${label}">${ICONS.map((i) => html`<option value="${i}"${i === value ? raw(" selected") : ""}>${ICON_LABELS[i]}</option>`)}</select>`;
 
 /**
- * @param {{ draft: Draft, action: string, isNew: boolean, errors: Record<string, string>, covers: string[], flavourNames: string[] }} v
+ * A line the editor works out from what is typed, filled again by popup-editor.js as she types. Hidden while empty.
+ * @param {string} key @param {string | null} text @param {string} [cls]
  */
-function editorForm({ draft: d, action, isNew, errors, covers, flavourNames }) {
+const live = (key, text, cls = "") =>
+  html`<p class="popup-live ${cls}" data-out="${key}"${text ? "" : raw(" hidden")}>${text ?? ""}</p>`;
+
+/** @param {Summary["timeline"]} steps */
+const timelineOf = (steps) =>
+  html`<dl class="popup-timeline" data-out="timeline"${steps.length ? "" : raw(" hidden")}>${steps.map((s) => html`<div><dt>${s.label}</dt><dd>${s.text}</dd></div>`)}</dl>`;
+
+/** A row of repeating fields: the server sends them all, and popup-editor.js folds away the empty ones but one. @param {Html[]} rows @param {string} add */
+const rowsOf = (rows, add) =>
+  html`<div class="popup-rows" data-rows>${rows}<button type="button" class="btn quiet popup-add" data-add hidden>${add}</button><p class="hint" data-full hidden>That's as many as there's room for.</p></div>`;
+
+/** @param {string} stem */
+const coverThumb = (stem) =>
+  stem
+    ? html`<img src="/assets/img/${stem}_s.webp" alt="" width="48" height="60" decoding="async">`
+    : html`<span>No photo</span>`;
+
+/**
+ * @param {{ draft: Draft, action: string, saved: Popup | null, errors: Record<string, string>, covers: string[], flavourNames: string[], now: Date }} v
+ */
+function editorForm({ draft: d, action, saved, errors, covers, flavourNames, now }) {
+  const isNew = !saved;
+  const published = saved?.status === "published";
   const flavourCount = Math.max(many(d, "flavourName").length + 3, 6);
+  const sum = summarise(
+    valuesFrom(
+      (k) => one(d, k),
+      (k) => many(d, k),
+      { isNew, published, saved: saved && { startsAt: saved.startsAt, cutoffAt: saved.cutoffAt } },
+    ),
+    now,
+  );
   /** @param {string} key @param {string} label @param {Html} extra @param {string} [hint] */
   const text = (key, label, extra, hint) =>
     formField({
@@ -289,77 +337,117 @@ function editorForm({ draft: d, action, isNew, errors, covers, flavourNames }) {
     formField({
       label,
       name: key,
-      cls: "price",
       error: errorOf(errors, key),
       control: (a) =>
         html`<input type="number" inputmode="numeric" min="${min}" max="${max}" required${a} value="${one(d, key)}">`,
     });
-  const earlyOff = Number(one(d, "earlyHours")) > 0 && !one(d, "opensDate");
-  return html`<form method="post" action="${action}" class="stack popup-editor">
+  /** @param {"opens" | "cutoff"} key @param {string} label @param {string} hint */
+  const moment = (key, label, hint) =>
+    html`<div class="field"><label for="f-${key}">${label}</label><p class="hint" id="h-${key}">${hint}</p><span class="popup-datetime"><input type="date" id="f-${key}" name="${key}Date" value="${one(d, `${key}Date`)}" aria-describedby="h-${key}${errors[key] ? ` e-${key}` : ""}"${errors[key] ? raw(' aria-invalid="true"') : ""}><input type="time" name="${key}Time" value="${one(d, `${key}Time`)}" aria-label="${label} time"></span>${errorText(errors, key)}</div>`;
+  const cover = one(d, "cover");
+  return html`<form method="post" action="${action}" class="stack popup-editor"${saved ? html` data-saved-start="${saved.startsAt}" data-saved-cutoff="${saved.cutoffAt ?? ""}"` : raw(" data-new")}${published ? raw(" data-published") : ""}>
   <fieldset class="card stack">
-    <legend class="popup-legend">The pop-up</legend>
-    ${isNew ? text("id", "Web address", html` pattern="[a-z0-9][a-z0-9-]{1,39}" autocapitalize="off" spellcheck="false"`, "bakedinchelsea.com/popups/…. It can't change later. Leave it empty to make one from the title.") : ""}
+    <legend class="popup-legend">Name and place</legend>
     ${text("title", "Title", html` required maxlength="80" placeholder="Pop-up №2"`)}
-    ${text("venue", "Venue", html` required maxlength="120"`)}
+    ${
+      isNew
+        ? html`${text("id", "Web address", html` pattern="[a-z0-9][a-z0-9-]{1,39}" autocapitalize="off" spellcheck="false" placeholder="made from the title"`, "It can't change later. Leave it empty to make one from the title.")}
+    ${live("address", sum.address, "popup-live--note")}`
+        : ""
+    }
+    ${text("venue", "Venue", html` required maxlength="120" placeholder="Paolo Paolo @ The Five"`)}
     ${text("area", "Area", html` required maxlength="120" placeholder="Bangsar, Kuala Lumpur"`)}
-    ${text("mapsQuery", "What to search on Google Maps", html` maxlength="200"`)}
-    <div class="row popup-when">
-      ${formField({ label: "Date", name: "date", error: errorOf(errors, "date"), control: (a) => html`<input type="date" required${a} value="${one(d, "date")}">` })}
+    ${text("mapsQuery", "What to search on Google Maps", html` maxlength="200"`, "Leave it empty to search for the venue and area.")}
+  </fieldset>
+
+  <fieldset class="card stack">
+    <legend class="popup-legend">Date and time</legend>
+    <div class="popup-when">
+      ${formField({ label: "Date", name: "date", cls: "popup-when__date", error: errorOf(errors, "date"), control: (a) => html`<input type="date" required${a} value="${one(d, "date")}">` })}
       ${formField({ label: "Starts", name: "start", error: errorOf(errors, "start"), control: (a) => html`<input type="time" required${a} value="${one(d, "start")}">` })}
       ${formField({ label: "Ends", name: "end", error: errorOf(errors, "end"), control: (a) => html`<input type="time" required${a} value="${one(d, "end")}">` })}
     </div>
-    <p class="muted">Malaysia time. An end time earlier than the start means it ends after midnight.</p>
-    <fieldset class="field cover-picker" id="f-cover"${invalid(errors, "cover")}><legend>Cover photo <span class="muted">(optional)</span></legend>
-      <div class="covers">
-        <label class="cover-card cover-card--none"><input type="radio" name="cover" value=""${one(d, "cover") ? "" : raw(" checked")}><span>No photo, show the date</span></label>
-        ${covers.map((s) => html`<label class="cover-card"><input type="radio" name="cover" value="${s}"${s === one(d, "cover") ? raw(" checked") : ""}><img src="/assets/img/${s}_s.webp" alt="${photoLabel(s)}" width="80" height="100" loading="lazy" decoding="async"></label>`)}
-      </div>
+    ${live("when", sum.when)}
+    ${live("overnight", sum.overnight, "popup-live--note")}
+    <p class="hint">Malaysia time. An end time earlier than the start means it ends after midnight.</p>
+  </fieldset>
+
+  <fieldset class="card stack">
+    <legend class="popup-legend">On its page <span class="muted">(optional)</span></legend>
+    <details class="cover-pick" id="f-cover"${errors.cover ? raw(" open") : ""}>
+      <summary><span class="cover-pick__now" data-out="cover">${coverThumb(cover)}</span><span class="cover-pick__text"><strong>Cover photo</strong><span class="muted">${cover ? photoLabel(cover) : "None: the page shows the date"}</span></span><span class="btn quiet cover-pick__change" aria-hidden="true">Change</span></summary>
+      <fieldset class="covers-set"${invalid(errors, "cover")}><legend class="sr-only">Cover photo</legend>
+        <div class="covers">
+          <label class="cover-card cover-card--none"><input type="radio" name="cover" value=""${cover ? "" : raw(" checked")}><span>No photo</span></label>
+          ${covers.map((s) => html`<label class="cover-card"><input type="radio" name="cover" value="${s}"${s === cover ? raw(" checked") : ""}><img src="/assets/img/${s}_s.webp" alt="${photoLabel(s)}" width="80" height="100" loading="lazy" decoding="async"></label>`)}
+        </div>
+      </fieldset>
       ${errorText(errors, "cover")}
+    </details>
+    <fieldset class="field"><legend>Notes</legend>
+      <p class="hint">Short lines with an icon, like “Slices only, no whole cakes”.</p>
+      ${rowsOf(
+        [0, 1, 2].map(
+          (i) =>
+            html`<div class="popup-note" data-row>${iconSelect("noteIcon", at(d, "noteIcon", i) || "slice", `Note ${i + 1} icon`)}<input type="text" name="noteText" maxlength="80" value="${at(d, "noteText", i)}" aria-label="Note ${i + 1}"${i === 0 ? raw(' placeholder="Slices only, no whole cakes"') : ""}></div>`,
+        ),
+        "Add a note",
+      )}
     </fieldset>
-    <fieldset class="field"><legend>Notes <span class="muted">(short lines with an icon)</span></legend>
-      ${[0, 1, 2].map((i) => html`<div class="row popup-pair">${iconSelect("noteIcon", at(d, "noteIcon", i) || "slice", `Note ${i + 1} icon`)}<input type="text" name="noteText" maxlength="80" value="${at(d, "noteText", i)}" aria-label="Note ${i + 1}"></div>`)}
-    </fieldset>
-    <fieldset class="field" id="f-partners"${invalid(errors, "partners")}><legend>Partners <span class="muted">(coffee, gelato…)</span></legend>
-      <p class="muted" id="h-partners">Each row: what they bring (“Coffee by”), their Instagram handle, then a link if you like.</p>
-      ${[0, 1, 2].map((i) => html`<div class="row popup-pair">${iconSelect("partnerIcon", at(d, "partnerIcon", i) || "coffee", `Partner ${i + 1} icon`)}<input type="text" name="partnerLabel" maxlength="30" placeholder="Coffee by" value="${at(d, "partnerLabel", i)}" aria-label="Partner ${i + 1} label" aria-describedby="h-partners"><input type="text" name="partnerHandle" maxlength="40" placeholder="Instagram handle" value="${at(d, "partnerHandle", i)}" aria-label="Partner ${i + 1} handle"><input type="text" name="partnerUrl" maxlength="200" placeholder="https://… (optional)" value="${at(d, "partnerUrl", i)}" aria-label="Partner ${i + 1} link"></div>`)}
+    <fieldset class="field" id="f-partners"${invalid(errors, "partners")}><legend>Partners</legend>
+      <p class="hint" id="h-partners">Who's there with you: what they bring, their Instagram handle, and a link if you like.</p>
+      ${rowsOf(
+        [0, 1, 2].map(
+          (i) =>
+            html`<div class="popup-partner" data-row>${iconSelect("partnerIcon", at(d, "partnerIcon", i) || "coffee", `Partner ${i + 1} icon`)}<input type="text" name="partnerLabel" maxlength="30" placeholder="Coffee by" value="${at(d, "partnerLabel", i)}" aria-label="Partner ${i + 1}: what they bring" aria-describedby="h-partners"><input type="text" name="partnerHandle" maxlength="40" placeholder="@handle" autocapitalize="off" spellcheck="false" value="${at(d, "partnerHandle", i)}" aria-label="Partner ${i + 1}: Instagram handle"><input type="text" inputmode="url" autocapitalize="off" spellcheck="false" name="partnerUrl" maxlength="200" placeholder="https://… (optional)" value="${at(d, "partnerUrl", i)}" aria-label="Partner ${i + 1}: link"></div>`,
+        ),
+        "Add a partner",
+      )}
       ${errorText(errors, "partners")}
     </fieldset>
   </fieldset>
 
   <fieldset class="card stack">
-    <legend class="popup-legend">Pre-orders</legend>
-    <p class="muted">List the slices you'll cut of each flavour. Leave every flavour empty for a walk-in-only pop-up. A flavour with slices sold keeps its name.</p>
+    <legend class="popup-legend">Slices</legend>
+    <p class="hint">The slices you'll cut of each flavour. Leave them all empty for a walk-in-only pop-up. A flavour with slices sold keeps its name.</p>
     <div class="popup-flavours">
-      <span class="slot-head">Flavour</span><span class="slot-head">Slices</span>
-      ${Array.from({ length: flavourCount }, (_, i) => {
-        const key = `flavour-${i}`;
-        return html`<input type="hidden" name="flavourSlug" value="${at(d, "flavourSlug", i)}"><input type="text" name="flavourName" id="f-${key}" list="flavour-names" maxlength="60" value="${at(d, "flavourName", i)}" aria-label="Flavour ${i + 1}"${invalid(errors, key)}><input type="number" name="flavourStock" min="0" max="2000" inputmode="numeric" value="${at(d, "flavourStock", i)}" aria-label="Slices of flavour ${i + 1}"${invalid(errors, key)}>${errors[key] ? html`<p class="field-error popup-flavours__error" id="e-${key}">${errors[key]}</p>` : ""}`;
-      })}
+      <div class="popup-flavour popup-flavour--head" aria-hidden="true"><span>Flavour</span><span>Slices</span></div>
+      ${rowsOf(
+        Array.from({ length: flavourCount }, (_, i) => {
+          const key = `flavour-${i}`;
+          return html`<div class="popup-flavour" data-row><input type="hidden" name="flavourSlug" value="${at(d, "flavourSlug", i)}"><input type="text" name="flavourName" id="f-${key}" list="flavour-names" maxlength="60" value="${at(d, "flavourName", i)}" aria-label="Flavour ${i + 1}"${i === 0 ? raw(' placeholder="Black Forest"') : ""}${invalid(errors, key)}><input type="number" name="flavourStock" min="0" max="2000" inputmode="numeric" value="${at(d, "flavourStock", i)}" aria-label="Slices of flavour ${i + 1}"${i === 0 ? raw(' placeholder="12"') : ""}${invalid(errors, key)}>${errors[key] ? html`<p class="field-error popup-flavour__error" id="e-${key}">${errors[key]}</p>` : ""}</div>`;
+        }),
+        "Add a flavour",
+      )}
     </div>
     <datalist id="flavour-names">${flavourNames.map((n) => html`<option value="${n}">`)}</datalist>
-    <div class="row popup-numbers">
-      ${formField({ label: "Price a slice (RM)", name: "price", cls: "price", error: errorOf(errors, "price"), control: (a) => html`<input type="text" inputmode="decimal" required${a} value="${one(d, "price")}">` })}
-      ${number("perPersonMax", "Most slices per person", 1, 20)}
-      ${number("walkinReserve", "Keep back for walk-ins", 0, 2000)}
+    <div class="popup-grid popup-grid--money">
+      ${formField({ label: "Price a slice", name: "price", error: errorOf(errors, "price"), control: (a) => moneyInput(html`${a} required`, one(d, "price")) })}
+      ${number("perPersonMax", "Most per person", 1, 20)}
+      ${number("walkinReserve", "Keep for walk-ins", 0, 2000)}
     </div>
-    <div class="row popup-when">
-      <div class="field"><label for="f-opens">Pre-orders open <span class="muted">(empty: when you publish)</span></label><span class="row"><input type="date" id="f-opens" name="opensDate" value="${one(d, "opensDate")}"${invalid(errors, "opens")}><input type="time" name="opensTime" value="${one(d, "opensTime")}" aria-label="Pre-orders open time"></span>${errorText(errors, "opens")}</div>
-      <div class="field"><label for="f-cutoff">Cut-off <span class="muted">(empty: ${isNew ? "8pm the evening before" : "at the start"})</span></label><span class="row"><input type="date" id="f-cutoff" name="cutoffDate" value="${one(d, "cutoffDate")}"${invalid(errors, "cutoff")}><input type="time" name="cutoffTime" value="${one(d, "cutoffTime")}" aria-label="Cut-off time"></span>${errorText(errors, "cutoff")}</div>
+    ${live("slices", sum.slices.text, sum.slices.warn ? "popup-live--warn" : "")}
+  </fieldset>
+
+  <fieldset class="card stack">
+    <legend class="popup-legend">Ordering</legend>
+    <div class="popup-pair">
+      ${moment("opens", "Pre-orders open", "Leave empty to open them when you publish.")}
+      ${moment("cutoff", "Pre-orders close", isNew ? "Leave empty to close them at 8pm the evening before." : "Leave empty to close them at the start.")}
     </div>
     ${formField({
-      label: "Passport early access, hours before opening",
+      label: "Passport early access, in hours",
       name: "earlyHours",
       cls: "narrow",
-      hint: "Five-stamp passport holders can order this long before everyone else. It needs an opening time above; without one, early access is off. 0 turns it off.",
+      hint: "Five-stamp passport holders can order this long before everyone else. 0 turns it off.",
       error: errorOf(errors, "earlyHours"),
       control: (a) =>
-        html`<input type="number" min="0" max="168" inputmode="numeric"${a} value="${one(d, "earlyHours")}">${earlyOff ? html`<p class="field-warn">Off for now: set when pre-orders open to use it.</p>` : ""}`,
+        html`<input type="number" min="0" max="168" inputmode="numeric"${a} value="${one(d, "earlyHours")}">${live("early", sum.early, "popup-live--note")}`,
     })}
-    <div class="row popup-numbers">
+    <div class="popup-grid popup-grid--two">
       ${formField({
         label: "Collection windows",
         name: "windowMinutes",
-        cls: "price",
         error: errorOf(errors, "windowMinutes"),
         control: (a) =>
           html`<select${a}>${[
@@ -371,10 +459,12 @@ function editorForm({ draft: d, action, isNew, errors, covers, flavourNames }) {
               html`<option value="${v}"${v === one(d, "windowMinutes") ? raw(" selected") : ""}>${l}</option>`,
           )}</select>`,
       })}
-      ${number("windowCapacity", "Passes per window", 1, 500)}
+      <div class="popup-grid__cell" data-needs-windows>${number("windowCapacity", "Passes per window", 1, 500)}</div>
     </div>
+    ${live("windows", sum.windows)}
+    ${timelineOf(sum.timeline)}
   </fieldset>
-  <button class="btn primary big">${isNew ? "Create draft" : "Save"}</button>
+  <div class="save-bar"><button class="btn primary big">${isNew ? "Create draft" : "Save"}</button></div>
 </form>`;
 }
 
@@ -598,6 +688,21 @@ const cancelledDetails = (p) => html`<section class="card stack">
 </section>`;
 
 /**
+ * Other drafts and published pop-ups on at the same time as this one, while it is still to come or on. Nothing stops
+ * two at once, but it is usually a wrong date, so the page says so.
+ * @param {Ctx} c @param {Popup} popup @returns {Promise<Popup[]>}
+ */
+async function clashesWith(c, popup) {
+  if (popup.status === "cancelled" || Date.parse(popup.endsAt) <= c.now.getTime()) return [];
+  const others = await listPopups(c.env.DB, { statuses: ["draft", "published"], endedAfter: popup.startsAt });
+  return others.filter((o) => o.id !== popup.id && overlaps(o, popup));
+}
+
+/** @param {Popup} o */
+const clashNotice = (o) =>
+  html`<p class="notice" role="note">Same time as <a href="/admin/popups/${o.id}">${o.title}</a>${o.status === "draft" ? " (draft)" : ""}, ${whenText(o)}. Check the dates if that isn't meant to happen.</p>`;
+
+/**
  * @param {Ctx} c @param {{ popup: Popup | null, draft: Draft, errors?: Record<string, string> }} v
  */
 async function editorPage(c, { popup, draft, errors = {} }) {
@@ -612,18 +717,26 @@ async function editorPage(c, { popup, draft, errors = {} }) {
         url: c.url,
         error,
         body: html`<p class="crumb"><a href="/admin/popups">Pop-ups</a></p><header class="page-head"><h1>New pop-up</h1></header>
-${editorForm({ draft, action: "/admin/popups/new", isNew: true, errors, ...choices })}`,
+${editorForm({ draft, action: "/admin/popups/new", saved: null, errors, now: c.now, ...choices })}`,
       },
       init,
     );
   }
-  const [choices, l, passes, tally] = await Promise.all([
+  const [choices, l, passes, tally, clashes] = await Promise.all([
     coverChoices(c),
     liveState(c.env.DB, popup, c.now),
     passesOf(c.env.DB, popup.id, c.now),
     tallyCounts(c.env.DB, popup.id),
+    clashesWith(c, popup),
   ]);
-  const form = editorForm({ draft, action: `/admin/popups/${popup.id}`, isNew: false, errors, ...choices });
+  const form = editorForm({
+    draft,
+    action: `/admin/popups/${popup.id}`,
+    saved: popup,
+    errors,
+    now: c.now,
+    ...choices,
+  });
   const editor =
     popup.status === "cancelled"
       ? cancelledDetails(popup)
@@ -638,6 +751,7 @@ ${editorForm({ draft, action: "/admin/popups/new", isNew: true, errors, ...choic
       error,
       body: html`<p class="crumb"><a href="/admin/popups">Pop-ups</a></p>
 <header class="page-head"><h1>${popup.title}</h1></header>
+${clashes.map(clashNotice)}
 ${actions(l, passes, c.now)}
 ${dayEnd(l, passes, tally, c.now)}
 ${popup.status === "draft" ? "" : summary(l, passes)}
@@ -677,11 +791,11 @@ async function create(c) {
   const draft = draftFromForm(c.form);
   const { read, readAll } = readers(draft);
   const parsed = parsePopupForm(read, readAll);
-  const id = one(draft, "id") || slugify(one(draft, "title"));
+  const id = newPopupId(one(draft, "id"), one(draft, "title"));
   /** @type {Record<string, string>} */
   const errors = parsed.ok ? {} : { ...parsed.errors };
-  if (!ID.test(id) || id === "new") errors.id = "Use lower-case letters, numbers and dashes, like popup-02.";
-  if (!parsed.ok || Object.keys(errors).length) return editorPage(c, { popup: null, draft, errors });
+  if (!id) errors.id = "Use lower-case letters, numbers and dashes, like popup-02.";
+  if (!id || !parsed.ok || Object.keys(errors).length) return editorPage(c, { popup: null, draft, errors });
   const fields = { ...parsed.value, cutoffAt: parsed.value.cutoffAt ?? defaultCutoff(parsed.value, c.now) };
   if (!(await insertPopup(c.env.DB, id, fields, c.now)))
     return editorPage(c, { popup: null, draft, errors: { id: "That address is taken." } });

@@ -1,4 +1,19 @@
 // @ts-check
+import {
+  cutoffFollowsDate,
+  defaultCutoff,
+  eveningBefore,
+  eventTimes,
+  ID,
+  MYT_MS,
+  mytInstant,
+  mytParts,
+  newPopupId,
+  slugify,
+  windowsOf,
+} from "../../site/js/popup-rules.js";
+
+export { cutoffFollowsDate, defaultCutoff, eveningBefore, ID, mytInstant, mytParts, newPopupId, slugify, windowsOf };
 // Pop-ups as data: what Marina stores, and everything derived from it and the clock. No I/O. Stored state is only
 // Marina's decisions (draft, published, cancelled) plus stock and passes; the phase and slices left are computed here.
 
@@ -57,7 +72,6 @@ export const STAMPS_FOR_REWARD = 5;
 export const DOOR_GRACE_MS = 2 * 60 * 60_000;
 /** A checkout that would have less than this to pay before the cut-off is refused. */
 export const MIN_HOLD_MS = 5 * 60_000;
-export const ID = /^[a-z0-9][a-z0-9-]{1,39}$/;
 
 // Policy shown at purchase, on the pass and in emails. One place to change each. [Marina to confirm] the three marked.
 export const NO_SHOW_POLICY =
@@ -69,7 +83,6 @@ export const REFUND_ON_CANCEL =
 export const REFUND_ON_CHANGE =
   "If the new time doesn't work for you, reply to this email and we'll refund you. [Marina to confirm]";
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?(Z|[+-]\d{2}:\d{2})$/;
-const MYT_MS = 8 * 60 * 60_000;
 
 /** @param {string} value @returns {value is Icon} */
 export const isIcon = (value) => /** @type {readonly string[]} */ (ICONS).includes(value);
@@ -79,6 +92,10 @@ const ms = (iso) => Date.parse(iso);
 
 /** When pre-orders open for everyone: Marina's time, or the moment she published. @param {Popup} p */
 export const opensAt = (p) => p.opensAt ?? p.publishedAt;
+
+/** Whether two pop-ups are on at the same moment. One ending as the other starts doesn't count.
+ * @param {Pick<PopupFields, "startsAt" | "endsAt">} a @param {Pick<PopupFields, "startsAt" | "endsAt">} b */
+export const overlaps = (a, b) => ms(a.startsAt) < ms(b.endsAt) && ms(b.startsAt) < ms(a.endsAt);
 
 /** When pre-orders close: the cut-off, never later than the start. @param {Popup} p */
 export const cutoffAt = (p) =>
@@ -177,31 +194,6 @@ export const offersPreorders = (p) => p.flavours.reduce((n, f) => n + f.stock, 0
 export const selling = (phase) => phase === "open" || phase === "early";
 
 /**
- * @typedef {object} CollectionWindow
- * @property {string} id  Minutes after the start, so moving the pop-up moves the window with it.
- * @property {string} startsAt
- * @property {string} endsAt
- */
-
-/** @param {Pick<Popup, "startsAt" | "endsAt" | "windowMinutes">} p @returns {CollectionWindow[]} */
-export function windowsOf(p) {
-  if (!p.windowMinutes) return [];
-  const start = ms(p.startsAt);
-  const end = ms(p.endsAt);
-  /** @type {CollectionWindow[]} */
-  const out = [];
-  for (let offset = 0; start + offset * 60_000 < end; offset += p.windowMinutes) {
-    const from = start + offset * 60_000;
-    out.push({
-      id: String(offset),
-      startsAt: new Date(from).toISOString(),
-      endsAt: new Date(Math.min(end, from + p.windowMinutes * 60_000)).toISOString(),
-    });
-  }
-  return out;
-}
-
-/**
  * The key a person is matched on for limits and the passport: lower case, no "+tag", and no dots for Gmail, which
  * ignores them. So "Aisha.R+popup@Gmail.com" and "aishar@gmail.com" are the same person.
  * @param {string} email
@@ -292,74 +284,6 @@ export function editProblem(current, next, usage) {
 
 // ---- Parsing what Marina types ----
 
-/** @param {string} value */
-export const slugify = (value) =>
-  value
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/&/g, " and ")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40);
-
-/**
- * A Malaysia date and wall-clock time to an ISO instant: "2026-12-05" + "15:00" → "2026-12-05T15:00:00+08:00".
- * @param {string} date @param {string} time
- */
-export function mytInstant(date, time) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return null;
-  const iso = `${date}T${time}:00+08:00`;
-  const t = Date.parse(iso);
-  if (Number.isNaN(t) || new Date(t + MYT_MS).toISOString().slice(0, 16) !== `${date}T${time}`) return null;
-  return iso;
-}
-
-/** 8pm Malaysia time the evening before a start. @param {string} startsAt @returns {string | null} */
-export function eveningBefore(startsAt) {
-  const day = new Date(ms(`${mytParts(startsAt).date}T00:00:00+08:00`) - 24 * 60 * 60_000);
-  return mytInstant(new Date(day.getTime() + MYT_MS).toISOString().slice(0, 10), "20:00");
-}
-
-/**
- * The cut-off a new pop-up gets when Marina leaves it empty: 8pm the evening before, so the prep list reaches her the
- * night before rather than as she opens. Null, meaning "at the start", when that evening has already gone or comes
- * before pre-orders open.
- * @param {Pick<PopupFields, "startsAt" | "opensAt">} p @param {Date} now
- */
-export function defaultCutoff(p, now) {
-  const evening = eveningBefore(p.startsAt);
-  if (!evening) return null;
-  const opens = p.opensAt ? ms(p.opensAt) : now.getTime();
-  return ms(evening) > Math.max(opens, now.getTime()) ? evening : null;
-}
-
-/**
- * Whether an edit moves the pop-up while its cut-off is still the default, 8pm the evening before, left as it was: then
- * the cut-off follows the new date, so moving the pop-up doesn't leave pre-orders closing on the old evening, or fail
- * as a cut-off after the start when it moves earlier. One Marina set herself stays put.
- * @param {Popup} before @param {{ date: string, start: string, cutoffDate: string, cutoffTime: string }} posted
- */
-export function cutoffFollowsDate(before, posted) {
-  if (!before.cutoffAt || before.cutoffAt !== eveningBefore(before.startsAt)) return false;
-  const cutoff = mytParts(before.cutoffAt);
-  const start = mytParts(before.startsAt);
-  return (
-    posted.cutoffDate === cutoff.date &&
-    posted.cutoffTime === cutoff.time &&
-    (posted.date !== start.date || posted.start !== start.time)
-  );
-}
-
-/** The Malaysia date and time of an instant, for form fields. @param {string} iso */
-export function mytParts(iso) {
-  const local = new Date(ms(iso) + MYT_MS).toISOString();
-  return { date: local.slice(0, 10), time: local.slice(11, 16) };
-}
-
-/** @param {string} iso @param {number} days */
-const plusDays = (iso, days) => new Date(ms(iso) + days * 24 * 60 * 60_000).toISOString();
-
 /** @param {string} iso  Re-express an instant with the Malaysia offset. */
 export const asMyt = (iso) => {
   const { date, time } = mytParts(iso);
@@ -398,12 +322,9 @@ export function parsePopupForm(read, readAll) {
   const venue = text("venue", 120);
   const area = text("area", 120);
   const mapsQuery = text("mapsQuery", 200, false);
-  const date = read("date");
-  const startsAt = mytInstant(date, read("start"));
-  let endsAt = mytInstant(date, read("end"));
+  const { startsAt, endsAt } = eventTimes(read("date"), read("start"), read("end"));
   if (!startsAt) errors.start = "Choose a date and start time.";
   if (!endsAt) errors.end = "Choose an end time.";
-  if (startsAt && endsAt && ms(endsAt) <= ms(startsAt)) endsAt = asMyt(plusDays(endsAt, 1));
   if (startsAt && endsAt && ms(endsAt) - ms(startsAt) > 16 * 60 * 60_000) errors.end = "That's over 16 hours.";
 
   const price = read("price").replace(/rm|,|\s/gi, "");
