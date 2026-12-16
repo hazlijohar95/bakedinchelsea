@@ -176,7 +176,7 @@ async function earlyCheck(request, env) {
   const popup = await getPopup(env.DB, str(body.popupId, 40));
   const email = str(body.email, 254).toLowerCase();
   const phone = normalisePhone(str(body.phone, 30));
-  if (!popup || popup.status !== "published" || !isEmail(email) || !phone) return refuse("Not found", 404);
+  if (popup?.status !== "published" || !isEmail(email) || !phone) return refuse("Not found", 404);
   const key = emailKey(email);
   const mine = (await openCheckouts(env.DB, { emailKey: key, clientKey: "" }, now))
     .filter((o) => o.emailKey === key && o.phone === phone && o.popupId === popup.id)
