@@ -64,6 +64,8 @@ function render(form) {
   out(form, "address", sum.address);
   out(form, "when", sum.when);
   out(form, "overnight", sum.overnight);
+  out(form, "passed", sum.passed);
+  out(form, "order", sum.order);
   out(form, "slices", sum.slices.text);
   form.querySelector('[data-out="slices"]')?.classList.toggle("popup-live--warn", sum.slices.warn);
   out(form, "early", sum.early);

@@ -32,10 +32,12 @@ import { format, shortTime, timeRange } from "../schedule.js";
 /**
  * @typedef {object} Summary
  * @property {string | null} address  The web address the pop-up will get, or null before there is a title.
- * @property {string | null} when  "Saturday 9 January, 3–6pm · 3 hours", or null until the date and times are in.
+ * @property {string | null} when  "Saturday 9 January 2027, 3–6pm · 3 hours", or null until the date and times are in.
  * @property {string | null} overnight  When an end before the start means it finishes the next day.
+ * @property {string | null} passed  A date already gone, for a new pop-up or one being moved.
  * @property {{ text: string, warn: boolean }} slices
  * @property {{ label: string, text: string }[]} timeline  Ordering, from first to last; empty for walk-in only.
+ * @property {string | null} order  Steps out of order that the save will refuse, said while she can still fix them.
  * @property {string | null} early  Why passport early access is off, when it's asked for but can't apply.
  * @property {string | null} windows  How many collection windows and passes, when there are windows.
  */
@@ -128,6 +130,13 @@ export function summarise(v, now) {
             warn: false,
           };
 
+  const start = times ? Date.parse(times.startsAt) : null;
+  const moved = !v.saved || (start !== null && start !== Date.parse(v.saved.startsAt));
+  const passed =
+    start !== null && moved && start <= now.getTime()
+      ? `${day(times?.startsAt ?? "")} ${format.year.format(start)} has passed. Check the date and year.`
+      : null;
+
   const opensAt = mytInstant(v.opensDate, v.opensTime);
   const earlyHours = whole(v.earlyHours);
   // A saved cut-off still at its default moves with the date, as the save will move it.
@@ -160,6 +169,17 @@ export function summarise(v, now) {
       text: `${format.short.format(new Date(times.startsAt))}, ${timeRange({ startAt: new Date(times.startsAt), endAt: new Date(times.endsAt) })}`,
     });
 
+  // The same checks the save makes (parsePopupForm), so the reason shows before she presses Create.
+  const closes = typedCutoff ?? startsAt;
+  const order =
+    startsAt && typedCutoff && Date.parse(typedCutoff) > Date.parse(startsAt)
+      ? passed
+        ? "Pre-orders would close after the pop-up starts, because its date has passed. Check the date and year above."
+        : `Pre-orders would close after the pop-up starts. Close them by ${moment(startsAt)}.`
+      : opensAt && closes && Date.parse(opensAt) >= Date.parse(closes)
+        ? "Pre-orders would open after they close. Open them earlier."
+        : null;
+
   const windowMinutes = whole(v.windowMinutes);
   const windows = times && windowMinutes ? windowsOf({ ...times, windowMinutes }).length : 0;
   const capacity = whole(v.windowCapacity);
@@ -167,12 +187,14 @@ export function summarise(v, now) {
   return {
     address: slug ? `bakedinchelsea.com/popups/${slug}` : null,
     when: times
-      ? `${day(times.startsAt)}, ${timeRange({ startAt: new Date(times.startsAt), endAt: new Date(times.endsAt) })} · ${length(minutes)}`
+      ? `${day(times.startsAt)} ${format.year.format(new Date(times.startsAt))}, ${timeRange({ startAt: new Date(times.startsAt), endAt: new Date(times.endsAt) })} · ${length(minutes)}`
       : null,
     overnight:
       times && day(times.endsAt) !== day(times.startsAt) ? `Ends after midnight, on ${day(times.endsAt)}.` : null,
+    passed,
     slices,
     timeline,
+    order,
     early: earlyHours > 0 && !opensAt ? "Off until you set when pre-orders open." : null,
     windows: windows
       ? `${count(windows, "window")} of ${windowMinutes} minutes${capacity ? `, up to ${count(windows * capacity, "pass", "passes")}` : ""}.`

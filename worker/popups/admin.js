@@ -292,7 +292,7 @@ const iconSelect = (name, value, label) =>
  * @param {string} key @param {string | null} text @param {string} [cls]
  */
 const live = (key, text, cls = "") =>
-  html`<p class="popup-live ${cls}" data-out="${key}"${text ? "" : raw(" hidden")}>${text ?? ""}</p>`;
+  html`<p class="popup-live ${cls}" data-out="${key}"${cls === "popup-live--warn" ? raw(' role="status"') : ""}${text ? "" : raw(" hidden")}>${text ?? ""}</p>`;
 
 /** @param {Summary["timeline"]} steps */
 const timelineOf = (steps) =>
@@ -368,6 +368,7 @@ function editorForm({ draft: d, action, saved, errors, covers, flavourNames, now
       ${formField({ label: "Ends", name: "end", error: errorOf(errors, "end"), control: (a) => html`<input type="time" required${a} value="${one(d, "end")}">` })}
     </div>
     ${live("when", sum.when)}
+    ${live("passed", sum.passed, "popup-live--warn")}
     ${live("overnight", sum.overnight, "popup-live--note")}
     <p class="hint">Malaysia time. An end time earlier than the start means it ends after midnight.</p>
   </fieldset>
@@ -463,6 +464,7 @@ function editorForm({ draft: d, action, saved, errors, covers, flavourNames, now
     </div>
     ${live("windows", sum.windows)}
     ${timelineOf(sum.timeline)}
+    ${live("order", sum.order, "popup-live--warn")}
   </fieldset>
   <div class="save-bar"><button class="btn primary big">${isNew ? "Create draft" : "Save"}</button></div>
 </form>`;
