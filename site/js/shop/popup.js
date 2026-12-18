@@ -53,7 +53,7 @@ if (form) {
       return {
         label: "Choose a slice",
         error: "Choose a slice.",
-        focus: () => form.querySelector('.pop-flavour [data-step="1"]:not(:disabled)'),
+        focus: () => form.querySelector('.pop-flavour [data-step="1"]:not([aria-disabled="true"])'),
       };
     if (windowsGroup && !chosenWindow())
       return {

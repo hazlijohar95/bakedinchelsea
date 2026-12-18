@@ -22,15 +22,18 @@ test("each token is defined once, in tokens.css", () => {
   }
 });
 
-test("every var() a stylesheet reads is defined somewhere", () => {
+test("every var() a stylesheet reads is defined by a sheet loaded beside it", () => {
   const sources = ["site/js/", "worker/"].flatMap((dir) =>
     readdirSync(new URL(dir, root), { recursive: true })
       .map(String)
       .filter((name) => name.endsWith(".js"))
       .map((name) => read(new URL(`${dir}${name}`, root))),
   );
-  const defined = new Set([...sheets.flatMap(({ css }) => [...definedIn(css)])]);
+  // The admin loads tokens.css and admin.css only; the shop and info pages load every other sheet.
+  const together = (/** @type {string} */ name) => (other) =>
+    other.name === "tokens.css" || (name === "admin.css") === (other.name === "admin.css");
   for (const { name, css } of sheets) {
+    const defined = new Set(sheets.filter(together(name)).flatMap((sheet) => [...definedIn(sheet.css)]));
     const unknown = [...css.matchAll(/var\((--[\w-]+)\s*\)/g)]
       .map((m) => m[1])
       .filter((token) => !defined.has(token) && !sources.some((source) => source.includes(token)));

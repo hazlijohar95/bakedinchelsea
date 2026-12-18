@@ -50,6 +50,11 @@ test("order pages, admin, dev, payments and posts are never cached", () => {
   ])
     assert.equal(route(url).strategy, "admin", url);
   assert.equal(route("/administrator").strategy, "network");
+  const fromAdmin = (/** @type {string} */ url, mode = "no-cors") =>
+    sw.routeFor({ method: "GET", url: `${ORIGIN}${url}`, mode, referrer: `${ORIGIN}/admin/orders` }, ORIGIN).strategy;
+  assert.equal(fromAdmin("/tokens.css"), "admin", "an admin page's tokens.css skips the shop's copy");
+  assert.equal(route("/tokens.css").strategy, "shell", "the shop's tokens.css is precached");
+  assert.equal(fromAdmin("/shop", "navigate"), "page", "a link from the admin to the shop is still a shop page");
   const never = [
     "/order/BIC-7K2M9Q",
     "/order/BIC-7K2M9Q?k=ABCDEFGHJKMNPQRSTUVWXYZ2",
