@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
-import { orderDetailBody } from "../worker/admin/orders.js";
-import { requestBody, requestsBody } from "../worker/admin/requests.js";
 import * as db from "../worker/db.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { notifyStatus } from "../worker/notify.js";
@@ -201,7 +199,7 @@ test("the job runs once a day and logs counts, never details", async () => {
   );
 });
 
-test("a blanked order still renders, and sends to no one", async () => {
+test("a blanked order still renders for its customer, and sends to no one", async () => {
   seedOrder("PAID-2018", {
     status: "ready",
     createdAt: "2018-06-01T00:00:00.000Z",
@@ -210,14 +208,7 @@ test("a blanked order still renders, and sends to no one", async () => {
   await removePersonalData(d1, NOW);
   const order = await db.getOrder(d1, "PAID-2018");
   assert.ok(order);
-  const detail = orderDetailBody({
-    order,
-    settings: DEFAULT_SETTINGS,
-    today: "2026-12-06",
-    admin: "marina@example.com",
-  }).value;
-  assert.match(detail, /<h1>Details removed<\/h1>/);
-  assert.match(detail, /Contact details removed/);
+  // The admin side of a blanked order is in tests/app-orders.test.js.
   assert.ok(orderPage(order, DEFAULT_SETTINGS, NOW));
   const env = /** @type {import("../worker/env.js").Env} */ ({
     DB: d1,
@@ -229,14 +220,12 @@ test("a blanked order still renders, and sends to no one", async () => {
   assert.deepEqual(logs, []);
 });
 
-test("a blanked custom request still renders, and can't be quoted", async () => {
+test("a blanked custom request can't be quoted", async () => {
   seedRequest("REQ-OLD", ago(400));
   await removePersonalData(d1, NOW);
   const request = await db.getRequest(d1, "REQ-OLD");
   assert.ok(request);
-  assert.ok(requestsBody(await db.listRequests(d1)));
-  const draft = { amount: "", pickupDate: "", pickupSlot: "", description: "" };
-  assert.ok(requestBody({ request, settings: DEFAULT_SETTINGS, draft, today: "2026-12-06" }));
+  // The admin side of a blanked request is in tests/app-requests.test.js.
   const env = /** @type {import("../worker/env.js").Env} */ ({ DB: d1, DEV: "1", SITE_URL: "http://localhost:8787" });
   const quote = { totalSen: 48000, pickupDate: "2027-01-20", pickupSlot: "14-16", description: "Two tiers" };
   const result = await quoteNow(env, "REQ-OLD", quote, "marina@example.com");

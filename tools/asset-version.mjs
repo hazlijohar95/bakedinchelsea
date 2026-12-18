@@ -31,12 +31,13 @@ export function immutablePaths(headers = readFileSync(new URL("_headers", site),
   return paths;
 }
 
-/** Text files that can load an asset: the Worker's markup and the site's pages, styles and scripts. */
+/** Text files that can load an asset: the Worker's markup, the admin app, and the site's pages, styles and scripts. */
 function sources() {
   /** @type {URL[]} */
   const files = [];
   for (const [dir, pattern] of /** @type {const} */ ([
     ["worker/", /\.js$/],
+    ["app/", /\.tsx?$/],
     ["site/", /\.(?:html|css|js)$/],
   ])) {
     for (const name of readdirSync(new URL(dir, root), { recursive: true }).map(String)) {
@@ -70,7 +71,10 @@ export function stamped() {
     let changed = false;
     for (const path of paths) {
       const version = hashOf(bytesOf(path));
-      const ref = new RegExp(`((?:href|src)=["']|url\\(["']?)${escapeRegExp(path)}(?:\\?v=[0-9a-f]*)?(?=["')])`, "g");
+      const ref = new RegExp(
+        `((?:href|src)(?:=|: )["']|url\\(["']?)${escapeRegExp(path)}(?:\\?v=[0-9a-f]*)?(?=["')])`,
+        "g",
+      );
       for (const entry of texts.values()) {
         const next = entry.after.replace(ref, `$1${path}?v=${version}`);
         if (next !== entry.after) {

@@ -1,0 +1,49 @@
+import { createRouter } from "@tanstack/react-router";
+import { getGlobalStartContext } from "@tanstack/react-start";
+import type { Section } from "../worker/admin/ui.js";
+import { ErrorPage, NotFoundPage } from "./components/Page";
+import { routeTree } from "./routeTree.gen";
+
+declare module "@tanstack/react-router" {
+  interface StaticDataRouteOption {
+    /** The nav item a route lights up. A loader can override it by returning its own `section`. */
+    section?: Section;
+  }
+}
+
+/**
+ * Query strings stay plain words, as the Worker and every link already write them: `?show=new&page=2`. The router's
+ * default would read them as JSON, turning `?page=2` into a number and quoting strings it writes back.
+ */
+function parseSearch(searchStr: string): Record<string, string> {
+  return Object.fromEntries(new URLSearchParams(searchStr));
+}
+
+function stringifySearch(search: Record<string, unknown>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(search)) {
+    if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
+  }
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
+export function getRouter() {
+  return createRouter({
+    // On the server, the nonce the Worker put in this response's CSP (worker/admin/app.js), for every inline script
+    // Start writes. In the browser there is nothing to add.
+    ssr: { nonce: getGlobalStartContext()?.nonce },
+    routeTree,
+    basepath: "/admin",
+    trailingSlash: "never",
+    parseSearch,
+    stringifySearch,
+    scrollRestoration: true,
+    defaultPreload: "intent",
+    // Screens cross-fade (site/admin.css), unless she has asked for less motion. The server never navigates.
+    defaultViewTransition:
+      typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: no-preference)").matches,
+    defaultErrorComponent: ErrorPage,
+    defaultNotFoundComponent: NotFoundPage,
+  });
+}

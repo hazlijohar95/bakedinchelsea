@@ -60,6 +60,22 @@ export const CSP = [
   "manifest-src 'self'",
 ].join("; ");
 
+/** Characters of a CSP nonce: 22 base64url characters carry 132 random bits. */
+export const CSP_NONCE_BYTES = 22;
+
+/**
+ * The CSP for an admin page: the same policy, with the page's own inline scripts allowed by nonce. TanStack Start
+ * writes its hydration data as inline scripts and marks each with this nonce; nothing else inline can run.
+ * @param {string} nonce
+ */
+export const cspWithNonce = (nonce) => CSP.replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`);
+
+/** A CSP a route set with cspWithNonce, and nothing looser. @param {string | null} value */
+function isNonceCsp(value) {
+  const nonce = value?.match(/'nonce-([\w-]+)'/)?.[1];
+  return nonce !== undefined && nonce.length === CSP_NONCE_BYTES && value === cspWithNonce(nonce);
+}
+
 export const SECURITY_HEADERS = {
   "content-security-policy": CSP,
   "strict-transport-security": "max-age=31536000",
@@ -72,7 +88,11 @@ export const SECURITY_HEADERS = {
 /** @param {Response} response */
 function withSecurityHeaders(response) {
   const out = new Response(response.body, response);
-  for (const [name, value] of Object.entries(SECURITY_HEADERS)) out.headers.set(name, value);
+  const nonced = isNonceCsp(out.headers.get("content-security-policy"));
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    if (name === "content-security-policy" && nonced) continue;
+    out.headers.set(name, value);
+  }
   return out;
 }
 
@@ -234,7 +254,7 @@ export async function verifyTurnstile(secret, token, ip) {
 /**
  * The widget names its hidden input `cf-turnstile-response`. Forms post it as is; checkout sends JSON, so it carries
  * the token under the same key.
- * @param {Uint8Array} body @param {string} contentType
+ * @param {Uint8Array<ArrayBuffer>} body @param {string} contentType
  */
 async function turnstileToken(body, contentType) {
   try {

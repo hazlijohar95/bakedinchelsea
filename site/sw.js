@@ -5,7 +5,7 @@
 
 // A hash of this file and every precached file. tests/pwa-sw.test.js fails until it matches; update it with
 // `node tools/sw-version.mjs`. A new value is what makes browsers install the new worker.
-const VERSION = "494f5d4bcb04";
+const VERSION = "21a6cc6d7ac9";
 
 // Pages are versioned with the shell so a saved page never runs against scripts from another release. Photos and
 // the days copy don't depend on the scripts, so they survive an update.
@@ -74,7 +74,7 @@ function routeFor(request, origin) {
   const network = { strategy: /** @type {Strategy} */ ("network"), key: "" };
   // Other origins (fonts, Turnstile, CHIP) and anything that isn't a GET are the browser's business.
   if (request.method !== "GET" || url.origin !== origin) return { strategy: "browser", key: "" };
-  if (/^\/admin(?:\/|\.css$|$)|^\/js\/admin\/|^\/assets\/fonts\//.test(url.pathname))
+  if (/^\/admin(?:\/|\.css$|$)|^\/admin-assets\/|^\/assets\/fonts\//.test(url.pathname))
     return { strategy: "admin", key: "" };
   // A file an admin page shares with the shop, such as tokens.css, comes from the network with the admin's own files,
   // never from the shop's copy of another release.

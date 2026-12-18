@@ -1,17 +1,15 @@
 // @ts-check
-// The coming weeks: how full each day is, closing or resizing a day, and the baking list Marina prints.
+// The coming weeks: how full each day is, closing or resizing a day, and the baking list Marina prints. The admin app
+// draws them (app/routes/_shell/calendar/).
 
 import { bookedByDay, dayOverrides, getSettings, listOrders, setDayOverride } from "../db.js";
 import { addDays, capacityOn, isDate, todayInMalaysia, weekday } from "../domain/calendar.js";
 import { CONFIRMED } from "../domain/order.js";
-import { slotText } from "../domain/settings.js";
-import { field, html, redirect } from "../http.js";
-import { longDate } from "../notify.js";
-import { orderRows } from "./orders.js";
-import { adminPage, count, formField, notFound, shortDate, withFlash } from "./ui.js";
+import { field } from "../http.js";
+import { count, withFlash } from "./ui.js";
 
-/** @typedef {import("./app.js").Route} Route */
-/** @typedef {import("./app.js").Ctx} Ctx */
+/** @typedef {import("./app.js").AdminCtx} AdminCtx */
+/** @typedef {import("./app.js").ActionResult} ActionResult */
 /** @typedef {import("../db.js").Order} Order */
 /** @typedef {import("../domain/order.js").Status} Status */
 /** @typedef {Omit<Order, "events">} ListedOrder */
@@ -19,7 +17,7 @@ import { adminPage, count, formField, notFound, shortDate, withFlash } from "./u
 /** @typedef {{ capacity: number | null, note: string }} Override */
 
 /** The calendar opens on four weeks, the stretch Marina plans in, and can show eight. */
-const WEEKS = { short: 4, long: 8 };
+export const WEEKS = { short: 4, long: 8 };
 /** "Past week" reaches back this far, so yesterday's sheet is a tap away. */
 const PAST_DAYS = 7;
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -95,14 +93,11 @@ export function dayStatus(day) {
 /** A note that isn't already part of the status line. @param {CalendarDay} day */
 const extraNote = (day) => (day.override?.note && day.closedBy !== "override" ? day.override.note : "");
 
-/** @param {CalendarDay} day */
-const meter = (day) => {
-  const share = day.capacity ? Math.min(1, day.booked / day.capacity) : 0;
-  return html`<span class="meter${day.booked >= day.capacity ? " full" : ""}" aria-hidden="true"><span style="width:${Math.round(share * 100)}%"></span></span>`;
+/** The day's line: how full or why closed, then any note not already in it. @param {CalendarDay} day */
+const statusLine = (day) => {
+  const note = extraNote(day);
+  return `${dayStatus(day)}${note ? ` · ${note}` : ""}`;
 };
-
-/** Monday first, to match the grid on a wide screen. */
-const COLUMNS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** @param {{ long: boolean, past: boolean }} view */
 const calendarHref = ({ long, past }) => {
@@ -114,154 +109,20 @@ const calendarHref = ({ long, past }) => {
 };
 
 /**
- * One list of days. A phone shows it as rows; a wide screen lays the same list out as a month grid.
- * @param {{ today: string, days: CalendarDay[], long: boolean, past: boolean, leadDays: number }} v
+ * A day on the calendar, with what its cell says.
+ * @typedef {CalendarDay & { weekday: number, status: string, past: boolean, today: boolean, soon: boolean }} CalendarCell
  */
-export function calendarBody({ today, days, long, past, leadDays }) {
-  const firstBookable = addDays(today, leadDays);
-  return html`<header class="page-head"><h1>Calendar</h1><a class="btn small soft" href="${calendarHref({ long, past: !past })}">${past ? "Hide past week" : "Past week"}</a></header>
-<p class="lede">Tap a day to see what to bake, close it, or change how many cakes you can take.</p>
-<ol class="cal-head" aria-hidden="true">${COLUMNS.map((d) => html`<li>${d}</li>`)}</ol>
-<ul class="cal">${days.map((day, i) => {
-    const [dow, num, month] = shortDate(day.date).split(" ");
-    const wd = weekday(day.date);
-    const note = extraNote(day);
-    const isPast = day.date < today;
-    const soon = !isPast && !day.closedBy && day.date < firstBookable;
-    const state = [
-      day.closedBy ? (day.booked ? "warn" : "closed") : "",
-      isPast ? "past" : "",
-      day.date === today ? "today" : "",
-    ]
-      .filter(Boolean)
-      .map((s) => ` ${s}`)
-      .join("");
-    return html`<li class="${i === 0 ? `col-${wd}` : ""}${wd === 1 ? " week-start" : ""}"><a class="day-cell${state}" href="/admin/calendar/${day.date}">
-      <span class="day-date"><span class="day-dow">${dow}</span> ${num} <span class="day-month">${month}</span>${day.date === today ? html` <span class="tag">Today</span>` : ""}</span>
-      <span class="day-status">${dayStatus(day)}${note ? ` · ${note}` : ""}${soon ? html`<span class="day-soon">Too soon for new orders</span>` : ""}</span>
-      ${day.closedBy ? "" : meter(day)}
-    </a></li>`;
-  })}</ul>
-<p class="after"><a class="btn soft" href="${calendarHref({ long: !long, past })}">${long ? `Show ${WEEKS.short} weeks` : `Show ${WEEKS.long - WEEKS.short} more weeks`}</a></p>`;
-}
-
-/** What to bake and what to pipe, as two short lists. @param {ReturnType<typeof bakingList>} list @param {Settings} settings */
-export const bakingListBody = (list, settings) =>
-  html`<ul class="bake">${list.rows.map(
-    (r) =>
-      html`<li><span class="qty">${r.qty}×</span> <span class="cake">${r.name} <span class="size">${r.sizeLabel}</span></span></li>`,
-  )}</ul>
-${
-  list.plaques.length
-    ? html`<p class="sub">Plaques to pipe</p>
-<ul class="plaques">${list.plaques.map(
-        (p) => html`<li><mark>${p.message}</mark>
-  <span class="muted">${p.qty > 1 ? `${p.qty}× ` : ""}${p.cake} ${p.sizeLabel} · ${p.customer} · ${slotText(settings, p)}</span></li>`,
-      )}</ul>`
-    : ""
-}`;
 
 /**
- * The printed sheet: one block per order, in the order of the day, with everything the customer asked for.
- * @param {ListedOrder[]} orders @param {Settings} settings
+ * The calendar: one list of days, from today (or a week back) to the end of the fourth or eighth week. A phone shows
+ * it as rows; a wide screen lays the same list out as a month grid.
+ * @param {AdminCtx} c @param {{ weeks?: string, past?: string }} query  The page's `?weeks=` and `?past=`.
  */
-const printSheet = (orders, settings) =>
-  orders.length
-    ? html`<section class="print-only setup-sheet">
-  <h2>Collections</h2>
-  ${orders.map(
-    (o) => html`<article>
-    <h3>${slotText(settings, o)} · ${o.name}</h3>
-    <ul>${o.items.map(
-      (i) =>
-        html`<li>${i.qty}× ${i.name} ${i.sizeLabel}${i.message ? html` · plaque: <mark>${i.message}</mark>` : ""}</li>`,
-    )}</ul>
-    ${o.note ? html`<p class="note">${o.note}</p>` : ""}
-  </article>`,
-  )}
-</section>`
-    : "";
-
-/**
- * @param {{ day: CalendarDay, today: string, settings: Settings, orders: ListedOrder[], draft?: { capacity: string, note: string }, error?: import("./ui.js").FormError }} v
- */
-export function dayBody({ day, today, settings, orders, draft, error }) {
-  const past = day.date < today;
-  const list = bakingList(orders, past ? CONFIRMED : TO_BAKE);
-  const made = past ? 0 : bakingList(orders, ["ready", "collected"]).cakes;
-  const confirmed = orders.filter((o) => CONFIRMED.includes(o.status));
-  const unpaid = orders.filter((o) => o.status === "pending_payment").length;
-  const usual = capacityOn(settings, day.date, undefined);
-  // A closed day's box starts at the number that would open it, so opening is one tap.
-  const capacity = draft?.capacity ?? String(day.capacity || usual || settings.dailyCapacity);
-  const note = extraNote(day);
-  const bookedHint = !day.booked
-    ? undefined
-    : !day.closedBy && day.booked > day.capacity
-      ? `${count(day.booked, "cake")} booked, more than the ${day.capacity} this day takes. Booked cakes stay booked.`
-      : `${count(day.booked, "cake")} booked so far. A lower number doesn't cancel them.`;
-  return html`<p class="crumb"><a href="/admin/calendar${past ? "?past=1" : ""}">Calendar</a></p>
-<h1>${longDate(day.date)}</h1>
-<p class="lede">${dayStatus(day)}${note ? ` · ${note}` : ""}</p>
-${day.closedBy && day.booked && !past ? html`<p class="notice">This day is closed, but ${count(day.booked, "cake")} ${day.booked === 1 ? "is" : "are"} still booked. They stay booked until you cancel them.</p>` : ""}
-
-<section class="card">
-  <div class="row spread"><h2>${past ? "Baked" : "To bake"}</h2><button type="button" class="btn small no-print" data-print hidden>Print</button></div>
-  ${list.rows.length ? bakingListBody(list, settings) : html`<p class="calm">${past ? "No paid orders on this day." : made ? "Everything for this day is made." : "No paid orders for this day yet."}</p>`}
-  ${made && list.rows.length ? html`<p class="muted">Already made: ${count(made, "cake")}.</p>` : ""}
-  ${unpaid && !past ? html`<p class="muted">Not counted: ${count(unpaid, "order")} still waiting for payment.</p>` : ""}
-</section>
-
-${printSheet(confirmed, settings)}
-
-${
-  orders.length
-    ? html`<section class="no-print">
-  <h2 class="day-head">Orders</h2>
-  ${orderRows(orders, settings, { extra: (o) => o.note || undefined })}
-</section>`
-    : ""
-}
-
-${
-  past
-    ? html`<p class="calm no-print">This day has passed, so it can't be changed.</p>`
-    : html`<section class="card no-print">
-  <h2>Change this day</h2>
-  <form method="post" action="/admin/calendar/${day.date}" class="stack">
-    ${day.closedBy ? html`<button class="sr-only" tabindex="-1" aria-hidden="true" name="action" value="note">Save note</button>` : ""}
-    ${formField({
-      label: "Cakes you can take",
-      name: "capacity",
-      cls: "narrow",
-      hint: bookedHint,
-      error,
-      control: (a) => html`<input type="number" min="0" max="100" inputmode="numeric"${a} value="${capacity}">`,
-    })}
-    ${formField({
-      label: "Note to yourself (optional)",
-      name: "note",
-      hint: "Customers don't see it.",
-      control: (a) => html`<input type="text" maxlength="100"${a} value="${draft?.note ?? day.override?.note ?? ""}">`,
-    })}
-    <div class="row">
-      <button class="btn primary" name="action" value="save">${day.closedBy ? "Open this day" : "Save"}</button>
-      ${day.closedBy ? html`<button class="btn soft" name="action" value="note" formnovalidate>Save note, keep closed</button>` : ""}
-      ${day.closedBy ? "" : html`<button class="btn danger" name="action" value="close" formnovalidate>Close this day</button>`}
-      ${day.override ? html`<button class="btn soft" name="action" value="reset" formnovalidate>Back to usual (${usual ? count(usual, "cake") : `closed on ${WEEKDAYS[weekday(day.date)]}s`})</button>` : ""}
-    </div>
-    ${day.closedBy ? "" : html`<p class="hint">Closing stops new orders for this day. Booked cakes stay booked, and you can reopen it here.</p>`}
-  </form>
-</section>`
-}`;
-}
-
-/** @param {Ctx} c */
-async function calendar(c) {
+export async function loadCalendar(c, query) {
   const db = c.env.DB;
   const today = todayInMalaysia(c.now);
-  const long = c.url.searchParams.get("weeks") === String(WEEKS.long);
-  const past = c.url.searchParams.get("past") === "1";
+  const long = query.weeks === String(WEEKS.long);
+  const past = query.past === "1";
   const first = past ? addDays(today, -PAST_DAYS) : today;
   // Whole weeks, so the grid's last row is complete.
   const sunday = addDays(today, (7 - weekday(today)) % 7);
@@ -272,22 +133,38 @@ async function calendar(c) {
     bookedByDay(db, first, last, c.now),
   ]);
   const overrideOn = new Map(overrides.map((o) => [o.date, o]));
-  /** @type {CalendarDay[]} */
+  const firstBookable = addDays(today, settings.leadDays);
+  /** @type {CalendarCell[]} */
   const days = [];
   for (let date = first; date <= last; date = addDays(date, 1)) {
-    days.push(calendarDay(settings, date, overrideOn.get(date), booked.get(date) ?? 0));
+    const day = calendarDay(settings, date, overrideOn.get(date), booked.get(date) ?? 0);
+    const isPast = date < today;
+    days.push({
+      ...day,
+      weekday: weekday(date),
+      status: statusLine(day),
+      past: isPast,
+      today: date === today,
+      soon: !isPast && !day.closedBy && date < firstBookable,
+    });
   }
-  return adminPage({
-    title: "Calendar",
-    section: "calendar",
-    url: c.url,
-    badges: c.badges,
-    body: calendarBody({ today, days, long, past, leadDays: settings.leadDays }),
-  });
+  return {
+    today,
+    days,
+    long,
+    past,
+    pastHref: calendarHref({ long, past: !past }),
+    weeksHref: calendarHref({ long: !long, past }),
+  };
 }
 
-/** @param {Ctx} c @param {string} date */
-async function loadDay(c, date) {
+/**
+ * One day: what to bake, its orders, and the form that sets, closes or resets it. Null for a date that isn't one.
+ * @param {AdminCtx} c @param {string} date
+ */
+export async function loadDay(c, date) {
+  // isDate throws on a well-formed string that isn't a day ("2026-13-45"), so that is ruled out first.
+  if (Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || !isDate(date)) return null;
   const db = c.env.DB;
   const [settings, overrides, booked, orders] = await Promise.all([
     getSettings(db),
@@ -295,25 +172,37 @@ async function loadDay(c, date) {
     bookedByDay(db, date, date, c.now),
     listOrders(db, { from: date, to: date, statuses: [...CONFIRMED, "pending_payment"] }),
   ]);
+  const today = todayInMalaysia(c.now);
+  const day = calendarDay(settings, date, overrides[0], booked.get(date) ?? 0);
+  const past = date < today;
+  const usual = capacityOn(settings, date, undefined);
+  const bookedHint = !day.booked
+    ? undefined
+    : !day.closedBy && day.booked > day.capacity
+      ? `${count(day.booked, "cake")} booked, more than the ${day.capacity} this day takes. Booked cakes stay booked.`
+      : `${count(day.booked, "cake")} booked so far. A lower number doesn't cancel them.`;
   return {
+    date,
+    today,
     settings,
+    day,
+    past,
+    status: statusLine(day),
     orders,
-    today: todayInMalaysia(c.now),
-    day: calendarDay(settings, date, overrides[0], booked.get(date) ?? 0),
+    /** What to bake, or on a past day what was baked. */
+    list: bakingList(orders, past ? CONFIRMED : TO_BAKE),
+    /** Cakes already ready or collected, left out of To bake. */
+    made: past ? 0 : bakingList(orders, ["ready", "collected"]).cakes,
+    /** Orders still waiting for payment, not counted in To bake. */
+    unpaid: orders.filter((o) => o.status === "pending_payment").length,
+    /** The printed sheet: confirmed orders in the order of the day. */
+    sheet: orders.filter((o) => CONFIRMED.includes(o.status)),
+    // A closed day's box starts at the number that would open it, so opening is one tap.
+    capacity: String(day.capacity || usual || settings.dailyCapacity),
+    bookedHint,
+    /** What "Back to usual" goes back to. */
+    usual: usual ? count(usual, "cake") : `closed on ${WEEKDAYS[weekday(date)]}s`,
   };
-}
-
-/** @param {Ctx} c */
-async function day(c) {
-  const date = c.params[0];
-  if (!isDate(date)) return notFound(c.url);
-  return adminPage({
-    title: shortDate(date),
-    section: "calendar",
-    url: c.url,
-    badges: c.badges,
-    body: dayBody(await loadDay(c, date)),
-  });
 }
 
 /**
@@ -350,42 +239,23 @@ export function dayChange(day, usual, change) {
   return { capacity: change.capacity === usual ? null : change.capacity, note };
 }
 
-/** @param {Ctx} c */
-async function saveDay(c) {
-  const date = c.params[0];
-  if (!isDate(date)) return notFound(c.url);
+/**
+ * Set, close, reset or note a day. The day comes from the form's hidden `date`.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
+ */
+export async function saveDay(c, form) {
+  const date = field(form, "date", 10);
   const loaded = await loadDay(c, date);
-  const page = (/** @type {import("./ui.js").FormError} */ error) =>
-    adminPage(
-      {
-        title: shortDate(date),
-        section: "calendar",
-        url: c.url,
-        badges: c.badges,
-        error,
-        body: dayBody({
-          ...loaded,
-          draft: { capacity: field(c.form, "capacity", 5), note: field(c.form, "note", 100) },
-          error,
-        }),
-      },
-      { status: 400 },
-    );
-  if (date < loaded.today) return page({ error: "That day has passed, so it can't be changed." });
-  const parsed = parseDayForm(c.form);
-  if (!parsed.ok) return page(parsed);
+  // Not a date: back to the calendar rather than a page for a day that doesn't exist.
+  if (!loaded) return { to: "/admin/calendar" };
+  if (loaded.past) return { error: "That day has passed, so it can't be changed." };
+  const parsed = parseDayForm(form);
+  if (!parsed.ok) return { error: parsed.error, field: parsed.field };
   const usual = capacityOn(loaded.settings, date, undefined);
   const { capacity, note } = dayChange(loaded.day, usual, parsed);
   await setDayOverride(c.env.DB, date, capacity, note);
   const takes = capacity ?? usual;
   const over = parsed.action === "save" && takes > 0 && loaded.day.booked > takes;
   const flash = parsed.action === "note" ? "day_note" : over ? "saved_overbooked" : "saved";
-  return redirect(withFlash(`/admin/calendar/${date}`, flash));
+  return { to: withFlash(`/admin/calendar/${date}`, flash) };
 }
-
-/** @type {Route[]} */
-export const calendarRoutes = [
-  { method: "GET", path: /^\/admin\/calendar$/, handle: calendar },
-  { method: "GET", path: /^\/admin\/calendar\/(\d{4}-\d{2}-\d{2})$/, handle: day },
-  { method: "POST", path: /^\/admin\/calendar\/(\d{4}-\d{2}-\d{2})$/, handle: saveDay },
-];

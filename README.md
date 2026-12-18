@@ -2,7 +2,7 @@
 
 The website for Baked in Chelsea, Marina Malek's cake label in Kuala Lumpur. It is live at <https://bakedinchelsea.com>.
 
-The site is plain HTML, CSS and JavaScript modules. It has no framework and no build step. Everything in `site/` is deployed as it is.
+The public site is plain HTML, CSS and JavaScript modules, with no framework. Everything in `site/` is deployed as it is. The shop admin at `/admin` is a React app built with [TanStack Start](https://tanstack.com/start), rendered by the same Worker. [docs/admin-app.md](docs/admin-app.md) explains how it fits together.
 
 ## Update the site
 
@@ -67,6 +67,8 @@ npm run dev
 
 The site opens at <http://127.0.0.1:4173/site/>. To preview the page at another moment, add `?now=` with an ISO time, for example `?now=2026-12-05T16:00:00%2B08:00`.
 
+The admin is at <http://localhost:4173/admin>. Sign in with an address listed in `ADMIN_EMAILS` in `.dev.vars` (copy `.dev.vars.example`); in development the sign-in link prints in the dev server's output instead of being emailed. `node tools/admin-seed.mjs` fills the local database with sample orders, requests and pop-ups.
+
 ## Project layout
 
 | Path                       | Contents                                                                       |
@@ -77,6 +79,8 @@ The site opens at <http://127.0.0.1:4173/site/>. To preview the page at another 
 | `site/js/calendar.js`      | The "Add to calendar" `.ics` file. No DOM, fully tested.                       |
 | `site/js/illustrations.js` | Every drawing on the site, including the mascot, as SVG strings.               |
 | `site/js/music.js`         | The music-box tune for the story, synthesised with Web Audio.                  |
+| `app/`                     | The admin app: React routes, components and server functions (TanStack Start). |
+| `worker/`                  | The Worker: shop, checkout, orders, emails, and the admin's data and actions.  |
 | `tests/`                   | `node:test` suites, including one that validates `content.js`.                 |
 | `tools/`                   | The local server, the share-image card and an illustration preview page.       |
 | `cloudflare.config.ts`     | Cloudflare account, Worker name and domains.                                   |
@@ -87,8 +91,8 @@ The site opens at <http://127.0.0.1:4173/site/>. To preview the page at another 
 `npm run check` runs three things:
 
 - **Lint and format.** Biome, with its recommended rules. Two rules are off. `noImportantStyles` is off because the reduced-motion override and `[hidden]` must win. `noDescendingSpecificity` is off because it flags selectors that target different elements.
-- **Types.** TypeScript checks `content.js`, `schedule.js` and `calendar.js` through JSDoc, so a misspelt field in the content fails.
-- **Tests.** Pop-up states, time formatting, the calendar file and the real content.
+- **Types.** TypeScript checks `content.js`, `schedule.js` and `calendar.js` through JSDoc, so a misspelt field in the content fails. It also checks the Worker, the service worker and the admin app in `app/`.
+- **Tests.** Pop-up states, time formatting, the calendar file, the real content, and the admin's sign-in and every screen's data and actions.
 
 Run `npm run format` to apply the formatting.
 

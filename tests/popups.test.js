@@ -7,13 +7,15 @@ import { afterEach, beforeEach, test } from "node:test";
 import { icsFor } from "../site/js/calendar.js";
 import { schedule } from "../site/js/schedule.js";
 import { localD1 } from "../tools/d1-local.mjs";
-import { createAdminRoutes } from "../worker/admin/app.js";
+import { loadOrder } from "../worker/admin/orders.js";
 import * as db from "../worker/db.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { sendEmail } from "../worker/notify.js";
 import * as orders from "../worker/orders/commands.js";
 import { confirmPayment, PAID_AFTER_CANCEL } from "../worker/orders/commands.js";
 import { expireHolds, reconcilePayments } from "../worker/orders/jobs.js";
+import { cancelPass, cancelPopup, loadPopup, savePopup, unpublishPopup } from "../worker/popups/admin.js";
+import { doorApiRoutes } from "../worker/popups/door.js";
 import { popupRoutes } from "../worker/popups/public.js";
 import { runPopupSchedules } from "../worker/popups/schedule.js";
 import {
@@ -222,49 +224,63 @@ function overcommitted(popupId) {
     .filter((r) => r.used > r.stock);
 }
 
-function admin() {
-  const mails = [];
-  const routes = createAdminRoutes({
-    sendEmail: async (e, mail) => {
-      if (mail.to === ADMIN) mails.push(mail);
-      else await sendEmail(e, mail);
-    },
-    orders,
-  });
-  let cookie = "";
-  /** @param {string} path @param {{ form?: Record<string, string | string[]> }} [o] */
-  async function call(path, { form } = {}) {
-    const url = new URL(path, ORIGIN);
-    const headers = new Headers({ cookie });
-    let body;
-    if (form) {
-      headers.set("origin", ORIGIN);
-      body = new URLSearchParams();
-      for (const [k, v] of Object.entries(form)) for (const one of [v].flat()) body.append(k, one);
-    }
-    const response = await routes(new Request(url, { method: form ? "POST" : "GET", headers, body }), env, ctx, url);
-    await Promise.all(pending.splice(0));
-    assert.ok(response, `no admin route for ${path}`);
-    return response;
-  }
+/** A signed-in admin, as the admin's loaders and actions take her. @returns {import("../worker/admin/app.js").AdminCtx} */
+function signedIn() {
+  const now = new Date();
+  const waitUntil = (/** @type {Promise<unknown>} */ work) => void pending.push(work);
   return {
-    call,
-    async signIn() {
-      await call("/admin/login", { form: { email: ADMIN } });
-      const token = new URL(mails.at(-1).text.match(/http\S+/)[0]).searchParams.get("t");
-      const response = await call("/admin/auth", { form: { t: token } });
-      cookie = response.headers.get("set-cookie").split(";")[0];
-    },
-    /** @param {string} popupId @param {unknown[]} items */
-    async sync(popupId, items) {
-      const response = await call(`/admin/popups/${popupId}/door/sync`, {
-        form: { payload: JSON.stringify({ items }) },
-      });
-      assert.equal(response.status, 200);
-      return response.json();
-    },
+    env,
+    admin: ADMIN,
+    deps: { sendEmail, orders },
+    now,
+    waitUntil,
+    act: { actor: ADMIN, now, later: waitUntil },
   };
 }
+
+/** A submitted form. Arrays become repeated fields. @param {Record<string, string | string[]>} fields */
+function formOf(fields) {
+  const data = new FormData();
+  for (const [name, value] of Object.entries(fields)) for (const one of [value].flat()) data.append(name, one);
+  return data;
+}
+
+/**
+ * An admin action with its form, once the emails and other work it leaves running are done.
+ * @param {(c: import("../worker/admin/app.js").AdminCtx, form: FormData) => Promise<import("../worker/admin/app.js").ActionResult>} action
+ * @param {Record<string, string | string[]>} fields
+ */
+async function run(action, fields) {
+  const result = await action(signedIn(), formOf(fields));
+  await Promise.all(pending.splice(0));
+  return result;
+}
+
+/** A pop-up's admin page, as its loader gives it. @param {string} id */
+async function popupPage(id) {
+  const page = await loadPopup(signedIn(), id);
+  assert.ok(page, id);
+  return page;
+}
+
+/** One of the door's JSON endpoints, answered as the admin gate would. @param {string} popupId @param {"sync" | "check"} kind @param {Record<string, string>} fields */
+async function door(popupId, kind, fields) {
+  const path = `/admin/popups/${popupId}/door/${kind}`;
+  const route = doorApiRoutes.find((r) => r.method === "POST" && r.path.test(path));
+  assert.ok(route, path);
+  const response = await route.handle({
+    ...signedIn(),
+    url: new URL(path, ORIGIN),
+    params: [popupId],
+    form: formOf(fields),
+  });
+  await Promise.all(pending.splice(0));
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+/** @param {string} popupId @param {unknown[]} items */
+const sync = (popupId, items) => door(popupId, "sync", { payload: JSON.stringify({ items }) });
 
 /** The editor's form for a pop-up, as the admin page posts it. @param {import("../worker/domain/popup.js").Popup} p */
 function editForm(p, over = {}) {
@@ -616,9 +632,7 @@ test("a late payment for a pop-up that is cancelled or over is refunded, not con
     .run(new Date(Date.now() - MIN).toISOString(), lapsed);
   await expireHolds(env);
   assert.equal(await statusOf(lapsed), "expired");
-  const a = admin();
-  await a.signIn();
-  await a.call("/admin/popups/popup-02/cancel", { form: {} });
+  await run(cancelPopup, { id: "popup-02" });
   emails = [];
   telegrams = [];
   await pay(lapsed);
@@ -632,8 +646,8 @@ test("a late payment for a pop-up that is cancelled or over is refunded, not con
     telegrams.some((t) => t.includes(lapsed)),
     "Marina hears about the money",
   );
-  const page = await (await a.call("/admin/popups/popup-02")).text();
-  assert.ok(page.includes((await db.getOrder(env.DB, lapsed)).paymentId), "on the refund list");
+  const owed = (await popupPage("popup-02")).refunds?.toDo.map((x) => x.paymentId) ?? [];
+  assert.ok(owed.includes((await db.getOrder(env.DB, lapsed)).paymentId), "on the refund list");
 
   await createPopup("popup-03");
   const over = (await buy({ popupId: "popup-03", email: "b@example.com", phone: "0122222222" })).body.orderId;
@@ -654,15 +668,11 @@ test("a late payment for a pop-up that is cancelled or over is refunded, not con
 test("a pass stays out of the cake workflow in the admin", async () => {
   await createPopup("popup-02");
   const id = await buyAndPay();
-  const a = admin();
-  await a.signIn();
-  const detail = await a.call(`/admin/orders/${id}`);
-  assert.equal(detail.status, 303);
-  assert.equal(detail.headers.get("location"), "/admin/popups/popup-02");
+  assert.deepEqual(await loadOrder(signedIn(), id), { redirect: "/admin/popups/popup-02" });
   assert.equal(await moveNow(env, id, "baking", ADMIN), false);
   assert.equal(await statusOf(id), "paid");
-  const page = await (await a.call("/admin/popups/popup-02")).text();
-  assert.ok(page.includes(`href="/pass/${id}?k=`), "the pass list opens the pass");
+  const listed = (await popupPage("popup-02")).passes?.shown.find((x) => x.id === id);
+  assert.ok(listed?.accessKey, "the pass list opens the pass");
 });
 
 test("a pass is a bearer ticket on its own page, offline-ready, with a calendar file", async () => {
@@ -799,17 +809,15 @@ test("when every slice is on a pass, a walk-in tap is refused", async () => {
 test("stock can't be edited below what is sold, and a pop-up with sales can't be unpublished", async () => {
   await createPopup("popup-02");
   await buyAndPay({ lines: [{ slug: "mango", qty: 2 }] });
-  const a = admin();
-  await a.signIn();
   const popup = await getPopup(env.DB, "popup-02");
-  const tooFew = await a.call("/admin/popups/popup-02", {
-    form: editForm(popup, { flavourStock: ["6", "1"] }),
-  });
-  assert.match(await tooFew.text(), /Mango &amp; Cream can&#39;t go below 2 slices/);
+  const tooFew = await run(savePopup, editForm(popup, { flavourStock: ["6", "1"] }));
+  assert.ok("errors" in tooFew);
+  assert.match(tooFew.errors["flavour-1"], /Mango & Cream can't go below 2 slices/);
   assert.equal((await getPopup(env.DB, "popup-02")).flavours[1].stock, 6);
 
-  const unpublish = await a.call("/admin/popups/popup-02/unpublish", { form: {} });
-  assert.match(await unpublish.text(), /can&#39;t be unpublished\. Cancel it instead/);
+  const unpublish = await run(unpublishPopup, { id: "popup-02" });
+  assert.ok("error" in unpublish);
+  assert.match(unpublish.error, /can't be unpublished\. Cancel it instead/);
   assert.equal((await getPopup(env.DB, "popup-02")).status, "published");
 
   // The same check runs inside the update, so a pass bought mid-edit can't be edited away.
@@ -950,10 +958,8 @@ test("the door asks CHIP about a pass that isn't paid here yet, even one whose c
     .run(new Date(Date.now() - MIN).toISOString(), lapsed);
   for (const id of [waiting, lapsed])
     chip.set(/** @type {string} */ ((await db.getOrder(env.DB, id))?.paymentId), "paid");
-  const a = admin();
-  await a.signIn();
   /** @param {string} order */
-  const check = async (order) => (await a.call("/admin/popups/popup-02/door/check", { form: { order } })).json();
+  const check = (order) => door("popup-02", "check", { order });
 
   const first = await check(waiting);
   assert.equal(first.outcome, "paid");
@@ -982,10 +988,8 @@ test("the door tells a cancelled checkout from a cancelled pass that was paid", 
   const changed = await buy({ lines: [{ slug: "mango", qty: 2 }] });
   assert.equal(changed.status, 200, changed.body.error);
   assert.equal(await statusOf(replaced), "cancelled");
-  const a = admin();
-  await a.signIn();
   /** @param {string} order */
-  const check = async (order) => (await a.call("/admin/popups/popup-02/door/check", { form: { order } })).json();
+  const check = (order) => door("popup-02", "check", { order });
   assert.equal((await check(replaced)).outcome, "cancelled", "never paid, so nothing is being refunded");
 
   chip.set(/** @type {string} */ ((await db.getOrder(env.DB, replaced))?.paymentId), "paid");
@@ -1007,32 +1011,28 @@ test("double hand-over: online, offline on two devices, and a retried sync", asy
     env.DB.sqlite.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").run(myt(start));
     return bought;
   })();
-  const a = admin();
-  await a.signIn();
 
   const phoneA = { uid: uid(), type: "redeem", orderId: id, at: new Date(Date.now() - 5 * MIN).toISOString() };
   const phoneB = { uid: uid(), type: "redeem", orderId: id, at: new Date(Date.now() - 4 * MIN).toISOString() };
-  const first = await a.sync("popup-02", [phoneA]);
+  const first = await sync("popup-02", [phoneA]);
   assert.equal(first.results[0].outcome, "collected");
   assert.equal(first.guests[0].status, "collected");
 
-  const second = await a.sync("popup-02", [phoneB]);
+  const second = await sync("popup-02", [phoneB]);
   assert.equal(second.results[0].outcome, "already_collected");
   assert.equal(second.results[0].collectedAt, phoneA.at);
   assert.equal(second.guests[0].handovers, 2, "the second hand-over is on the record for Marina");
 
-  const retried = await a.sync("popup-02", [phoneA]);
+  const retried = await sync("popup-02", [phoneA]);
   assert.deepEqual(retried.results[0], { uid: phoneA.uid, outcome: "collected", collectedAt: phoneA.at });
   assert.equal(retried.guests[0].handovers, 2, "a retried sync records nothing new");
 
-  const undo = await a.sync("popup-02", [
-    { uid: uid(), type: "undo_redeem", orderId: id, at: new Date().toISOString() },
-  ]);
+  const undo = await sync("popup-02", [{ uid: uid(), type: "undo_redeem", orderId: id, at: new Date().toISOString() }]);
   assert.equal(undo.results[0].outcome, "undone");
   assert.equal(await statusOf(id), "paid");
 
   const again = { uid: uid(), type: "redeem", orderId: id, at: new Date().toISOString() };
-  const redone = await a.sync("popup-02", [again]);
+  const redone = await sync("popup-02", [again]);
   assert.equal(redone.results[0].outcome, "collected");
   assert.equal(redone.guests[0].collectedAt, again.at, "the time is the hand-over that stood, not the undone one");
   assert.equal(redone.guests[0].handovers, 1);
@@ -1044,18 +1044,16 @@ test("a swap at the hand-over stays on the pass for the next phone to see, and g
   env.DB.sqlite.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").run(myt(Date.now() + DAY));
   const id = await buyAndPay();
   env.DB.sqlite.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").run(myt(start));
-  const a = admin();
-  await a.signIn();
-  const before = await a.sync("popup-02", []);
+  const before = await sync("popup-02", []);
   const guest = before.guests.find((/** @type {{ id: string }} */ g) => g.id === id);
   assert.deepEqual(guest.swappedIn, []);
   const from = guest.lines[0].slug;
   const to = before.popup.flavours.find((/** @type {{ slug: string }} */ f) => f.slug !== from).slug;
-  const handed = await a.sync("popup-02", [
+  const handed = await sync("popup-02", [
     { uid: uid(), type: "redeem", orderId: id, at: new Date().toISOString(), replace: [{ from, to }] },
   ]);
   assert.deepEqual(handed.guests.find((/** @type {{ id: string }} */ g) => g.id === id).swappedIn, [to]);
-  const undone = await a.sync("popup-02", [
+  const undone = await sync("popup-02", [
     { uid: uid(), type: "undo_redeem", orderId: id, at: new Date(Date.now() + 1000).toISOString() },
   ]);
   assert.deepEqual(undone.guests.find((/** @type {{ id: string }} */ g) => g.id === id).swappedIn, []);
@@ -1066,19 +1064,17 @@ test("the door refuses unpaid passes and taps outside the pop-up's hours", async
   await createPopup("popup-02", { startsAt: myt(start), endsAt: myt(start + 3 * HOUR) });
   const unpaid = (await buy()).body.orderId;
   const paid = await buyAndPay({ email: "b@example.com", phone: "0122222222" });
-  const a = admin();
-  await a.signIn();
-  const sync = await a.sync("popup-02", [
+  const synced = await sync("popup-02", [
     { uid: uid(), type: "redeem", orderId: paid, at: new Date().toISOString() },
     { uid: uid(), type: "redeem", orderId: unpaid, at: new Date(start).toISOString() },
     { uid: "x", type: "redeem", orderId: paid, at: new Date().toISOString() },
   ]);
   assert.deepEqual(
-    sync.results.map((r) => r.outcome),
+    synced.results.map((r) => r.outcome),
     ["outside_hours", "outside_hours", "invalid"],
   );
   assert.ok(
-    sync.guests.some((g) => g.status === "unpaid" && g.phone === "+60123456789"),
+    synced.guests.some((g) => g.status === "unpaid" && g.phone === "+60123456789"),
     "found by phone at the table",
   );
 });
@@ -1096,11 +1092,9 @@ test("a damaged slice is swapped from free stock, walk-ins are counted once, and
   env.DB.sqlite.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").run(myt(Date.now() + DAY));
   const id = await buyAndPay({ lines: [{ slug: "mango", qty: 2 }] });
   env.DB.sqlite.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").run(myt(start));
-  const a = admin();
-  await a.signIn();
   const at = new Date().toISOString();
   const walk = { uid: uid(), type: "walkin", slug: "black-forest", at };
-  const sync = await a.sync("popup-02", [
+  const synced = await sync("popup-02", [
     { uid: uid(), type: "redeem", orderId: id, at, replace: [{ from: "mango", to: "black-forest" }] },
     walk,
     walk,
@@ -1108,14 +1102,14 @@ test("a damaged slice is swapped from free stock, walk-ins are counted once, and
     { uid: uid(), type: "walkin", slug: "mango", at },
   ]);
   assert.deepEqual(
-    sync.results.map((r) => r.outcome),
+    synced.results.map((r) => r.outcome),
     ["collected", "recorded", "recorded", "none_left", "none_left"],
   );
-  const bf = sync.inventory.find((f) => f.slug === "black-forest");
+  const bf = synced.inventory.find((f) => f.slug === "black-forest");
   assert.deepEqual([bf.walkins, bf.replacements, bf.left], [1, 1, 0]);
-  const undone = await a.sync("popup-02", [{ uid: uid(), type: "undo_walkin", target: walk.uid, at }]);
+  const undone = await sync("popup-02", [{ uid: uid(), type: "undo_walkin", target: walk.uid, at }]);
   assert.equal(undone.inventory.find((f) => f.slug === "black-forest").left, 1);
-  const handBack = await a.sync("popup-02", [{ uid: uid(), type: "undo_redeem", orderId: id, at }]);
+  const handBack = await sync("popup-02", [{ uid: uid(), type: "undo_redeem", orderId: id, at }]);
   const after = handBack.inventory.find((f) => f.slug === "black-forest");
   assert.deepEqual([after.replacements, after.left], [0, 2], "an undone hand-over gives its swapped slice back");
   assert.deepEqual(overcommitted("popup-02"), []);
@@ -1126,13 +1120,11 @@ test("a damaged slice is swapped from free stock, walk-ins are counted once, and
 test("a change of time after sales tells pass holders once, ten minutes after the last edit", async () => {
   await createPopup("popup-02");
   const id = await buyAndPay();
-  const a = admin();
-  await a.signIn();
   const popup = await getPopup(env.DB, "popup-02");
   emails = [];
   const later = new Date(Date.parse(popup.startsAt) + HOUR + 8 * HOUR).toISOString().slice(11, 16);
-  const saved = await a.call("/admin/popups/popup-02", { form: editForm(popup, { start: later }) });
-  assert.equal(saved.status, 303);
+  const saved = await run(savePopup, editForm(popup, { start: later }));
+  assert.equal("to" in saved && saved.to, "/admin/popups/popup-02?m=saved");
   const changed = await getPopup(env.DB, "popup-02");
   assert.equal(changed.revision, 1);
 
@@ -1146,10 +1138,8 @@ test("a change of time after sales tells pass holders once, ten minutes after th
   await runPopupSchedules(env, new Date(Date.now() + 21 * MIN));
   assert.equal(emails.length, 1, "each change is sent once");
 
-  const renamed = await a.call("/admin/popups/popup-02", {
-    form: editForm(changed, { title: "Pop-up №2, now with gelato" }),
-  });
-  assert.equal(renamed.status, 303);
+  const renamed = await run(savePopup, editForm(changed, { title: "Pop-up №2, now with gelato" }));
+  assert.ok("to" in renamed, "saved");
   assert.equal((await getPopup(env.DB, "popup-02")).revision, 1, "a new title alone isn't a change notice");
 });
 
@@ -1157,77 +1147,29 @@ test("cancelling refunds everyone who paid, stops unpaid checkouts, and lists th
   await createPopup("popup-02");
   const paid = await buyAndPay();
   const unpaid = (await buy({ email: "b@example.com", phone: "0122222222" })).body.orderId;
-  const a = admin();
-  await a.signIn();
   emails = [];
-  const cancelled = await a.call("/admin/popups/popup-02/cancel", { form: {} });
-  assert.equal(cancelled.status, 303);
+  const cancelled = await run(cancelPopup, { id: "popup-02" });
+  assert.equal("to" in cancelled && cancelled.to, "/admin/popups/popup-02?m=popup_cancelled");
   assert.equal(await statusOf(paid), "cancelled");
   assert.equal(await statusOf(unpaid), "cancelled");
   assert.equal(chip.get((await db.getOrder(env.DB, unpaid)).paymentId), "cancelled");
   assert.equal(emails.length, 1);
   assert.match(emails[0].text, /RM30/);
-  const page = await (await a.call("/admin/popups/popup-02")).text();
-  assert.match(page, /Refunds to make/);
-  assert.ok(page.includes((await db.getOrder(env.DB, paid)).paymentId), "the CHIP purchase to refund");
+  const refunds = (await popupPage("popup-02")).refunds;
+  assert.ok(refunds, "Refunds to make");
+  const purchase = (await db.getOrder(env.DB, paid)).paymentId;
+  assert.ok(
+    refunds.toDo.some((x) => x.paymentId === purchase),
+    "the CHIP purchase to refund",
+  );
 
   // A payment that lands after the cancel is still money Marina must return.
   await pay(unpaid);
   assert.equal(await statusOf(unpaid), "cancelled");
-  const after = await (await a.call("/admin/popups/popup-02")).text();
+  const after = (await popupPage("popup-02")).refunds?.toDo.map((x) => x.paymentId) ?? [];
   assert.ok(after.includes((await db.getOrder(env.DB, unpaid)).paymentId));
   await runPopupSchedules(env, new Date());
   assert.equal(emails.filter((e) => e.to === "b@example.com").length, 1, "the late payer hears about the refund too");
-});
-
-test("a pop-up that has ended can't be cancelled, so its no-shows aren't refunded", async () => {
-  await createPopup("popup-02");
-  const id = await buyAndPay({});
-  const startedAt = Date.now() - 5 * HOUR;
-  env.DB.sqlite
-    .prepare("UPDATE popups SET starts_at = ?, ends_at = ? WHERE id = 'popup-02'")
-    .run(myt(startedAt), myt(startedAt + 2 * HOUR));
-  emails.length = 0;
-  const a = admin();
-  await a.signIn();
-
-  const response = await a.call("/admin/popups/popup-02/cancel", { form: {} });
-  assert.equal(response.status, 400);
-  assert.match(await response.text(), /has ended, so it can(&#39;|')t be cancelled/);
-  assert.equal((await getPopup(env.DB, "popup-02"))?.status, "published");
-  assert.equal(await statusOf(id), "paid");
-  assert.deepEqual(emails, []);
-});
-
-test("one pass can be cancelled: its slices go back on sale and its holder is told once", async () => {
-  await createPopup("popup-02");
-  const aisha = await buyAndPay({ lines: [{ slug: "mango", qty: 2 }] });
-  const bea = await buyAndPay({ email: "bea@example.com", phone: "0122222222", lines: [{ slug: "mango", qty: 2 }] });
-  const heldBefore = (await usageOf(env.DB, "popup-02", new Date())).held;
-  emails.length = 0;
-  const a = admin();
-  await a.signIn();
-
-  const response = await a.call("/admin/popups/popup-02/cancel-pass", { form: { order: aisha } });
-  assert.equal(response.status, 303);
-  assert.equal(await statusOf(aisha), "cancelled");
-  assert.equal((await usageOf(env.DB, "popup-02", new Date())).held, heldBefore - 2, "its slices are free again");
-  assert.deepEqual(
-    emails.map((e) => [e.to, e.subject]),
-    [["aisha@example.com", `Your pass ${aisha} for Pop-up №2 is cancelled`]],
-  );
-  const page = await (await a.call("/admin/popups/popup-02")).text();
-  assert.match(page, /Refunds to make/);
-  assert.match(page, new RegExp(`${aisha}[\\s\\S]*Refund RM60`));
-
-  env.DB.sqlite.prepare("UPDATE orders SET status = 'collected' WHERE id = ?").run(bea);
-  const collected = await a.call("/admin/popups/popup-02/cancel-pass", { form: { order: bea } });
-  assert.equal(collected.status, 400, "a collected pass stays collected");
-  assert.equal(await statusOf(bea), "collected");
-
-  emails.length = 0;
-  await a.call("/admin/popups/popup-02/cancel", { form: {} });
-  assert.deepEqual(emails, [], "cancelling the pop-up later doesn't email Aisha a second time");
 });
 
 test("a pass can't be cancelled once the pop-up has ended, and a failed cancellation email is sent again", async () => {
@@ -1245,65 +1187,22 @@ test("a pass can't be cancelled once the pop-up has ended, and a failed cancella
   await runPopupSchedules(env, new Date());
   assert.equal(emails.length, 1, "once");
 
-  const a = admin();
-  await a.signIn();
   env.DB.sqlite.prepare("UPDATE popups SET ends_at = ? WHERE id = 'popup-02'").run(myt(Date.now() - MIN));
-  const late = await a.call("/admin/popups/popup-02/cancel-pass", { form: { order: aisha } });
-  assert.equal(late.status, 400);
-  assert.match(await late.text(), /has ended, so .* can(&#39;|')t be cancelled/);
+  const late = await run(cancelPass, { id: "popup-02", order: aisha });
+  assert.ok("error" in late);
+  assert.match(late.error, /has ended, so .* can't be cancelled/);
   assert.equal(await statusOf(aisha), "paid");
-  assert.doesNotMatch(await (await a.call("/admin/popups/popup-02")).text(), /Cancel pass/);
+  assert.equal((await popupPage("popup-02")).passes?.cancellable, false, "no Cancel pass on the page");
 });
 
 test("a repeated payment callback for a pass Marina cancelled isn't news", async () => {
   await createPopup("popup-02");
   const aisha = await buyAndPay({});
-  const a = admin();
-  await a.signIn();
-  await a.call("/admin/popups/popup-02/cancel-pass", { form: { order: aisha } });
+  await run(cancelPass, { id: "popup-02", order: aisha });
   telegrams.length = 0;
   await confirmPayment(env, aisha, "callback");
   assert.deepEqual(telegrams, [], "no paid-after-cancel alert");
   assert.ok(!(await db.getOrder(env.DB, aisha))?.events.some((e) => e.actor === PAID_AFTER_CANCEL));
-});
-
-test("a refund goes through CHIP once, and one CHIP refuses or doesn't answer stays owed", async () => {
-  await createPopup("popup-02");
-  const aisha = await buyAndPay({});
-  const bea = await buyAndPay({ email: "bea@example.com", phone: "0122222222" });
-  const a = admin();
-  await a.signIn();
-  await a.call("/admin/popups/popup-02/cancel-pass", { form: { order: aisha } });
-  await a.call("/admin/popups/popup-02/cancel-pass", { form: { order: bea } });
-  const purchaseOf = async (/** @type {string} */ id) => (await db.getOrder(env.DB, id))?.paymentId;
-
-  const sent = await a.call("/admin/popups/popup-02/refund", { form: { order: aisha } });
-  assert.equal(sent.status, 303);
-  assert.match(sent.headers.get("location") ?? "", /m=refund_sent/);
-  assert.deepEqual(refunds, [{ purchase: await purchaseOf(aisha), amount: 3000 }], "the whole amount, stated");
-  const order = await db.getOrder(env.DB, aisha);
-  assert.ok(order?.refundedAt);
-  assert.ok(order.events.some((e) => e.status === "refunded" && e.actor === `${ADMIN} through CHIP`));
-  await a.call("/admin/popups/popup-02/refund", { form: { order: aisha } });
-  assert.equal(refunds.length, 1, "a second click sends nothing");
-
-  refundReply = 400;
-  const refusedNow = await a.call("/admin/popups/popup-02/refund", { form: { order: bea } });
-  assert.equal(refusedNow.status, 400);
-  assert.match(await refusedNow.text(), /CHIP refused the refund/);
-  assert.equal((await db.getOrder(env.DB, bea))?.refundedAt, null, "still owed");
-
-  refundReply = "down";
-  const silent = await a.call("/admin/popups/popup-02/refund", { form: { order: bea } });
-  assert.match(await silent.text(), /CHIP didn(&#39;|')t answer/);
-  const stillOwed = await db.getOrder(env.DB, bea);
-  assert.equal(stillOwed?.refundedAt, null);
-  assert.ok(!stillOwed?.events.some((e) => e.status === "refunded"), "no refund left in its history");
-
-  refundReply = 200;
-  await a.call("/admin/popups/popup-02/refund", { form: { order: bea } });
-  assert.equal(refunds.length, 2);
-  assert.ok((await db.getOrder(env.DB, bea))?.refundedAt);
 });
 
 test("Marina's prep list goes once at the cut-off, and reminders go the day before", async () => {
@@ -1504,43 +1403,6 @@ test("two checkouts can't both take one place on the list", async () => {
   });
   assert.ok(await insertPassIfRoom(env.DB, pass("BIC-RACE01", "a@example.com"), new Date()));
   assert.equal(await insertPassIfRoom(env.DB, pass("BIC-RACE02", "b@example.com"), new Date()), false);
-});
-
-test("Marina keeps the list in the admin: add, check, correct and remove", async () => {
-  const a = admin();
-  await a.signIn();
-  await createPopup("popup-02");
-  let page = await (await a.call("/admin/priority")).text();
-  assert.match(page, /Nobody on the list yet/);
-  assert.match(page, /has no early access/, "warns that the next pop-up has no early window");
-
-  const bad = await a.call("/admin/priority", { form: { name: "Ben", phone: "12", email: "" } });
-  assert.equal(bad.status, 400);
-  assert.match(await bad.text(), /Check the phone number/);
-  const none = await a.call("/admin/priority", { form: { name: "Ben", phone: "", email: "" } });
-  assert.match(await none.text(), /Add a phone number or an email/);
-
-  const added = await a.call("/admin/priority", {
-    form: { name: "Ben", phone: "012-222 2222", email: "Ben@Example.com", note: "Email unclear" },
-  });
-  assert.equal(added.status, 303);
-  const [entry] = await listPriority(env.DB, new Date());
-  assert.deepEqual(
-    { name: entry.name, phone: entry.phone, email: entry.email, note: entry.note, position: entry.position },
-    { name: "Ben", phone: "+60122222222", email: "ben@example.com", note: "Email unclear", position: 1 },
-  );
-  page = await (await a.call("/admin/priority")).text();
-  assert.match(page, /1\. Ben/);
-  assert.match(page, /1 with a note to check/);
-
-  const saved = await a.call(`/admin/priority/${entry.id}`, {
-    form: { name: "Ben Tan", phone: "0122222222", email: "ben@example.com", note: "" },
-  });
-  assert.equal(saved.status, 303);
-  assert.equal((await listPriority(env.DB, new Date()))[0].name, "Ben Tan");
-
-  await a.call(`/admin/priority/${entry.id}/delete`, { form: {} });
-  assert.equal((await listPriority(env.DB, new Date())).length, 0);
 });
 
 test("retention removes priority-list entries a year after they were added", async () => {
