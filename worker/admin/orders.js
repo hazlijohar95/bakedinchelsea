@@ -6,7 +6,7 @@ import { bookedByDay, dayOverrides, getOrder, getSettings, listOrders, orderCoun
 import { addDays, capacityOn, isDate, todayInMalaysia } from "../domain/calendar.js";
 import { MESSAGE_MAX } from "../domain/catalog.js";
 import { rm } from "../domain/money.js";
-import { CONFIRMED, EDITABLE, isStanding, refundOwed, standingOf } from "../domain/order.js";
+import { CONFIRMED, canMove, EDITABLE, isStanding, refundOwed, standingOf } from "../domain/order.js";
 import { slotText } from "../domain/settings.js";
 import { whatsappText } from "../emails/messages.js";
 import { field, html, redirect } from "../http.js";
@@ -519,7 +519,7 @@ export function orderDetailBody({
   const standing = standingOf(order);
   const next = FORWARD[standing];
   const undo = BACK[standing];
-  const cancellable = standing === "pending_payment" || standing === "paid";
+  const cancellable = canMove(standing, "cancelled");
   const paidLate = order.events.some((e) => e.actor === PAID_AFTER_CANCEL);
   const owed = refundOwed(order, paidLate);
   const wa = whatsappText(order, settings, today);
@@ -646,7 +646,7 @@ async function confirmCancel(c) {
   const order = await getOrder(c.env.DB, c.params[0]);
   if (!order) return notFound(c.url);
   const standing = standingOf(order);
-  if (standing !== "pending_payment" && standing !== "paid") return redirect(`/admin/orders/${order.id}`);
+  if (!canMove(standing, "cancelled")) return redirect(`/admin/orders/${order.id}`);
   return adminPage({
     title: "Cancel order",
     section: sectionOf(order, todayInMalaysia(c.now)),

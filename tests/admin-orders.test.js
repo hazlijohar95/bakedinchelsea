@@ -213,6 +213,17 @@ test("money paid after a cancel can be baked after all, with a warning when the 
   assert.equal((await h.text("/admin")).includes("Lee Mei Ling"), false);
 });
 
+test("an order already baking can still be cancelled, after a confirmation, and its refund is owed", async () => {
+  const h = harness();
+  await h.signIn();
+  const id = await h.place({ status: "baking", day: 3, name: "Hana Baking" });
+  assert.match(await h.text(`/admin/orders/${id}`), new RegExp(`href="/admin/orders/${id}/cancel">Cancel order`));
+  assert.match(await h.text(`/admin/orders/${id}/cancel`), /Cancel Hana Baking's order\?/);
+  await h.call(`/admin/orders/${id}/status`, { from: "baking", to: "cancelled", back: `/admin/orders/${id}` });
+  assert.equal((await getOrder(h.db, id)).status, "cancelled");
+  assert.match(await h.text("/admin"), /Refund owed<\/strong><span class="muted">Hana Baking/);
+});
+
 test("a paid order Marina cancels stays in Needs you as a refund until she marks it refunded", async () => {
   const h = harness();
   await h.signIn();

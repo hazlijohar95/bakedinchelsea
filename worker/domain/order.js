@@ -39,7 +39,7 @@ export const STATUSES = {
 export const MOVES = {
   pending_payment: ["cancelled"],
   paid: ["baking", "cancelled"],
-  baking: ["ready", "paid"],
+  baking: ["ready", "paid", "cancelled"],
   ready: ["collected", "baking", "no_show"],
   collected: ["ready"],
   expired: [],
