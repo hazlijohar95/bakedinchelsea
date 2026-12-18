@@ -60,6 +60,26 @@ function selectable(date) {
 
 const STATUS_TEXT = { open: "available", full: "full", closed: "closed", short: "not enough room for your box" };
 
+/**
+ * Replace a container's markup without losing the focus inside it, as a background recheck can redraw the calendar
+ * mid-choice. Focus goes back to the same control, else the chosen one, else the first that can take it.
+ * @param {HTMLElement} el @param {string} markup
+ */
+function redraw(el, markup) {
+  const focused = el.contains(document.activeElement) ? document.activeElement : null;
+  el.innerHTML = markup;
+  if (!(focused instanceof HTMLElement)) return;
+  const same =
+    focused instanceof HTMLInputElement
+      ? `input[name="${focused.name}"][value="${CSS.escape(focused.value)}"]`
+      : focused.dataset.month && `[data-month="${focused.dataset.month}"]`;
+  const again =
+    (same && el.querySelector(`${same}:not(:disabled)`)) ??
+    el.querySelector("input:checked:not(:disabled)") ??
+    el.querySelector("input:not(:disabled), button:not(:disabled)");
+  if (again instanceof HTMLElement) again.focus({ preventScroll: true });
+}
+
 function renderCalendar() {
   const api = /** @type {Availability} */ (state.api);
   const months = monthsOf(api.days);
@@ -71,14 +91,15 @@ function renderCalendar() {
       `<tr>${week
         .map((cell) => {
           if (!cell) return "<td></td>";
-          const chosen = cell.date === state.date;
-          const can = cell.status === "open";
-          const label = `${longDate(cell.date)}, ${chosen ? "selected" : STATUS_TEXT[cell.status]}`;
-          return `<td><button class="day day--${cell.status}${chosen ? " is-chosen" : ""}" type="button" data-date="${cell.date}" aria-label="${label}" aria-pressed="${chosen}" ${can ? "" : "disabled"}><span>${cell.day}</span>${cell.status === "full" ? '<small aria-hidden="true">full</small>' : ""}</button></td>`;
+          // One radio group for the month: a single Tab stop, and arrow keys that step over the days that can't be chosen.
+          const attrs = `${cell.date === state.date ? " checked" : ""}${cell.status === "open" ? "" : " disabled"}`;
+          return `<td><label class="day day--${cell.status}"><input type="radio" name="date" value="${cell.date}" aria-label="${longDate(cell.date)}, ${STATUS_TEXT[cell.status]}"${attrs}><span aria-hidden="true">${cell.day}</span>${cell.status === "full" ? '<small aria-hidden="true">full</small>' : ""}</label></td>`;
         })
         .join("")}</tr>`,
   );
-  $("cal").innerHTML = `
+  redraw(
+    $("cal"),
+    `
   <div class="cal__head">
     <button class="cal__nav" type="button" data-month="-1" aria-label="Previous month" ${index <= 0 ? "disabled" : ""}>←</button>
     <h3 class="cal__month">${monthLabel(state.month)}</h3>
@@ -86,18 +107,22 @@ function renderCalendar() {
   </div>
   <table class="cal__grid"><caption class="visually-hidden">Collection days in ${monthLabel(state.month)}</caption>
     <thead><tr>${head.join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>
-  <p class="cal__key"><span class="key key--open">Available</span><span class="key key--full">Full</span><span class="key key--closed">Closed</span></p>`;
+  <p class="cal__key"><span class="key key--open">Available</span><span class="key key--full">Full</span><span class="key key--closed">Closed</span></p>`,
+  );
 }
 
 function renderSlots() {
   const api = /** @type {Availability} */ (state.api);
   slotsGroup.disabled = !state.date;
-  $("slots").innerHTML = api.slots
-    .map(
-      (s) =>
-        `<label class="slot"><input type="radio" name="slot" value="${esc(s.id)}" ${s.id === state.slot ? "checked" : ""}><span>${esc(s.label)}</span></label>`,
-    )
-    .join("");
+  redraw(
+    $("slots"),
+    api.slots
+      .map(
+        (s) =>
+          `<label class="slot"><input type="radio" name="slot" value="${esc(s.id)}" ${s.id === state.slot ? "checked" : ""}><span>${esc(s.label)}</span></label>`,
+      )
+      .join(""),
+  );
 }
 
 /** The box at the top of a phone screen: a glance at what's being bought, and the way to change it. */
@@ -158,7 +183,7 @@ function missing() {
     return {
       label: "Choose a collection day",
       error: "Choose a collection day.",
-      focus: () => $("cal").querySelector("button.day:not(:disabled)"),
+      focus: () => $("cal").querySelector('input[name="date"]:not(:disabled)'),
     };
   if (!state.slot)
     return {
@@ -278,33 +303,28 @@ async function start() {
 /* ---------- moving through the steps ---------- */
 
 $("cal").addEventListener("click", (event) => {
-  const button = /** @type {HTMLElement} */ (event.target).closest("button");
-  if (!button || button.disabled) return;
-  if (button.dataset.month) {
-    state.month = addMonths(state.month, Number(button.dataset.month));
-    renderCalendar();
-    $("cal-status").textContent = monthLabel(state.month);
-    // At the last month this button is now disabled, so focus goes to the other one rather than the page.
-    /** @type {HTMLElement | null} */ (
-      $("cal").querySelector(`[data-month="${button.dataset.month}"]:not(:disabled)`) ??
-        $("cal").querySelector("[data-month]:not(:disabled)")
-    )?.focus();
-    return;
-  }
-  if (button.dataset.date) {
-    state.date = button.dataset.date;
-    $("day-error").textContent = "";
-    render();
-    keepDraft();
-    /** @type {HTMLElement | null} */ ($("cal").querySelector(`[data-date="${state.date}"]`))?.focus();
-    // The times sit under the calendar, often below a phone's fold; show them without taking focus off the day.
-    if (!state.slot) slotsGroup.scrollIntoView({ block: "nearest", behavior: smooth() });
-  }
+  const button = /** @type {HTMLElement} */ (event.target).closest("button[data-month]");
+  if (!(button instanceof HTMLButtonElement) || button.disabled) return;
+  state.month = addMonths(state.month, Number(button.dataset.month));
+  renderCalendar();
+  $("cal-status").textContent = monthLabel(state.month);
+  // At the last month this button is now disabled, so focus goes to the other one rather than the page.
+  /** @type {HTMLElement | null} */ (
+    $("cal").querySelector(`[data-month="${button.dataset.month}"]:not(:disabled)`) ??
+      $("cal").querySelector("[data-month]:not(:disabled)")
+  )?.focus();
 });
 
 const byPointer = pointerIntent(form);
 form.addEventListener("change", (event) => {
   const target = /** @type {HTMLInputElement} */ (event.target);
+  if (target.name === "date") {
+    state.date = target.value;
+    $("day-error").textContent = "";
+    renderSlots();
+    // The times sit under the calendar, often below a phone's fold; show them without taking focus off the day.
+    if (!state.slot) slotsGroup.scrollIntoView({ block: "nearest", behavior: smooth() });
+  }
   if (target.name === "slot") {
     const first = !state.slot;
     state.slot = target.value;

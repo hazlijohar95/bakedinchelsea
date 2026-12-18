@@ -1130,9 +1130,18 @@ textarea.input {
     background-color var(--t-state),
     transform var(--press);
 }
+.day input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
 /* the next day cell paints over a ring that reaches past this one */
-.day:focus-visible {
+.day:has(input:focus-visible) {
   z-index: 1;
+  outline: 2.5px solid var(--ring);
+  outline-offset: 3px;
 }
 .day small {
   font: 500 13px / 1 var(--sans);
@@ -1161,11 +1170,11 @@ textarea.input {
   color: color-mix(in srgb, var(--ink) 38%, transparent);
   cursor: default;
 }
-.day.is-chosen {
+.day:has(input:checked) {
   background: var(--ink);
   color: var(--paper);
 }
-.day.is-chosen::after {
+.day:has(input:checked)::after {
   content: "";
   position: absolute;
   bottom: 6px;
@@ -1634,7 +1643,7 @@ textarea.input {
   .box__close:hover,
   .cal__nav:not(:disabled):hover,
   .stepper__btn:not(:disabled, [aria-disabled="true"]):hover,
-  .day--open:not(.is-chosen):hover {
+  .day--open:not(:has(input:checked)):hover {
     background: var(--oat-deep);
   }
   .size:hover .size__body,
