@@ -108,13 +108,8 @@ test("the CSP allows what the site loads and forbids inline script", () => {
   const csp = SECURITY_HEADERS["content-security-policy"];
   const scripts = csp.match(/script-src ([^;]+)/)?.[1] ?? "";
   assert.ok(!scripts.includes("unsafe-inline") && !scripts.includes("unsafe-eval"));
-  for (const host of [
-    "https://fonts.googleapis.com",
-    "https://fonts.gstatic.com",
-    "https://challenges.cloudflare.com",
-  ]) {
-    assert.ok(csp.includes(host), host);
-  }
+  assert.ok(csp.includes("https://challenges.cloudflare.com"));
+  assert.ok(!csp.includes("fonts.g"), "fonts are served from the site itself");
   assert.match(csp, /frame-ancestors 'none'/);
 });
 

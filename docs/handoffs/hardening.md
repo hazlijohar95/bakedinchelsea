@@ -31,7 +31,6 @@ Branch `ordering-hardening`. The commit is named at the end of this file.
   - `nosniff` and `X-Frame-Options: DENY`.
 
   `site/_headers` applies them to static files, and a test keeps it equal to `SECURITY_HEADERS` in `guard.js`. The CSP allows:
-  - Google Fonts: `fonts.googleapis.com` for styles and `fonts.gstatic.com` for fonts.
   - `data:` images, for the SVG noise background in `styles.css`.
   - `challenges.cloudflare.com` for Turnstile's script and frame.
   - `style` attributes, through `style-src-attr 'unsafe-inline'`. The admin calendar meter and the dev pay page use them. `<style>` elements stay blocked.

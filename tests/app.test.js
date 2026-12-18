@@ -523,8 +523,25 @@ test("admin pages load their fonts from the site, preloaded at the URL the style
   const fonts = readdirSync(new URL("assets/fonts/", site));
   for (const url of faces) assert.ok(fonts.includes(url.split("?")[0].split("/").pop() ?? ""), url);
   assert.ok(fonts.includes("dm-sans-OFL.txt") && fonts.includes("fraunces-OFL.txt"), "the licences travel with them");
-  // The shop still loads Google Fonts, and static files and Worker pages share one policy.
-  assert.match(CSP, /font-src 'self' https:\/\/fonts\.gstatic\.com/);
+  // Nothing loads fonts from another server, and static files and Worker pages share one policy.
+  assert.match(CSP, /font-src 'self';/);
+});
+
+test("shop and info pages load their fonts from the site, preloading faces fonts.css serves", () => {
+  const faces = [...read("fonts.css").matchAll(/url\("(\/assets\/fonts\/[^"]+)"\)/g)].map((m) => m[1]);
+  const fonts = readdirSync(new URL("assets/fonts/", site));
+  for (const url of faces) assert.ok(fonts.includes(url.split("?")[0].split("/").pop() ?? ""), url);
+  for (const family of ["caveat", "dm-mono", "dm-sans", "fraunces"])
+    assert.ok(fonts.includes(`${family}-OFL.txt`), family);
+  const layout = readFileSync(new URL("../worker/shop/layout.js", import.meta.url), "utf8");
+  const pages = ["index.html", "offline.html", "orders.html", "faq/index.html", "contact/index.html"];
+  for (const [name, text] of [["layout.js", layout], ...pages.map((page) => [page, read(page)])]) {
+    assert.doesNotMatch(text, /fonts\.googleapis|fonts\.gstatic/, name);
+    assert.match(text, /<link rel="stylesheet" href="\/fonts\.css">/, name);
+    const preloads = [...text.matchAll(/<link rel="preload" href="([^"]+)" as="font"/g)].map((m) => m[1]);
+    assert.equal(preloads.length, 2, name);
+    for (const url of preloads) assert.ok(faces.includes(url), `${name}: ${url} must be a url() in fonts.css`);
+  }
 });
 
 test("admin files are kept for a year and asked for by their content hash", () => {

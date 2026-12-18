@@ -5,7 +5,7 @@
 
 // A hash of this file and every precached file. tests/pwa-sw.test.js fails until it matches; update it with
 // `node tools/sw-version.mjs`. A new value is what makes browsers install the new worker.
-const VERSION = "21a6cc6d7ac9";
+const VERSION = "605c198a7765";
 
 // Pages are versioned with the shell so a saved page never runs against scripts from another release. Photos and
 // the days copy don't depend on the scripts, so they survive an update.
@@ -22,6 +22,7 @@ const PRECACHE = [
   OFFLINE,
   "/orders",
   "/tokens.css",
+  "/fonts.css",
   "/styles.css",
   "/shop.css",
   "/pages.css",
@@ -72,8 +73,9 @@ const INFO_PAGES = ["/faq/", "/terms/", "/refunds/", "/privacy/", "/allergens/",
 function routeFor(request, origin) {
   const url = new URL(request.url);
   const network = { strategy: /** @type {Strategy} */ ("network"), key: "" };
-  // Other origins (fonts, Turnstile, CHIP) and anything that isn't a GET are the browser's business.
+  // Other origins (Turnstile, CHIP) and anything that isn't a GET are the browser's business.
   if (request.method !== "GET" || url.origin !== origin) return { strategy: "browser", key: "" };
+  // Fonts, shop and admin alike, are left to the browser too: their URLs carry a content hash and its cache keeps them a year.
   if (/^\/admin(?:\/|\.css$|$)|^\/admin-assets\/|^\/assets\/fonts\//.test(url.pathname))
     return { strategy: "admin", key: "" };
   // A file an admin page shares with the shop, such as tokens.css, comes from the network with the admin's own files,
