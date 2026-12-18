@@ -129,7 +129,7 @@
 .shop-blurb {
   margin: 6px 0 0;
   color: var(--ink-2);
-  font: italic 400 19px / 1.4 var(--display);
+  font: italic 400 20px / 1.4 var(--display);
 }
 
 /* the sticky nav and the chips together cover the top 133px, so focus scrolled into view must clear both */
@@ -339,7 +339,7 @@ html:has(.chips) {
   margin-bottom: 16px;
 }
 .how__name {
-  font: 500 23px / 1.2 var(--display);
+  font: 500 24px / 1.2 var(--display);
   font-variation-settings: "SOFT" 100;
   margin: 0 0 6px;
 }
@@ -800,7 +800,7 @@ textarea.input {
   min-height: 58px;
   cursor: pointer;
   list-style: none;
-  font: 500 19px / 1.2 var(--display);
+  font: 500 20px / 1.2 var(--display);
   font-variation-settings: "SOFT" 100;
 }
 .acc summary::-webkit-details-marker {
@@ -1013,7 +1013,7 @@ textarea.input {
   margin: 0 0 20px;
 }
 .box__empty .box__empty-title {
-  font: 400 26px / 1.1 var(--display);
+  font: 400 28px / 1.1 var(--display);
   font-variation-settings: "SOFT" 100;
   color: var(--ink);
   margin: 0 0 8px;
@@ -1790,7 +1790,7 @@ textarea.input {
     line-height: 1.2;
   }
   .pay-bar__total strong {
-    font: 500 19px / 1.2 var(--sans);
+    font: 500 20px / 1.2 var(--sans);
     color: var(--ink);
     font-variant-numeric: tabular-nums;
   }

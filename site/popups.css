@@ -26,7 +26,7 @@
   line-height: 1.2;
 }
 .pop-form .pay-bar__total strong {
-  font: 500 19px / 1.2 var(--sans);
+  font: 500 20px / 1.2 var(--sans);
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
@@ -366,7 +366,7 @@
 }
 .pass__name {
   margin: 0;
-  font-size: 19px;
+  font-size: 20px;
   font-weight: 500;
 }
 .pass__slices {

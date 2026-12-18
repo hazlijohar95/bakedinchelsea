@@ -313,7 +313,7 @@ html:has(.app-card--dock) {
 }
 .sheet__title {
   margin: 12px 0 0;
-  font: 400 26px / 1.15 var(--display);
+  font: 400 28px / 1.15 var(--display);
   font-variation-settings: "SOFT" 100;
   text-wrap: balance;
 }
