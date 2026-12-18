@@ -199,7 +199,7 @@ export function summarise(v, now) {
     order,
     early:
       earlyHours > 0 && !opensAt
-        ? `Off for now. Set when pre-orders open, and passport holders get ${earlyHours} ${earlyHours === 1 ? "hour" : "hours"} before that.`
+        ? `Off for now. Set when pre-orders open, and early access starts ${earlyHours} ${earlyHours === 1 ? "hour" : "hours"} before that.`
         : null,
     windows: windows
       ? `${count(windows, "window")} of ${windowMinutes} minutes${capacity ? `, up to ${count(windows * capacity, "pass", "passes")}` : ""}.`

@@ -789,7 +789,7 @@ test("editor: delete sits at the foot, unpublish asks first, and early access sa
   assert.match(draft, /class="other-actions"[\s\S]*Delete draft/);
   assert.match(
     draft,
-    /data-out="early">Off for now\. Set when pre-orders open, and passport holders get 24 hours before that\./,
+    /data-out="early">Off for now\. Set when pre-orders open, and early access starts 24 hours before that\./,
   );
   const live = await a.text("/admin/popups/live-1");
   assert.match(live, /data-confirm="Take Pop-up №2 off the website\? It goes back to a draft\.">Unpublish/);
