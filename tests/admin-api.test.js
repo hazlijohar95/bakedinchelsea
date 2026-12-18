@@ -139,7 +139,7 @@ test("an order reads back with its next moves, and never with its access key or 
   const { status, json } = await h.call(`/orders/${id}`);
   assert.equal(status, 200);
   assert.equal(json.order.standing, "baking");
-  assert.deepEqual(json.order.moves, ["ready", "paid"]);
+  assert.deepEqual(json.order.moves, ["ready", "paid", "cancelled"]);
   assert.equal(json.order.items[0].message, "Happy 30th");
   assert.deepEqual(
     json.order.events.map((e) => e.status),

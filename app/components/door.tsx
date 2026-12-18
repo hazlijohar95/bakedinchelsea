@@ -30,6 +30,7 @@ import {
   guestPanel,
   type Item,
   issuesList,
+  linesList,
   onEnter,
   resultsList,
   type Selection,
@@ -224,7 +225,28 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
         const option = Array.from(s.options).find((o) => o.value === value);
         if (option && !option.disabled) s.value = value;
       }
+      showMix();
     });
+  }
+
+  /** The swaps picked on the open pass. */
+  function pickedSwaps() {
+    return Array.from(panel.querySelectorAll("select[data-swap]"))
+      .map((s) => (s instanceof HTMLSelectElement ? { from: s.dataset.swap ?? "", to: s.value } : { from: "", to: "" }))
+      .filter((s) => s.from && s.to);
+  }
+
+  /** The open pass's slices with the picked swaps applied, so she hands over what the list says. */
+  function showMix() {
+    const list = panel.querySelector(".door-lines");
+    const shown = selection;
+    const guest = snap && shown?.kind === "guest" ? view(snap, queue).guests.find((g) => g.id === shown.id) : undefined;
+    if (!list || !snap || guest?.status !== "paid") return;
+    list.innerHTML = linesList(guest.lines, pickedSwaps(), snap.popup.flavours);
+  }
+
+  function onSwapChange(event: Event) {
+    if (event.target instanceof HTMLSelectElement && event.target.matches("[data-swap]")) showMix();
   }
 
   function render() {
@@ -474,11 +496,7 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
     } else if (button.hasAttribute("data-redeem")) {
       // The view already has any queued hand-over applied, so a second tap on the same pass finds it collected.
       if (open?.status !== "paid" || !hoursOpen) return;
-      const replace = Array.from(panel.querySelectorAll("select[data-swap]"))
-        .map((s) =>
-          s instanceof HTMLSelectElement ? { from: s.dataset.swap ?? "", to: s.value } : { from: "", to: "" },
-        )
-        .filter((s) => s.from && s.to);
+      const replace = pickedSwaps();
       device.handed = [...device.handed.filter((id) => id !== open.id), open.id];
       saveDevice();
       enqueue({ uid: newId(), type: "redeem", orderId: open.id, at, replace });
@@ -529,6 +547,7 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
 
   root.addEventListener("click", onClick);
   query.addEventListener("input", render);
+  panel.addEventListener("change", onSwapChange);
   codeForm.addEventListener("submit", onSubmit);
   window.addEventListener("online", onOnline);
   document.addEventListener("visibilitychange", onVisibility);
@@ -563,6 +582,7 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
       clearInterval(poll);
       root.removeEventListener("click", onClick);
       query.removeEventListener("input", render);
+      panel.removeEventListener("change", onSwapChange);
       codeForm.removeEventListener("submit", onSubmit);
       window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisibility);

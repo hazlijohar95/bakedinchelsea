@@ -406,7 +406,9 @@ test("today's timeline follows the day's slots, and Bake next leaves out cakes a
 test("Needs you lists problems first and folds a long queue of requests into one row", () => {
   const request = (id) => ({ id, name: `R${id}`, wantedDate: "2026-12-20", servings: "", flavour: "" });
   const items = needsYou({
-    refunds: [{ id: "BIC-AAAAAA", name: "Ravi", totalSen: 27000, late: true, bakeable: true, popupId: null }],
+    refunds: [
+      { id: "BIC-AAAAAA", name: "Ravi", totalSen: 27000, late: true, bakeable: true, popupId: null, popupTitle: null },
+    ],
     failedEmails: [{ id: "BIC-BBBBBB", name: "Priya", what: "quote" }],
     uncollected: [order({ id: "BIC-CCCCCC", pickupDate: "2026-12-04" })],
     requests: [1, 2, 3].map(request),
@@ -425,6 +427,41 @@ test("Needs you lists problems first and folds a long queue of requests into one
     ],
   );
   assert.deepEqual(needsYou({ refunds: [], failedEmails: [], uncollected: [], requests: [], requestCount: 0 }), []);
+});
+
+test("Needs you folds a pop-up's refunds into one row that leads to its refund list", () => {
+  /** @param {string} id @param {string} popupId */
+  const pass = (id, popupId) => ({
+    id,
+    name: `Holder ${id}`,
+    totalSen: 6000,
+    late: false,
+    bakeable: false,
+    popupId,
+    popupTitle: popupId === "telawi" ? "Slice night" : "Sunday slices",
+  });
+  const items = needsYou({
+    refunds: [pass("BIC-P1", "telawi"), pass("BIC-P2", "telawi"), pass("BIC-P3", "telawi"), pass("BIC-P4", "row")],
+    failedEmails: [],
+    uncollected: [],
+    requests: [],
+    requestCount: 0,
+  });
+  assert.deepEqual(
+    items.map((i) => [i.title, i.href, i.detail]),
+    [
+      [
+        "Refunds owed",
+        "/admin/popups/telawi#refunds",
+        "Slice night · 3 passes · RM180. Refund them on the pop-up's page.",
+      ],
+      [
+        "Refund owed",
+        "/admin/popups/row#refunds",
+        "Holder BIC-P4 · RM60, Sunday slices pass. Refund it on the pop-up's page.",
+      ],
+    ],
+  );
 });
 
 test("Today finds its problems in the database, and each one clears when the order moves on", async () => {

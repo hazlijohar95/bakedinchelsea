@@ -87,6 +87,7 @@ async function snapshot(c, popup) {
       status: p.status === "pending_payment" ? "unpaid" : p.status,
       collectedAt: p.collectedAt,
       handovers: p.handovers,
+      swappedIn: p.swappedIn,
     })),
   };
 }

@@ -16,7 +16,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** How long each kind of item stays before it drops off by itself. */
 export const WINDOW = {
-  /** Money that arrived for a cancelled pop-up pass. Its refund is listed on the pop-up's page. */
+  /** Money that arrived for an order or pass after it was cancelled. */
   paidAfterCancelDays: 14,
   /** A customer email that failed. Also dropped once the order has moved on. */
   failedEmailDays: 7,
@@ -43,13 +43,13 @@ export const REQUESTS_SHOWN = 3;
 /**
  * A cancelled order whose money Marina still holds. `late`: it was paid after she cancelled, so while its day is ahead
  * (`bakeable`) she can bake it after all.
- * @typedef {{ id: string, name: string, totalSen: number, late: boolean, bakeable: boolean, popupId: string | null }} RefundOwed
+ * @typedef {{ id: string, name: string, totalSen: number, late: boolean, bakeable: boolean, popupId: string | null, popupTitle: string | null }} RefundOwed
  */
 /** @typedef {{ id: string, name: string, what: WatchedEmail }} FailedEmail */
 
 /**
- * Refunds Marina owes: the SQL twin of `refundOwed` in domain/order.js. Pop-up passes list their refunds on the
- * pop-up's page, so only one paid after cancelling shows here, for a while.
+ * Refunds Marina owes: the SQL twin of `refundOwed` in domain/order.js, and of a pop-up's "Refunds to make". A pass
+ * counts like an order: paid, then cancelled in the last while, or paid after it was cancelled.
  * @param {D1Database} db @param {Date} now @returns {Promise<RefundOwed[]>}
  */
 export async function refundsOwed(db, now) {
@@ -57,16 +57,14 @@ export async function refundsOwed(db, now) {
   const refundSince = new Date(now.getTime() - WINDOW.refundOwedDays * DAY_MS).toISOString();
   const { results } = await db
     .prepare(
-      `SELECT o.id, o.name, o.total_sen, o.popup_id, o.pickup_date >= ?3 AS ahead,
+      `SELECT o.id, o.name, o.total_sen, o.popup_id, p.title AS popup_title, o.pickup_date >= ?3 AS ahead,
          EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1) AS late
-       FROM orders o
+       FROM orders o LEFT JOIN popups p ON p.id = o.popup_id
        WHERE o.status = 'cancelled' AND o.closed_reason IS NULL AND o.refunded_at IS NULL
-         AND CASE WHEN o.kind = 'popup'
-           THEN EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1 AND e.at >= ?2)
-           ELSE (o.paid_at IS NOT NULL OR EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1))
-             AND EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.status = 'cancelled' AND e.at >= ?4)
-         END
-       ORDER BY o.updated_at DESC LIMIT 20`,
+         AND (o.paid_at IS NOT NULL OR EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1))
+         AND (EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.status = 'cancelled' AND e.at >= ?4)
+           OR (o.kind = 'popup' AND EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1 AND e.at >= ?2)))
+       ORDER BY o.updated_at DESC LIMIT 100`,
     )
     .bind(PAID_AFTER_CANCEL, since, todayInMalaysia(now), refundSince)
     .all();
@@ -77,6 +75,7 @@ export async function refundsOwed(db, now) {
     late: Number(r.late) === 1,
     bakeable: Number(r.late) === 1 && Number(r.ahead) === 1,
     popupId: typeof r.popup_id === "string" ? r.popup_id : null,
+    popupTitle: typeof r.popup_title === "string" ? r.popup_title : null,
   }));
 }
 
@@ -140,12 +139,12 @@ export const FAILED = {
 export const uncollectedFrom = (today) => addDays(today, -WINDOW.uncollectedDays);
 
 /** Where a refund is sorted: a pass on its pop-up, anything else on the order. @param {RefundOwed} o */
-const refundHref = (o) => (o.popupId ? `/admin/popups/${o.popupId}` : `/admin/orders/${o.id}`);
+const refundHref = (o) => (o.popupId ? `/admin/popups/${o.popupId}#refunds` : `/admin/orders/${o.id}`);
 
 /** @param {RefundOwed} o */
 const refundDetail = (o) =>
   o.popupId
-    ? `${o.name} · ${rm(o.totalSen)}. Refund it in CHIP.`
+    ? `${o.name} · ${rm(o.totalSen)}, ${o.popupTitle ?? "pop-up"} pass. Refund it on the pop-up's page.`
     : o.bakeable
       ? `${o.name} · ${rm(o.totalSen)}. Refund it or bake it.`
       : `${o.name} · ${rm(o.totalSen)}. Refund it in CHIP, then mark it refunded.`;
@@ -163,13 +162,34 @@ const refundDetail = (o) =>
 export function needsYou(v) {
   /** @type {InboxItem[]} */
   const items = [];
+  /** @param {RefundOwed} o @returns {InboxItem} */
+  const one = (o) => ({
+    tone: "problem",
+    href: refundHref(o),
+    title: o.late ? "Paid after you cancelled" : "Refund owed",
+    detail: refundDetail(o),
+  });
+  // A cancelled pop-up can owe every pass holder: one row per pop-up, pointing at its refund list.
+  /** @type {Map<string, RefundOwed[]>} */
+  const byPopup = new Map();
   for (const o of v.refunds) {
-    items.push({
-      tone: "problem",
-      href: refundHref(o),
-      title: o.late ? "Paid after you cancelled" : "Refund owed",
-      detail: refundDetail(o),
-    });
+    if (o.popupId) byPopup.set(o.popupId, [...(byPopup.get(o.popupId) ?? []), o]);
+    else items.push(one(o));
+  }
+  for (const passes of byPopup.values()) {
+    const [first] = passes;
+    items.push(
+      passes.length === 1
+        ? one(first)
+        : {
+            tone: "problem",
+            href: refundHref(first),
+            title: "Refunds owed",
+            detail: `${first.popupTitle ?? "Pop-up"} · ${count(passes.length, "pass", "passes")} · ${rm(
+              passes.reduce((n, o) => n + o.totalSen, 0),
+            )}. Refund them on the pop-up's page.`,
+          },
+    );
   }
   for (const o of v.failedEmails) {
     const failed = FAILED[o.what];

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { foldRows, keptDraft, revealRow, summarise, valuesOfDraft, withRows } from "../app/lib/popup-form.js";
+import { loadToday } from "../worker/admin/today.js";
 import * as db from "../worker/db.js";
 import { emailKey } from "../worker/domain/popup.js";
 import {
@@ -772,6 +773,30 @@ test("cancelling refunds everyone who paid, stops unpaid checkouts, and lists th
     [paid],
   );
   assert.ok(refunds?.toDo[0].paymentId, "the CHIP purchase to refund");
+});
+
+test("refunds: a cancelled pass shows on Today until it's marked refunded, one row for the pop-up", async () => {
+  await createPopup("owes");
+  const first = await pass("owes", { name: "Nadia Owed" });
+  const second = await pass("owes", { name: "Farid Owed" });
+  const owed = async () =>
+    (await loadToday(h.db, new Date())).inbox
+      .filter((i) => /^Refunds? owed$/.test(i.title))
+      .map((i) => [i.title, i.href, i.detail]);
+  assert.deepEqual(await owed(), []);
+  await settled(cancelPass(h.ctx(), form({ id: "owes", order: first })));
+  const [one] = await owed();
+  assert.equal(one[0], "Refund owed");
+  assert.equal(one[1], "/admin/popups/owes#refunds");
+  assert.match(one[2], /^Nadia Owed · RM30, /);
+  await settled(cancelPass(h.ctx(), form({ id: "owes", order: second })));
+  const [both, ...rest] = await owed();
+  assert.deepEqual(rest, []);
+  assert.equal(both[0], "Refunds owed");
+  assert.match(both[2], / · 2 passes · RM60\. Refund them on the pop-up's page\.$/);
+  await markPassRefunded(h.ctx(), form({ id: "owes", order: first }));
+  await markPassRefunded(h.ctx(), form({ id: "owes", order: second }));
+  assert.deepEqual(await owed(), [], "marking them refunded clears Today");
 });
 
 test("a pop-up that has ended can't be cancelled, so its no-shows aren't refunded", async () => {

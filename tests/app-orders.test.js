@@ -474,6 +474,19 @@ test("the customer's email waits until after the answer", async () => {
   assert.equal(h.customerMail(id).length, 1);
 });
 
+test("an order already baking can still be cancelled, after a confirmation, and its refund is owed", async () => {
+  const h = harness();
+  const id = await h.place({ status: "baking", day: 3, name: "Hana Baking" });
+  assert.equal((await h.page(id)).cancellable, true);
+  const confirm = await loadCancel(h.ctx(), id);
+  assert.ok(confirm && !("redirect" in confirm));
+  assert.equal(confirm.standing, "baking");
+  const cancelled = await move(h, id, "baking", "cancelled");
+  assert.equal(landed(cancelled).searchParams.get("s"), "cancelled");
+  assert.equal((await getOrder(h.db, id))?.status, "cancelled");
+  assert.ok((await h.page(id)).refund, "Refund owed");
+});
+
 test("cancelling asks first: the confirmation changes nothing, and an order past cancelling has nothing to confirm", async () => {
   const h = harness();
   const id = await h.place({ status: "pending_payment", day: 0, name: "Aisyah" });

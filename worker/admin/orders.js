@@ -5,7 +5,7 @@
 
 import { bookedByDay, dayOverrides, getOrder, getSettings, listOrders, orderCounts, searchOrders } from "../db.js";
 import { addDays, capacityOn, isDate, todayInMalaysia } from "../domain/calendar.js";
-import { CONFIRMED, EDITABLE, isStanding, refundOwed, standingOf } from "../domain/order.js";
+import { CONFIRMED, canMove, EDITABLE, isStanding, refundOwed, standingOf } from "../domain/order.js";
 import { slotText } from "../domain/settings.js";
 import { longDate, whatsappText } from "../emails/messages.js";
 import { field } from "../http.js";
@@ -289,7 +289,7 @@ export async function loadOrder(c, id) {
     refund: owed ? { late: paidLate, bakeable: order.pickupDate >= today, overDay } : null,
     failed: failed.map((f) => ({ what: f.what, title: FAILED[f.what].title, todo: FAILED[f.what].todo })),
     noShow: standing === "ready" && order.pickupDate <= today,
-    cancellable: standing === "pending_payment" || standing === "paid",
+    cancellable: canMove(standing, "cancelled"),
     editable: EDITABLE.includes(order.status),
     printable: standing !== "cancelled" && standing !== "expired",
     history: order.events.map((e) =>
@@ -310,7 +310,7 @@ export async function loadCancel(c, id) {
   const order = await getOrder(c.env.DB, id);
   if (!order) return null;
   const standing = standingOf(order);
-  if (standing !== "pending_payment" && standing !== "paid") return { redirect: orderPath(order.id) };
+  if (!canMove(standing, "cancelled")) return { redirect: orderPath(order.id) };
   return { section: sectionOf(order, todayInMalaysia(c.now)), order, standing };
 }
 
