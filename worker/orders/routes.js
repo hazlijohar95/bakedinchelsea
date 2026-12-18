@@ -29,13 +29,8 @@ async function clientKeyOf(request) {
 
 /** Settings plus every bookable day with its live remaining capacity. @param {Env} env @param {Date} now */
 export async function availability(env, now) {
-  const settings = await db.getSettings(env.DB);
   const from = todayInMalaysia(now);
-  const to = addDays(from, settings.windowDays);
-  const [overrides, booked] = await Promise.all([
-    db.dayOverrides(env.DB, from, to),
-    db.bookedByDay(env.DB, from, to, now),
-  ]);
+  const { settings, overrides, booked } = await db.capacityState(env.DB, from, (s) => addDays(from, s.windowDays), now);
   const days = bookableDays({ settings, now, overrides: new Map(overrides.map((o) => [o.date, o.capacity])), booked });
   return { settings, days, overrides };
 }
@@ -91,13 +86,6 @@ async function placeOrder(request, env) {
     return json({ error: "Something went wrong. Please refresh and try again." }, { status: 400 });
   }
   const now = new Date();
-  let { settings, days, overrides } = await availability(env, now);
-  if (!settings.ordersOpen) return json({ error: "Ordering is paused for now. Check back soon." }, { status: 400 });
-
-  const products = new Map((await db.listProducts(env.DB)).map((p) => [p.slug, p]));
-  const priced = priceCart(body.lines, products, settings);
-  if (!priced.ok) return json({ error: priced.error }, { status: 400 });
-
   const str = (/** @type {unknown} */ v, /** @type {number} */ max) =>
     typeof v === "string" ? v.trim().slice(0, max) : "";
   const name = str(body.name, 100);
@@ -106,6 +94,20 @@ async function placeOrder(request, env) {
   const note = str(body.note, 500);
   const pickupDate = str(body.pickupDate, 10);
   const pickupSlot = str(body.pickupSlot, 20);
+  const clientKey = await clientKeyOf(request);
+
+  // Everything checkout reads, asked for at once rather than one query after another, so it waits for the database
+  // once, not four times. The checks below still run in their order, so a refusal reads the same as before.
+  let [{ settings, days, overrides }, menu, holds] = await Promise.all([
+    availability(env, now),
+    db.listProducts(env.DB),
+    db.liveHolds(env.DB, { email, clientKey }, now),
+  ]);
+  if (!settings.ordersOpen) return json({ error: "Ordering is paused for now. Check back soon." }, { status: 400 });
+
+  const priced = priceCart(body.lines, new Map(menu.map((p) => [p.slug, p])), settings);
+  if (!priced.ok) return json({ error: priced.error }, { status: 400 });
+
   if (!name) return json({ error: "Please add your name." }, { status: 400 });
   if (!isEmail(email)) return json({ error: "Please check your email address." }, { status: 400 });
   if (!phone) return json({ error: "Please check your phone number, for example 012 345 6789." }, { status: 400 });
@@ -113,8 +115,6 @@ async function placeOrder(request, env) {
     return json({ error: "Please choose a collection time." }, { status: 400 });
 
   // A customer who goes back and checks out again replaces their earlier checkout instead of holding two days.
-  const clientKey = await clientKeyOf(request);
-  const holds = await db.liveHolds(env.DB, { email, clientKey }, now);
   const mine = holds.filter((h) => h.email === email);
   for (const hold of mine) await cancelUnpaid(env, hold, "customer", now);
   if (clientKey && holds.length - mine.length >= OPEN_CHECKOUTS_PER_CLIENT) {

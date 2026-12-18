@@ -10,6 +10,7 @@ import {
   saveCake as save,
 } from "../../worker/admin/menu.js";
 import { formInput, signedIn } from "./session";
+import { shopChanged } from "./shop";
 
 export const getMenu = createServerFn({ method: "GET" }).handler(({ context }) => loadMenu(signedIn(context)));
 
@@ -27,16 +28,28 @@ export const getDeleteCake = createServerFn({ method: "GET" })
 
 export const addCake = createServerFn({ method: "POST" })
   .validator(formInput)
-  .handler(({ data, context }) => add(signedIn(context), data));
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return shopChanged(c, await add(c, data));
+  });
 
 export const saveCake = createServerFn({ method: "POST" })
   .validator(formInput)
-  .handler(({ data, context }) => save(signedIn(context), data));
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return shopChanged(c, await save(c, data));
+  });
 
 export const moveCake = createServerFn({ method: "POST" })
   .validator(formInput)
-  .handler(({ data, context }) => move(signedIn(context), data));
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return shopChanged(c, await move(c, data));
+  });
 
 export const deleteCake = createServerFn({ method: "POST" })
   .validator(formInput)
-  .handler(({ data, context }) => remove(signedIn(context), data));
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return shopChanged(c, await remove(c, data));
+  });

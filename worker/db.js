@@ -88,14 +88,20 @@ const num = (v) => (typeof v === "number" ? v : 0);
 
 // ---- Settings ----
 
-/** @param {D1Database} db */
-export async function getSettings(db) {
-  const row = await db.prepare("SELECT value FROM settings WHERE key = 'shop'").first("value");
+const SETTINGS_SQL = "SELECT value FROM settings WHERE key = 'shop'";
+
+/** @param {unknown} value  The stored JSON. */
+function toSettings(value) {
   try {
-    return parseSettings(typeof row === "string" ? JSON.parse(row) : null);
+    return parseSettings(typeof value === "string" ? JSON.parse(value) : null);
   } catch {
     return parseSettings(null);
   }
+}
+
+/** @param {D1Database} db */
+export async function getSettings(db) {
+  return toSettings(await db.prepare(SETTINGS_SQL).first("value"));
 }
 
 /** @param {D1Database} db @param {Settings} settings */
@@ -228,16 +234,18 @@ export async function productOrdered(db, slug) {
  * @param {D1Database} db @param {string} from @param {string} to
  */
 export async function dayOverrides(db, from, to) {
-  const { results } = await db
-    .prepare("SELECT date, capacity, note FROM day_overrides WHERE date BETWEEN ? AND ? ORDER BY date")
-    .bind(from, to)
-    .all();
-  return results.map((r) => ({
-    date: text(r.date),
-    capacity: r.capacity === null ? null : num(r.capacity),
-    note: text(r.note),
-  }));
+  const { results } = await db.prepare(OVERRIDES_SQL).bind(from, to).all();
+  return results.map(toOverride);
 }
+
+const OVERRIDES_SQL = "SELECT date, capacity, note FROM day_overrides WHERE date BETWEEN ? AND ? ORDER BY date";
+
+/** @param {Record<string, unknown>} r */
+const toOverride = (r) => ({
+  date: text(r.date),
+  capacity: r.capacity === null ? null : num(r.capacity),
+  note: text(r.note),
+});
 
 /**
  * `capacity` null keeps the weekly default and only stores the note; with no note either, the day goes back to usual.
@@ -258,14 +266,40 @@ export async function setDayOverride(db, date, capacity, note = "") {
 
 /** Cakes holding each day. @param {D1Database} db @param {string} from @param {string} to @param {Date} now */
 export async function bookedByDay(db, from, to, now) {
-  const { results } = await db
-    .prepare(
-      `SELECT pickup_date, SUM(cakes) AS cakes FROM orders WHERE pickup_date BETWEEN ? AND ? AND kind <> 'popup' AND ${HOLDING} GROUP BY pickup_date`,
-    )
-    .bind(from, to, now.toISOString())
-    .all();
-  return new Map(results.map((r) => [text(r.pickup_date), num(r.cakes)]));
+  const { results } = await db.prepare(BOOKED_SQL).bind(from, to, now.toISOString()).all();
+  return toBooked(results);
 }
+
+const BOOKED_SQL = `SELECT pickup_date, SUM(cakes) AS cakes FROM orders WHERE pickup_date BETWEEN ? AND ? AND kind <> 'popup' AND ${HOLDING} GROUP BY pickup_date`;
+
+/** @param {Record<string, unknown>[]} rows */
+const toBooked = (rows) => new Map(rows.map((r) => [text(r.pickup_date), num(r.cakes)]));
+
+/**
+ * Settings, with the day overrides and the cakes booked on every day from `from` to `to`, in one round trip. `to`
+ * may depend on the settings, so it's a function of them, applied to rows read up to the last date kept.
+ * @param {D1Database} db @param {string} from @param {(settings: Settings) => string} toOf @param {Date} now
+ */
+export async function capacityState(db, from, toOf, now) {
+  const [settings, overrides, booked] = await db.batch([
+    db.prepare(SETTINGS_SQL),
+    db.prepare(OVERRIDES_SQL).bind(from, LAST_DATE),
+    db.prepare(BOOKED_SQL).bind(from, LAST_DATE, now.toISOString()),
+  ]);
+  const parsed = toSettings(/** @type {Record<string, unknown> | undefined} */ (settings.results[0])?.value);
+  const to = toOf(parsed);
+  const within = (/** @type {Record<string, unknown>} */ r, /** @type {string} */ key) => text(r[key]) <= to;
+  return {
+    settings: parsed,
+    overrides: /** @type {Record<string, unknown>[]} */ (overrides.results)
+      .filter((r) => within(r, "date"))
+      .map(toOverride),
+    booked: toBooked(/** @type {Record<string, unknown>[]} */ (booked.results).filter((r) => within(r, "pickup_date"))),
+  };
+}
+
+/** Later than any ISO date, as an open upper bound. */
+const LAST_DATE = "9999-12-31";
 
 /**
  * Upcoming orders per collection time and the label each was booked with, so Settings can say who a change affects.
@@ -512,29 +546,29 @@ export async function listOrders(db, { from, to, statuses, paidSince, limit = 20
     binds.push(paidSince);
   }
   const sql = `SELECT * FROM orders WHERE ${where.join(" AND ")} ORDER BY ${ORDER_BY[order]} LIMIT ? OFFSET ?`;
-  const { results } = await db
-    .prepare(sql)
-    .bind(...binds, limit, offset)
-    .all();
-  return withItems(db, results.map(toOrder));
+  return withItems(db, sql, [...binds, limit, offset]);
 }
 
-/** @param {D1Database} db @param {Omit<Order, "items" | "events">[]} orders */
-async function withItems(db, orders) {
-  if (orders.length === 0) return [];
-  const ids = orders.map((o) => o.id);
-  const items = await db
-    .prepare(`SELECT * FROM order_items WHERE order_id IN (${ids.map(() => "?").join(", ")}) ORDER BY line`)
-    .bind(...ids)
-    .all();
+/**
+ * The orders a query selects, each with its lines. Both are read in one batch, so the list costs one trip to the
+ * database, and the lines come from the same moment as the orders.
+ * @param {D1Database} db @param {string} sql  Selects whole order rows. @param {unknown[]} binds
+ */
+async function withItems(db, sql, binds) {
+  const [orders, items] = await db.batch([
+    db.prepare(sql).bind(...binds),
+    db.prepare(`SELECT * FROM order_items WHERE order_id IN (SELECT id FROM (${sql})) ORDER BY line`).bind(...binds),
+  ]);
   /** @type {Map<string, OrderLine[]>} */
   const byOrder = new Map();
-  for (const r of items.results) {
+  for (const r of /** @type {Record<string, unknown>[]} */ (items.results)) {
     const list = byOrder.get(text(r.order_id)) ?? [];
     list.push(toLine(r));
     byOrder.set(text(r.order_id), list);
   }
-  return orders.map((o) => ({ ...o, items: byOrder.get(o.id) ?? [] }));
+  return /** @type {Record<string, unknown>[]} */ (orders.results)
+    .map(toOrder)
+    .map((o) => ({ ...o, items: byOrder.get(o.id) ?? [] }));
 }
 
 /**
@@ -569,18 +603,16 @@ export async function searchOrders(db, query, limit) {
   const digits = q.replace(/[\s()+-]/g, "");
   const phone = /^\d{4,}$/.test(digits) ? digits.replace(/^0/, "") : "";
   const like = `%${likeText(q.toLowerCase())}%`;
-  const { results } = await db
-    .prepare(
-      `SELECT * FROM orders WHERE kind <> 'popup' AND (
-         id = ?1
-         OR (?2 <> '' AND lower(name) LIKE ?2 ESCAPE '\\')
-         OR (?2 <> '' AND lower(email) LIKE ?2 ESCAPE '\\')
-         OR (?3 <> '' AND replace(replace(replace(phone, ' ', ''), '-', ''), '+', '') LIKE '%' || ?3 || '%')
-       ) ORDER BY pickup_date DESC, created_at DESC LIMIT ?4`,
-    )
-    .bind(id ? `BIC-${id[1]}` : "", q.length >= 2 ? like : "", phone, limit)
-    .all();
-  return withItems(db, results.map(toOrder));
+  return withItems(
+    db,
+    `SELECT * FROM orders WHERE kind <> 'popup' AND (
+       id = ?1
+       OR (?2 <> '' AND lower(name) LIKE ?2 ESCAPE '\\')
+       OR (?2 <> '' AND lower(email) LIKE ?2 ESCAPE '\\')
+       OR (?3 <> '' AND replace(replace(replace(phone, ' ', ''), '-', ''), '+', '') LIKE '%' || ?3 || '%')
+     ) ORDER BY pickup_date DESC, created_at DESC LIMIT ?4`,
+    [id ? `BIC-${id[1]}` : "", q.length >= 2 ? like : "", phone, limit],
+  );
 }
 
 /** Pending orders whose hold has lapsed. Their CHIP purchase expires at the same moment (`due_strict`). @param {D1Database} db @param {Date} now */

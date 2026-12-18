@@ -13,7 +13,7 @@ import {
   usageWithout,
   windowsOf,
 } from "../domain/popup.js";
-import { usageOf } from "./store.js";
+import { getPopup, usageOf } from "./store.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("../domain/popup.js").Inventory} Inventory */
@@ -22,11 +22,25 @@ import { usageOf } from "./store.js";
 
 /** @typedef {{ popup: Popup, usage: Usage, inv: Inventory, phase: Phase }} Live */
 
-/** @param {D1Database} db @param {Popup} popup @param {Date} now @returns {Promise<Live>} */
-export async function liveState(db, popup, now) {
-  const usage = await usageOf(db, popup.id, now);
+/** @param {Popup} popup @param {Usage} usage @param {Date} now @returns {Live} */
+function liveOf(popup, usage, now) {
   const inv = inventory(popup, usage);
   return { popup, usage, inv, phase: phaseOf(popup, inv, now) };
+}
+
+/** @param {D1Database} db @param {Popup} popup @param {Date} now @returns {Promise<Live>} */
+export async function liveState(db, popup, now) {
+  return liveOf(popup, await usageOf(db, popup.id, now), now);
+}
+
+/**
+ * A pop-up and what's left of it, by id. The record and its usage are read at the same time, not one after the other.
+ * Null when there's no such pop-up.
+ * @param {D1Database} db @param {string} id @param {Date} now @returns {Promise<Live | null>}
+ */
+export async function livePopup(db, id, now) {
+  const [popup, usage] = await Promise.all([getPopup(db, id), usageOf(db, id, now)]);
+  return popup ? liveOf(popup, usage, now) : null;
 }
 
 /**

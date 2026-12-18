@@ -2,9 +2,9 @@
 // The customer-facing storefront: menu, cake pages, checkout, order status and custom requests.
 
 import { getOrder, getProduct, getSettings, insertRequest, listProducts } from "../db.js";
-import { isCollectionId } from "../domain/catalog.js";
+import { COLLECTIONS, isCollectionId } from "../domain/catalog.js";
 import { newOrderId } from "../domain/order.js";
-import { html, page, redirect, sameOrigin } from "../http.js";
+import { edgeCached, edgeForget, html, page, redirect, sameOrigin } from "../http.js";
 import { notifyRequest } from "../notify.js";
 import { availability, checkoutDays } from "../orders/routes.js";
 import { cakePage, relatedTo } from "./cake.js";
@@ -45,6 +45,32 @@ export function sameSecret(a, b) {
 const MENU_CACHE = "public, max-age=60";
 
 /**
+ * How each Cloudflare data centre keeps a menu or cake page: as it is for 30 seconds, then served while a fresh copy
+ * renders, for up to 10 minutes. Marina's edits drop the copies where she is (forgetShopPages), so the shop shows them
+ * at once there and within the stale window elsewhere.
+ */
+const EDGE = { edgeSeconds: 30, staleSeconds: 600, cache: MENU_CACHE };
+
+/** The menu page with each collection chip, then each cake page. @param {string} origin @param {string[]} slugs */
+const shopPageKeys = (origin, slugs) => [
+  `${origin}/shop`,
+  ...Object.keys(COLLECTIONS).map((id) => `${origin}/shop?c=${id}`),
+  ...slugs.map((slug) => `${origin}/shop/${slug}`),
+];
+
+/** Forget the kept menu and cake pages here, after the menu or the shop's settings change. @param {Env} env */
+export async function forgetShopPages(env) {
+  const products = await listProducts(env.DB, { includeHidden: true });
+  await edgeForget(
+    env,
+    shopPageKeys(
+      new URL(env.SITE_URL).origin,
+      products.map((p) => p.slug),
+    ),
+  );
+}
+
+/**
  * @param {Request} request @param {Env} env @param {ExecutionContext} ctx @param {URL} url
  * @returns {Promise<Response | null>}
  */
@@ -55,43 +81,47 @@ export async function shopRoutes(request, env, ctx, url) {
 
   switch (route.page) {
     case "menu": {
-      const [products, settings] = await Promise.all([listProducts(env.DB), getSettings(env.DB)]);
       const c = url.searchParams.get("c") ?? "";
       const collection = isCollectionId(c) ? c : null;
-      return page(
-        shell({
-          title: "Order a cake · Baked in Chelsea",
-          description: `Whole layer cakes by Marina Malek. Order online and collect in ${settings.pickupArea}.`,
-          body: menuPage({ products: products.filter(onSale), settings, collection }),
-          url,
-          script: "menu.js",
-          image: SHOP_SHARE_IMAGE,
-          preload: HERO_PRELOAD,
-        }),
-        { cache: MENU_CACHE },
-      );
+      const key = `${url.origin}/shop${collection ? `?c=${collection}` : ""}`;
+      return edgeCached(env, ctx, { key, ...EDGE }, async () => {
+        const [products, settings] = await Promise.all([listProducts(env.DB), getSettings(env.DB)]);
+        return page(
+          shell({
+            title: "Order a cake · Baked in Chelsea",
+            description: `Whole layer cakes by Marina Malek. Order online and collect in ${settings.pickupArea}.`,
+            body: menuPage({ products: products.filter(onSale), settings, collection }),
+            url: new URL("/shop", url),
+            script: "menu.js",
+            image: SHOP_SHARE_IMAGE,
+            preload: HERO_PRELOAD,
+          }),
+          { cache: MENU_CACHE },
+        );
+      });
     }
 
-    case "cake": {
-      const [product, products, settings] = await Promise.all([
-        getProduct(env.DB, route.slug),
-        listProducts(env.DB),
-        getSettings(env.DB),
-      ]);
-      if (!product || !onSale(product)) return notFound(url);
-      return page(
-        shell({
-          title: `${product.name} · Baked in Chelsea`,
-          description: `${product.tagline} ${product.description}`,
-          body: cakePage({ product, related: relatedTo(product, products.filter(onSale)), settings }),
-          url,
-          script: "cake.js",
-          image: shareImage(product.images[0]),
-          bodyClass: "shop--pdp has-bar",
-        }),
-        { cache: MENU_CACHE },
-      );
-    }
+    case "cake":
+      return edgeCached(env, ctx, { key: `${url.origin}/shop/${route.slug}`, ...EDGE }, async () => {
+        const [product, products, settings] = await Promise.all([
+          getProduct(env.DB, route.slug),
+          listProducts(env.DB),
+          getSettings(env.DB),
+        ]);
+        if (!product || !onSale(product)) return notFound(url);
+        return page(
+          shell({
+            title: `${product.name} · Baked in Chelsea`,
+            description: `${product.tagline} ${product.description}`,
+            body: cakePage({ product, related: relatedTo(product, products.filter(onSale)), settings }),
+            url,
+            script: "cake.js",
+            image: shareImage(product.images[0]),
+            bodyClass: "shop--pdp has-bar",
+          }),
+          { cache: MENU_CACHE },
+        );
+      });
 
     case "checkout": {
       const days = await availability(env, now);
@@ -109,10 +139,10 @@ export async function shopRoutes(request, env, ctx, url) {
     }
 
     case "order": {
-      const order = await getOrder(env.DB, route.id);
+      // Settings are read alongside the order, not after it: they hold nothing private.
+      const [order, settings] = await Promise.all([getOrder(env.DB, route.id), getSettings(env.DB)]);
       if (!order || !sameSecret(url.searchParams.get("k") ?? "", order.accessKey)) return notFound(url);
       if (order.kind === "popup") return redirect(`/pass/${order.id}?k=${order.accessKey}`);
-      const settings = await getSettings(env.DB);
       const paid = orderStage(order, now) === "track";
       return page(
         shell({

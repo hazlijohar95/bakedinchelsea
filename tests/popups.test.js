@@ -380,6 +380,7 @@ test("the migration keeps every existing order and moves pop-up №1 into the da
 
   const url = new URL(`${ORIGIN}/api/popups`);
   const response = await popupRoutes(new Request(url), env, ctx, url);
+  assert.equal(response?.headers.get("cache-control"), "public, max-age=30", "nothing personal: browsers may keep it");
   const { popups } = await response.json();
   const home = popups.find((p) => p.id === "popup-01");
   assert.deepEqual(Object.keys(home).slice(0, 9), [

@@ -17,10 +17,10 @@ import {
   windowsOf,
 } from "../domain/popup.js";
 import { limitKey } from "../guard.js";
-import { isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
+import { edgeCached, isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
 import { shell } from "../shop/layout.js";
 import { sameSecret } from "../shop/routes.js";
-import { liveState, liveWithout, publicView } from "./live.js";
+import { livePopup, liveState, liveWithout, publicView } from "./live.js";
 import { passPage, popupPage } from "./pages.js";
 import {
   getPass,
@@ -62,10 +62,15 @@ const time = new Intl.DateTimeFormat("en-GB", {
 export const momentText = (iso) => (iso ? time.format(new Date(iso)).replace(" at ", ", ") : "");
 
 /** @type {Routes} */
-export async function popupRoutes(request, env, _ctx, url) {
+export async function popupRoutes(request, env, ctx, url) {
   const get = request.method === "GET" || request.method === "HEAD";
   const path = url.pathname.replace(/\/+$/, "");
-  if (path === "/api/popups" && get) return listApi(env);
+  if (path === "/api/popups" && get) {
+    // Every home page view asks for this. A few seconds at the edge turns a crowd at a pop-up's launch into one read
+    // per data centre, and each pop-up's own page still answers live.
+    const keep = { key: `${url.origin}/api/popups`, edgeSeconds: 5, cache: "public, max-age=30" };
+    return edgeCached(env, ctx, keep, () => listApi(env));
+  }
   if (path === "/api/popup-orders" && request.method === "POST") {
     if (!sameOrigin(request)) return json({ error: "Please order from bakedinchelsea.com." }, { status: 403 });
     return placePreorder(request, env);
@@ -76,15 +81,16 @@ export async function popupRoutes(request, env, _ctx, url) {
   }
   const api = path.match(/^\/api\/popups\/([a-z0-9-]{2,40})$/);
   if (api && get) {
-    const popup = await getPopup(env.DB, api[1]);
-    if (!popup || popup.status === "draft") return json({ error: "Not found" }, { status: 404 });
-    return json(publicView(await liveState(env.DB, popup, new Date())));
+    const live = await livePopup(env.DB, api[1], new Date());
+    if (!live || live.popup.status === "draft") return json({ error: "Not found" }, { status: 404 });
+    return json(publicView(live));
   }
   const show = path.match(/^\/popups\/([a-z0-9-]{2,40})$/);
   if (show && get) {
-    const popup = await getPopup(env.DB, show[1]);
-    if (!popup || popup.status === "draft") return null;
-    const view = publicView(await liveState(env.DB, popup, new Date()));
+    const live = await livePopup(env.DB, show[1], new Date());
+    if (!live || live.popup.status === "draft") return null;
+    const { popup } = live;
+    const view = publicView(live);
     return page(
       shell({
         title: `${popup.title} · Baked in Chelsea`,
@@ -119,7 +125,11 @@ async function listApi(env) {
 async function passRoute(env, url, id, ics) {
   const found = await getPass(env.DB, id);
   if (!found || !sameSecret(url.searchParams.get("k") ?? "", found.pass.accessKey)) return null;
-  const popup = await getPopup(env.DB, found.popupId);
+  // The passport stamps only show on the page, not in the calendar file.
+  const [popup, card] = await Promise.all([
+    getPopup(env.DB, found.popupId),
+    ics ? null : passportOf(env.DB, found.emailKey, new Date()),
+  ]);
   if (!popup) return null;
   const { pass } = found;
   const link = `${env.SITE_URL}/pass/${pass.id}?k=${pass.accessKey}`;
@@ -149,7 +159,7 @@ async function passRoute(env, url, id, ics) {
       },
     });
   }
-  const card = await passportOf(env.DB, found.emailKey, new Date());
+  if (!card) return null;
   return page(
     shell({
       title: `Pass ${pass.id} · Baked in Chelsea`,
@@ -179,9 +189,11 @@ const notEarly = (popup) =>
  * @returns {Promise<{ priorityId: string | null } | null>}
  */
 async function earlyAccessOf(d1, key, phone, now, except) {
-  const priorityId = await priorityFor(d1, { emailKey: key, phone }, now, except);
+  const [priorityId, card] = await Promise.all([
+    priorityFor(d1, { emailKey: key, phone }, now, except),
+    passportOf(d1, key, now, except),
+  ]);
   if (priorityId) return { priorityId };
-  const card = await passportOf(d1, key, now, except);
   return passport(card.stamps, card.used).rewards > 0 && card.phones.includes(phone) ? { priorityId: null } : null;
 }
 
@@ -196,14 +208,16 @@ async function earlyCheck(request, env) {
   const str = (/** @type {unknown} */ v, /** @type {number} */ max) =>
     typeof v === "string" ? v.trim().slice(0, max) : "";
   const now = new Date();
-  const popup = await getPopup(env.DB, str(body.popupId, 40));
   const email = str(body.email, 254).toLowerCase();
   const phone = normalisePhone(str(body.phone, 30));
-  if (popup?.status !== "published" || !isEmail(email) || !phone) return refuse("Not found", 404);
+  if (!isEmail(email) || !phone) return refuse("Not found", 404);
   const key = emailKey(email);
-  const mine = (await openCheckouts(env.DB, { emailKey: key, clientKey: "" }, now))
-    .filter((o) => o.emailKey === key && o.phone === phone && o.popupId === popup.id)
-    .map((o) => o.id);
+  const [popup, open] = await Promise.all([
+    getPopup(env.DB, str(body.popupId, 40)),
+    openCheckouts(env.DB, { emailKey: key, clientKey: "" }, now),
+  ]);
+  if (popup?.status !== "published") return refuse("Not found", 404);
+  const mine = open.filter((o) => o.emailKey === key && o.phone === phone && o.popupId === popup.id).map((o) => o.id);
   const early = (await earlyAccessOf(env.DB, key, phone, now, mine)) !== null;
   return json(early ? { early } : { early, message: notEarly(popup) });
 }
@@ -221,18 +235,27 @@ async function placePreorder(request, env) {
   const str = (/** @type {unknown} */ v, /** @type {number} */ max) =>
     typeof v === "string" ? v.trim().slice(0, max) : "";
   const now = new Date();
-  const popup = await getPopup(env.DB, str(body.popupId, 40));
-  if (!popup || popup.status === "draft") return refuse("That pop-up isn't taking pre-orders.", 404);
-  const settings = await db.getSettings(env.DB);
-  if (!settings.ordersOpen) return refuse("Pre-orders are paused for a moment. Please try again soon.");
-
+  const popupId = str(body.popupId, 40);
   const name = str(body.name, 100);
   const email = str(body.email, 254).toLowerCase();
   const phone = normalisePhone(str(body.phone, 30));
+  const key = emailKey(email);
+  const clientKey = await clientKeyOf(request);
+  // Everything checkout reads, asked for at once rather than one query after another, so it waits for the database
+  // once, not five times. The checks below still run in their order, so a refusal reads the same as before.
+  const [current, settings, open, passes] = await Promise.all([
+    livePopup(env.DB, popupId, now),
+    db.getSettings(env.DB),
+    openCheckouts(env.DB, { emailKey: key, clientKey }, now),
+    passesOf(env.DB, popupId, now),
+  ]);
+  if (!current || current.popup.status === "draft") return refuse("That pop-up isn't taking pre-orders.", 404);
+  const { popup } = current;
+  if (!settings.ordersOpen) return refuse("Pre-orders are paused for a moment. Please try again soon.");
+
   if (!name) return refuse("Please add your name.");
   if (!isEmail(email)) return refuse("Please check your email address.");
   if (!phone) return refuse("Please check your phone number, for example 012 345 6789.");
-  const key = emailKey(email);
 
   const parsed = parsePreorder(body.lines, body.windowId, popup);
   if (!parsed.ok) return refuse(parsed.error);
@@ -242,13 +265,10 @@ async function placePreorder(request, env) {
   // must match, so someone who knows only an email can't cancel another person's checkout. The new checkout is judged
   // as if the old one had let go, and the old one is cancelled only once the new one passes, so a refused change
   // leaves the buyer with what they had.
-  const clientKey = await clientKeyOf(request);
-  const open = await openCheckouts(env.DB, { emailKey: key, clientKey }, now);
   const mine = open.filter((o) => o.emailKey === key && o.phone === phone && o.popupId === popup.id);
   const mineIds = new Set(mine.map((o) => o.id));
-  const passes = await passesOf(env.DB, popup.id, now);
   const live = liveWithout(
-    await liveState(env.DB, popup, now),
+    current,
     passes.filter((p) => mineIds.has(p.id)),
     now,
   );

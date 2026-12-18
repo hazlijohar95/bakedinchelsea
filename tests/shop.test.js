@@ -37,7 +37,7 @@ import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { isEmail, normalisePhone } from "../worker/http.js";
 import { cakeCard } from "../worker/shop/menu.js";
 import { orderStage } from "../worker/shop/order.js";
-import { matchRoute, sameSecret, shopRoutes } from "../worker/shop/routes.js";
+import { forgetShopPages, matchRoute, sameSecret, shopRoutes } from "../worker/shop/routes.js";
 
 /** @returns {import("../site/js/shop/box.js").BoxLine} */
 const line = (over = {}) => ({
@@ -389,6 +389,82 @@ test("the menu lists every cake on sale, filters by collection and leaves other 
   assert.ok(card("triple-chocolate").includes(" hidden>"), "other cakes are in the page, hidden, for the chips");
   assert.ok(fruit.text.includes('aria-current="page">Fruit'));
   assert.equal((await get("/admin")).response, null);
+});
+
+/** An edge cache in memory, installed as `caches.default` for one test. @param {import("node:test").TestContext} t */
+function fakeEdge(t) {
+  /** @type {Map<string, Response>} */
+  const stored = new Map();
+  const cache = {
+    /** @param {URL} url */
+    match: async (url) => stored.get(String(url))?.clone(),
+    /** @param {URL} url @param {Response} response */
+    put: async (url, response) => void stored.set(String(url), response),
+    /** @param {URL} url */
+    delete: async (url) => stored.delete(String(url)),
+  };
+  Object.defineProperty(globalThis, "caches", { value: { default: cache }, configurable: true });
+  t.after(() => Reflect.deleteProperty(globalThis, "caches"));
+  return stored;
+}
+
+test("menu and cake pages are kept at the edge per page and release, and only when they rendered", async (t) => {
+  const stored = fakeEdge(t);
+  const { db, env, get, waited } = setup();
+  env.CF_VERSION_METADATA = { id: "v1", tag: "", timestamp: "" };
+  const first = await get("/shop");
+  await Promise.all(waited);
+  assert.ok(first.text.includes("Triple Chocolate"));
+  assert.deepEqual([...stored.keys()], ["https://bakedinchelsea.test/shop?release=v1"]);
+  const kept = stored.get("https://bakedinchelsea.test/shop?release=v1");
+  assert.equal(kept?.headers.get("cache-control"), "public, max-age=630", "kept through the stale window");
+
+  db.sqlite.exec("UPDATE products SET active = 0 WHERE slug = 'triple-chocolate'");
+  const again = await get("/shop/");
+  assert.ok(again.text.includes("Triple Chocolate"), "the kept copy answers without reading the menu");
+  assert.equal(again.response?.headers.get("cache-control"), "public, max-age=60");
+  assert.equal(again.response?.headers.get("x-rendered-at"), null, "the visitor never sees the copy's timestamp");
+  assert.ok((await get("/shop?c=nonsense")).text.includes("Triple Chocolate"), "an unknown collection is the menu");
+  assert.equal(
+    (await get("/shop?c=fruit")).text.includes("Triple Chocolate"),
+    false,
+    "a page not kept yet reads the menu",
+  );
+  await Promise.all(waited);
+  assert.ok(stored.has("https://bakedinchelsea.test/shop?c=fruit&release=v1"), "each collection is its own page");
+
+  assert.equal((await get("/shop/triple-chocolate")).response?.status, 404);
+  await Promise.all(waited);
+  assert.equal(stored.has("https://bakedinchelsea.test/shop/triple-chocolate?release=v1"), false, "a 404 isn't kept");
+
+  env.CF_VERSION_METADATA = { id: "v2", tag: "", timestamp: "" };
+  assert.equal((await get("/shop")).text.includes("Triple Chocolate"), false, "a new release renders afresh");
+});
+
+test("a stale menu is served while a fresh one renders, and Marina's changes drop the kept pages", async (t) => {
+  const stored = fakeEdge(t);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-18T10:00:00Z") });
+  const { db, env, get, waited } = setup();
+  const menu = "https://bakedinchelsea.test/shop?release=";
+  await get("/shop");
+  await get("/shop/triple-chocolate");
+  await Promise.all(waited);
+  db.sqlite.exec("UPDATE products SET active = 0 WHERE slug = 'triple-chocolate'");
+
+  t.mock.timers.tick(40_000);
+  const stale = await get("/shop");
+  assert.ok(stale.text.includes("Triple Chocolate"), "past 30 seconds the kept copy still answers at once");
+  await Promise.all(waited);
+  assert.equal((await stored.get(menu)?.clone().text())?.includes("Triple Chocolate"), false, "and was renewed");
+
+  db.sqlite.exec("UPDATE products SET active = 1 WHERE slug = 'triple-chocolate'");
+  t.mock.timers.tick(700_000);
+  assert.ok((await get("/shop")).text.includes("Triple Chocolate"), "past the stale window the visitor waits");
+
+  await Promise.all(waited);
+  assert.ok(stored.has(menu) && stored.has("https://bakedinchelsea.test/shop/triple-chocolate?release="));
+  await forgetShopPages(env);
+  assert.deepEqual([...stored.keys()], [], "every menu and cake page is forgotten");
 });
 
 test("checkout carries its collection days in the page, safe inside the script element", async () => {

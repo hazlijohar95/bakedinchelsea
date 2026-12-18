@@ -55,12 +55,91 @@ export function page(body, init = {}) {
   return new Response(`<!doctype html>${body.value}`, { ...init, headers });
 }
 
-/** @param {unknown} data @param {ResponseInit} [init] */
+/** Never stored, unless the caller says how long it may be. @param {unknown} data @param {ResponseInit} [init] */
 export function json(data, init = {}) {
   const headers = new Headers(init.headers);
   headers.set("content-type", "application/json; charset=utf-8");
-  headers.set("cache-control", "no-store");
+  if (!headers.has("cache-control")) headers.set("cache-control", "no-store");
   return new Response(JSON.stringify(data), { ...init, headers });
+}
+
+/** @typedef {{ CF_VERSION_METADATA?: { id: string } }} ReleaseEnv */
+
+/** When a kept copy was rendered, in ms. Only the stored copy carries it; visitors never see it. */
+const RENDERED_AT = "x-rendered-at";
+
+/** Keys being re-rendered by this isolate, so a burst of visitors to a stale page starts one render, not one each. */
+const refreshing = new Set();
+
+/** This data centre's cache, or none outside the Workers runtime. */
+function edgeCache() {
+  // The admin app's type check reads this file with the browser's CacheStorage, which has no `default`.
+  return typeof caches === "undefined" ? undefined : /** @type {CacheStorage & { default?: Cache }} */ (caches).default;
+}
+
+/** A kept copy's address: the response's own, plus the deployed version. @param {ReleaseEnv} env @param {string} key */
+function edgeKey(env, key) {
+  const url = new URL(key);
+  url.searchParams.set("release", env.CF_VERSION_METADATA?.id ?? "");
+  return url;
+}
+
+/**
+ * Answer from this Cloudflare data centre's cache, or render and keep a copy there. Visitors in one city then share a
+ * copy that costs no database reads.
+ * - For `edgeSeconds` the copy is served as it is.
+ * - For `staleSeconds` after that it is still served at once, while a fresh one renders behind it for the next visitor.
+ * - Older than that, the visitor waits for a fresh render.
+ * The key carries the deployed version, so a deploy never serves pages from the release before. Only 200s are kept,
+ * and a page that stops rendering one is dropped. The browser gets `cache` either way. Outside the Workers runtime
+ * there is no edge cache, and every request renders.
+ * @param {ReleaseEnv} env @param {ExecutionContext} ctx
+ * @param {{ key: string, edgeSeconds: number, staleSeconds?: number, cache: string }} keep  key: a URL naming the
+ *   response, its path plus any query that changes it. cache: the Cache-Control the browser gets.
+ * @param {() => Promise<Response>} render
+ */
+export async function edgeCached(env, ctx, { key, edgeSeconds, staleSeconds = 0, cache: browser }, render) {
+  const cache = edgeCache();
+  if (!cache) return render();
+  const url = edgeKey(env, key);
+  /** @param {Response} response @returns {Promise<unknown>} */
+  const store = (response) => {
+    if (response.status !== 200) return cache.delete(url);
+    const copy = new Response(response.clone().body, response);
+    copy.headers.set("cache-control", `public, max-age=${edgeSeconds + staleSeconds}`);
+    copy.headers.set(RENDERED_AT, String(Date.now()));
+    return cache.put(url, copy);
+  };
+
+  const hit = await cache.match(url);
+  const age = hit ? (Date.now() - Number(hit.headers.get(RENDERED_AT))) / 1000 : Number.POSITIVE_INFINITY;
+  if (hit && age < edgeSeconds + staleSeconds) {
+    if (age >= edgeSeconds && !refreshing.has(url.href)) {
+      refreshing.add(url.href);
+      ctx.waitUntil(
+        render()
+          .then(store)
+          .catch(() => {})
+          .finally(() => refreshing.delete(url.href)),
+      );
+    }
+    const response = new Response(hit.body, hit);
+    response.headers.delete(RENDERED_AT);
+    response.headers.set("cache-control", browser);
+    return response;
+  }
+  const response = await render();
+  ctx.waitUntil(store(response));
+  return response;
+}
+
+/**
+ * Drop kept copies in this data centre, so a change shows on the next visit here. Other data centres catch up as
+ * their copies go stale. @param {ReleaseEnv} env @param {string[]} keys  As given to edgeCached.
+ */
+export async function edgeForget(env, keys) {
+  const cache = edgeCache();
+  if (cache) await Promise.all(keys.map((key) => cache.delete(edgeKey(env, key))));
 }
 
 /** 303 so a POSTed form lands on a GET. @param {string} location @param {HeadersInit} [headers] */
