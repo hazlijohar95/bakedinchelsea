@@ -132,6 +132,7 @@ const FLASH = {
   priority_removed: "Removed from the priority list.",
   noted: "Note saved.",
   note_cleared: "Note removed.",
+  day_note: "Note saved. The day is still closed; Open this day takes orders again.",
   unchanged: "Nothing changed.",
   changed: "Order changed. The customer has an email with the new details.",
   refunded: "Marked refunded.",
@@ -164,8 +165,8 @@ const HEAD = html`<meta charset="utf-8">
 <link rel="preload" href="/assets/fonts/dm-sans-latin.woff2?v=9a8a3a93db" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/fraunces-latin.woff2?v=a1975d29d5" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/tokens.css">
-<link rel="stylesheet" href="/admin.css?v=e4b6bcb521">
-<script src="/js/admin/admin.js?v=abb5b24f10" defer></script>
+<link rel="stylesheet" href="/admin.css?v=5a88125435">
+<script src="/js/admin/admin.js?v=cb0762ad34" defer></script>
 <script type="module" src="/js/admin/popup-editor.js?v=ff7ba4999c"></script>`;
 
 /** Sections whose lists change while her phone sits in a pocket: they refetch when she comes back to them. */
@@ -175,10 +176,11 @@ const LIVE = new Set(["today", "orders", "calendar"]);
  * A signed-in page. `flash` replaces the message `?m=` asks for, when a page has something better to say; null
  * means the page says it somewhere else. `section` null highlights nothing in the nav. `live` pages refetch after
  * she has been away a minute; a page showing a rejected form never does, so what she typed stays.
- * @param {{ title: string, section: Section | null, url: URL, body: Html | Html[], error?: FormError, flash?: Html | null, live?: boolean, badges?: Badges }} p
+ * @param {{ title: string, section: Section | null, url: URL, body: Html | Html[], error?: FormError, flash?: Html | null, live?: boolean, badges?: Badges | Promise<Badges> }} p
  * @param {ResponseInit} [init]
  */
-export function adminPage({ title, section, url, body, error, flash, live, badges = {} }, init) {
+export async function adminPage({ title, section, url, body, error, flash, live, badges: counting = {} }, init) {
+  const badges = await counting;
   const notice = flash === undefined ? flashFor(url) : flash;
   const refetch = !error && (live ?? (section !== null && LIVE.has(section)));
   return page(

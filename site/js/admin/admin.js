@@ -21,7 +21,10 @@ document.addEventListener("input", (event) => {
 document.addEventListener("click", (event) => {
   const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
   if (!(link instanceof HTMLAnchorElement) || link.target || (link.hash && link.pathname === location.pathname)) return;
-  if (dirtyForm() && !window.confirm(LEAVE)) event.preventDefault();
+  const dirty = dirtyForm();
+  if (!(dirty instanceof HTMLFormElement)) return;
+  if (window.confirm(LEAVE)) delete dirty.dataset.dirty;
+  else event.preventDefault();
 });
 window.addEventListener("beforeunload", (event) => {
   if (dirtyForm() && !document.querySelector("form[data-sending]")) event.preventDefault();
@@ -36,9 +39,12 @@ document.addEventListener("submit", (event) => {
     return;
   }
   const dirty = dirtyForm();
-  if (dirty && dirty !== form && !window.confirm(LEAVE)) {
-    event.preventDefault();
-    return;
+  if (dirty instanceof HTMLFormElement && dirty !== form) {
+    if (!window.confirm(LEAVE)) {
+      event.preventDefault();
+      return;
+    }
+    delete dirty.dataset.dirty;
   }
   form.dataset.sending = "1";
   event.submitter?.setAttribute("aria-busy", "true");
@@ -131,21 +137,35 @@ async function submitInPlace(form, submitter) {
   else swap();
 }
 
+/** The error each form last showed, which can sit outside the form. @type {WeakMap<HTMLFormElement, HTMLElement>} */
+const notes = new WeakMap();
+
 /**
- * The post didn't come back as a page to show. Say so under the form, left as it was so she can try again.
+ * The post didn't come back as a page to show. Say so where she's looking, with the form left as it was so she can
+ * try again.
  * @param {HTMLFormElement} form @param {HTMLElement | null} submitter @param {string} message
  */
 function failed(form, submitter, message) {
   delete form.dataset.sending;
   submitter?.removeAttribute("aria-busy");
-  form.querySelector(".offline-note")?.remove();
+  notes.get(form)?.remove();
   const note = document.createElement("p");
   note.className = "field-error offline-note";
   note.setAttribute("role", "alert");
   note.textContent = message;
-  // Beside the button she pressed, which on a long form is in the save bar pinned to the screen, not at the form's end.
-  if (submitter && form.contains(submitter)) submitter.after(note);
+  // Where she is looking: a long form's save bar pinned to the screen, the row under a small form in a list, or below
+  // the buttons she pressed. Never at the end of a long form, off-screen.
+  const bar = form.querySelector(".save-bar");
+  const item = form.closest("li");
+  const pressed =
+    submitter && form.contains(submitter) && !submitter.matches(".sr-only")
+      ? submitter
+      : form.querySelector("button:not(.sr-only)");
+  if (bar) bar.append(note);
+  else if (item) item.append(note);
+  else if (pressed) (pressed.closest(".row") ?? pressed).after(note);
   else form.append(note);
+  notes.set(form, note);
   note.scrollIntoView({ block: "nearest" });
 }
 

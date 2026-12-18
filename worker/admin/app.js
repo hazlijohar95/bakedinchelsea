@@ -56,7 +56,7 @@ import {
  * @property {Date} now
  * @property {(work: Promise<unknown>) => void} waitUntil  Work to finish after the response, such as customer emails.
  * @property {import("../result.js").Act} act  Her, now, and waitUntil, as the order commands take them.
- * @property {import("./ui.js").Badges} badges  What needs her in each section, for every page's nav.
+ * @property {Promise<import("./ui.js").Badges>} badges  What needs her in each section, for every page's nav.
  */
 
 /** @typedef {{ method: "GET" | "POST", path: RegExp, handle: (c: Ctx) => Promise<Response> }} Route */
@@ -156,6 +156,8 @@ export function createAdminRoutes(deps) {
     const route = ROUTES.find((r) => r.method === method && r.path.test(path));
     /** @param {Promise<unknown>} work */
     const waitUntil = (work) => ctx.waitUntil(work);
+    /** @type {Promise<import("./ui.js").Badges> | undefined} */
+    let badges;
     const response = route
       ? await route.handle({
           env,
@@ -167,9 +169,13 @@ export function createAdminRoutes(deps) {
           now,
           waitUntil,
           act: { actor: admin, now, later: waitUntil },
-          badges: await navBadges(env.DB),
+          // Counted only when a page is drawn, so redirects and door mode's JSON don't wait on it or fail with it.
+          get badges() {
+            badges ??= navBadges(env.DB).catch(() => ({}));
+            return badges;
+          },
         })
-      : notFound(url);
+      : await notFound(url);
     return withRenewal(response, env, session, now);
   };
 }

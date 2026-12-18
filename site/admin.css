@@ -2300,12 +2300,16 @@ body:has(.door) .main {
   bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
   z-index: 5;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin: 0 calc(-1 * var(--gutter));
   padding: 12px var(--gutter);
   background: var(--paper);
   border-top: 1px solid var(--line);
+}
+.save-bar .offline-note {
+  flex-basis: 100%;
 }
 .save-bar p {
   margin: 0;
@@ -2369,7 +2373,13 @@ body:has(.door) .main {
 }
 .setup-menu-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+}
+.setup-menu-row > .offline-note {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0 16px 12px;
 }
 .setup-menu-row .row-link {
   flex: 1;
