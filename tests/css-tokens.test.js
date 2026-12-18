@@ -47,3 +47,18 @@ test("colours come from tokens.css, apart from the white and black that masks ne
     assert.deepEqual(literals, [], `${name}: use a token from tokens.css, or a color-mix of tokens`);
   }
 });
+
+test("the public pages' fixed font sizes come from one scale; only clamp() headlines and em sizes are free", () => {
+  const SCALE = [13, 14, 15, 16, 17, 18, 20, 24, 28, 34, 56];
+  for (const { name, css } of sheets) {
+    if (name === "admin.css" || name === "tokens.css") continue;
+    const off = [...css.matchAll(/font(?:-size)?:\s*([^;]+);/g)]
+      .map((m) => m[1].split("/")[0])
+      .filter((size) => !size.includes("clamp("))
+      .flatMap((size) =>
+        [...size.matchAll(/(\d*\.?\d+)(px|rem)\b/g)].map(([, n, unit]) => Number(n) * (unit === "rem" ? 16 : 1)),
+      )
+      .filter((px) => !SCALE.includes(px));
+    assert.deepEqual(off, [], `${name}: font sizes come from ${SCALE.join(", ")}px`);
+  }
+});
