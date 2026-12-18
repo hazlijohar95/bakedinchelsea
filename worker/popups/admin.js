@@ -122,8 +122,8 @@ async function list(c) {
   /** @param {Popup} p @param {Phase} phase @param {Html | string} extra */
   const row = (p, phase, extra) => html`<li><a class="row-link" href="/admin/popups/${p.id}">
     <span class="row-icon">${ADMIN_ICONS.popups}</span>
-    <span class="row-text"><strong>${p.title}</strong><span class="muted">${whenText(p)} · ${p.venue}</span>${extra}</span>
-    ${phasePill(phase)}${ADMIN_ICONS.chevron}
+    <span class="row-text"><strong>${p.title}</strong><span class="muted">${whenText(p)} · ${p.venue}</span>${extra}${phasePill(phase)}</span>
+    ${ADMIN_ICONS.chevron}
   </a></li>`;
   /** @param {Live} l */
   const currentRow = (l) =>
@@ -451,6 +451,7 @@ function editorForm({ draft: d, action, saved, errors, covers, flavourNames, now
       ${formField({
         label: "Collection windows",
         name: "windowMinutes",
+        hint: published ? "Fixed once passes are sold: each pass is booked into its window." : undefined,
         error: errorOf(errors, "windowMinutes"),
         control: (a) =>
           html`<select${a}>${[
@@ -1066,6 +1067,7 @@ async function prep(c) {
   if (!popup) return notFound(c.url);
   const [l, all] = await Promise.all([liveState(c.env.DB, popup, c.now), passesOf(c.env.DB, popup.id, c.now)]);
   const passes = all.filter((x) => x.status === "paid" || x.status === "collected").sort(tableOrder);
+  const unpaid = all.filter((x) => x.status === "pending_payment");
   const windows = windowsOf(popup);
   /** @param {Pass[]} xs */
   const byFlavour = (xs) =>
@@ -1089,9 +1091,10 @@ async function prep(c) {
 <section class="card stack prep">
   <h2>By flavour</h2>
   <div class="table-scroll" tabindex="0" role="region" aria-label="Slices by flavour"><table class="popup-table">
-    <thead><tr><th scope="col">Flavour</th><th scope="col" class="num">On paid passes</th><th scope="col" class="num">Cut</th><th scope="col" class="num">For walk-ins</th></tr></thead>
-    <tbody>${l.inv.flavours.map((f) => html`<tr><th scope="row">${f.name}</th><td class="num"><strong>${byFlavour(passes).find((b) => b.name === f.name)?.qty ?? 0}</strong></td><td class="num">${f.stock}</td><td class="num">${f.left}</td></tr>`)}</tbody>
+    <thead><tr><th scope="col">Flavour</th><th scope="col" class="num">On paid passes</th>${unpaid.length ? html`<th scope="col" class="num">Held, not paid</th>` : ""}<th scope="col" class="num">Cut</th><th scope="col" class="num">For walk-ins</th></tr></thead>
+    <tbody>${l.inv.flavours.map((f) => html`<tr><th scope="row">${f.name}</th><td class="num"><strong>${byFlavour(passes).find((b) => b.name === f.name)?.qty ?? 0}</strong></td>${unpaid.length ? html`<td class="num">${byFlavour(unpaid).find((b) => b.name === f.name)?.qty ?? 0}</td>` : ""}<td class="num">${f.stock}</td><td class="num">${f.left}</td></tr>`)}</tbody>
   </table></div>
+  ${unpaid.length ? html`<p class="hint">Held slices belong to checkouts still being paid. If one isn't paid in time, its slices go back to walk-ins.</p>` : ""}
 </section>
 ${
   windows.length

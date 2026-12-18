@@ -451,6 +451,11 @@ strong {
 .page-head h1 {
   margin: 0;
 }
+/* A heading straight onto a card, or a list straight onto the next card, needs room to read as separate. */
+.main > h1 + .card,
+.main > section:not(.card) + .card {
+  margin-top: 16px;
+}
 .lede {
   overflow-wrap: anywhere;
   margin-bottom: 20px;
@@ -1124,7 +1129,8 @@ mark {
 /* Seven columns need about 110px each, which the sidebar leaves from 1180px. */
 @media (min-width: 1180px) {
   .main > .cal,
-  .main > .cal-head {
+  .main > .cal-head,
+  .main > .page-head:has(~ .cal) {
     max-width: 1080px;
   }
   .cal-head,
@@ -1619,6 +1625,17 @@ input[type="radio"] {
 .popup-actions {
   flex-wrap: wrap;
   gap: 8px;
+  margin-bottom: 16px;
+}
+/* The text-like buttons sit closer on a phone, so the row wraps once instead of into ragged rows. */
+@media (max-width: 599px) {
+  .popup-actions .btn.quiet {
+    padding-inline: 8px;
+  }
+}
+.row-text > .pill {
+  align-self: flex-start;
+  margin-top: 6px;
 }
 .popup-actions form {
   margin: 0;
@@ -1803,6 +1820,20 @@ body:has(.door) .main {
   min-height: var(--tap);
   display: flex;
   align-items: center;
+}
+/* Flex drops the summary's own marker, so it gets one back to show it opens. */
+.door-swap summary::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 12px 0 2px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.door-swap[open] summary::before {
+  transform: rotate(45deg);
 }
 .door-swap .field {
   margin-top: 8px;
@@ -2347,7 +2378,7 @@ body:has(.door) .main {
 .setup-menu-row .setup-moves {
   flex-direction: column;
   margin: 0;
-  padding: 4px 12px 4px 0;
+  padding: 8px 12px 8px 0;
 }
 .setup-menu-row .setup-moves .btn {
   min-height: 44px;

@@ -546,7 +546,7 @@ export function whatsappText(order, settings, today) {
   const day = order.pickupDate === today ? "today" : longDate(order.pickupDate);
   const hello = `Hi ${order.name}, it's Marina from Baked in Chelsea.`;
   if (order.status === "ready")
-    return `${hello} Your cake is ready to collect ${day}, ${slot}, at ${settings.pickupAddress || settings.pickupArea}.`;
+    return `${hello} Your ${order.cakes > 1 ? "cakes are" : "cake is"} ready to collect ${day}, ${slot}, at ${settings.pickupAddress || settings.pickupArea}.`;
   if (order.status === "paid" || order.status === "baking")
     return `${hello} Your order ${order.id} is booked for ${day}, ${slot}.`;
   if (order.status === "pending_payment" && order.paymentUrl)

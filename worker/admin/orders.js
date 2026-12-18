@@ -96,8 +96,9 @@ const DATE_WORD = {
   baking: ["Collecting", "Was due"],
   ready: ["Collecting", "Was due"],
   collected: ["Collected", "Collected"],
-  expired: ["Not paid in time · was for", "Not paid in time · was for"],
-  cancelled: ["Cancelled · was for", "Cancelled · was for"],
+  // The pill beside the name already says why.
+  expired: ["Was for", "Was for"],
+  cancelled: ["Was for", "Was for"],
   no_show: ["Didn't collect", "Didn't collect"],
 };
 
@@ -560,7 +561,7 @@ ${contact(order, wa)}
   ${order.kind === "custom" && order.requestId ? html`<p><a class="tap" href="/admin/requests/${order.requestId}">See the custom request</a></p>` : ""}
   <div class="row order-tools">
     ${EDITABLE.includes(order.status) ? html`<a class="btn soft small" href="${here}/edit">Change day, time or plaque</a>` : ""}
-    <button type="button" class="btn soft small no-print" data-print hidden>Print label</button>
+    ${["cancelled", "expired"].includes(standing) ? "" : html`<button type="button" class="btn soft small no-print" data-print hidden>Print label</button>`}
   </div>
 </section>
 ${noteForm(order)}
