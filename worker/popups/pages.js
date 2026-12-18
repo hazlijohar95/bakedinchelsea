@@ -35,7 +35,7 @@ function salesNote(v) {
     case "upcoming":
       return html`<div class="notice"><p><strong>Pre-orders open ${moment(v.opensAt)}.</strong> Have a look at the flavours now.</p></div>`;
     case "early":
-      return html`<div class="notice notice--action"><p><strong>Passport holders first.</strong> Five stamps on your pop-up passport? Pre-order now with the email and phone you collected with. Everyone else from ${moment(v.opensAt)}.</p></div>`;
+      return html`<div class="notice notice--action"><p><strong>Early access first.</strong> On our priority list? Pre-order now with the phone number or email you signed up with. Five stamps on your pop-up passport? Use the email and phone you collected with. Everyone else from ${moment(v.opensAt)}.</p></div>`;
     case "open":
       return v.cutoffAt
         ? html`<p class="pop-sale__close">Pre-orders close ${moment(v.cutoffAt)}, or when the slices run out.</p>`

@@ -48,7 +48,7 @@ export { cutoffFollowsDate, defaultCutoff, eveningBefore, ID, mytInstant, mytPar
  * @property {number} walkinReserve  Slices pre-orders may never take.
  * @property {string | null} opensAt  Pre-orders open; null opens them on publish.
  * @property {string | null} cutoffAt  Pre-orders close; null closes them at the start.
- * @property {number} earlyHours  Passport holders may pre-order this long before opensAt. 0 turns it off.
+ * @property {number} earlyHours  The priority list and passport holders may pre-order this long before opensAt. 0 turns it off.
  * @property {0 | 15 | 20} windowMinutes  0: no collection windows.
  * @property {number} windowCapacity  Passes per window.
  * @property {Flavour[]} flavours
@@ -101,7 +101,7 @@ export const overlaps = (a, b) => ms(a.startsAt) < ms(b.endsAt) && ms(b.startsAt
 export const cutoffAt = (p) =>
   p.cutoffAt && ms(p.cutoffAt) < ms(p.startsAt) ? p.cutoffAt : new Date(ms(p.startsAt)).toISOString();
 
-/** When passport holders may start, or null when early access doesn't apply. @param {Popup} p */
+/** When early access starts, or null when it doesn't apply. @param {Popup} p */
 export function earlyFrom(p) {
   if (!p.opensAt || p.earlyHours <= 0) return null;
   return new Date(ms(p.opensAt) - p.earlyHours * 60 * 60_000).toISOString();

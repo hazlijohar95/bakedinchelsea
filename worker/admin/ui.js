@@ -128,6 +128,8 @@ const FLASH = {
   unpublished: "Back to draft. The pop-up is off the website.",
   popup_cancelled: "Pop-up cancelled. Pass holders are being emailed.",
   deleted: "Draft deleted.",
+  priority_added: "Added to the priority list.",
+  priority_removed: "Removed from the priority list.",
   noted: "Note saved.",
   changed: "Order changed. The customer has an email with the new details.",
   refunded: "Marked refunded.",

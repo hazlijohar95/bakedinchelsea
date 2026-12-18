@@ -3,7 +3,7 @@
 // A pass is an orders row with kind 'popup', so payment, expiry and retention stay in db.js and orders.js.
 
 import { CONFIRMED } from "../domain/order.js";
-import { isIcon } from "../domain/popup.js";
+import { emailKey, isIcon } from "../domain/popup.js";
 import { PAID_AFTER_CANCEL } from "../orders/commands.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */
@@ -385,13 +385,15 @@ export async function usageOf(db, popupId, now) {
  * @property {number} unitPriceSen
  * @property {string} holdUntil
  * @property {string | null} clientKey
+ * @property {string | null} [priorityId]  The priority-list entry whose early access this pass uses.
  */
 
 /**
  * Insert an unpaid pass only if, in the same statement: the pop-up is published, every flavour on it has the slices
  * left (stock minus passes minus the tally), the pre-order pool has room after the walk-in reserve, the person (by
- * email or phone) stays within the limit across all their passes, and the collection window has room. D1 runs one
- * statement at a time, so two buyers can never both take the last slice. Returns false when any check fails.
+ * email or phone) stays within the limit across all their passes, the collection window has room, and the priority
+ * entry it uses, if any, isn't held by another pass. D1 runs one statement at a time, so two buyers can never both
+ * take the last slice, nor two checkouts the same early access. Returns false when any check fails.
  * @param {D1Database} db @param {NewPass} p @param {Date} now
  */
 export async function insertPassIfRoom(db, p, now) {
@@ -401,10 +403,11 @@ export async function insertPassIfRoom(db, p, now) {
     db
       .prepare(
         `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes,
-           total_sen, hold_until, request_id, client_key, created_at, updated_at, popup_id, email_key)
-         SELECT ?2, ?3, 'popup', 'pending_payment', ?4, ?5, ?6, '', ?7, ?8, ?9, ?10, ?11, NULL, ?12, ?1, ?1, ?13, ?14
+           total_sen, hold_until, request_id, client_key, created_at, updated_at, popup_id, email_key, priority_id)
+         SELECT ?2, ?3, 'popup', 'pending_payment', ?4, ?5, ?6, '', ?7, ?8, ?9, ?10, ?11, NULL, ?12, ?1, ?1, ?13, ?14, ?16
          FROM popups p
          WHERE p.id = ?13 AND p.status = 'published'
+           AND (?16 IS NULL OR NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = ?16 AND ${holding("o")}))
            AND (SELECT COALESCE(SUM(stock), 0) FROM popup_flavours WHERE popup_id = ?13) - p.walkin_reserve
              - (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?13 AND ${holding("o")}) >= ?9
            AND (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o
@@ -435,6 +438,7 @@ export async function insertPassIfRoom(db, p, now) {
         p.popupId,
         p.emailKey,
         lines,
+        p.priorityId ?? null,
       ),
     ...p.lines.map((l, i) =>
       db
@@ -736,7 +740,8 @@ export async function tallyCounts(db, popupId) {
 
 /**
  * The passport behind an email key: pop-ups collected, early-access passes already bought, and the phones that
- * collected its stamps (early access needs one of them). An unpaid early checkout still holding its slices uses a
+ * collected its stamps (early access needs one of them). A pass that came in early on the priority list doesn't count:
+ * it used the list's early access, not the passport's. An unpaid early checkout still holding its slices uses a
  * reward too, or one reward could open checkouts at two pop-ups and pay for both; `except` leaves out the checkouts a
  * new one is about to replace.
  * @param {D1Database} db @param {string} emailKey @param {Date} now @param {string[]} [except]  Order ids.
@@ -751,7 +756,7 @@ export async function passportOf(db, emailKey, now, except = []) {
     db
       .prepare(
         `SELECT COUNT(*) AS n FROM orders o JOIN popups p ON p.id = o.popup_id
-         WHERE o.email_key = ?2 AND ${holding("o")} AND p.opens_at IS NOT NULL
+         WHERE o.email_key = ?2 AND ${holding("o")} AND p.opens_at IS NOT NULL AND o.priority_id IS NULL
            AND julianday(o.created_at) < julianday(p.opens_at)
            AND o.id NOT IN (SELECT value FROM json_each(?3))`,
       )
@@ -767,4 +772,112 @@ export async function passportOf(db, emailKey, now, except = []) {
     used: num(rowsOf(used)[0]?.n),
     phones: rowsOf(phones).map((r) => text(r.phone)),
   };
+}
+
+// ---- The priority list ----
+
+/**
+ * Someone who signed up to be served first. `usedBy` is the pass holding their early access, if any.
+ * @typedef {object} PriorityEntry
+ * @property {string} id
+ * @property {number} position  Serving order: the number on the sign-up sheet.
+ * @property {string} name
+ * @property {string} phone  Normalised, or "".
+ * @property {string} email  Or "".
+ * @property {string} note
+ * @property {string} createdAt
+ * @property {{ orderId: string, status: Status, popupId: string, popupTitle: string } | null} usedBy
+ */
+
+/** @typedef {{ name: string, phone: string, email: string, note: string }} PriorityFields */
+
+/** @param {Record<string, unknown>} r @returns {PriorityEntry} */
+const toEntry = (r) => ({
+  id: text(r.id),
+  position: num(r.position),
+  name: text(r.name),
+  phone: text(r.phone),
+  email: text(r.email),
+  note: text(r.note),
+  createdAt: text(r.created_at),
+  usedBy: r.order_id
+    ? {
+        orderId: text(r.order_id),
+        status: /** @type {Status} */ (text(r.order_status)),
+        popupId: text(r.popup_id),
+        popupTitle: text(r.popup_title),
+      }
+    : null,
+});
+
+const ENTRY_SELECT = `SELECT e.id, e.position, e.name, e.phone, e.email, e.note, e.created_at,
+    o.id AS order_id, o.status AS order_status, p.id AS popup_id, p.title AS popup_title
+  FROM priority_list e
+  LEFT JOIN orders o ON o.id = (SELECT o2.id FROM orders o2 WHERE o2.priority_id = e.id AND ${holding("o2")} LIMIT 1)
+  LEFT JOIN popups p ON p.id = o.popup_id`;
+
+/** The whole list in serving order. @param {D1Database} db @param {Date} now */
+export async function listPriority(db, now) {
+  const { results } = await db
+    .prepare(`${ENTRY_SELECT} ORDER BY e.position, e.created_at`)
+    .bind(now.toISOString())
+    .all();
+  return results.map(toEntry);
+}
+
+/** @param {D1Database} db @param {string} id @param {Date} now */
+export async function getPriorityEntry(db, id, now) {
+  const row = await db.prepare(`${ENTRY_SELECT} WHERE e.id = ?2`).bind(now.toISOString(), id).first();
+  return row ? toEntry(row) : null;
+}
+
+/**
+ * The first entry, in serving order, that matches this phone or email and whose early access no pass holds. Either
+ * is enough: the list was written by hand, so one of the two may have been copied wrong. `except` leaves out the
+ * checkouts a new one is about to replace.
+ * @param {D1Database} db @param {{ emailKey: string, phone: string }} who @param {Date} now @param {string[]} [except]
+ * @returns {Promise<string | null>} The entry's id.
+ */
+export async function priorityFor(db, who, now, except = []) {
+  const row = await db
+    .prepare(
+      `SELECT e.id FROM priority_list e
+       WHERE ((e.phone <> '' AND e.phone = ?2) OR (e.email_key <> '' AND e.email_key = ?3))
+         AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = e.id AND ${holding("o")}
+           AND o.id NOT IN (SELECT value FROM json_each(?4)))
+       ORDER BY e.position LIMIT 1`,
+    )
+    .bind(now.toISOString(), who.phone, who.emailKey, JSON.stringify(except))
+    .first();
+  return row ? text(row.id) : null;
+}
+
+/** @param {PriorityFields} f */
+const entryValues = (f) => [f.name, f.phone, f.email, f.email ? emailKey(f.email) : "", f.note];
+
+/** Add someone to the end of the list. @param {D1Database} db @param {PriorityFields} f @param {Date} now */
+export async function insertPriorityEntry(db, f, now) {
+  const id = crypto.randomUUID();
+  await db
+    .prepare(
+      `INSERT INTO priority_list (id, position, name, phone, email, email_key, note, created_at)
+       SELECT ?1, COALESCE(MAX(position), 0) + 1, ?2, ?3, ?4, ?5, ?6, ?7 FROM priority_list`,
+    )
+    .bind(id, ...entryValues(f), now.toISOString())
+    .run();
+  return id;
+}
+
+/** @param {D1Database} db @param {string} id @param {PriorityFields} f */
+export async function updatePriorityEntry(db, id, f) {
+  const { meta } = await db
+    .prepare("UPDATE priority_list SET name = ?2, phone = ?3, email = ?4, email_key = ?5, note = ?6 WHERE id = ?1")
+    .bind(id, ...entryValues(f))
+    .run();
+  return meta.changes === 1;
+}
+
+/** A pass that used the entry keeps its early access: it was bought fairly. @param {D1Database} db @param {string} id */
+export async function deletePriorityEntry(db, id) {
+  await db.prepare("DELETE FROM priority_list WHERE id = ?").bind(id).run();
 }

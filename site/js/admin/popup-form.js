@@ -38,7 +38,7 @@ import { format, shortTime, timeRange } from "../schedule.js";
  * @property {{ text: string, warn: boolean }} slices
  * @property {{ label: string, text: string }[]} timeline  Ordering, from first to last; empty for walk-in only.
  * @property {string | null} order  Steps out of order that the save will refuse, said while she can still fix them.
- * @property {string | null} early  Why passport early access is off, when it's asked for but can't apply.
+ * @property {string | null} early  Why early access is off, when it's asked for but can't apply.
  * @property {string | null} windows  How many collection windows and passes, when there are windows.
  */
 
@@ -151,7 +151,7 @@ export function summarise(v, now) {
   if (preorder > 0) {
     if (opensAt && earlyHours > 0)
       timeline.push({
-        label: "Passport holders",
+        label: "Early access",
         text: `from ${moment(new Date(Date.parse(opensAt) - earlyHours * HOUR).toISOString())}`,
       });
     timeline.push({

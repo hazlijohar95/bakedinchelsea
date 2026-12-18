@@ -64,7 +64,7 @@ if (form) {
     const problem = details.firstProblem();
     if (problem) return { ...problem, label: LABELS[problem.input] };
     if (early.state === "checking")
-      return { label: "Checking your passport…", error: "Checking your passport. One moment.", focus: () => null };
+      return { label: "Checking early access…", error: "Checking your early access. One moment.", focus: () => null };
     if (early.state === "no")
       return {
         label: "No early access yet",

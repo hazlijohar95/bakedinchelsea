@@ -21,6 +21,8 @@ The fix moves every decision and every payment to before the event. On the day, 
 | Slices left                                      | `inventory()`                                                      | Derived: stock minus passes minus tally                                      |
 | Loyalty stamps                                   | Collected passes per email                                         | Derived, no table                                                            |
 | Early access used                                | Passes created before the pop-up opened                            | Derived, no table                                                            |
+| Priority list                                    | `priority_list` row per person                                     | Stored: what Marina typed from the sign-up sheet                             |
+| Priority place used                              | The holding pass whose `priority_id` names the entry               | Stored on the pass                                                           |
 
 Only decisions are stored. Everything that follows from the clock or from other rows is computed when it is read, so nothing has to be kept in step by a job that might not run.
 
@@ -136,6 +138,20 @@ One stamp per pop-up collected, keyed by normalised email, shown on the pass. St
 
 Early access needs both the passport's email and a phone number that collected one of its stamps, so knowing someone's email isn't enough. Each reward is used by one pass bought during the early window, so stamps one to five earn one early pass and stamps six to ten the next. An unpaid early checkout still holding its slices uses the reward too, or one reward could open checkouts at two pop-ups and pay for both. In the early window the pop-up page asks `POST /api/popup-early` as soon as an email and phone are typed, so someone without early access learns it then, not at Pay. It answers yes or no for the two together and shares the checkout's rate limit.
 
+### The priority list
+
+People who sign up at a pop-up table to be served first next time go on the priority list, in the admin under **Pop-ups → Priority list**. Each entry is a name, a phone number, an email and a note only Marina sees, in the order of the sign-up sheet.
+
+**Everyone on the list may pre-order once in the next pop-up's early window**, the same window passport holders get. A pop-up without an opening time or with early access hours at 0 has no early window, so the list page warns when the next pop-up has none.
+
+- **Matching is by phone or email, either one.** The passport asks for both, because a stamp is earned and someone who only knows an email shouldn't spend it. The list is copied from handwriting, so one of the two may be wrong, and requiring both would lock out exactly the people it's for. The phone is normalised like a buyer's, the email matched by `emailKey()`.
+- **One early pre-order per entry.** The pass stores the entry it used in `orders.priority_id`, set inside the guarded insert, which also refuses the pass if another holding pass already uses that entry. So two checkouts can't share one place. An unpaid checkout holds the place while it holds slices; going back to change it releases and retakes it, as with the passport. A pass that lapses or is cancelled gives the place back.
+- **The list and the passport don't spend each other.** In the early window the list is tried first; the passport's count of early passes leaves out passes with a `priority_id`. Someone on the list with five stamps gets two early pre-orders, at two pop-ups.
+- **Two people may share a phone or an email.** The sheet has both, such as a parent and child. Each entry is its own place, so between them they get two early pre-orders, but the per-person limit matches passes by email or phone, so their slices together stay within one person's limit.
+- **Removing an entry** leaves any pass that used it as it is. `priority_id` isn't a foreign key, so the pass keeps counting as the list's, not the passport's.
+
+Entries are deleted 12 months after they were added (`RETENTION.priorityMonths`), and the privacy page says so `[Marina to confirm]`. Nobody on the list is emailed when the early window opens; Marina tells them herself.
+
 ### Notifications
 
 All go through the existing send-once ledger:
@@ -196,4 +212,5 @@ The privacy notice needs a line for the passport: stamps are worked out from col
 - Refund wording on cancellation: full refund to the original payment method within 7 days `[Marina to confirm]`.
 - Early access: how long before general opening, per pop-up. The default is 24 hours `[Marina to confirm]`.
 - Refund wording in the change notice: anyone who can't make the new time can ask for a refund `[Marina to confirm]`.
+- Priority list: one early pre-order per person, matched by phone or email, kept 12 months `[Marina to confirm]`.
 - Five stamps for early access, rather than a free slice. The reasons are above; it is a single constant if she prefers a different number.

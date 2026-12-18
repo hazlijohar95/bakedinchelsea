@@ -60,10 +60,10 @@ test("slices add up across flavours, less the walk-in reserve, with the takings 
   assert.deepEqual(walkIn.timeline, [], "no pre-orders, so no ordering timeline");
 });
 
-test("the timeline runs from passport early access to the start, with the cut-off a save would give", () => {
+test("the timeline runs from early access to the start, with the cut-off a save would give", () => {
   const steps = summarise(values({ opensDate: "2027-01-05", opensTime: "20:00", earlyHours: "24" }), NOW).timeline;
   assert.deepEqual(steps, [
-    { label: "Passport holders", text: "from Mon 4 Jan, 8pm" },
+    { label: "Early access", text: "from Mon 4 Jan, 8pm" },
     { label: "Pre-orders open", text: "Tue 5 Jan, 8pm" },
     { label: "Pre-orders close", text: "Fri 8 Jan, 8pm" },
     { label: "Pop-up", text: "Sat 9 Jan, 3–6pm" },

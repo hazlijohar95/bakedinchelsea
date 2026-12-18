@@ -5,6 +5,7 @@ import { field, isEmail, redirect, sameOrigin } from "../http.js";
 import { adminEmails } from "../notify.js";
 import { popupAdminRoutes } from "../popups/admin.js";
 import { doorRoutes } from "../popups/door.js";
+import { priorityRoutes } from "../popups/priority.js";
 import {
   adminSession,
   createSession,
@@ -64,6 +65,7 @@ const ROUTES = [
   ...menuRoutes,
   ...requestRoutes,
   ...popupAdminRoutes,
+  ...priorityRoutes,
   ...doorRoutes,
   ...settingsRoutes,
 ];

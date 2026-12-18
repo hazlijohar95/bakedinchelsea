@@ -21,6 +21,8 @@ import {
   getPopup,
   insertPassIfRoom,
   insertPopup,
+  insertPriorityEntry,
+  listPriority,
   passesOf,
   setPopupStatus,
   updatePopup,
@@ -1331,4 +1333,209 @@ test("retention blanks a pass's email key and removes its change notices from th
     0,
   );
   assert.equal((await passesOf(env.DB, "popup-02", new Date()))[0].email, "");
+});
+
+// ---- The priority list ----
+
+/** Five collected passes for one person, one per past pop-up, so the passport opens the next pop-up early. */
+async function fiveStamps(/** @type {string} */ email, /** @type {string} */ phone) {
+  const past = Date.now() - 60 * DAY;
+  for (let i = 0; i < 5; i++) {
+    const id = `past-${i}`;
+    await insertPopup(
+      env.DB,
+      id,
+      fields({ startsAt: myt(past + i * DAY), endsAt: myt(past + i * DAY + HOUR) }),
+      new Date(past - DAY),
+    );
+    env.DB.sqlite.prepare("UPDATE popups SET status = 'published' WHERE id = ?").run(id);
+    env.DB.sqlite
+      .prepare(
+        `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes, total_sen,
+           created_at, updated_at, popup_id, email_key, paid_at)
+         VALUES (?, 'key', 'popup', 'collected', 'A', ?, ?, '', '2026-01-01', 'any', 1, 3000, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        `BIC-PAST0${i}`,
+        email,
+        phone,
+        new Date(past).toISOString(),
+        new Date(past).toISOString(),
+        id,
+        email,
+        new Date(past).toISOString(),
+      );
+  }
+}
+
+/** @param {string} email @param {string} phone @param {string} [popupId] */
+async function askEarly(email, phone, popupId = "popup-02") {
+  const url = new URL(`${ORIGIN}/api/popup-early`);
+  const request = new Request(url, {
+    method: "POST",
+    body: JSON.stringify({ popupId, email, phone }),
+    headers: { origin: ORIGIN, "content-type": "application/json" },
+  });
+  return (await popupRoutes(request, env, ctx, url))?.json();
+}
+
+const priorityOf = (/** @type {string} */ orderId) =>
+  env.DB.sqlite.prepare("SELECT priority_id FROM orders WHERE id = ?").get(orderId)?.priority_id ?? null;
+
+test("the priority list opens the next pop-up early, once, by phone or by email", async () => {
+  const now = new Date();
+  const nadia = await insertPriorityEntry(
+    env.DB,
+    { name: "Nadia", phone: "+60111111111", email: "nadia.z@gmail.com", note: "" },
+    now,
+  );
+  const ben = await insertPriorityEntry(env.DB, { name: "Ben", phone: "+60122222222", email: "", note: "" }, now);
+  await insertPriorityEntry(
+    env.DB,
+    { name: "Cara", phone: "", email: "cara@example.com", note: "Check the phone" },
+    now,
+  );
+  await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
+
+  assert.deepEqual(await askEarly("someone@example.com", "011-1111 111"), { early: true }, "the phone alone matches");
+  assert.deepEqual(
+    await askEarly("NadiaZ+pop@gmail.com", "0199999999"),
+    { early: true },
+    "so does the email, as matched",
+  );
+  assert.deepEqual(await askEarly("cara@example.com", "0188888888"), { early: true });
+  const stranger = await askEarly("x@example.com", "0177777777");
+  assert.equal(stranger.early, false);
+  assert.match(stranger.message, /priority list/);
+
+  const refused = await buy({ email: "x@example.com", phone: "0177777777" });
+  assert.equal(refused.status, 403);
+  const first = await buy({ email: "ben@example.com", phone: "012 222 2222" });
+  assert.equal(first.status, 200, first.body.error);
+  assert.equal(priorityOf(first.body.orderId), ben);
+  await pay(first.body.orderId);
+
+  await createPopup("popup-03", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
+  const again = await buy({ popupId: "popup-03", email: "ben@example.com", phone: "012 222 2222" });
+  assert.equal(again.status, 403, "one early pre-order per place on the list");
+
+  const unpaid = await buy({ email: "nadia.z@gmail.com", phone: "0111111111" });
+  assert.equal(unpaid.status, 200, unpaid.body.error);
+  const elsewhere = await buy({ popupId: "popup-03", email: "nadia.z@gmail.com", phone: "0111111111" });
+  assert.equal(elsewhere.status, 403, "an unpaid early checkout holds the place");
+  const changed = await buy({ email: "nadia.z@gmail.com", phone: "0111111111", lines: [{ slug: "mango", qty: 2 }] });
+  assert.equal(changed.status, 200, "going back to change it doesn't spend it twice");
+  assert.equal(await statusOf(unpaid.body.orderId), "cancelled");
+  assert.equal(priorityOf(changed.body.orderId), nadia);
+
+  const list = await listPriority(env.DB, new Date());
+  assert.deepEqual(
+    list.map((e) => [e.position, e.name, e.usedBy?.status ?? null]),
+    [
+      [1, "Nadia", "pending_payment"],
+      [2, "Ben", "paid"],
+      [3, "Cara", null],
+    ],
+    "asking whether she has early access didn't spend Cara's",
+  );
+});
+
+test("early access on the list leaves a passport's reward for another pop-up", async () => {
+  await fiveStamps("aisha@example.com", "+60123456789");
+  await insertPriorityEntry(env.DB, { name: "Aisha", phone: "+60123456789", email: "", note: "" }, new Date());
+  await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
+  await createPopup("popup-03", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
+  const holder = { email: "aisha@example.com", phone: "012 345 6789" };
+  const onList = await buy({ ...holder, popupId: "popup-02" });
+  assert.equal(onList.status, 200, onList.body.error);
+  assert.ok(priorityOf(onList.body.orderId), "the list is used first");
+  await pay(onList.body.orderId);
+  const passport = await buy({ ...holder, popupId: "popup-03" });
+  assert.equal(passport.status, 200, passport.body.error);
+  assert.equal(priorityOf(passport.body.orderId), null, "the passport's reward pays for this one");
+  const third = await buy({ ...holder, popupId: "popup-03", email: "aisha@example.com" });
+  assert.equal(third.status, 200, "changing that checkout keeps its early access");
+});
+
+test("two checkouts can't both take one place on the list", async () => {
+  const id = await insertPriorityEntry(env.DB, { name: "Ben", phone: "+60122222222", email: "", note: "" }, new Date());
+  await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48, perPersonMax: 4 });
+  const popup = await getPopup(env.DB, "popup-02");
+  assert.ok(popup);
+  const pass = (/** @type {string} */ orderId, /** @type {string} */ email) => ({
+    id: orderId,
+    accessKey: "k",
+    popupId: "popup-02",
+    name: "Ben",
+    email,
+    emailKey: email,
+    phone: "+60122222222",
+    pickupDate: "2027-01-01",
+    windowId: "any",
+    lines: [{ slug: "black-forest", name: "Black Forest", qty: 1 }],
+    slices: 1,
+    unitPriceSen: 3000,
+    holdUntil: new Date(Date.now() + 10 * MIN).toISOString(),
+    clientKey: null,
+    priorityId: id,
+  });
+  assert.ok(await insertPassIfRoom(env.DB, pass("BIC-RACE01", "a@example.com"), new Date()));
+  assert.equal(await insertPassIfRoom(env.DB, pass("BIC-RACE02", "b@example.com"), new Date()), false);
+});
+
+test("Marina keeps the list in the admin: add, check, correct and remove", async () => {
+  const a = admin();
+  await a.signIn();
+  await createPopup("popup-02");
+  let page = await (await a.call("/admin/priority")).text();
+  assert.match(page, /Nobody on the list yet/);
+  assert.match(page, /has no early access/, "warns that the next pop-up has no early window");
+
+  const bad = await a.call("/admin/priority", { form: { name: "Ben", phone: "12", email: "" } });
+  assert.equal(bad.status, 400);
+  assert.match(await bad.text(), /Check the phone number/);
+  const none = await a.call("/admin/priority", { form: { name: "Ben", phone: "", email: "" } });
+  assert.match(await none.text(), /Add a phone number or an email/);
+
+  const added = await a.call("/admin/priority", {
+    form: { name: "Ben", phone: "012-222 2222", email: "Ben@Example.com", note: "Email unclear" },
+  });
+  assert.equal(added.status, 303);
+  const [entry] = await listPriority(env.DB, new Date());
+  assert.deepEqual(
+    { name: entry.name, phone: entry.phone, email: entry.email, note: entry.note, position: entry.position },
+    { name: "Ben", phone: "+60122222222", email: "ben@example.com", note: "Email unclear", position: 1 },
+  );
+  page = await (await a.call("/admin/priority")).text();
+  assert.match(page, /1\. Ben/);
+  assert.match(page, /1 with a note to check/);
+
+  const saved = await a.call(`/admin/priority/${entry.id}`, {
+    form: { name: "Ben Tan", phone: "0122222222", email: "ben@example.com", note: "" },
+  });
+  assert.equal(saved.status, 303);
+  assert.equal((await listPriority(env.DB, new Date()))[0].name, "Ben Tan");
+
+  await a.call(`/admin/priority/${entry.id}/delete`, { form: {} });
+  assert.equal((await listPriority(env.DB, new Date())).length, 0);
+});
+
+test("retention removes priority-list entries a year after they were added", async () => {
+  const now = new Date();
+  await insertPriorityEntry(
+    env.DB,
+    { name: "Old", phone: "+60111111111", email: "", note: "" },
+    new Date(now.getTime() - 400 * DAY),
+  );
+  await insertPriorityEntry(
+    env.DB,
+    { name: "New", phone: "+60122222222", email: "", note: "" },
+    new Date(now.getTime() - 30 * DAY),
+  );
+  const removed = await removePersonalData(env.DB, now);
+  assert.equal(removed.priority, 1);
+  assert.deepEqual(
+    (await listPriority(env.DB, now)).map((e) => e.name),
+    ["New"],
+  );
 });

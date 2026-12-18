@@ -138,7 +138,7 @@ test("personal data goes when its period ends, and stays until then", async () =
   // A quote that lapsed unpaid keeps its own copy for 90 days; the request it came from doesn't wait for it.
   d1.sqlite.prepare("UPDATE orders SET request_id = 'REQ-LAPSED' WHERE id = 'UNPAID-NEW'").run();
 
-  assert.deepEqual(await removePersonalData(d1, NOW), { orders: 2, requests: 2 });
+  assert.deepEqual(await removePersonalData(d1, NOW), { orders: 2, requests: 2, priority: 0 });
 
   for (const gone of ["UNPAID-OLD", "PAID-2018", "REQ-OLD", "REQ-LAPSED"]) assert.deepEqual(traces(gone), [], gone);
   for (const kept of ["UNPAID-NEW", "PAID-AFTER-CANCEL", "PENDING-OLD", "PAID-YEAR-END", "PAID-RECENT"]) {
@@ -156,14 +156,22 @@ test("personal data goes when its period ends, and stays until then", async () =
 
 test("a second run changes nothing, and a restored row is wiped again", async () => {
   seedOrder("UNPAID-OLD", { status: "expired", createdAt: ago(81) });
-  assert.deepEqual(await removePersonalData(d1, NOW), { orders: 1, requests: 0 });
-  assert.deepEqual(await removePersonalData(d1, new Date(NOW.getTime() + 600_000)), { orders: 0, requests: 0 });
+  assert.deepEqual(await removePersonalData(d1, NOW), { orders: 1, requests: 0, priority: 0 });
+  assert.deepEqual(await removePersonalData(d1, new Date(NOW.getTime() + 600_000)), {
+    orders: 0,
+    requests: 0,
+    priority: 0,
+  });
   for (const table of ["order_items", "order_events", "orders"]) {
     d1.sqlite.prepare(`DELETE FROM ${table} WHERE ${table === "orders" ? "id" : "order_id"} = 'UNPAID-OLD'`).run();
   }
   d1.sqlite.prepare("DELETE FROM notifications WHERE ref = 'UNPAID-OLD'").run();
   seedOrder("UNPAID-OLD", { status: "expired", createdAt: ago(81) });
-  assert.deepEqual(await removePersonalData(d1, new Date(NOW.getTime() + 1_200_000)), { orders: 1, requests: 0 });
+  assert.deepEqual(await removePersonalData(d1, new Date(NOW.getTime() + 1_200_000)), {
+    orders: 1,
+    requests: 0,
+    priority: 0,
+  });
   assert.deepEqual(traces("UNPAID-OLD"), []);
 });
 
@@ -189,7 +197,7 @@ test("the job runs once a day and logs counts, never details", async () => {
   assert.deepEqual(traces("UNPAID-OLD"), []);
   assert.deepEqual(
     logs.map((l) => JSON.parse(l)),
-    [{ event: "personal_data_removed", orders: 1, requests: 0 }],
+    [{ event: "personal_data_removed", orders: 1, requests: 0, priority: 0 }],
   );
 });
 

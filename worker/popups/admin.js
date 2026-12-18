@@ -82,7 +82,7 @@ import {
 const PHASES = {
   draft: { label: "Draft", tone: "wait" },
   upcoming: { label: "Published, pre-orders not open", tone: "go" },
-  early: { label: "Passport holders ordering", tone: "go" },
+  early: { label: "Early access ordering", tone: "go" },
   open: { label: "Pre-orders open", tone: "go" },
   sold_out: { label: "Sold out", tone: "ready" },
   closed: { label: "Pre-orders closed", tone: "ready" },
@@ -138,7 +138,7 @@ async function list(c) {
     title: "Pop-ups",
     section: "popups",
     url: c.url,
-    body: html`<header class="page-head"><h1>Pop-ups</h1><a class="btn primary" href="/admin/popups/new">New pop-up</a></header>
+    body: html`<header class="page-head"><h1>Pop-ups</h1><div class="row"><a class="btn soft" href="/admin/priority">Priority list</a><a class="btn primary" href="/admin/popups/new">New pop-up</a></div></header>
 ${lives.length ? html`<ul class="rows card">${lives.map(currentRow)}</ul>` : html`<p class="muted">Nothing coming up. Start a new pop-up as a draft.</p>`}
 ${
   past.length
@@ -437,10 +437,10 @@ function editorForm({ draft: d, action, saved, errors, covers, flavourNames, now
       ${moment("cutoff", "Pre-orders close", isNew ? "Leave empty to close them at 8pm the evening before." : "Leave empty to close them at the start.")}
     </div>
     ${formField({
-      label: "Passport early access, in hours",
+      label: "Early access, in hours",
       name: "earlyHours",
       cls: "narrow",
-      hint: "Five-stamp passport holders can order this long before everyone else. 0 turns it off.",
+      hint: "The priority list and five-stamp passport holders can order this long before everyone else. 0 turns it off.",
       error: errorOf(errors, "earlyHours"),
       control: (a) =>
         html`<input type="number" min="0" max="168" inputmode="numeric"${a} value="${one(d, "earlyHours")}">${live("early", sum.early, "popup-live--note")}`,

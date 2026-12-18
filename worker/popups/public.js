@@ -22,7 +22,16 @@ import { shell } from "../shop/layout.js";
 import { sameSecret } from "../shop/routes.js";
 import { liveState, liveWithout, publicView } from "./live.js";
 import { passPage, popupPage } from "./pages.js";
-import { getPass, getPopup, insertPassIfRoom, listPopups, openCheckouts, passesOf, passportOf } from "./store.js";
+import {
+  getPass,
+  getPopup,
+  insertPassIfRoom,
+  listPopups,
+  openCheckouts,
+  passesOf,
+  passportOf,
+  priorityFor,
+} from "./store.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../index.js").Routes} Routes */
@@ -160,7 +169,21 @@ const refuse = (error, status = 400) => json({ error }, { status });
 
 /** Why a buyer can't pre-order in the early window. @param {Popup} popup */
 const notEarly = (popup) =>
-  `No early access on these details. Pre-orders open to everyone ${momentText(opensAt(popup))}; until then they're for passport holders with five stamps, using the email and phone they collected with.`;
+  `No early access on these details. Pre-orders open to everyone ${momentText(opensAt(popup))}. Until then they're for people on our priority list, with the phone number or email they signed up with, and for passport holders with five stamps, with the email and phone they collected with.`;
+
+/**
+ * How an email and phone may pre-order in an early window: on the priority list, which names the entry the pass will
+ * use, or with a passport reward, which names none. Null when they may not. `except` leaves out the checkouts a new
+ * one is about to replace, so replacing an early checkout doesn't spend early access twice.
+ * @param {D1Database} d1 @param {string} key  The email key. @param {string} phone @param {Date} now @param {string[]} except
+ * @returns {Promise<{ priorityId: string | null } | null>}
+ */
+async function earlyAccessOf(d1, key, phone, now, except) {
+  const priorityId = await priorityFor(d1, { emailKey: key, phone }, now, except);
+  if (priorityId) return { priorityId };
+  const card = await passportOf(d1, key, now, except);
+  return passport(card.stamps, card.used).rewards > 0 && card.phones.includes(phone) ? { priorityId: null } : null;
+}
 
 /**
  * Whether an email and phone together may pre-order in a pop-up's early window, asked as soon as both are typed so a
@@ -181,8 +204,7 @@ async function earlyCheck(request, env) {
   const mine = (await openCheckouts(env.DB, { emailKey: key, clientKey: "" }, now))
     .filter((o) => o.emailKey === key && o.phone === phone && o.popupId === popup.id)
     .map((o) => o.id);
-  const card = await passportOf(env.DB, key, now, mine);
-  const early = passport(card.stamps, card.used).rewards > 0 && card.phones.includes(phone);
+  const early = (await earlyAccessOf(env.DB, key, phone, now, mine)) !== null;
   return json(early ? { early } : { early, message: notEarly(popup) });
 }
 
@@ -231,11 +253,12 @@ async function placePreorder(request, env) {
     now,
   );
 
+  /** The priority-list entry whose early access this pass uses. */
+  let priorityId = null;
   if (live.phase === "early") {
-    const card = await passportOf(env.DB, key, now, [...mineIds]);
-    if (passport(card.stamps, card.used).rewards < 1 || !card.phones.includes(phone)) {
-      return refuse(notEarly(popup), 403);
-    }
+    const access = await earlyAccessOf(env.DB, key, phone, now, [...mineIds]);
+    if (!access) return refuse(notEarly(popup), 403);
+    priorityId = access.priorityId;
   } else if (live.phase !== "open") {
     return refuse(closedMessage(popup, live.phase), 409);
   }
@@ -285,6 +308,7 @@ async function placePreorder(request, env) {
     unitPriceSen: popup.priceSen,
     holdUntil: holdUntil.toISOString(),
     clientKey,
+    priorityId,
   };
   if (!(await insertPassIfRoom(env.DB, pass, now))) {
     const after = preorderProblem(
