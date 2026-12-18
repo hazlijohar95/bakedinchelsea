@@ -142,7 +142,7 @@ export function calendarBody({ today, days, long, past, leadDays }) {
       ${day.closedBy ? "" : meter(day)}
     </a></li>`;
   })}</ul>
-${long ? "" : html`<p class="after"><a class="btn soft" href="${calendarHref({ long: true, past })}">Show ${WEEKS.long - WEEKS.short} more weeks</a></p>`}`;
+<p class="after"><a class="btn soft" href="${calendarHref({ long: !long, past })}">${long ? `Show ${WEEKS.short} weeks` : `Show ${WEEKS.long - WEEKS.short} more weeks`}</a></p>`;
 }
 
 /** What to bake and what to pipe, as two short lists. @param {ReturnType<typeof bakingList>} list @param {Settings} settings */

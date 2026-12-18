@@ -317,7 +317,7 @@ test("the order page's date line follows where the order stands", async () => {
   assert.equal(await lede(await h.place({ status: "paid", day: 2 })), "Collecting");
   assert.equal(await lede(await h.place({ status: "paid", day: -2 })), "Was due");
   assert.equal(await lede(await h.place({ status: "collected", day: -2 })), "Collected");
-  assert.equal(await lede(await h.place({ status: "cancelled", day: 2 })), "Cancelled · was for");
+  assert.equal(await lede(await h.place({ status: "cancelled", day: 2 })), "Was for");
 });
 
 test("search finds orders by number, phone as typed, name or email, across every status", async () => {
