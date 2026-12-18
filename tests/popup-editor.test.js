@@ -135,7 +135,7 @@ test("steps the save refuses are said as she types: closing after the start, ope
 test("early access says it's off without an opening time, and windows are counted with their passes", () => {
   assert.equal(
     summarise(values({ earlyHours: "24" }), NOW).early,
-    "Off for now. Set when pre-orders open, and passport holders get 24 hours before that.",
+    "Off for now. Set when pre-orders open, and early access starts 24 hours before that.",
   );
   assert.equal(summarise(values({ earlyHours: "0" }), NOW).early, null);
   assert.equal(summarise(values({ windowMinutes: "15" }), NOW).windows, "12 windows of 15 minutes, up to 120 passes.");

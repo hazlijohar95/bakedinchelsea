@@ -121,6 +121,7 @@ async function listPage(c, { draft = { name: "", phone: "", email: "", note: "" 
       title: "Priority list",
       section: "popups",
       url: c.url,
+      badges: c.badges,
       error,
       body: html`<p class="crumb"><a href="/admin/popups">Pop-ups</a></p>
 <h1>Priority list${entries.length ? html` <span class="count">${entries.length}</span>` : ""}</h1>
@@ -159,6 +160,7 @@ function editPage(c, e, { draft = e, error } = {}) {
       title: e.name,
       section: "popups",
       url: c.url,
+      badges: c.badges,
       error,
       body: html`<p class="crumb"><a href="/admin/priority">Priority list</a></p>
 <h1>${e.position}. ${e.name}</h1>
