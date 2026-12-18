@@ -712,7 +712,8 @@ textarea.input {
   outline-offset: -4px;
   border-radius: var(--r-pill);
 }
-.stepper__btn:disabled {
+.stepper__btn:disabled,
+.stepper__btn[aria-disabled="true"] {
   opacity: 0.3;
   cursor: default;
 }
@@ -1632,7 +1633,7 @@ textarea.input {
   .box-btn:hover,
   .box__close:hover,
   .cal__nav:not(:disabled):hover,
-  .stepper__btn:not(:disabled):hover,
+  .stepper__btn:not(:disabled, [aria-disabled="true"]):hover,
   .day--open:not(.is-chosen):hover {
     background: var(--oat-deep);
   }

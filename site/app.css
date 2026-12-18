@@ -515,3 +515,8 @@ html:has(.app-card--dock) {
     transform: none !important;
   }
 }
+
+/* ui.js dismiss() hands focus to <main> when a note or card that held it goes; the whole page needs no ring. */
+main[tabindex="-1"]:focus {
+  outline: none;
+}

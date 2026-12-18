@@ -807,7 +807,7 @@ test("editor: without JS every row is there to fill, and the summaries are worke
   assert.equal(blank.match(/data-add hidden>/g)?.length, 3, "Add buttons wait for the script");
   assert.match(blank, /<div class="popup-grid__cell" data-needs-windows>/, "capacity stays reachable without JS");
   const draft = await a.text("/admin/popups/draft-1");
-  assert.match(draft, /data-out="slices">12 slices: 12 for pre-orders\. RM360 if every slice sells\.</);
+  assert.match(draft, /data-out="slices" role="status">12 slices: 12 for pre-orders\. RM360 if every slice sells\.</);
   assert.match(draft, /<dt>Pre-orders open<\/dt><dd>as soon as you publish<\/dd>/);
   assert.doesNotMatch(draft, /data-out="address"/, "a saved pop-up's address can't change, so there's no preview");
 });

@@ -61,9 +61,9 @@ function flavourRows(v, enabled) {
     <span class="pop-flavour__name">${f.name}</span>
     <span class="pop-flavour__left" data-left>${leftText(f.left)}</span>
     <div class="stepper stepper--sm" role="group" aria-label="${f.name} slices">
-      <button class="stepper__btn" type="button" data-step="-1" aria-label="One fewer ${f.name}" disabled>−</button>
+      <button class="stepper__btn" type="button" data-step="-1" aria-label="One fewer ${f.name}" aria-disabled="true">−</button>
       <output class="stepper__value" data-qty>0</output>
-      <button class="stepper__btn" type="button" data-step="1" aria-label="One more ${f.name}" ${enabled && f.left > 0 ? "" : raw("disabled")}>+</button>
+      <button class="stepper__btn" type="button" data-step="1" aria-label="One more ${f.name}" aria-disabled="${String(!(enabled && f.left > 0))}">+</button>
     </div>
   </li>`,
   )}
