@@ -37,17 +37,49 @@ export function note({ id, text, action, dismissible = false }) {
     el = document.createElement("div");
     el.id = id;
     el.className = "app-note";
+    rememberEntry(el);
     dock().querySelector("#app-notes")?.append(el);
   }
   el.innerHTML = `<p class="app-note__text">${esc(text)}</p>${action ? `<button class="app-note__action" type="button">${esc(action.label)}</button>` : ""}${dismissible ? '<button class="app-note__close" type="button" aria-label="Dismiss">×</button>' : ""}`;
   const self = el;
   if (action) self.querySelector(".app-note__action")?.addEventListener("click", action.run);
-  self.querySelector(".app-note__close")?.addEventListener("click", () => self.remove());
+  self.querySelector(".app-note__close")?.addEventListener("click", () => dismiss(self));
   return self;
 }
 
 /** @param {string} id */
-export const dropNote = (id) => document.getElementById(id)?.remove();
+export const dropNote = (id) => dismiss(document.getElementById(id));
+
+/** Where the focus was before it entered each note or card, so taking one away can hand the focus back. */
+const cameFrom = new WeakMap();
+
+/** @param {HTMLElement} el */
+export function rememberEntry(el) {
+  el.addEventListener("focusin", (event) => {
+    const from = event.relatedTarget;
+    if (from instanceof HTMLElement && !el.contains(from)) cameFrom.set(el, from);
+  });
+}
+
+/**
+ * Take a note or card away. If it held the focus, the focus goes back where it was before it entered, or to the page's
+ * main content, instead of falling to the top of the page.
+ * @param {Element | null} el
+ */
+export function dismiss(el) {
+  if (!el) return;
+  const held = el.contains(document.activeElement);
+  el.remove();
+  if (!held) return;
+  /** @type {HTMLElement | undefined} */
+  const back = cameFrom.get(el);
+  const main = document.querySelector("main");
+  if (back?.isConnected) back.focus();
+  else if (main) {
+    main.tabIndex = -1;
+    main.focus();
+  }
+}
 
 /**
  * A modal bottom sheet built on <dialog>, so focus is trapped and Escape closes it. Focus returns to whatever

@@ -102,7 +102,7 @@ function warn(issue) {
 /** @type {WeakMap<HTMLElement, string>} */
 const drawn = new WeakMap();
 
-const FOCUS_KEYS = ["walkin", "unwalkin", "check", "guest"];
+const FOCUS_KEYS = ["walkin", "unwalkin", "check", "guest", "swap"];
 const FOCUS_FLAGS = ["data-undo", "data-redeem", "data-close", "data-sync", "data-clear-issues"];
 
 /** A selector that finds the same control again after a redraw. @param {Element} el */
@@ -118,16 +118,18 @@ function selectorFor(el) {
 
 /**
  * Replace an element's markup only when it changed, so a background sync doesn't reset what Marina is doing. A control
- * that had keyboard focus keeps it across the redraw; if it is gone or disabled, focus stays in the section.
- * @param {HTMLElement} el @param {string} markup
+ * that had keyboard focus keeps it across the redraw; if it is gone or disabled, focus stays in the section. `restore`
+ * puts back state the markup doesn't carry, such as an open <details>, before focus looks for the control inside it.
+ * @param {HTMLElement} el @param {string} markup @param {() => void} [restore]
  */
-function setHtml(el, markup) {
+function setHtml(el, markup, restore) {
   if (drawn.get(el) === markup) return false;
   drawn.set(el, markup);
   const focused = document.activeElement;
   const refocus = focused && el.contains(focused) ? selectorFor(focused) : null;
   const hadFocus = Boolean(focused && el.contains(focused));
   el.innerHTML = markup;
+  restore?.();
   if (hadFocus) {
     const again = refocus ? el.querySelector(refocus) : null;
     if (again instanceof HTMLElement && !again.matches(":disabled")) again.focus({ preventScroll: true });
@@ -187,15 +189,16 @@ function renderGuest(v) {
       s instanceof HTMLSelectElement ? s.value : "",
     ]),
   );
-  if (!setHtml(panel, panelView.html)) return;
-  const fresh = panel.querySelector("details.door-swap");
-  if (fresh instanceof HTMLDetailsElement) fresh.open = open;
-  for (const s of panel.querySelectorAll("select[data-swap]")) {
-    if (!(s instanceof HTMLSelectElement)) continue;
-    const value = picked.get(s.dataset.swap ?? "") ?? "";
-    const option = Array.from(s.options).find((o) => o.value === value);
-    if (option && !option.disabled) s.value = value;
-  }
+  setHtml(panel, panelView.html, () => {
+    const fresh = panel.querySelector("details.door-swap");
+    if (fresh instanceof HTMLDetailsElement) fresh.open = open;
+    for (const s of panel.querySelectorAll("select[data-swap]")) {
+      if (!(s instanceof HTMLSelectElement)) continue;
+      const value = picked.get(s.dataset.swap ?? "") ?? "";
+      const option = Array.from(s.options).find((o) => o.value === value);
+      if (option && !option.disabled) s.value = value;
+    }
+  });
 }
 
 function render() {
@@ -447,12 +450,17 @@ function openPass(next, { quiet = false } = {}) {
   panel.querySelector("h2")?.focus({ preventScroll: true });
 }
 
-/** Ready for the next person: the box cleared, or the camera back in view when it stays on. */
+/**
+ * Ready for the next person: the box cleared, or the camera back in view when it stays on. With the camera on, focus
+ * goes to its Close button rather than the box, which would raise the phone's keyboard over the viewfinder.
+ */
 function nextPerson() {
   query.value = "";
   render();
-  if (camera === "on") $("door-camera").scrollIntoView({ block: "start", behavior: scrollMode });
-  else query.focus();
+  if (camera === "on") {
+    $("door-camera").scrollIntoView({ block: "start", behavior: scrollMode });
+    $("door-camera-close").focus({ preventScroll: true });
+  } else query.focus();
 }
 
 // ---- Events ----
@@ -467,8 +475,10 @@ root.addEventListener("click", (event) => {
   const open = chosen?.kind === "guest" ? v?.guests.find((g) => g.id === chosen.id) : undefined;
   const hoursOpen = snap ? doorHours(snap.popup, Date.parse(at)).open : false;
   if (button.id === "door-scan") startCamera();
-  else if (button.id === "door-camera-close") stopCamera();
-  else if (button.hasAttribute("data-sync")) sync(true);
+  else if (button.id === "door-camera-close") {
+    stopCamera();
+    $("door-scan").focus();
+  } else if (button.hasAttribute("data-sync")) sync(true);
   else if (button.dataset.check) checkPayment(button.dataset.check);
   else if (button.dataset.guest) openPass({ kind: "guest", id: button.dataset.guest });
   else if (button.hasAttribute("data-close")) {
@@ -509,6 +519,8 @@ root.addEventListener("click", (event) => {
     device.issues = [];
     saveDevice();
     render();
+    // The warnings card is hidden now, so focus moves on to the section after it.
+    $("door-tally").focus({ preventScroll: true });
   }
 });
 

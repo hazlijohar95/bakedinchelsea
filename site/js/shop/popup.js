@@ -129,8 +129,9 @@ if (form) {
       /** @type {HTMLElement} */ (row.querySelector("[data-left]")).textContent = l === 0 ? "Sold out" : `${l} left`;
       row.classList.toggle("is-chosen", q > 0);
       row.classList.toggle("is-out", l === 0);
-      minus.disabled = !selling || q === 0;
-      plus.disabled = !selling || q >= l || n >= max;
+      // aria-disabled, not disabled: a press to the limit, or a refresh that sells out, must not throw away the focus.
+      minus.setAttribute("aria-disabled", String(!selling || q === 0));
+      plus.setAttribute("aria-disabled", String(!selling || q >= l || n >= max));
     }
     const limit = $("pop-limit");
     limit?.classList.toggle("is-reached", n >= max);
@@ -180,7 +181,7 @@ if (form) {
 
   form.addEventListener("click", (event) => {
     const button = /** @type {HTMLElement} */ (event.target).closest("[data-step]");
-    if (!(button instanceof HTMLButtonElement) || button.disabled) return;
+    if (!(button instanceof HTMLButtonElement) || button.getAttribute("aria-disabled") === "true") return;
     const slug = /** @type {HTMLElement} */ (button.closest(".pop-flavour")).dataset.slug ?? "";
     const next = (qty.get(slug) ?? 0) + Number(button.dataset.step);
     qty.set(slug, Math.max(0, Math.min(next, left.get(slug) ?? 0, max - total() + (qty.get(slug) ?? 0))));

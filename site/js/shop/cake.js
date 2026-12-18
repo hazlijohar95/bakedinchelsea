@@ -46,9 +46,10 @@ function render() {
   cta.classList.toggle("is-waiting", !s.line);
   used.textContent = String(message.value.length);
   const value = Number(qty.value);
+  // aria-disabled, not disabled: disabling the button just pressed would throw away its focus.
   for (const b of form.querySelectorAll("[data-step]")) {
     const step = Number(/** @type {HTMLElement} */ (b).dataset.step);
-    /** @type {HTMLButtonElement} */ (b).disabled = step < 0 ? value <= 1 : value >= QTY_MAX;
+    b.setAttribute("aria-disabled", String(step < 0 ? value <= 1 : value >= QTY_MAX));
   }
 }
 
@@ -69,7 +70,7 @@ form.addEventListener("click", (event) => {
     return;
   }
   const step = /** @type {HTMLElement} */ (event.target).closest("[data-step]");
-  if (!(step instanceof HTMLElement)) return;
+  if (!(step instanceof HTMLElement) || step.getAttribute("aria-disabled") === "true") return;
   qty.value = String(Math.min(QTY_MAX, Math.max(1, (Number(qty.value) || 1) + Number(step.dataset.step))));
   render();
   // The price is in the button pinned to the screen's foot; say the new count and price where the tap was.

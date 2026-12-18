@@ -289,10 +289,11 @@ const iconSelect = (name, value, label) =>
 
 /**
  * A line the editor works out from what is typed, filled again by popup-editor.js as she types. Hidden while empty.
- * @param {string} key @param {string | null} text @param {string} [cls]
+ * `status` makes it a live region, which must be there from the first render for its changes to be read out.
+ * @param {string} key @param {string | null} text @param {string} [cls] @param {boolean} [status]
  */
-const live = (key, text, cls = "") =>
-  html`<p class="popup-live ${cls}" data-out="${key}"${cls === "popup-live--warn" ? raw(' role="status"') : ""}${text ? "" : raw(" hidden")}>${text ?? ""}</p>`;
+const live = (key, text, cls = "", status = cls === "popup-live--warn") =>
+  html`<p class="popup-live ${cls}" data-out="${key}"${status ? raw(' role="status"') : ""}${text ? "" : raw(" hidden")}>${text ?? ""}</p>`;
 
 /** @param {Summary["timeline"]} steps */
 const timelineOf = (steps) =>
@@ -427,7 +428,7 @@ function editorForm({ draft: d, action, saved, errors, covers, flavourNames, now
       ${number("perPersonMax", "Most per person", 1, 20)}
       ${number("walkinReserve", "Keep for walk-ins", 0, 2000)}
     </div>
-    ${live("slices", sum.slices.text, sum.slices.warn ? "popup-live--warn" : "")}
+    ${live("slices", sum.slices.text, sum.slices.warn ? "popup-live--warn" : "", true)}
   </fieldset>
 
   <fieldset class="card stack">

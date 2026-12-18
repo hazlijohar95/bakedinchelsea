@@ -7,7 +7,7 @@ import { browserStorage } from "../shop/box.js";
 import { installEvent, standalone, useInstallEvent } from "./chrome.js";
 import { countVisit, installOffer, installPlatform, loadMemory, updateMemory } from "./install.js";
 import { forgetOrders, loadOrders, orderLink, saveOrder, todayInKL } from "./orders.js";
-import { dock, dropNote, esc, note, openSheet } from "./ui.js";
+import { dismiss, dock, dropNote, esc, note, openSheet, rememberEntry } from "./ui.js";
 
 /** @typedef {import("./install.js").InstallMoment} InstallMoment */
 
@@ -66,7 +66,7 @@ const offerFor = (moment) => installOffer({ memory: loadMemory(storage), standal
 
 window.addEventListener("appinstalled", () => {
   updateMemory(storage, { installed: true });
-  for (const el of document.querySelectorAll("[data-install]")) el.remove();
+  for (const el of document.querySelectorAll("[data-install]")) dismiss(el);
 });
 
 /** Run the install the offer named: Chromium's prompt, or the iOS how-to. Returns whether it went ahead. @param {"prompt" | "ios"} kind */
@@ -108,6 +108,7 @@ function installCard(offer, moment) {
   const card = document.createElement("section");
   card.className = moment === "paid-order" ? "app-card" : "app-card app-card--dock";
   card.dataset.install = "";
+  rememberEntry(card);
   card.setAttribute("aria-labelledby", "install-title");
   const title = moment === "paid-order" ? "Keep this order on your home screen" : "Add the shop to your home screen";
   const body =
@@ -127,18 +128,18 @@ function installCard(offer, moment) {
   card.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || !card.classList.contains("app-card--dock")) return;
     updateMemory(storage, { dismissed: true });
-    card.remove();
+    dismiss(card);
   });
   card.addEventListener("click", async (event) => {
     const act = /** @type {HTMLElement} */ (event.target).closest("button")?.dataset.act;
     if (act === "dismiss") {
       updateMemory(storage, { dismissed: true });
-      card.remove();
+      dismiss(card);
     }
     if (act !== "install") return;
     await install(offer);
     // Chrome's prompt shows once, whatever the answer. The iOS steps can be opened again.
-    if (offer === "prompt") card.remove();
+    if (offer === "prompt") dismiss(card);
   });
   return card;
 }
