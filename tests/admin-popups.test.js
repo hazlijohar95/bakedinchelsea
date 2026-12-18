@@ -909,6 +909,25 @@ test("refunds: each can be marked done, and done ones fold away from what's stil
   assert.doesNotMatch(page, new RegExp(`name="order" value="${first}"`));
 });
 
+test("refunds: a cancelled pass shows on Today until it's marked refunded, one row for the pop-up", async () => {
+  await createPopup("owes");
+  const first = await pass("owes", { name: "Nadia Owed" });
+  const second = await pass("owes", { name: "Farid Owed" });
+  const a = admin();
+  await a.signIn();
+  assert.doesNotMatch(await a.text("/admin"), /Refunds? owed/);
+  await a.call("/admin/popups/owes/cancel-pass", { form: { order: first } });
+  assert.match(
+    await a.text("/admin"),
+    /href="\/admin\/popups\/owes#refunds"[\s\S]*?Refund owed[\s\S]*?Nadia Owed · RM30/,
+  );
+  await a.call("/admin/popups/owes/cancel-pass", { form: { order: second } });
+  assert.match(await a.text("/admin"), /Refunds owed<\/strong><span class="muted">[^<]* · 2 passes · RM60/);
+  await a.call("/admin/popups/owes/refunded", { form: { order: first } });
+  await a.call("/admin/popups/owes/refunded", { form: { order: second } });
+  assert.doesNotMatch(await a.text("/admin"), /Refunds? owed/, "marking them refunded clears Today");
+});
+
 test("end of day: collected, no-shows, walk-ins at the slice price, swaps and takings", async () => {
   await pastPopup("last-week", 7);
   await pass("last-week", { status: "collected", lines: [{ slug: "black-forest", name: "Black Forest", qty: 2 }] });
