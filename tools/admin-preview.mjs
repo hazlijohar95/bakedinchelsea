@@ -348,7 +348,10 @@ async function serve(port) {
 async function render(dir) {
   const { env, today } = await previewEnv();
   const session = await createSession(env.DB, ADMIN, new Date());
-  const css = readFileSync(join(SITE, "admin.css"), "utf8").replaceAll('url("/assets/', `url("file://${SITE}assets/`);
+  const css = ["tokens.css", "admin.css"]
+    .map((name) => readFileSync(join(SITE, name), "utf8"))
+    .join("\n")
+    .replaceAll('url("/assets/', `url("file://${SITE}assets/`);
   const pages = {
     login: ["/admin/login", false],
     today: ["/admin", true],
@@ -380,6 +383,7 @@ async function render(dir) {
     );
     if (response?.status !== 200) throw new Error(`${path} returned ${response?.status}`);
     const html = (await response.text())
+      .replace(/<link rel="stylesheet" href="\/tokens\.css">\n/, "")
       .replace(/<link rel="stylesheet" href="\/admin\.css[^"]*">/, `<style>${css}</style>`)
       .replaceAll('src="/assets/', `src="file://${SITE}assets/`);
     writeFileSync(join(dir, `${name}.html`), html);

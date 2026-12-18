@@ -1,4 +1,5 @@
-/* The storefront. Tokens, buttons, nav and footer come from styles.css; this adds the shop's own pieces. */
+/* The storefront. Tokens come from tokens.css, and buttons, nav and footer from styles.css. This adds the shop's own
+   pieces. */
 
 :root {
   /* Where a page's fixed action bar sits: on the screen's edge, or above the installed app's tab bar (app.css). */
@@ -848,7 +849,7 @@ textarea.input {
   flex-direction: column;
 }
 .box::backdrop {
-  background: rgba(26, 23, 20, 0.5);
+  background: var(--scrim);
 }
 .box__head {
   display: flex;
@@ -1156,7 +1157,7 @@ textarea.input {
   text-decoration: line-through;
 }
 .day--closed {
-  color: rgba(26, 23, 20, 0.38);
+  color: color-mix(in srgb, var(--ink) 38%, transparent);
   cursor: default;
 }
 .day.is-chosen {
@@ -1195,7 +1196,7 @@ textarea.input {
 }
 .key--closed::before {
   background: none;
-  box-shadow: inset 0 0 0 1.5px rgba(26, 23, 20, 0.2);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 20%, transparent);
 }
 
 .slots {
@@ -1470,7 +1471,7 @@ textarea.input {
   top: calc(var(--art) / 2 - 1.5px);
   right: calc(50% + var(--art) / 2 + var(--gap));
   width: calc(100% - var(--art) - 2 * var(--gap));
-  border-top: 3px dotted rgba(26, 23, 20, 0.22);
+  border-top: 3px dotted color-mix(in srgb, var(--ink) 22%, transparent);
 }
 .tracker__step.is-done + .tracker__step.is-done::before {
   border-top: 3px solid var(--berry);
@@ -1692,7 +1693,7 @@ textarea.input {
     background: color-mix(in srgb, var(--paper) 94%, transparent);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
-    box-shadow: 0 -10px 28px -14px rgba(60, 30, 20, 0.22);
+    box-shadow: var(--lift-up);
   }
   .order-strip {
     display: flex;
@@ -1763,7 +1764,7 @@ textarea.input {
     background: color-mix(in srgb, var(--paper) 94%, transparent);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
-    box-shadow: 0 -10px 28px -14px rgba(60, 30, 20, 0.22);
+    box-shadow: var(--lift-up);
   }
   .pay-bar__row {
     display: flex;
