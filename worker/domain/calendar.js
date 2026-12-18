@@ -20,7 +20,8 @@ export const addDays = (date, days) =>
 export const weekday = (date) => new Date(`${date}T00:00:00Z`).getUTCDay();
 
 /** @param {string} value */
-export const isDate = (value) => DATE.test(value) && addDays(value, 0) === value;
+export const isDate = (value) =>
+  DATE.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && addDays(value, 0) === value;
 
 /**
  * Cakes Marina can bake for a day. An override also opens a normally-closed weekday, for a one-off Monday.

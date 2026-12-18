@@ -338,11 +338,9 @@ strong {
     font-size: 2rem;
   }
 }
-/* Pages cross-fade and the bar or sidebar holds still, as in the shop (site/app.css). */
+/* Screens cross-fade and the bar or sidebar holds still, as in the shop (site/app.css). The app's router starts the
+   transition on each in-app navigation (app/router.tsx), only when she hasn't asked for less motion. */
 @media (prefers-reduced-motion: no-preference) {
-  @view-transition {
-    navigation: auto;
-  }
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation-duration: 200ms;

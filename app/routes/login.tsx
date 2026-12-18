@@ -1,0 +1,73 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { title, useQuery } from "../components/Page";
+import { Brand } from "../components/ui";
+
+// The forms post straight to the Worker (worker/admin/app.js), which rate-limits sign-in by path and answers with a
+// redirect back here. They work before the page's scripts have loaded.
+
+export const Route = createFileRoute("/login")({
+  head: ({ match }) => {
+    const query = new URLSearchParams(match.search);
+    return title(query.get("sent") ? "Check your email" : query.get("expired") ? "Link expired" : "Sign in");
+  },
+  component: Login,
+});
+
+function Login() {
+  const query = useQuery();
+  const sent = query.get("sent");
+  const expired = query.get("expired");
+  return (
+    <main className="signin-card">
+      <Brand />
+      {sent ? (
+        <>
+          <h1>Check your email</h1>
+          <p>
+            {sent === "again"
+              ? "We sent a link a moment ago. Use that one, or try again in a minute."
+              : "If that address can sign in, a link is on its way. It works once, for 15 minutes."}
+          </p>
+          <p>
+            <Link className="tap" to="/login">
+              Use a different email
+            </Link>
+          </p>
+        </>
+      ) : expired ? (
+        <>
+          <h1>That link has expired</h1>
+          <p>Sign-in links work once, for 15 minutes.</p>
+          <p>
+            <Link className="btn primary" to="/login">
+              Send a new link
+            </Link>
+          </p>
+        </>
+      ) : (
+        <>
+          <h1>Sign in</h1>
+          <form method="post" action="/admin/login" className="stack">
+            <div className="field">
+              <label htmlFor="f-email">Your email</label>
+              <input
+                type="email"
+                id="f-email"
+                name="email"
+                required
+                autoComplete="email"
+                inputMode="email"
+                autoCapitalize="off"
+                spellCheck={false}
+                placeholder="you@example.com"
+              />
+            </div>
+            <button type="submit" className="btn primary">
+              Email me a sign-in link
+            </button>
+          </form>
+        </>
+      )}
+    </main>
+  );
+}

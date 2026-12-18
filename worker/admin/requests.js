@@ -1,33 +1,20 @@
 // @ts-check
-// Custom cake requests: read them, quote one as a payable order, or decline.
+// Custom cake requests: read them, quote one as a payable order, or decline. The admin app draws them
+// (app/routes/_shell/requests/).
 
 import { bookedByDay, dayOverrides, getRequest, getSettings, listRequests, setRequestStatus } from "../db.js";
 import { capacityOn, isDate, todayInMalaysia } from "../domain/calendar.js";
 import { parseRm, rm } from "../domain/money.js";
-import { html, redirect } from "../http.js";
+import { field } from "../http.js";
 import { longDate } from "../notify.js";
-import {
-  adminPage,
-  contact,
-  count,
-  dateTime,
-  fieldError,
-  formField,
-  ICONS,
-  moneyInput,
-  notFound,
-  shortDate,
-  whatsapp,
-  withFlash,
-} from "./ui.js";
+import { count, dateTime, shortDate, whatsapp, withFlash } from "./ui.js";
 
-/** @typedef {import("./app.js").Route} Route */
-/** @typedef {import("./app.js").Ctx} Ctx */
+/** @typedef {import("./app.js").AdminCtx} AdminCtx */
+/** @typedef {import("./app.js").ActionResult} ActionResult */
 /** @typedef {import("../db.js").QuotedRequest} QuotedRequest */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {{ amount: string, pickupDate: string, pickupSlot: string, description: string }} QuoteDraft */
 /** @typedef {{ totalSen: number, pickupDate: string, pickupSlot: string, description: string }} Quote */
-/** @typedef {import("./ui.js").FormError} FormError */
 /** Cakes already booked on a day, against what Marina bakes that day. @typedef {{ date: string, booked: number, capacity: number }} DayLoad */
 
 /**
@@ -37,7 +24,7 @@ import {
  */
 
 /** @type {Record<QuoteState, { label: string, tone: string, canQuote: boolean, canDecline: boolean }>} */
-const QUOTE_STATE = {
+export const QUOTE_STATE = {
   to_quote: { label: "To quote", tone: "go", canQuote: true, canDecline: true },
   waiting: { label: "Waiting for payment", tone: "wait", canQuote: false, canDecline: false },
   paid: { label: "Paid", tone: "done", canQuote: false, canDecline: false },
@@ -55,9 +42,6 @@ export function quoteState(r, now) {
   if (q.status === "pending_payment" && q.holdUntil && Date.parse(q.holdUntil) > now.getTime()) return "waiting";
   return "lapsed";
 }
-
-/** @param {QuoteState} state */
-const statePill = (state) => html`<span class="pill ${QUOTE_STATE[state].tone}">${QUOTE_STATE[state].label}</span>`;
 
 /** @param {{ get: (key: string) => unknown }} source @returns {QuoteDraft} */
 export const quoteDraftFromForm = (source) => {
@@ -92,24 +76,6 @@ export function quoteFromDraft(d, settings, today) {
   };
 }
 
-/** @param {QuotedRequest} r */
-const wanted = (r) => (isDate(r.wantedDate) ? shortDate(r.wantedDate) : r.wantedDate);
-
-/** @param {QuotedRequest[]} requests @param {Date} now @param {string} today */
-const requestRows = (requests, now, today) =>
-  html`<ul class="rows card">${requests.map((r) => {
-    const state = quoteState(r, now);
-    const passed = state === "to_quote" || state === "lapsed" ? isDate(r.wantedDate) && r.wantedDate < today : false;
-    return html`<li><a class="row-link" href="/admin/requests/${r.id}">
-  <span class="row-text">
-    <strong>${r.name}</strong>
-    <span class="muted">For ${wanted(r)}${r.servings ? ` · ${r.servings}` : ""}${passed ? html` · <span class="date-passed">date passed</span>` : ""}</span>
-    ${r.flavour ? html`<span class="muted">${r.flavour}</span>` : ""}
-  </span>
-  ${state === "to_quote" ? "" : statePill(state)}${ICONS.chevron}
-</a></li>`;
-  })}</ul>`;
-
 /** Requests that need a quote, soonest wanted date first; a date that isn't one goes last. @param {QuotedRequest} a @param {QuotedRequest} b */
 const byWanted = (a, b) => {
   const da = isDate(a.wantedDate) ? a.wantedDate : "9999";
@@ -117,32 +83,43 @@ const byWanted = (a, b) => {
   return da < db ? -1 : da > db ? 1 : a.createdAt.localeCompare(b.createdAt);
 };
 
-/** @param {QuotedRequest[]} requests @param {Date} [now] */
-export function requestsBody(requests, now = new Date()) {
-  const today = todayInMalaysia(now);
-  const quotable = (/** @type {QuotedRequest} */ r) => {
-    const state = quoteState(r, now);
-    return state === "to_quote" || state === "lapsed";
-  };
-  const waiting = requests.filter(quotable).sort(byWanted);
-  const answered = requests.filter((r) => !quotable(r));
-  return html`<h1>Custom requests</h1>
-<h2 class="section-head">To quote${waiting.length ? html` <span class="count">${waiting.length}</span>` : ""}</h2>
-${
-  waiting.length
-    ? requestRows(waiting, now, today)
-    : html`<p class="calm">${ICONS.check}${requests.length ? "Every request has an answer." : "No requests yet. They arrive here when someone fills in the custom cake form."}</p>`
-}
-${answered.length ? html`<h2 class="section-head">Answered</h2>${requestRows(answered, now, today)}` : ""}`;
-}
+/** @param {QuoteState} state */
+const quotable = (state) => state === "to_quote" || state === "lapsed";
 
-/** @param {string} label @param {string} value */
-const fact = (label, value) => (value ? html`<div><dt>${label}</dt><dd>${value}</dd></div>` : "");
+/**
+ * A request as a row on the list. `passed`: it still needs an answer and the day it was wanted for has gone.
+ * @typedef {{ id: string, name: string, wanted: string, servings: string, flavour: string, state: QuoteState, passed: boolean }} RequestRow
+ */
+
+/**
+ * Every request: those to quote, soonest wanted first, then those answered.
+ * @param {AdminCtx} c
+ */
+export async function loadRequests(c) {
+  const requests = await listRequests(c.env.DB);
+  const today = todayInMalaysia(c.now);
+  /** @param {QuotedRequest} r @returns {RequestRow} */
+  const row = (r) => {
+    const state = quoteState(r, c.now);
+    return {
+      id: r.id,
+      name: r.name,
+      wanted: isDate(r.wantedDate) ? shortDate(r.wantedDate) : r.wantedDate,
+      servings: r.servings,
+      flavour: r.flavour,
+      state,
+      passed: quotable(state) && isDate(r.wantedDate) && r.wantedDate < today,
+    };
+  };
+  const toQuote = requests.filter((r) => quotable(quoteState(r, c.now))).sort(byWanted);
+  const answered = requests.filter((r) => !quotable(quoteState(r, c.now)));
+  return { toQuote: toQuote.map(row), answered: answered.map(row), total: requests.length };
+}
 
 /** The latest quote and what became of it. @param {QuotedRequest} r @param {QuoteState} state @param {Settings} settings */
-function quoteCard(r, state, settings) {
+function quoteSummary(r, state, settings) {
   const q = r.quote;
-  if (!q) return "";
+  if (!q) return null;
   const slot = settings.slots.find((s) => s.id === q.pickupSlot)?.label ?? q.pickupSlot;
   const what = {
     to_quote: "",
@@ -152,113 +129,38 @@ function quoteCard(r, state, settings) {
     declined: "",
     cancelled: "The order was cancelled.",
   }[state];
-  return html`<section class="card stack">
-  <div class="row spread"><h2>Quote</h2>${statePill(state)}</div>
-  <p>${rm(q.totalSen)} for ${q.description || "the cake"}, collected ${isDate(q.pickupDate) ? shortDate(q.pickupDate) : q.pickupDate}${slot ? `, ${slot}` : ""}.</p>
-  ${what ? html`<p class="muted">${what}</p>` : ""}
-  <p><a class="tap" href="/admin/orders/${q.orderId}">Open the order</a></p>
-</section>`;
+  const day = isDate(q.pickupDate) ? shortDate(q.pickupDate) : q.pickupDate;
+  return {
+    orderId: q.orderId,
+    text: `${rm(q.totalSen)} for ${q.description || "the cake"}, collected ${day}${slot ? `, ${slot}` : ""}.`,
+    what,
+  };
 }
 
-/** A declined request: a message Marina can send in one tap, since declining emails nothing. @param {QuotedRequest} r */
+/**
+ * A declined request: a message Marina can send in one tap, since declining emails nothing.
+ * @param {QuotedRequest} r @returns {{ text: string, whatsapp: string | null, email: string | null } | null}
+ */
 function declineMessage(r) {
-  if (!r.phone && !r.email) return "";
+  if (!r.phone && !r.email) return null;
   const first = r.name.split(/\s+/)[0] || r.name;
   const when = isDate(r.wantedDate) ? longDate(r.wantedDate) : r.wantedDate;
   const text = `Hi ${first}, thank you for asking Baked in Chelsea about a cake${when ? ` for ${when}` : ""}. I'm sorry, I can't take it on this time. I hope I can bake for you another day. Marina`;
   const subject = "Your cake request";
-  return html`<section class="card stack">
-  <h2>Let them know</h2>
-  <p class="hint">Declining doesn't email them. Send this, or change it first.</p>
-  <p class="quote-text">${text}</p>
-  <div class="contact">
-    ${r.phone ? html`<a class="btn wa" href="${whatsapp(r.phone)}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">${ICONS.whatsapp}WhatsApp</a>` : ""}
-    ${r.email ? html`<a class="btn soft" href="mailto:${r.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}">${ICONS.mail}Email</a>` : ""}
-  </div>
-</section>`;
+  return {
+    text,
+    whatsapp: r.phone ? whatsapp(r.phone, text) : null,
+    email: r.email ? `mailto:${r.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}` : null,
+  };
 }
 
 /** How full the chosen day is, as the date field's hint. @param {DayLoad | null} load @param {string} today */
-const dayLoad = (load, today) =>
+export const dayLoadHint = (load, today) =>
   !load
     ? undefined
     : load.date < today
       ? "That day has passed. Pick one from today."
       : `Booked that day: ${count(load.booked, "cake")}${load.capacity ? ` of ${load.capacity}` : ", and it's closed"}.`;
-
-/**
- * @param {{ request: QuotedRequest, settings: Settings, draft: QuoteDraft, today: string, error?: FormError,
- *   now?: Date, load?: DayLoad | null }} v
- */
-export function requestBody({ request: r, settings, draft, today, error, now = new Date(), load = null }) {
-  const slotError = error?.field === "pickupSlot";
-  const state = quoteState(r, now);
-  const again = state === "lapsed" || (state === "declined" && r.quote !== null);
-  return html`<p class="crumb"><a href="/admin/requests">Custom requests</a></p>
-<header class="page-head"><h1>${r.name}</h1>${statePill(state)}</header>
-<p class="lede">Wants a cake for <strong>${isDate(r.wantedDate) ? longDate(r.wantedDate) : r.wantedDate}</strong>${isDate(r.wantedDate) && r.wantedDate < today ? html` <span class="date-passed">That date has passed.</span>` : ""}</p>
-${contact(r)}
-<section class="card">
-  <h2>What they asked for</h2>
-  <p class="prewrap">${r.design || "No design notes."}</p>
-  <dl class="facts">
-    ${fact("Servings", r.servings)}
-    ${fact("Flavour", r.flavour)}
-    ${fact("Budget", r.budget)}
-    ${fact("Sent", dateTime(r.createdAt))}
-  </dl>
-</section>
-${quoteCard(r, state, settings)}
-${state === "declined" ? declineMessage(r) : ""}
-${
-  QUOTE_STATE[state].canQuote
-    ? html`<section class="card">
-  <h2>${again ? "Send the quote again" : "Send a quote"}</h2>
-  <p class="hint">The customer gets an email with a payment link. Paying confirms the order.</p>
-  <form method="post" action="/admin/requests/${r.id}/quote" class="stack">
-    ${formField({
-      label: "Price",
-      name: "amount",
-      cls: "narrow",
-      error,
-      control: (a) => moneyInput(html`${a} required`, draft.amount),
-    })}
-    ${formField({
-      label: "Collection date",
-      name: "pickupDate",
-      cls: "narrow",
-      hint: dayLoad(load, today),
-      error,
-      control: (a) =>
-        html`<span class="row"><input type="date" min="${today}" required${a} value="${draft.pickupDate}"><button class="btn small quiet" formmethod="get" formaction="/admin/requests/${r.id}#f-pickupDate" formnovalidate>Check day</button></span>`,
-    })}
-    <fieldset class="field" id="f-pickupSlot"${slotError ? html` aria-describedby="e-pickupSlot"` : ""}><legend>Collection time</legend>
-      <div class="choices">${settings.slots.map(
-        (s) =>
-          html`<label class="choice"><input type="radio" name="pickupSlot" value="${s.id}" required${s.id === draft.pickupSlot ? html` checked` : ""}> <span>${s.label}</span></label>`,
-      )}</div>
-      ${fieldError(error, "pickupSlot")}
-    </fieldset>
-    ${formField({
-      label: "What you're making",
-      name: "description",
-      hint: "One line. The customer sees it on the quote.",
-      error,
-      control: (a) => html`<input type="text" maxlength="200" required${a} value="${draft.description}">`,
-    })}
-    <button class="btn primary big">${again ? "Send the quote again" : "Send quote"}</button>
-  </form>
-</section>`
-    : ""
-}
-${
-  QUOTE_STATE[state].canDecline
-    ? html`<form method="post" action="/admin/requests/${r.id}/decline" class="other-actions">
-  <button class="btn danger" data-confirm="Decline ${r.name}'s request? You'll get a message to send them next.">Decline request</button>
-</form>`
-    : ""
-}`;
-}
 
 /** A fresh quote, or the lapsed one again with what Marina sent last time. @param {QuotedRequest} r @param {string} today @returns {QuoteDraft} */
 function initialDraft(r, today) {
@@ -285,75 +187,72 @@ async function loadOn(db, settings, date, now) {
   return { date, booked: booked.get(date) ?? 0, capacity: capacityOn(settings, date, overrides[0]?.capacity) };
 }
 
-/** @param {Ctx} c */
-async function list(c) {
-  const requests = await listRequests(c.env.DB);
-  return adminPage({
-    title: "Custom requests",
-    section: "requests",
-    url: c.url,
-    badges: c.badges,
-    body: requestsBody(requests, c.now),
-  });
+/**
+ * What a collection day already holds, as the quote form's date hint says it while she picks a date.
+ * @param {AdminCtx} c @param {string} date
+ */
+export async function loadDayLoad(c, date) {
+  const load = await loadOn(c.env.DB, await getSettings(c.env.DB), date, c.now);
+  return { load, hint: dayLoadHint(load, todayInMalaysia(c.now)) };
 }
 
-/** @param {Ctx} c @param {QuotedRequest} request @param {Settings} settings @param {QuoteDraft} draft @param {FormError} [error] */
-async function detailPage(c, request, settings, draft, error) {
+/**
+ * One request: what they asked for, its latest quote, and the quote form filled in. Null for an unknown id.
+ * @param {AdminCtx} c @param {string} id
+ */
+export async function loadRequest(c, id) {
+  const [request, settings] = await Promise.all([getRequest(c.env.DB, id), getSettings(c.env.DB)]);
+  if (!request) return null;
+  const today = todayInMalaysia(c.now);
+  const state = quoteState(request, c.now);
+  const draft = initialDraft(request, today);
   const load = await loadOn(c.env.DB, settings, draft.pickupDate, c.now);
-  return adminPage(
-    {
-      title: request.name,
-      section: "requests",
-      url: c.url,
-      badges: c.badges,
-      error,
-      body: requestBody({ request, settings, draft, today: todayInMalaysia(c.now), error, now: c.now, load }),
-    },
-    error ? { status: 400 } : undefined,
-  );
+  return {
+    request,
+    settings,
+    today,
+    state,
+    canQuote: QUOTE_STATE[state].canQuote,
+    canDecline: QUOTE_STATE[state].canDecline,
+    /** The form sends a quote that lapsed, or one sent before declining, again. */
+    again: state === "lapsed" || (state === "declined" && request.quote !== null),
+    wanted: isDate(request.wantedDate) ? longDate(request.wantedDate) : request.wantedDate,
+    passed: isDate(request.wantedDate) && request.wantedDate < today,
+    sent: dateTime(request.createdAt),
+    quote: quoteSummary(request, state, settings),
+    decline: state === "declined" ? declineMessage(request) : null,
+    draft,
+    dayHint: dayLoadHint(load, today),
+  };
 }
 
-/** @param {Ctx} c */
-async function detail(c) {
-  const [request, settings] = await Promise.all([getRequest(c.env.DB, c.params[0]), getSettings(c.env.DB)]);
-  if (!request) return notFound(c.url);
-  // "Check day" sends the form here as a GET, so what Marina typed comes back with that day's bookings.
-  const checking = c.url.searchParams.has("pickupDate");
-  const draft = checking ? quoteDraftFromForm(c.url.searchParams) : initialDraft(request, todayInMalaysia(c.now));
-  return detailPage(c, request, settings, draft);
-}
-
-/** @param {Ctx} c */
-async function quote(c) {
-  const [request, settings] = await Promise.all([getRequest(c.env.DB, c.params[0]), getSettings(c.env.DB)]);
-  if (!request) return notFound(c.url);
-  if (!QUOTE_STATE[quoteState(request, c.now)].canQuote) return redirect(`/admin/requests/${request.id}`);
-  const draft = quoteDraftFromForm(c.form);
-  const parsed = quoteFromDraft(draft, settings, todayInMalaysia(c.now));
-  if (!parsed.ok) return detailPage(c, request, settings, draft, parsed);
+/**
+ * Send a quote: a payable order and an email with its link. The request comes from the form's hidden `id`.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
+ */
+export async function quoteRequest(c, form) {
+  const id = field(form, "id", 40);
+  const [request, settings] = await Promise.all([getRequest(c.env.DB, id), getSettings(c.env.DB)]);
+  // Gone, or no longer quotable: its page says how it stands now.
+  if (!request) return { to: `/admin/requests/${encodeURIComponent(id)}` };
+  if (!QUOTE_STATE[quoteState(request, c.now)].canQuote) return { to: `/admin/requests/${request.id}` };
+  const parsed = quoteFromDraft(quoteDraftFromForm(form), settings, todayInMalaysia(c.now));
+  if (!parsed.ok) return { error: parsed.error, field: parsed.field };
   const result = await c.deps.orders.quote(c.env, { requestId: request.id, ...parsed.quote }, c.act);
   // The form asks for an amount in ringgit; the command names it in sen.
-  if (!result.ok)
-    return detailPage(c, request, settings, draft, {
-      ...result,
-      field: result.field === "totalSen" ? "amount" : result.field,
-    });
-  return redirect(withFlash(`/admin/orders/${result.orderId}`, "quoted"));
+  if (!result.ok) return { error: result.error, field: result.field === "totalSen" ? "amount" : result.field };
+  return { to: withFlash(`/admin/orders/${result.orderId}`, "quoted") };
 }
 
-/** @param {Ctx} c */
-async function decline(c) {
-  const request = await getRequest(c.env.DB, c.params[0]);
-  if (!request) return notFound(c.url);
-  if (!QUOTE_STATE[quoteState(request, c.now)].canDecline) return redirect(`/admin/requests/${request.id}`);
+/**
+ * Decline a request. Nothing is emailed; the page then offers a message to send. The request comes from the hidden `id`.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
+ */
+export async function declineRequest(c, form) {
+  const id = field(form, "id", 40);
+  const request = await getRequest(c.env.DB, id);
+  if (!request) return { to: `/admin/requests/${encodeURIComponent(id)}` };
+  if (!QUOTE_STATE[quoteState(request, c.now)].canDecline) return { to: `/admin/requests/${request.id}` };
   await setRequestStatus(c.env.DB, request.id, "declined");
-  return redirect(withFlash(`/admin/requests/${request.id}`, "declined"));
+  return { to: withFlash(`/admin/requests/${request.id}`, "declined") };
 }
-
-/** @type {Route[]} */
-export const requestRoutes = [
-  { method: "GET", path: /^\/admin\/requests$/, handle: list },
-  { method: "GET", path: /^\/admin\/requests\/([\w-]{1,40})$/, handle: detail },
-  { method: "POST", path: /^\/admin\/requests\/([\w-]{1,40})\/quote$/, handle: quote },
-  { method: "POST", path: /^\/admin\/requests\/([\w-]{1,40})\/decline$/, handle: decline },
-];

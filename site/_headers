@@ -8,13 +8,11 @@
 # one for a year without asking again. A file listed here must never be loaded without its ?v=.
 /admin.css
   Cache-Control: public, max-age=31536000, immutable
-/js/admin/admin.js
-  Cache-Control: public, max-age=31536000, immutable
-/js/admin/door.js
-  Cache-Control: public, max-age=31536000, immutable
-/js/admin/popup-editor.js
-  Cache-Control: public, max-age=31536000, immutable
 /assets/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The admin app's bundles. Vite puts a hash of each file's content in its name, so a new build never reuses one.
+/admin-assets/*
   Cache-Control: public, max-age=31536000, immutable
 
 # The shop's pages load the logo without a version, so it can't be kept for a year. A day spares the admin a check on

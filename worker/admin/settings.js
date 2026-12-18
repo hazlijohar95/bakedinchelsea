@@ -1,15 +1,15 @@
 // @ts-check
 // Shop settings: taking orders, lead time, capacity, collection days and times, plaque price and where to collect.
+// Loaders and actions for the admin app (app/routes/_shell/settings.tsx), and the draft rules its form shares.
 
 import { getSettings, saveSettings, slotBookings } from "../db.js";
 import { todayInMalaysia } from "../domain/calendar.js";
 import { parseRm } from "../domain/money.js";
 import { BOUNDS, parseSettings, sameTime } from "../domain/settings.js";
-import { field, html, raw, redirect } from "../http.js";
-import { adminPage, count, formField, moneyInput, withFlash } from "./ui.js";
+import { field } from "../http.js";
+import { count, withFlash } from "./ui.js";
 
-/** @typedef {import("./app.js").Route} Route */
-/** @typedef {import("./app.js").Ctx} Ctx */
+/** @typedef {import("./app.js").AdminCtx} AdminCtx */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {import("../domain/settings.js").Slot} Slot */
 /** @typedef {import("./ui.js").FormError} FormError */
@@ -38,7 +38,7 @@ import { adminPage, count, formField, moneyInput, withFlash } from "./ui.js";
  */
 
 /** Monday first, the way a week reads in Malaysia. 0 is Sunday. @type {[number, string][]} */
-const WEEK = [
+export const WEEK = [
   [1, "Mon"],
   [2, "Tue"],
   [3, "Wed"],
@@ -94,8 +94,9 @@ export function settingsDraftFromForm(form) {
 
 /**
  * "Add another time" and the up and down buttons change the form without saving it.
- * @param {SettingsDraft} d @param {string} edit  "add", "up:2" or "down:0".
- * @returns {SettingsDraft | null}  null when `edit` isn't one of these.
+ * @template {{ slots: SlotRow[], blankRows: number }} D
+ * @param {D} d @param {string} edit  "add", "up:2" or "down:0".
+ * @returns {D | null}  null when `edit` isn't one of these.
  */
 export function editDraft(d, edit) {
   if (edit === "add") return { ...d, blankRows: Math.min(MAX_BLANK_ROWS, d.blankRows + 1) };
@@ -276,213 +277,51 @@ export function settingsNotices(s, bookings) {
   return notices;
 }
 
-/** @param {FormError[]} errors */
-const errorSummary = (errors) =>
-  errors.length
-    ? html`<div class="flash error setup-errors" role="alert"><p>${
-        errors.length === 1 ? "One thing to fix before saving:" : `${errors.length} things to fix before saving:`
-      }</p><ul>${errors.map((e) => html`<li><a href="#f-${e.field}">${e.error}</a></li>`)}</ul></div>`
-    : "";
-
-/** @param {boolean} open */
-export const ordersSwitch = (open) =>
-  html`<form method="post" action="/admin/settings/orders" class="card setup-switch${open ? "" : " paused"}">
-  <input type="hidden" name="open" value="${open ? "0" : "1"}">
-  <p class="setup-state">${
-    open
-      ? html`<strong>Taking orders.</strong> Customers can check out.`
-      : html`<strong>Orders paused.</strong> The menu stays up, but nobody can check out.`
-  }</p>
-  <button class="btn${open ? " soft" : " primary"}">${open ? "Pause orders" : "Resume orders"}</button>
-</form>`;
-
 /**
- * @typedef {object} SettingsView
- * @property {SettingsDraft} draft
- * @property {boolean} ordersOpen
- * @property {string[]} notices
- * @property {Map<string, number>} upcoming  Upcoming orders per collection time.
- * @property {FormError[]} [errors]
- * @property {boolean} [unsaved]  The form came back from "Add another time" or a move.
- * @property {string} [edit]  That edit, so the box it added or the button that moved a time keeps her focus.
+ * A rejected save: the first problem, as every action answers, and the whole list, which the page shows at once.
+ * @typedef {{ error: string, field?: string, errors: FormError[] }} SettingsError
  */
 
-/** @param {SettingsView} v */
-export function settingsBody({ draft: d, ordersOpen, notices, upcoming, errors = [], unsaved, edit }) {
-  const errorFor = (/** @type {string} */ name) => errors.find((e) => e.field === name);
-  const advancedError = errors.some((e) => ["windowDays", "holdMinutes", "quoteDays"].includes(e.field ?? ""));
-  const last = d.slots.length - 1;
-  const slotRow = (/** @type {SlotRow} */ s, /** @type {number} */ i) => {
-    const name = `slot-${i}`;
-    const error = errorFor(name);
-    const booked = s.id ? (upcoming.get(s.id) ?? 0) : 0;
-    const label = s.label || `Time ${i + 1}`;
-    // The time she moved is now at i: her focus follows it, onto the other arrow once it reaches an end.
-    const movedUp = edit === `up:${i + 1}`;
-    const movedDown = edit === `down:${i - 1}`;
-    const focusUp = (movedUp && i > 0) || (movedDown && i === last);
-    const focusDown = (movedDown && i < last) || (movedUp && i === 0);
-    return html`<li class="setup-slot">
-      <input type="hidden" name="slotId" value="${s.id}">
-      <input type="text" name="slotLabel" id="f-${name}" maxlength="40" aria-label="Collection time ${i + 1}"${
-        booked || error
-          ? html` aria-describedby="${[booked ? `h-${name}` : "", error ? `e-${name}` : ""].filter(Boolean).join(" ")}"`
-          : ""
-      }${error ? html` aria-invalid="true" autofocus` : ""} placeholder="${s.id && !s.label ? "Removed. Type a time to keep it." : ""}" value="${s.label}">
-      <span class="setup-moves">
-        <button class="btn small soft" name="edit" value="up:${i}" formaction="/admin/settings#times" aria-label="Move ${label} earlier"${i === 0 ? html` disabled` : ""}${focusUp ? html` autofocus` : ""}>↑</button>
-        <button class="btn small soft" name="edit" value="down:${i}" formaction="/admin/settings#times" aria-label="Move ${label} later"${i === last ? html` disabled` : ""}${focusDown ? html` autofocus` : ""}>↓</button>
-      </span>
-      ${booked ? html`<span class="hint" id="h-${name}">${count(booked, "upcoming order")} at this time.</span>` : ""}
-      ${error ? html`<p class="field-error" id="e-${name}">${error.error}</p>` : ""}
-    </li>`;
+/**
+ * The settings page: the form as stored, whether orders are open, what to warn about, and how many upcoming orders
+ * each collection time has.
+ * @param {AdminCtx} c
+ */
+export async function loadSettings(c) {
+  const [settings, bookings] = await Promise.all([
+    getSettings(c.env.DB),
+    slotBookings(c.env.DB, todayInMalaysia(c.now), c.now),
+  ]);
+  /** @type {Record<string, number>} */
+  const upcoming = {};
+  for (const b of bookings) upcoming[b.slot] = (upcoming[b.slot] ?? 0) + b.orders;
+  return {
+    draft: settingsDraft(settings),
+    ordersOpen: settings.ordersOpen,
+    notices: settingsNotices(settings, bookings),
+    upcoming,
   };
-  const blank = (/** @type {number} */ n) => {
-    const i = d.slots.length + n;
-    const name = `slot-${i}`;
-    const error = errorFor(name);
-    return html`<li class="setup-slot">
-      <input type="hidden" name="slotId" value="">
-      <input type="text" name="slotLabel" id="f-${name}" maxlength="40" aria-label="New collection time" placeholder="e.g. 6–8pm" value=""${
-        error ? html` aria-invalid="true" aria-describedby="e-${name}" autofocus` : ""
-      }${edit === "add" && !error && n === Math.max(1, d.blankRows) - 1 ? html` autofocus` : ""}>
-      ${error ? html`<p class="field-error" id="e-${name}">${error.error}</p>` : ""}
-    </li>`;
-  };
-  const number = (/** @type {{ label: string, name: keyof typeof BOUNDS, hint: string }} */ f) =>
-    formField({
-      label: f.label,
-      name: f.name,
-      cls: "narrow",
-      hint: f.hint,
-      error: errorFor(f.name),
-      control: (a) =>
-        html`<input type="number" min="${BOUNDS[f.name].min}" max="${BOUNDS[f.name].max}" inputmode="numeric" required${a} value="${d[f.name]}">`,
-    });
-
-  return html`<h1>Settings</h1>
-${ordersSwitch(ordersOpen)}
-${notices.map((n) => html`<p class="notice">${n}</p>`)}
-${errorSummary(errors)}
-<form method="post" action="/admin/settings" class="stack" novalidate data-guard${unsaved || errors.length ? raw(" data-dirty") : ""}>
-  <button class="sr-only" tabindex="-1" aria-hidden="true">Save settings</button>
-  <section class="card stack">
-    <h2>How much you take on</h2>
-    <div class="row top">
-      ${number({ label: "Cakes a day", name: "dailyCapacity", hint: "Change a single day in the Calendar." })}
-      ${number({ label: "Days' notice", name: "leadDays", hint: "The soonest a customer can collect." })}
-    </div>
-  </section>
-  <section class="card stack">
-    <h2>When customers collect</h2>
-    <fieldset class="field"><legend>Days</legend>
-      <div class="choices">${WEEK.map(
-        ([n, label]) =>
-          html`<label class="choice"><input type="checkbox" name="weekday" value="${n}"${d.pickupWeekdays.includes(n) ? html` checked` : ""}> <span>${label}</span></label>`,
-      )}</div>
-    </fieldset>
-    <fieldset class="field" id="times"><legend>Times</legend>
-      <p class="hint">Written the way customers read them, in the order of the day. Clear a box to remove that time.</p>
-      <ol class="setup-slots">${d.slots.map(slotRow)}${Array.from({ length: Math.max(1, d.blankRows) }, (_, n) => blank(n))}</ol>
-      <button class="btn small soft setup-add" name="edit" value="add" formaction="/admin/settings#times">Add another time</button>
-    </fieldset>
-  </section>
-  <section class="card stack">
-    <h2>Where customers collect</h2>
-    ${formField({
-      label: "Area",
-      name: "pickupArea",
-      hint: "Shown before paying.",
-      error: errorFor("pickupArea"),
-      control: (a) => html`<input type="text" maxlength="80" required${a} value="${d.pickupArea}">`,
-    })}
-    ${formField({
-      label: "Full address",
-      name: "pickupAddress",
-      hint: "Sent only once the customer has paid.",
-      error: errorFor("pickupAddress"),
-      control: (a) => html`<textarea rows="3" maxlength="300"${a}>${d.pickupAddress}</textarea>`,
-    })}
-  </section>
-  <section class="card stack">
-    <h2>Chocolate plaque</h2>
-    ${formField({
-      label: "Price",
-      name: "plaquePrice",
-      cls: "narrow",
-      hint: "Use 0 to make it free.",
-      error: errorFor("plaquePrice"),
-      control: (a) => moneyInput(a, d.plaquePrice),
-    })}
-  </section>
-  <details class="card fold"${advancedError ? html` open` : ""}>
-    <summary>Advanced</summary>
-    <div class="stack">
-    ${number({ label: "Booking window, in days", name: "windowDays", hint: "How far ahead customers can book." })}
-    ${number({
-      label: "Checkout hold, in minutes",
-      name: "holdMinutes",
-      hint: "How long an unpaid checkout keeps its cakes counted against the day.",
-    })}
-    ${number({ label: "Quote lasts, in days", name: "quoteDays", hint: "How long a custom-cake quote stays payable." })}
-    </div>
-  </details>
-  <div class="save-bar">${unsaved ? html`<p>Not saved yet.</p>` : ""}<button class="btn primary big">Save settings</button></div>
-</form>`;
 }
 
-/** @param {Ctx} c @param {Settings} settings @param {{ draft: SettingsDraft, errors?: FormError[], unsaved?: boolean, edit?: string }} v @param {ResponseInit} [init] */
-async function settingsPage(c, settings, v, init) {
-  const bookings = await slotBookings(c.env.DB, todayInMalaysia(c.now), c.now);
-  /** @type {Map<string, number>} */
-  const upcoming = new Map();
-  for (const b of bookings) upcoming.set(b.slot, (upcoming.get(b.slot) ?? 0) + b.orders);
-  return adminPage(
-    {
-      title: "Settings",
-      section: "settings",
-      url: c.url,
-      badges: c.badges,
-      body: settingsBody({
-        ...v,
-        ordersOpen: settings.ordersOpen,
-        notices: settingsNotices(settings, bookings),
-        upcoming,
-      }),
-    },
-    init,
-  );
-}
-
-/** @param {Ctx} c */
-async function show(c) {
-  const settings = await getSettings(c.env.DB);
-  return settingsPage(c, settings, { draft: settingsDraft(settings) });
-}
-
-/** @param {Ctx} c */
-async function save(c) {
-  const draft = settingsDraftFromForm(c.form);
+/**
+ * Save the long form. Taking orders isn't in it, so a save leaves that as it is.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<{ to: string } | SettingsError>}
+ */
+export async function saveSettingsForm(c, form) {
   const current = await getSettings(c.env.DB);
-  const edited = editDraft(draft, field(c.form, "edit", 10));
-  if (edited) return settingsPage(c, current, { draft: edited, unsaved: true, edit: field(c.form, "edit", 10) });
-  const parsed = settingsFromDraft(draft, current);
-  if (!parsed.ok) return settingsPage(c, current, { draft, errors: parsed.errors }, { status: 400 });
+  const parsed = settingsFromDraft(settingsDraftFromForm(form), current);
+  if (!parsed.ok) return { ...parsed.errors[0], errors: parsed.errors };
   await saveSettings(c.env.DB, parsed.settings);
-  return redirect(withFlash("/admin/settings", "saved"));
+  return { to: withFlash("/admin/settings", "saved") };
 }
 
-/** Pause or resume checkout in one tap, apart from the long form. @param {Ctx} c */
-async function setOrdersOpen(c) {
-  const open = field(c.form, "open", 1) === "1";
+/**
+ * Pause or resume checkout in one tap, apart from the long form.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<{ to: string }>}
+ */
+export async function setOrdersOpen(c, form) {
+  const open = field(form, "open", 1) === "1";
   const current = await getSettings(c.env.DB);
   await saveSettings(c.env.DB, { ...current, ordersOpen: open });
-  return redirect(withFlash("/admin/settings", open ? "orders_resumed" : "orders_paused"));
+  return { to: withFlash("/admin/settings", open ? "orders_resumed" : "orders_paused") };
 }
-
-/** @type {Route[]} */
-export const settingsRoutes = [
-  { method: "GET", path: /^\/admin\/settings$/, handle: show },
-  { method: "POST", path: /^\/admin\/settings$/, handle: save },
-  { method: "POST", path: /^\/admin\/settings\/orders$/, handle: setOrdersOpen },
-];

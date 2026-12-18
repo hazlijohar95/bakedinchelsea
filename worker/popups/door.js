@@ -1,13 +1,13 @@
 // @ts-check
 // Door mode: the event-day screen. The page downloads the guest list once and works from it, and every hand-over or
 // walk-in tap is queued on the device and synced here. Online and offline taps take the same path, so there is one
-// set of rules: each item carries an id made on the device, and each is applied with a compare-and-set.
+// set of rules: each item carries an id made on the device, and each is applied with a compare-and-set. The screen
+// itself is app/routes/_shell/popups/$id/door.tsx; this module gives it its heading and answers its JSON endpoints.
 
-import { adminPage, notFound } from "../admin/ui.js";
 import { isFake, isPaid, purchaseStatus } from "../chip.js";
 import { DOOR_GRACE_MS, windowsOf } from "../domain/popup.js";
 import { windowText } from "../emails/popups.js";
-import { field, html, json, redirect } from "../http.js";
+import { field, json } from "../http.js";
 import { confirmPayment } from "../orders/commands.js";
 import { liveState } from "./live.js";
 import {
@@ -25,6 +25,7 @@ import {
 
 /** @typedef {import("../admin/app.js").Route} Route */
 /** @typedef {import("../admin/app.js").Ctx} Ctx */
+/** @typedef {import("../admin/app.js").AdminCtx} AdminCtx */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 
 const MAX_ITEMS = 500;
@@ -43,9 +44,11 @@ export const doorHours = (popup) => ({
   closes: Date.parse(popup.endsAt) + DOOR_GRACE_MS,
 });
 const UID = /^[A-Za-z0-9_-]{8,64}$/;
+const POPUP = "([a-z0-9][a-z0-9-]{1,39})";
+const POPUP_ID = new RegExp(`^${POPUP}$`);
 const ORDER = /^BIC-[A-Z0-9]{6}$/;
 
-/** Everything door mode needs, as one JSON document. @param {Ctx} c @param {Popup} popup */
+/** Everything door mode needs, as one JSON document. @param {AdminCtx} c @param {Popup} popup */
 async function snapshot(c, popup) {
   const [live, passes, tally] = await Promise.all([
     liveState(c.env.DB, popup, c.now),
@@ -88,53 +91,19 @@ async function snapshot(c, popup) {
   };
 }
 
-/** @param {Ctx} c */
-async function doorPage(c) {
-  const popup = await getPopup(c.env.DB, c.params[0]);
-  if (!popup || popup.status === "draft") return notFound(c.url);
-  // Nobody is coming to a cancelled pop-up; its page says what happened and lists the refunds.
-  if (popup.status === "cancelled") return redirect(`/admin/popups/${popup.id}`);
-  return adminPage({
-    title: `Door · ${popup.title}`,
-    section: "popups",
-    url: c.url,
-    badges: c.badges,
-    body: html`<div class="door" id="door" data-popup="${popup.id}">
-  <header class="door-head">
-    <div><p class="crumb"><a href="/admin/popups/${popup.id}">Exit door mode</a></p><h1>Door <span class="muted">· ${popup.title}</span></h1></div>
-    <div class="door-head__sync"><p class="door-sync" id="door-sync" role="status" aria-live="polite">Loading the guest list…</p>
-      <button class="btn small" type="button" data-sync>Sync now</button></div>
-  </header>
-  <section class="door-find card" aria-label="Find a pass">
-    <div class="door-scanning" id="door-scanning" hidden>
-      <button class="btn primary big" type="button" id="door-scan">Scan a pass</button>
-      <label class="door-keep"><input type="checkbox" id="door-keep"> Keep the camera on between passes</label>
-    </div>
-    <div class="door-camera" id="door-camera" hidden>
-      <video id="door-video" playsinline muted aria-label="Camera view"></video>
-      <button class="btn" type="button" id="door-camera-close">Close camera</button>
-    </div>
-    <form class="door-code" id="door-code" autocomplete="off">
-      <label class="field"><span>Code, name or phone</span>
-        <input type="search" id="door-query" inputmode="search" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="BIC-7K2M9Q, Aisha, 4567">
-      </label>
-    </form>
-    <ul class="door-results" id="door-results"></ul>
-    <p class="sr-only" role="status" id="door-found"></p>
-  </section>
-  <section class="door-guest card" id="door-guest" tabindex="-1" hidden aria-label="Pass"></section>
-  <section class="door-issues card" id="door-issues" tabindex="-1" hidden></section>
-  <p class="sr-only" role="alert" id="door-alert"></p>
-  <section class="card" aria-labelledby="tally-title">
-    <h2 id="tally-title">Tally</h2>
-    <p class="muted">Tap a flavour in the bar below for each slice you sell to a walk-in. Slices on passes not yet collected are never counted as free.</p>
-    <div id="door-tally" tabindex="-1"></div>
-  </section>
-  <p class="muted door-note">Keep this page open. It works without signal and syncs when the connection comes back.</p>
-  <section class="door-walkins" id="door-walkins" tabindex="-1" aria-label="Walk-ins"></section>
-</div>
-<script type="module" src="/js/admin/door.js?v=30d9d65217"></script>`,
-  });
+/**
+ * The door screen's heading, which the page draws before the guest list arrives from door/sync. A draft or unknown
+ * pop-up is not found. Nobody is coming to a cancelled pop-up, so its door sends her to its page, which says what
+ * happened and lists the refunds.
+ * @param {AdminCtx} c @param {string} id
+ * @returns {Promise<{ id: string, title: string } | { to: string } | null>}
+ */
+export async function loadDoor(c, id) {
+  if (!POPUP_ID.test(id)) return null;
+  const popup = await getPopup(c.env.DB, id);
+  if (!popup || popup.status === "draft") return null;
+  if (popup.status === "cancelled") return { to: `/admin/popups/${popup.id}` };
+  return { id: popup.id, title: popup.title };
 }
 
 /** @param {Ctx} c */
@@ -344,11 +313,8 @@ async function doorCheck(c) {
   return json({ outcome, ...(await snapshot(c, popup)) });
 }
 
-const POPUP = "([a-z0-9][a-z0-9-]{1,39})";
-
-/** @type {Route[]} */
-export const doorRoutes = [
-  { method: "GET", path: new RegExp(`^/admin/popups/${POPUP}/door$`), handle: doorPage },
+/** The door's JSON endpoints, which the admin gate serves outside the React app. @type {Route[]} */
+export const doorApiRoutes = [
   { method: "GET", path: new RegExp(`^/admin/popups/${POPUP}/door/data$`), handle: doorData },
   { method: "POST", path: new RegExp(`^/admin/popups/${POPUP}/door/sync$`), handle: doorSync },
   { method: "POST", path: new RegExp(`^/admin/popups/${POPUP}/door/check$`), handle: doorCheck },

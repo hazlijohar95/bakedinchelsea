@@ -1,0 +1,421 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { createContext, type MouseEvent, type ReactNode, useContext, useEffect, useState } from "react";
+import type { FormError } from "../../../worker/admin/app.js";
+import {
+  editDraft,
+  type SettingsDraft,
+  type SettingsError,
+  type SlotRow,
+  settingsDraftFromForm,
+  WEEK,
+} from "../../../worker/admin/settings.js";
+import { count } from "../../../worker/admin/ui.js";
+import { BOUNDS } from "../../../worker/domain/settings.js";
+import { type Action, ActionForm, type ControlProps, FormAlert, MoneyInput } from "../../components/forms";
+import { Page, title } from "../../components/Page";
+import { getSettings, saveSettings, setOrdersOpen } from "../../server/settings";
+
+export const Route = createFileRoute("/_shell/settings")({
+  staticData: { section: "settings" },
+  loader: () => getSettings(),
+  head: () => title("Settings"),
+  component: Settings,
+});
+
+const ADVANCED = ["windowDays", "holdMinutes", "quoteDays"];
+
+/** Every problem the last save found. A field shows its own, so several can show at once. */
+const ErrorsContext = createContext<FormError[]>([]);
+
+const isSettingsError = (error: FormError): error is SettingsError => "errors" in error;
+
+/** A labelled control with its hint and, out of all the problems, its own. */
+function SettingsField({
+  label,
+  name,
+  hint,
+  className = "",
+  children,
+}: {
+  label: string;
+  name: string;
+  hint: string;
+  className?: string;
+  children: (control: ControlProps) => ReactNode;
+}) {
+  const error = useContext(ErrorsContext).find((e) => e.field === name);
+  return (
+    <div className={`field ${className}`.trim()}>
+      <label htmlFor={`f-${name}`}>{label}</label>
+      <p className="hint" id={`h-${name}`}>
+        {hint}
+      </p>
+      {children({
+        id: `f-${name}`,
+        name,
+        "aria-describedby": error ? `h-${name} e-${name}` : `h-${name}`,
+        ...(error ? { "aria-invalid": true } : {}),
+      })}
+      {error ? (
+        <p className="field-error" id={`e-${name}`}>
+          {error.error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function NumberField({
+  label,
+  name,
+  hint,
+  draft,
+}: {
+  label: string;
+  name: keyof typeof BOUNDS;
+  hint: string;
+  draft: SettingsDraft;
+}) {
+  return (
+    <SettingsField label={label} name={name} hint={hint} className="narrow">
+      {(control) => (
+        <input
+          type="number"
+          min={BOUNDS[name].min}
+          max={BOUNDS[name].max}
+          inputMode="numeric"
+          required
+          {...control}
+          defaultValue={draft[name]}
+        />
+      )}
+    </SettingsField>
+  );
+}
+
+/** Pause or resume checkout in one tap, apart from the long form. */
+function OrdersSwitch({ open, done }: { open: boolean; done: () => void }) {
+  const submit: Action = async (opts) => {
+    const result = await setOrdersOpen(opts);
+    done();
+    return result;
+  };
+  return (
+    <ActionForm action={submit} className={`card setup-switch${open ? "" : " paused"}`}>
+      <input type="hidden" name="open" value={open ? "0" : "1"} />
+      <p className="setup-state">
+        {open ? (
+          <>
+            <strong>Taking orders.</strong> Customers can check out.
+          </>
+        ) : (
+          <>
+            <strong>Orders paused.</strong> The menu stays up, but nobody can check out.
+          </>
+        )}
+      </p>
+      <button type="submit" className={`btn${open ? " soft" : " primary"}`}>
+        {open ? "Pause orders" : "Resume orders"}
+      </button>
+    </ActionForm>
+  );
+}
+
+/** The list of times: the times as they stand, then the empty boxes for new ones. */
+type Times = { slots: SlotRow[]; blankRows: number };
+
+/** The two arrows beside time `i`, once it is drawn. */
+const arrow = (i: number, which: "up" | "down") => () =>
+  document
+    .getElementById(`f-slot-${i}`)
+    ?.closest("li")
+    ?.querySelectorAll<HTMLButtonElement>(".setup-moves button")
+    .item(which === "up" ? 0 : 1) ?? null;
+
+/**
+ * The long form. Adding a box and moving a time change only this page, through the same rules the server reads the
+ * form with, so a save sends exactly the times as they show.
+ */
+function SettingsForm({
+  draft: d,
+  upcoming,
+  setQuiet,
+}: {
+  draft: SettingsDraft;
+  upcoming: Record<string, number>;
+  /** Silences the address's message while the page shows a change she hasn't saved. */
+  setQuiet: (quiet: boolean) => void;
+}) {
+  const [times, setTimes] = useState<Times>({ slots: d.slots, blankRows: d.blankRows });
+  // Bumped whenever the times are redrawn from data, so their boxes start again from it.
+  const [drawn, setDrawn] = useState(0);
+  const [unsaved, setUnsaved] = useState(false);
+  const [errors, setErrors] = useState<FormError[]>([]);
+  const [failure, setFailure] = useState<FormError | null>(null);
+  const [focus, setFocus] = useState<{ find: () => HTMLElement | null } | null>(null);
+  useEffect(() => focus?.find()?.focus(), [focus]);
+
+  const redraw = (next: Times) => {
+    setTimes({ slots: next.slots, blankRows: next.blankRows });
+    setDrawn((n) => n + 1);
+  };
+
+  const submit: Action = async (opts) => {
+    setFailure(null);
+    const result = await saveSettings(opts);
+    setUnsaved(false);
+    setQuiet(!("to" in result));
+    if ("to" in result) {
+      // A save that leaves the settings as they were keeps this form, so its times start again from them here.
+      redraw(d);
+      setErrors([]);
+      return result;
+    }
+    // The problems name times by their place among the times she sent, so the list is redrawn as she sent it.
+    redraw(settingsDraftFromForm(opts.data));
+    setErrors(result.errors);
+    const first = result.field;
+    if (first) setFocus({ find: () => document.getElementById(`f-${first}`) });
+    return result;
+  };
+
+  /** "Add another time", or an arrow. Nothing is saved; the leave guard hears about it like typing. */
+  function change(event: MouseEvent<HTMLButtonElement>, edit: string) {
+    const form = event.currentTarget.form;
+    if (!form) return;
+    const next = editDraft(settingsDraftFromForm(new FormData(form)), edit);
+    if (!next) return;
+    redraw(next);
+    setErrors([]);
+    setUnsaved(true);
+    setQuiet(true);
+    form.dispatchEvent(new Event("input", { bubbles: true }));
+    const last = next.slots.length - 1;
+    const [, dir, at] = /^(up|down):(\d+)$/.exec(edit) ?? [];
+    if (dir === "up") {
+      // Focus follows the time she moved, onto the other arrow once it reaches an end.
+      const i = Number(at) - 1;
+      setFocus({ find: arrow(i, i > 0 ? "up" : "down") });
+    } else if (dir === "down") {
+      const i = Number(at) + 1;
+      setFocus({ find: arrow(i, i < last ? "down" : "up") });
+    } else {
+      const box = next.slots.length + Math.max(1, next.blankRows) - 1;
+      setFocus({ find: () => document.getElementById(`f-slot-${box}`) });
+    }
+  }
+
+  const errorFor = (name: string) => errors.find((e) => e.field === name);
+  const advancedError = errors.some((e) => ADVANCED.includes(e.field ?? ""));
+  const last = times.slots.length - 1;
+
+  return (
+    <ErrorsContext.Provider value={errors}>
+      {failure ? <FormAlert error={failure} /> : null}
+      {errors.length ? (
+        <div className="flash error setup-errors" role="alert">
+          <p>
+            {errors.length === 1 ? "One thing to fix before saving:" : `${errors.length} things to fix before saving:`}
+          </p>
+          <ul>
+            {errors.map((e) => (
+              <li key={e.field}>
+                <a href={`#f-${e.field}`}>{e.error}</a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <ActionForm
+        action={submit}
+        className="stack"
+        guard
+        alert={false}
+        onError={(e) => {
+          if (!isSettingsError(e)) setFailure(e);
+        }}
+      >
+        <section className="card stack">
+          <h2>How much you take on</h2>
+          <div className="row top">
+            <NumberField
+              label="Cakes a day"
+              name="dailyCapacity"
+              hint="Change a single day in the Calendar."
+              draft={d}
+            />
+            <NumberField label="Days' notice" name="leadDays" hint="The soonest a customer can collect." draft={d} />
+          </div>
+        </section>
+        <section className="card stack">
+          <h2>When customers collect</h2>
+          <fieldset className="field">
+            <legend>Days</legend>
+            <div className="choices">
+              {WEEK.map(([n, label]) => (
+                <label className="choice" key={n}>
+                  <input type="checkbox" name="weekday" value={n} defaultChecked={d.pickupWeekdays.includes(n)} />{" "}
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="field" id="times">
+            <legend>Times</legend>
+            <p className="hint">
+              Written the way customers read them, in the order of the day. Clear a box to remove that time.
+            </p>
+            <ol className="setup-slots">
+              {times.slots.map((s, i) => {
+                const name = `slot-${i}`;
+                const error = errorFor(name);
+                const booked = s.id ? (upcoming[s.id] ?? 0) : 0;
+                const label = s.label || `Time ${i + 1}`;
+                const describedBy = [booked ? `h-${name}` : "", error ? `e-${name}` : ""].filter(Boolean).join(" ");
+                return (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a box is its place in the list, redrawn whole on a change
+                  <li className="setup-slot" key={`${drawn}-${i}`}>
+                    <input type="hidden" name="slotId" value={s.id} />
+                    <input
+                      type="text"
+                      name="slotLabel"
+                      id={`f-${name}`}
+                      maxLength={40}
+                      aria-label={`Collection time ${i + 1}`}
+                      aria-describedby={describedBy || undefined}
+                      aria-invalid={error ? true : undefined}
+                      placeholder={s.id && !s.label ? "Removed. Type a time to keep it." : ""}
+                      defaultValue={s.label}
+                    />
+                    <span className="setup-moves">
+                      <button
+                        type="button"
+                        className="btn small soft"
+                        aria-label={`Move ${label} earlier`}
+                        disabled={i === 0}
+                        onClick={(e) => change(e, `up:${i}`)}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        className="btn small soft"
+                        aria-label={`Move ${label} later`}
+                        disabled={i === last}
+                        onClick={(e) => change(e, `down:${i}`)}
+                      >
+                        ↓
+                      </button>
+                    </span>
+                    {booked ? (
+                      <span className="hint" id={`h-${name}`}>
+                        {count(booked, "upcoming order")} at this time.
+                      </span>
+                    ) : null}
+                    {error ? (
+                      <p className="field-error" id={`e-${name}`}>
+                        {error.error}
+                      </p>
+                    ) : null}
+                  </li>
+                );
+              })}
+              {Array.from({ length: Math.max(1, times.blankRows) }, (_, n) => {
+                const name = `slot-${times.slots.length + n}`;
+                const error = errorFor(name);
+                return (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the empty boxes are alike and redrawn whole on a change
+                  <li className="setup-slot" key={`${drawn}-new-${n}`}>
+                    <input type="hidden" name="slotId" value="" />
+                    <input
+                      type="text"
+                      name="slotLabel"
+                      id={`f-${name}`}
+                      maxLength={40}
+                      aria-label="New collection time"
+                      placeholder="e.g. 6–8pm"
+                      defaultValue=""
+                      aria-invalid={error ? true : undefined}
+                      aria-describedby={error ? `e-${name}` : undefined}
+                    />
+                    {error ? (
+                      <p className="field-error" id={`e-${name}`}>
+                        {error.error}
+                      </p>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ol>
+            <button type="button" className="btn small soft setup-add" onClick={(e) => change(e, "add")}>
+              Add another time
+            </button>
+          </fieldset>
+        </section>
+        <section className="card stack">
+          <h2>Where customers collect</h2>
+          <SettingsField label="Area" name="pickupArea" hint="Shown before paying.">
+            {(control) => <input type="text" maxLength={80} required {...control} defaultValue={d.pickupArea} />}
+          </SettingsField>
+          <SettingsField label="Full address" name="pickupAddress" hint="Sent only once the customer has paid.">
+            {(control) => <textarea rows={3} maxLength={300} {...control} defaultValue={d.pickupAddress} />}
+          </SettingsField>
+        </section>
+        <section className="card stack">
+          <h2>Chocolate plaque</h2>
+          <SettingsField label="Price" name="plaquePrice" className="narrow" hint="Use 0 to make it free.">
+            {(control) => <MoneyInput control={control} defaultValue={d.plaquePrice} />}
+          </SettingsField>
+        </section>
+        <details className="card fold" open={advancedError || undefined}>
+          <summary>Advanced</summary>
+          <div className="stack">
+            <NumberField
+              label="Booking window, in days"
+              name="windowDays"
+              hint="How far ahead customers can book."
+              draft={d}
+            />
+            <NumberField
+              label="Checkout hold, in minutes"
+              name="holdMinutes"
+              hint="How long an unpaid checkout keeps its cakes counted against the day."
+              draft={d}
+            />
+            <NumberField
+              label="Quote lasts, in days"
+              name="quoteDays"
+              hint="How long a custom-cake quote stays payable."
+              draft={d}
+            />
+          </div>
+        </details>
+        <div className="save-bar">
+          {unsaved ? <p>Not saved yet.</p> : null}
+          {/* The server checks every field and lists every problem at once, so the browser doesn't stop at one. */}
+          <button type="submit" className="btn primary big" formNoValidate>
+            Save settings
+          </button>
+        </div>
+      </ActionForm>
+    </ErrorsContext.Provider>
+  );
+}
+
+function Settings() {
+  const v = Route.useLoaderData();
+  const [quiet, setQuiet] = useState(false);
+  return (
+    <Page flash={quiet ? null : undefined}>
+      <h1>Settings</h1>
+      <OrdersSwitch open={v.ordersOpen} done={() => setQuiet(false)} />
+      {v.notices.map((n) => (
+        <p className="notice" key={n}>
+          {n}
+        </p>
+      ))}
+      {/* Drawn afresh from what was saved, so new times carry the codes the save gave them. */}
+      <SettingsForm key={JSON.stringify(v.draft)} draft={v.draft} upcoming={v.upcoming} setQuiet={setQuiet} />
+    </Page>
+  );
+}

@@ -1,0 +1,62 @@
+# The admin app
+
+The admin at `/admin` is a React app built on [TanStack Start](https://tanstack.com/start). The same Worker that serves the shop renders it on the server, and the browser hydrates it. The shop and the info pages are unchanged: plain HTML, CSS and JavaScript in `site/`.
+
+The admin needs JavaScript. Only the sign-in, confirm and sign-out forms work without it, because they post straight to the Worker.
+
+## How a request flows
+
+1. `worker/guard.js` screens every request: host, methods, rate limits, body caps, security headers.
+2. `worker/admin/app.js` is the admin's gate. It handles the sign-in posts itself (`/admin/login`, `/admin/auth`, `/admin/logout`), so their rate limits stay keyed by path. Every other `/admin` request needs a session:
+   - Without one, a page redirects to `/admin/login`. A server function call gets a 401 whose body is a redirect in Start's own format, so the app loads the sign-in page; it also remembers the page she was on, from the Referer, to land her back there.
+   - With one, the request goes to Start with a request context: `{ nonce, admin, env, deps, waitUntil }`. The door's JSON endpoints and the pop-up page preview are answered here instead, because they aren't React screens.
+3. Start renders the route, or runs the server function, and the gate puts a CSP on the response that allows only scripts carrying this response's nonce. The router puts that nonce on every script Start writes (`app/router.tsx`).
+
+Server functions are served under `/admin/_fn/…`, behind the same gate. They read the request context as `context`, and `signedIn(context)` (`app/server/session.ts`) refuses to run without an admin.
+
+## Where things live
+
+| Path                                                          | What it is                                                                                                                                                                                                      |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `worker/admin/*.js`, `worker/popups/{admin,priority,door}.js` | Each section's **loaders** (data for a screen) and **actions** (what a form does). Plain JS with JSDoc types, no markup, so `node --test` runs them against a real SQLite database (`tests/support/admin.js`).  |
+| `app/server/<section>.ts`                                     | One `createServerFn` per loader (GET) and per action (POST). Each is a thin call into the section module.                                                                                                       |
+| `app/routes/`                                                 | File-based routes. `__root.tsx` is the document; `login.tsx` and `auth.tsx` are the sign-in pages; `_shell.tsx` is the signed-in frame (nav and sign-out) and everything under `_shell/` is a screen inside it. |
+| `app/components/`                                             | Shared pieces: `forms.tsx` (ActionForm, Field, MoneyInput), `Page.tsx` (flash messages, titles, error and not-found pages), `ui.tsx` (Pill, Contact, A, Brand), `Icon.tsx`, and one file per section's parts.   |
+| `app/lib/*.js`                                                | Browser-side logic with no React in it, such as the door's offline queue, kept as JSDoc-typed JS so tests can import it.                                                                                        |
+| `site/admin.css`                                              | The admin's stylesheet. The React screens keep the class names the server-rendered admin used.                                                                                                                  |
+
+## Conventions
+
+**Loaders** take the signed-in admin and return plain data: `loadOrder(c, id)`. Anything the screen needs that depends on data, such as the nav section an order page lights up, comes back in that data (`section: "today"`).
+
+**Actions** take the admin and the submitted form, and answer with an `ActionResult`:
+
+- `{ to: "/admin/orders/BIC-ABC234?m=moved" }`: where to go next. `?m=` names one of the messages in `FLASH` (`worker/admin/ui.js`), so a link can't make the admin say anything else.
+- `{ error, field? }`: what was wrong with the form. It stays on screen beside the named field, with what she typed.
+
+An id an action works on comes from a hidden field, not from the URL. `ActionForm` sends the `hidden` fields with the form, and the pressed button's own `name`/`value` too. After a rejected form it focuses the field the error names (`#f-<field>`). A form with `guard` asks before she leaves with unsaved changes, and any other form's action on the page asks first too. `noValidate` leaves checking to the server, which lists every problem at once.
+
+A loader that finds nothing returns `null`, and its server function throws `notFound()`. One that belongs at another address returns `{ to }` or `{ redirect }`, and its server function throws `redirect()`.
+
+**Server functions** must be written out at the top level of a module, one `createServerFn(...)` call each: Start's compiler finds them by their shape, so a helper that builds them won't compile. Actions validate their input with `formInput`. Loaders that take arguments validate a small object, such as `.validator((d: { id: string }) => d)`.
+
+**Query strings** are plain words: the router is set up not to read them as JSON (`?page=2` stays `"2"`). Read them with `useQuery()`.
+
+**Links**: use `<Link to="/orders/$id" params={{ id }}>` when the route is known while writing the code, and `<A href={…}>` for an address a loader built. A breadcrumb or "Back to" link to a parent page needs `activeOptions={{ exact: true }}`, or the router marks it `aria-current="page"` on every page below it.
+
+**New routes**: while `npm run dev` runs, the route generator rewrites `app/routeTree.gen.ts` and fills an empty new route file with a placeholder. Write the file's content in one go, then check it wasn't replaced.
+
+**Types**: TypeScript in `app/`, JSDoc in `worker/`. Import worker types with `import type`. No `any` in any spelling, no `as unknown as`, and no `@ts-ignore`.
+
+## Running it
+
+```sh
+npm run dev                    # http://localhost:4173/admin
+node tools/admin-seed.mjs      # sample orders, requests and pop-ups in the local database
+```
+
+Sign in with an address listed in `ADMIN_EMAILS` in `.dev.vars`. In development, emails aren't sent; the sign-in link prints in the dev server's output.
+
+`npm run build` makes the production build: the Worker, and the browser bundles in `/admin-assets/`, which are cached for a year because their names carry a hash of their content.
+
+`npm run check` runs lint, the type checks (Worker, admin app, site scripts) and the tests. The tests run the loaders and actions directly. Nothing checks the React screens automatically, so try a changed screen in the browser.

@@ -1,8 +1,21 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "files": { "includes": ["**", "!node_modules", "!originals", "!.claude", "!.cloudflare", "!dist", "!.impeccable"] },
+  "files": {
+    "includes": [
+      "**",
+      "!node_modules",
+      "!originals",
+      "!.claude",
+      "!.cloudflare",
+      "!dist",
+      "!.impeccable",
+      "!.tanstack",
+      "!app/routeTree.gen.ts"
+    ]
+  },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
   "linter": {
+    "domains": { "react": "none" },
     "rules": {
       "preset": "recommended",
       "complexity": {
@@ -13,5 +26,6 @@
       }
     }
   },
+  "overrides": [{ "includes": ["app/**"], "linter": { "domains": { "react": "recommended" } } }],
   "html": { "formatter": { "enabled": false } }
 }

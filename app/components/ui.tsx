@@ -1,0 +1,83 @@
+// Small pieces every section shares. Their words and rules come from worker/admin/ui.js, so the admin, its emails
+// and its tests agree on them.
+
+import { useRouter } from "@tanstack/react-router";
+import type { AnchorHTMLAttributes, MouseEvent } from "react";
+import { STATUS_LABEL, TONE, whatsapp } from "../../worker/admin/ui.js";
+import type { Standing } from "../../worker/domain/order.js";
+import { Icon } from "./Icon";
+
+/** The brand slot. The shell and the sign-in pages both get their mark from here. */
+export function Brand() {
+  return (
+    <a className="brand" href="/admin" aria-label="Baked in Chelsea admin">
+      <img className="brand__mark" src="/assets/brand/mark-small.svg" width="28" height="28" alt="" />
+      <img className="brand__word" src="/assets/brand/wordmark.svg" width="656" height="96" alt="" />
+    </a>
+  );
+}
+
+/** An order's standing, in Marina's words. */
+export function Pill({ status }: { status: Standing }) {
+  return <span className={`pill ${TONE[status]}`}>{STATUS_LABEL[status]}</span>;
+}
+
+/**
+ * WhatsApp, call and email as three buttons, with the details written out below for reading aloud. Either can be
+ * empty once the retention job has removed a customer's details.
+ */
+export function Contact({ phone, email, text }: { phone: string; email: string; text?: string }) {
+  if (!phone && !email) return <p className="muted">Contact details removed.</p>;
+  return (
+    <>
+      <div className="contact">
+        {phone ? (
+          <a className="btn wa" href={whatsapp(phone, text)} target="_blank" rel="noopener">
+            <Icon name="whatsapp" />
+            WhatsApp
+          </a>
+        ) : null}
+        {phone ? (
+          <a className="btn soft" href={`tel:${phone}`}>
+            <Icon name="phone" />
+            Call
+          </a>
+        ) : null}
+        {email ? (
+          <a className="btn soft" href={`mailto:${email}`}>
+            <Icon name="mail" />
+            Email
+          </a>
+        ) : null}
+      </div>
+      <p className="muted break">{[phone, email].filter(Boolean).join(" · ")}</p>
+    </>
+  );
+}
+
+/** "Nothing needs you right now." with its tick. */
+export function Calm({ children, check = false }: { children: React.ReactNode; check?: boolean }) {
+  return (
+    <p className="calm">
+      {check ? <Icon name="check" /> : null}
+      {children}
+    </p>
+  );
+}
+
+/**
+ * A link to an admin address written out as a string, such as one a loader built ("/admin/orders/BIC-ABC234?m=moved").
+ * It navigates inside the app like a <Link>; where a route is known when writing the code, use <Link> for its types.
+ */
+export function A({ href, onClick, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
+  const router = useRouter();
+  const inside = /^\/admin(?:[/?#]|$)/.test(href);
+  function follow(event: MouseEvent<HTMLAnchorElement>) {
+    onClick?.(event);
+    if (!inside || event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || rest.target) return;
+    event.preventDefault();
+    void router.navigate({ href });
+  }
+  return <a href={href} onClick={follow} {...rest} />;
+}
