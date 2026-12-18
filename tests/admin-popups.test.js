@@ -1,7 +1,16 @@
 // The pop-up lane of the admin: door mode, the pop-up pages and custom requests, against a real SQLite.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { checkText, codeInLink, doorHours, guestPanel, onEnter, view, walkinBar } from "../site/js/admin/door-view.js";
+import {
+  checkText,
+  codeInLink,
+  doorHours,
+  guestPanel,
+  linesList,
+  onEnter,
+  view,
+  walkinBar,
+} from "../site/js/admin/door-view.js";
 import { localD1 } from "../tools/d1-local.mjs";
 import { createAdminRoutes } from "../worker/admin/app.js";
 import * as db from "../worker/db.js";
@@ -303,6 +312,37 @@ test("door: Undo hand-over sits at the foot of the panel, not where Hand over wa
   const note = (/** @type {string} */ html) => html.indexOf("Whoever shows the pass");
   assert.ok(paid.html.indexOf("data-redeem") < note(paid.html), "Hand over is above the note");
   assert.ok(collected.html.indexOf("data-undo") > note(collected.html), "Undo is below the note, in the foot");
+});
+
+test("door: a picked swap changes the slices listed, and a collected pass says what was swapped in", () => {
+  const snap = snapshot();
+  const lines = snap.guests[0].lines;
+  assert.equal(
+    linesList(lines, [{ from: "black-forest", to: "mango" }], snap.popup.flavours),
+    '<li><b>1</b> Black Forest</li><li><b>1</b> Mango <span class="muted">(swap)</span></li>',
+  );
+  assert.equal(
+    linesList(lines, [{ from: "mango", to: "black-forest" }], snap.popup.flavours),
+    "<li><b>2</b> Black Forest</li>",
+    "a swap away from a flavour the pass doesn't have changes nothing",
+  );
+  const at = new Date().toISOString();
+  const handed = view(snap, [
+    { uid: "a", type: "redeem", orderId: "BIC-7K2M9Q", at, replace: [{ from: "black-forest", to: "mango" }] },
+  ]);
+  const panel = guestPanel({
+    selection: { kind: "guest", id: "BIC-7K2M9Q" },
+    view: handed,
+    popup: snap.popup,
+    now: Date.now(),
+    handedHere: true,
+  });
+  assert.match(panel?.html ?? "", /Swapped in for damaged slices: 1 Mango\./);
+  const undone = view(snap, [
+    { uid: "a", type: "redeem", orderId: "BIC-7K2M9Q", at, replace: [{ from: "black-forest", to: "mango" }] },
+    { uid: "b", type: "undo_redeem", orderId: "BIC-7K2M9Q", at },
+  ]);
+  assert.deepEqual(undone.guests[0].swappedIn, []);
 });
 
 test("door: Enter opens the one matching pass, and only code-shaped text is looked up as a code", () => {

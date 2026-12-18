@@ -84,6 +84,7 @@ async function snapshot(c, popup) {
       status: p.status === "pending_payment" ? "unpaid" : p.status,
       collectedAt: p.collectedAt,
       handovers: p.handovers,
+      swappedIn: p.swappedIn,
     })),
   };
 }
@@ -133,7 +134,7 @@ async function doorPage(c) {
   <p class="muted door-note">Keep this page open. It works without signal and syncs when the connection comes back.</p>
   <section class="door-walkins" id="door-walkins" tabindex="-1" aria-label="Walk-ins"></section>
 </div>
-<script type="module" src="/js/admin/door.js?v=30d9d65217"></script>`,
+<script type="module" src="/js/admin/door.js?v=69be597529"></script>`,
   });
 }
 

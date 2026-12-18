@@ -1038,6 +1038,29 @@ test("double hand-over: online, offline on two devices, and a retried sync", asy
   assert.equal(redone.guests[0].handovers, 1);
 });
 
+test("a swap at the hand-over stays on the pass for the next phone to see, and goes with an undo", async () => {
+  const start = Date.now() - 30 * MIN;
+  await createPopup("popup-02", { startsAt: myt(start), endsAt: myt(start + 3 * HOUR) });
+  env.DB.sqlite.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").run(myt(Date.now() + DAY));
+  const id = await buyAndPay();
+  env.DB.sqlite.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").run(myt(start));
+  const a = admin();
+  await a.signIn();
+  const before = await a.sync("popup-02", []);
+  const guest = before.guests.find((/** @type {{ id: string }} */ g) => g.id === id);
+  assert.deepEqual(guest.swappedIn, []);
+  const from = guest.lines[0].slug;
+  const to = before.popup.flavours.find((/** @type {{ slug: string }} */ f) => f.slug !== from).slug;
+  const handed = await a.sync("popup-02", [
+    { uid: uid(), type: "redeem", orderId: id, at: new Date().toISOString(), replace: [{ from, to }] },
+  ]);
+  assert.deepEqual(handed.guests.find((/** @type {{ id: string }} */ g) => g.id === id).swappedIn, [to]);
+  const undone = await a.sync("popup-02", [
+    { uid: uid(), type: "undo_redeem", orderId: id, at: new Date(Date.now() + 1000).toISOString() },
+  ]);
+  assert.deepEqual(undone.guests.find((/** @type {{ id: string }} */ g) => g.id === id).swappedIn, []);
+});
+
 test("the door refuses unpaid passes and taps outside the pop-up's hours", async () => {
   const start = Date.now() + DAY;
   await createPopup("popup-02", { startsAt: myt(start), endsAt: myt(start + 3 * HOUR) });
