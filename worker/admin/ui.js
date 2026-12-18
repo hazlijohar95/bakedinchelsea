@@ -8,7 +8,7 @@ import { html, page, raw } from "../http.js";
 /** @typedef {import("../domain/order.js").Status} Status */
 /** @typedef {import("../domain/order.js").Standing} Standing */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
-/** @typedef {"today" | "orders" | "calendar" | "requests" | "popups" | "menu" | "settings" | "more"} Section */
+/** @typedef {"today" | "orders" | "calendar" | "requests" | "popups" | "priority" | "menu" | "settings" | "more"} Section */
 /** A rejected form: what to say, and the field to say it beside. @typedef {{ error: string, field?: string }} FormError */
 
 const icon = (/** @type {string} */ d) =>
@@ -53,6 +53,9 @@ export const ICONS = {
   popups: icon(
     '<path d="M3 10 5 4h14l2 6"/><path d="M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/>',
   ),
+  priority: icon(
+    '<path d="M10 6h10M10 12h10M10 18h10"/><path d="m3.5 6 1.5 1.5L8 4.5M3.5 12l1.5 1.5L8 10.5M3.5 18l1.5 1.5L8 16.5"/>',
+  ),
   menu: icon('<path d="M4 13h16v7H4zM6 13V9h12v4M12 9V5"/><circle cx="12" cy="4" r="1"/>'),
   settings: icon(
     '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
@@ -78,6 +81,7 @@ const NAV = [
   { id: "calendar", href: "/admin/calendar", label: "Calendar", place: "main" },
   { id: "requests", href: "/admin/requests", label: "Custom requests", place: "rare" },
   { id: "popups", href: "/admin/popups", label: "Pop-ups", place: "rare" },
+  { id: "priority", href: "/admin/priority", label: "Priority list", place: "rare" },
   { id: "menu", href: "/admin/menu", label: "Menu", place: "rare" },
   { id: "settings", href: "/admin/settings", label: "Settings", place: "rare" },
   { id: "more", href: "/admin/more", label: "More", place: "more" },

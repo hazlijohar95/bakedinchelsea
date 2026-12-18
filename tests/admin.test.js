@@ -832,7 +832,7 @@ test("More lists every rarer section with its icon and what it's for", async () 
   const h = harness();
   await h.signIn();
   const body = await (await h.call("/admin/more")).text();
-  for (const href of ["/admin/requests", "/admin/popups", "/admin/menu", "/admin/settings"])
+  for (const href of ["/admin/requests", "/admin/popups", "/admin/priority", "/admin/menu", "/admin/settings"])
     assert.match(body, new RegExp(`href="${href}"`), href);
   assert.doesNotMatch(body, /<span class="row-icon"><\/span>/);
   assert.doesNotMatch(body, /<span class="muted"><\/span>/);

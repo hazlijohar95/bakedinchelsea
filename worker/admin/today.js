@@ -240,6 +240,7 @@ async function home(c) {
 const ABOUT = {
   requests: "Quote or decline one-off cakes",
   popups: "Plan a pop-up, take slice pre-orders, run the door",
+  priority: "People who pre-order first at the next pop-up",
   menu: "Prices, photos, show or hide a cake",
   settings: "Pause orders, collection days and times, pickup address",
 };

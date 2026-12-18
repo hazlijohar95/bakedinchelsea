@@ -139,7 +139,7 @@ async function list(c) {
     section: "popups",
     url: c.url,
     badges: c.badges,
-    body: html`<header class="page-head"><h1>Pop-ups</h1><div class="row"><a class="btn soft" href="/admin/priority">Priority list</a><a class="btn primary" href="/admin/popups/new">New pop-up</a></div></header>
+    body: html`<header class="page-head"><h1>Pop-ups</h1><a class="btn primary" href="/admin/popups/new">New pop-up</a></header>
 ${lives.length ? html`<ul class="rows card">${lives.map(currentRow)}</ul>` : html`<p class="muted">Nothing coming up. Start a new pop-up as a draft.</p>`}
 ${
   past.length

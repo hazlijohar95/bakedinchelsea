@@ -119,12 +119,11 @@ async function listPage(c, { draft = { name: "", phone: "", email: "", note: "" 
   return adminPage(
     {
       title: "Priority list",
-      section: "popups",
+      section: "priority",
       url: c.url,
       badges: c.badges,
       error,
-      body: html`<p class="crumb"><a href="/admin/popups">Pop-ups</a></p>
-<h1>Priority list${entries.length ? html` <span class="count">${entries.length}</span>` : ""}</h1>
+      body: html`<h1>Priority list${entries.length ? html` <span class="count">${entries.length}</span>` : ""}</h1>
 <p class="lede">People who asked to be served first. Each can pre-order once in the next pop-up's early access, with the phone number or email here, before pre-orders open to everyone.</p>
 ${earlyNotice(next)}
 ${
@@ -158,7 +157,7 @@ function editPage(c, e, { draft = e, error } = {}) {
   return adminPage(
     {
       title: e.name,
-      section: "popups",
+      section: "priority",
       url: c.url,
       badges: c.badges,
       error,
