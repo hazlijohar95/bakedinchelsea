@@ -161,7 +161,8 @@ const HEAD = html`<meta charset="utf-8">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="preload" href="/assets/fonts/dm-sans-latin.woff2?v=9a8a3a93db" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/fraunces-latin.woff2?v=a1975d29d5" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/admin.css?v=2b3eeae68a">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/admin.css?v=c4c9b1880e">
 <script src="/js/admin/admin.js?v=12e6f6dda8" defer></script>
 <script type="module" src="/js/admin/popup-editor.js?v=ff7ba4999c"></script>`;
 

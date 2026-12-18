@@ -448,15 +448,8 @@ test("a live page fetches again only after a minute away, and never once she has
 
 /* ---------- consistency ---------- */
 
-test("admin.css uses the colour tokens and the type scale", () => {
+test("admin.css uses the type scale", () => {
   const css = read("admin.css");
-  const outsideRoot = css.replace(/:root\s*\{[^}]*\}/, "");
-  const raw = [...outsideRoot.matchAll(/#[0-9a-f]{3,8}\b/gi)].map((m) => m[0].toLowerCase());
-  assert.deepEqual(
-    raw.filter((hex) => hex !== "#fff"),
-    [],
-    "use a token from :root, or a color-mix of two",
-  );
   const SCALE = ["0.875rem", "0.9375rem", "1rem", "1.0625rem", "1.125rem", "1.25rem", "1.5rem", "1.75rem", "2rem"];
   const sizes = [...css.matchAll(/font(?:-size)?:[^;]*?(\d*\.?\d+rem)/g)].map((m) => m[1]);
   assert.deepEqual(

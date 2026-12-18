@@ -22,32 +22,6 @@
 }
 
 :root {
-  --paper: #faf7f0;
-  --card: #fffdf9;
-  --oat: #efe8dc;
-  --oat-deep: #e6ddce;
-  --ink: #1a1714;
-  --ink-soft: #2e2924;
-  --on-dark: #fff;
-  --ink-2: #5e564d;
-  --line: rgba(26, 23, 20, 0.1);
-  --line-strong: #857b6e;
-  --r-xs: 8px;
-  --r-sm: 12px;
-  --r-md: 18px;
-  --r-pill: 999px;
-  --berry-soft: #f6b7c6;
-  --berry-ink: #c33d68;
-  --berry-tint: #fdeef2;
-  --cherry: #b81e25;
-  --sage: #b9cdb0;
-  --sky: #c9d3e6;
-  --sponge: #f2c67e;
-  --leaf: #0f7a3d;
-  --leaf-tint: #dcf5e4;
-  --lift-1: 0 1px 2px rgba(107, 58, 42, 0.05), 0 6px 20px -6px rgba(107, 58, 42, 0.1);
-  --display: "Fraunces", "Fraunces fallback", Georgia, serif;
-  --sans: "DM Sans", system-ui, sans-serif;
   --tap: 48px;
   --nav-h: 64px;
   --side-w: 232px;
@@ -123,7 +97,7 @@ strong {
   font-weight: 700;
 }
 :focus-visible {
-  outline: 2.5px solid var(--berry-ink);
+  outline: 2.5px solid var(--ring);
   outline-offset: 3px;
 }
 /* Berry on a tinted surface falls under 3:1, so the ring there is ink. */
@@ -662,7 +636,7 @@ form[data-sending] button {
 }
 @media (prefers-reduced-motion: no-preference) {
   .btn {
-    transition: transform 150ms ease-out;
+    transition: transform var(--press);
   }
   .btn:not(:disabled):active {
     transform: scale(0.96);
@@ -1384,7 +1358,7 @@ input[type="radio"] {
   font-weight: 500;
 }
 .choice:has(:focus-visible) {
-  outline: 2.5px solid var(--berry-ink);
+  outline: 2.5px solid var(--ring);
   outline-offset: 3px;
 }
 .choice input:focus-visible {
