@@ -4,7 +4,8 @@
 
 /**
  * @typedef {{ id: string, name: string, phone: string, lines: { slug: string, name: string, qty: number }[],
- *   slices: number, window: string | null, status: string, collectedAt: string | null, handovers: number }} Guest
+ *   slices: number, window: string | null, status: string, collectedAt: string | null, handovers: number,
+ *   swappedIn?: string[] }} Guest  `swappedIn` is missing from a snapshot saved before it existed.
  * @typedef {{ slug: string, name: string, stock: number, held: number, walkins: number, replacements: number,
  *   left: number }} Stock
  * @typedef {{ id: string, title: string, startsAt: string, endsAt: string, phase: string, doorOpensAt: string,
@@ -44,7 +45,7 @@ const slices = (n) => `${n} slice${n === 1 ? "" : "s"}`;
 /** The guest list with this device's unsynced taps applied, so the screen matches what happened at the table. @param {Snapshot} snap @param {Item[]} queue @returns {View} */
 export function view(snap, queue) {
   /** @type {Map<string, Guest>} */
-  const guests = new Map(snap.guests.map((g) => [g.id, { ...g }]));
+  const guests = new Map(snap.guests.map((g) => [g.id, { ...g, swappedIn: g.swappedIn ?? [] }]));
   /** @type {Map<string, Stock>} */
   const stock = new Map(snap.inventory.map((s) => [s.slug, { ...s }]));
   for (const item of queue) {
@@ -53,6 +54,7 @@ export function view(snap, queue) {
       if (g && g.status === "paid") {
         g.status = "collected";
         g.collectedAt = item.at;
+        g.swappedIn = [...(g.swappedIn ?? []), ...item.replace.map((swap) => swap.to)];
         for (const swap of item.replace) {
           const s = stock.get(swap.to);
           if (s) {
@@ -66,6 +68,7 @@ export function view(snap, queue) {
       if (g && g.status === "collected") {
         g.status = "paid";
         g.collectedAt = null;
+        g.swappedIn = [];
       }
     } else if (item.type === "walkin") {
       const s = stock.get(item.slug);
@@ -171,6 +174,41 @@ export function doorHours(p, now) {
 
 // ---- Markup ----
 
+/**
+ * A pass's slices as they go over the table: each swap takes one slice of a damaged flavour off and puts one of
+ * another on.
+ * @param {Guest["lines"]} lines @param {{ from: string, to: string }[]} swaps @param {DoorPopup["flavours"]} flavours
+ */
+export function linesList(lines, swaps, flavours) {
+  const mix = lines.map((l) => ({ ...l, swapped: false }));
+  for (const swap of swaps) {
+    const from = mix.find((l) => l.slug === swap.from && l.qty > 0);
+    if (!from) continue;
+    from.qty -= 1;
+    const to = mix.find((l) => l.slug === swap.to);
+    if (to) to.qty += 1;
+    else
+      mix.push({
+        slug: swap.to,
+        name: flavours.find((f) => f.slug === swap.to)?.name ?? swap.to,
+        qty: 1,
+        swapped: true,
+      });
+  }
+  return mix
+    .filter((l) => l.qty > 0)
+    .map((l) => `<li><b>${l.qty}</b> ${esc(l.name)}${l.swapped ? ' <span class="muted">(swap)</span>' : ""}</li>`)
+    .join("");
+}
+
+/** What went over the table in place of damaged slices, by flavour. @param {string[]} slugs @param {DoorPopup["flavours"]} flavours */
+const swappedText = (slugs, flavours) =>
+  flavours
+    .map((f) => ({ name: f.name, qty: slugs.filter((s) => s === f.slug).length }))
+    .filter((f) => f.qty)
+    .map((f) => `${f.qty} ${esc(f.name)}`)
+    .join(", ");
+
 /** @param {Guest} g @param {boolean} handedHere */
 function statusLine(g, handedHere) {
   if (g.status === "collected" && handedHere && g.handovers <= 1)
@@ -232,7 +270,8 @@ export function guestPanel({ selection, view: v, popup, now, handedHere, checkin
     <p class="muted">${esc(g.phone)}${g.window ? ` · ${esc(g.window)}` : ""}</p></div>
     <button class="btn small" type="button" data-close>Close pass</button></div>
   ${statusLine(g, handedHere)}
-  <ul class="door-lines">${g.lines.map((l) => `<li><b>${l.qty}</b> ${esc(l.name)}</li>`).join("")}</ul>
+  <ul class="door-lines">${linesList(g.lines, [], popup.flavours)}</ul>
+  ${g.status === "collected" && g.swappedIn?.length ? `<p class="door-swapped">Swapped in for damaged slices: ${swappedText(g.swappedIn, popup.flavours)}.</p>` : ""}
   ${handover}
   ${g.status === "unpaid" ? check : ""}
   <p class="muted small">Whoever shows the pass collects it. A friend collecting is fine.</p>

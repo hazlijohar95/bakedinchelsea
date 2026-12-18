@@ -10,6 +10,7 @@ import {
   doorHours,
   guestPanel,
   issuesList,
+  linesList,
   onEnter,
   resultsList,
   tally,
@@ -198,7 +199,23 @@ function renderGuest(v) {
       const option = Array.from(s.options).find((o) => o.value === value);
       if (option && !option.disabled) s.value = value;
     }
+    showMix();
   });
+}
+
+/** The swaps picked on the open pass. */
+const pickedSwaps = () =>
+  Array.from($("door-guest").querySelectorAll("select[data-swap]"))
+    .map((s) => (s instanceof HTMLSelectElement ? { from: s.dataset.swap ?? "", to: s.value } : { from: "", to: "" }))
+    .filter((s) => s.from && s.to);
+
+/** The open pass's slices with the picked swaps applied, so she hands over what the list says. */
+function showMix() {
+  const list = $("door-guest").querySelector(".door-lines");
+  const guest =
+    snap && selection?.kind === "guest" ? view(snap, queue).guests.find((g) => g.id === selection?.id) : undefined;
+  if (!list || !snap || guest?.status !== "paid") return;
+  list.innerHTML = linesList(guest.lines, pickedSwaps(), snap.popup.flavours);
 }
 
 function render() {
@@ -487,9 +504,7 @@ root.addEventListener("click", (event) => {
   } else if (button.hasAttribute("data-redeem")) {
     // The view already has any queued hand-over applied, so a second tap on the same pass finds it collected.
     if (open?.status !== "paid" || !hoursOpen) return;
-    const replace = Array.from($("door-guest").querySelectorAll("select[data-swap]"))
-      .map((s) => (s instanceof HTMLSelectElement ? { from: s.dataset.swap ?? "", to: s.value } : { from: "", to: "" }))
-      .filter((s) => s.from && s.to);
+    const replace = pickedSwaps();
     device.handed = [...device.handed.filter((id) => id !== open.id), open.id];
     saveDevice();
     enqueue({ uid: newId(), type: "redeem", orderId: open.id, at, replace });
@@ -525,6 +540,9 @@ root.addEventListener("click", (event) => {
 });
 
 query.addEventListener("input", render);
+$("door-guest").addEventListener("change", (event) => {
+  if (event.target instanceof HTMLSelectElement && event.target.matches("[data-swap]")) showMix();
+});
 $("door-code").addEventListener("submit", (event) => {
   event.preventDefault();
   const next = snap ? onEnter(query.value, view(snap, queue).guests) : null;

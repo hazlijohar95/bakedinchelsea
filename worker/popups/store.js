@@ -497,6 +497,7 @@ export async function openCheckouts(db, { emailKey, clientKey }, now) {
  * @property {{ slug: string, name: string, qty: number }[]} lines
  * @property {string | null} collectedAt  The first hand-over, from the order history.
  * @property {number} handovers  Hand-overs recorded. More than one means two devices handed it over offline.
+ * @property {string[]} swappedIn  Flavours handed over in place of damaged slices, one slug per slice.
  * @property {boolean} paidAfterCancel
  * @property {string | null} refundedAt  When Marina recorded refunding it in CHIP.
  * @property {boolean} toldCancelled  Its holder was emailed that this pass alone is cancelled.
@@ -524,6 +525,7 @@ function toPass(r, items) {
       .map((i) => ({ slug: text(i.slug), name: text(i.name), qty: num(i.qty) })),
     collectedAt: nullable(r.collected_at),
     handovers: num(r.handovers),
+    swappedIn: typeof r.swapped_in === "string" && r.swapped_in ? r.swapped_in.split(",") : [],
     paidAfterCancel: num(r.paid_after_cancel) > 0,
     refundedAt: nullable(r.refunded_at),
     toldCancelled: num(r.told_cancelled) > 0,
@@ -537,6 +539,7 @@ const SINCE_UNDO = `e.order_id = o.id AND e.status = 'collected' AND e.rowid > C
 const PASS_SELECT = `SELECT o.*,
   (SELECT MIN(e.at) FROM order_events e WHERE ${SINCE_UNDO}) AS collected_at,
   (SELECT COUNT(*) FROM order_events e WHERE ${SINCE_UNDO}) AS handovers,
+  (SELECT group_concat(t.slug) FROM popup_tally t WHERE t.order_id = o.id AND t.kind = 'replacement') AS swapped_in,
   (SELECT COUNT(*) FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1) AS paid_after_cancel,
   EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'pass_cancelled' AND n.ref = o.id) AS told_cancelled
   FROM orders o`;
