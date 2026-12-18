@@ -178,11 +178,13 @@ function declineMessage(r) {
 </section>`;
 }
 
-/** How full the chosen day is, as the date field's hint. @param {DayLoad | null} load */
-const dayLoad = (load) =>
-  load
-    ? `Booked that day: ${count(load.booked, "cake")}${load.capacity ? ` of ${load.capacity}` : ", and it's normally closed"}.`
-    : undefined;
+/** How full the chosen day is, as the date field's hint. @param {DayLoad | null} load @param {string} today */
+const dayLoad = (load, today) =>
+  !load
+    ? undefined
+    : load.date < today
+      ? "That day has passed. Pick one from today."
+      : `Booked that day: ${count(load.booked, "cake")}${load.capacity ? ` of ${load.capacity}` : ", and it's closed"}.`;
 
 /**
  * @param {{ request: QuotedRequest, settings: Settings, draft: QuoteDraft, today: string, error?: FormError,
@@ -225,10 +227,10 @@ ${
       label: "Collection date",
       name: "pickupDate",
       cls: "narrow",
-      hint: dayLoad(load),
+      hint: dayLoad(load, today),
       error,
       control: (a) =>
-        html`<span class="row"><input type="date" min="${today}" required${a} value="${draft.pickupDate}"><button class="btn small quiet" formmethod="get" formaction="/admin/requests/${r.id}" formnovalidate>Check day</button></span>`,
+        html`<span class="row"><input type="date" min="${today}" required${a} value="${draft.pickupDate}"><button class="btn small quiet" formmethod="get" formaction="/admin/requests/${r.id}#f-pickupDate" formnovalidate>Check day</button></span>`,
     })}
     <fieldset class="field" id="f-pickupSlot"${slotError ? html` aria-describedby="e-pickupSlot"` : ""}><legend>Collection time</legend>
       <div class="choices">${settings.slots.map(
@@ -286,7 +288,13 @@ async function loadOn(db, settings, date, now) {
 /** @param {Ctx} c */
 async function list(c) {
   const requests = await listRequests(c.env.DB);
-  return adminPage({ title: "Requests", section: "requests", url: c.url, body: requestsBody(requests, c.now) });
+  return adminPage({
+    title: "Custom requests",
+    section: "requests",
+    url: c.url,
+    badges: c.badges,
+    body: requestsBody(requests, c.now),
+  });
 }
 
 /** @param {Ctx} c @param {QuotedRequest} request @param {Settings} settings @param {QuoteDraft} draft @param {FormError} [error] */
@@ -297,6 +305,7 @@ async function detailPage(c, request, settings, draft, error) {
       title: request.name,
       section: "requests",
       url: c.url,
+      badges: c.badges,
       error,
       body: requestBody({ request, settings, draft, today: todayInMalaysia(c.now), error, now: c.now, load }),
     },

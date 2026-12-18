@@ -390,7 +390,15 @@ test("changing the day, time and plaque warns about a closed day, then saves, lo
   const warned = await (await h.call(`/admin/orders/${id}/edit`, form)).text();
   assert.match(warned, /is closed\. Moving it there adds 1 cake anyway\./);
   assert.equal((await getOrder(h.db, id)).pickupDate, addDays(h.today, 2), "nothing saved until she confirms");
-  await h.call(`/admin/orders/${id}/edit`, { ...form, confirm: "1" });
+  assert.match(warned, new RegExp(`name="confirm" value="${closed}"`));
+  const otherClosed = addDays(h.today, 6);
+  await setDayOverride(h.db, otherClosed, 0, "Away");
+  const moved = await (
+    await h.call(`/admin/orders/${id}/edit`, { ...form, date: otherClosed, confirm: closed })
+  ).text();
+  assert.match(moved, /is closed\. Moving it there/, "a yes for one day doesn't carry to another");
+  assert.equal((await getOrder(h.db, id)).pickupDate, addDays(h.today, 2));
+  await h.call(`/admin/orders/${id}/edit`, { ...form, confirm: closed });
   const order = await getOrder(h.db, id);
   assert.deepEqual(
     [order.pickupDate, order.pickupSlot, order.pickupSlotLabel, order.items[0].message],

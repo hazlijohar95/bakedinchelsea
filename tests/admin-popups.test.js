@@ -664,10 +664,34 @@ test("editor: a new pop-up with no cut-off closes pre-orders at 8pm the evening 
   const created = await a.call("/admin/popups/new", { form });
   assert.equal(created.status, 303);
   assert.equal((await getPopup(env.DB, "popup-new"))?.cutoffAt, `${evening}T20:00:00+08:00`);
-  assert.match(await a.text("/admin/popups/popup-new"), /Leave empty to close them at the start\./);
+  assert.match(
+    await a.text("/admin/popups/popup-new"),
+    /Leave empty to close them at 8pm the evening before\./,
+    "a draft keeps the default",
+  );
 
   await a.call("/admin/popups/new", { form: { ...form, id: "popup-own", cutoffDate: date, cutoffTime: "12:00" } });
   assert.equal((await getPopup(env.DB, "popup-own"))?.cutoffAt, `${date}T12:00:00+08:00`, "a cut-off she sets is kept");
+
+  const gone = new Date(Date.now() - 2 * DAY).toISOString().slice(0, 10);
+  await a.call("/admin/popups/new", { form: { ...form, id: "popup-past", date: gone } });
+  assert.equal((await getPopup(env.DB, "popup-past"))?.cutoffAt, null, "no evening before a date already gone");
+  await a.call("/admin/popups/popup-past", { form: { ...form, id: "popup-past", cutoffDate: "", cutoffTime: "" } });
+  assert.equal(
+    (await getPopup(env.DB, "popup-past"))?.cutoffAt,
+    `${evening}T20:00:00+08:00`,
+    "fixing the date of a draft gives it the evening before",
+  );
+
+  await a.call("/admin/popups/new", { form: { ...form, id: "" } });
+  await a.call("/admin/popups/new", { form: { ...form, id: "" } });
+  const made = (
+    await env.DB.prepare("SELECT id FROM popups WHERE title = ? ORDER BY id").bind(form.title).all()
+  ).results.map((r) => String(r.id));
+  assert.ok(
+    made.some((id) => /-2$/.test(id)),
+    "a second pop-up with the same title gets the next address",
+  );
 });
 
 test("editor: a default cut-off follows a new date, one Marina set stays, and a duplicate gets the default", async () => {

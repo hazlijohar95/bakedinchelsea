@@ -74,6 +74,30 @@ export function linkSentCookie(env) {
   };
 }
 
+const RETURN_TTL_S = 30 * 60;
+
+/**
+ * Remembers, in this browser, the admin page she was sent to sign in from, so the sign-in link brings her back to it
+ * instead of to Today. Only an /admin address is ever kept or followed.
+ * @param {Pick<Env, "DEV">} env
+ */
+export function returnCookie(env) {
+  const dev = env.DEV === "1";
+  const name = dev ? "bic_admin_return" : "__Host-bic_admin_return";
+  const attrs = `Path=/; HttpOnly; SameSite=Lax${dev ? "" : "; Secure"}`;
+  const safe = (/** @type {string | null | undefined} */ path) =>
+    path && /^\/admin\/[\w\-/]*(?:\?[\w\-=&%.]*)?$/.test(path) ? path : null;
+  return {
+    /** @param {Request} request */
+    read: (request) => safe(parseCookies(request.headers.get("cookie")).get(name)),
+    /** @param {URL} url */
+    set: (url) => {
+      const path = safe(`${url.pathname}${url.search}`);
+      return path ? `${name}=${path}; ${attrs}; Max-Age=${RETURN_TTL_S}` : null;
+    },
+    clear: () => `${name}=; ${attrs}; Max-Age=0`,
+  };
+}
 /** @param {Date} now @param {number} ms */
 const later = (now, ms) => new Date(now.getTime() + ms).toISOString();
 

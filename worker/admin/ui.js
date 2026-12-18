@@ -131,6 +131,8 @@ const FLASH = {
   priority_added: "Added to the priority list.",
   priority_removed: "Removed from the priority list.",
   noted: "Note saved.",
+  note_cleared: "Note removed.",
+  unchanged: "Nothing changed.",
   changed: "Order changed. The customer has an email with the new details.",
   refunded: "Marked refunded.",
   refund_sent: "Refunded through CHIP.",
@@ -162,8 +164,8 @@ const HEAD = html`<meta charset="utf-8">
 <link rel="preload" href="/assets/fonts/dm-sans-latin.woff2?v=9a8a3a93db" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/fraunces-latin.woff2?v=a1975d29d5" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/tokens.css">
-<link rel="stylesheet" href="/admin.css?v=c4c9b1880e">
-<script src="/js/admin/admin.js?v=12e6f6dda8" defer></script>
+<link rel="stylesheet" href="/admin.css?v=cb6b72839e">
+<script src="/js/admin/admin.js?v=abb5b24f10" defer></script>
 <script type="module" src="/js/admin/popup-editor.js?v=ff7ba4999c"></script>`;
 
 /** Sections whose lists change while her phone sits in a pocket: they refetch when she comes back to them. */

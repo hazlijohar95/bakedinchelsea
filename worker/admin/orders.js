@@ -20,7 +20,6 @@ import {
   dateTime,
   formField,
   ICONS,
-  navBadges,
   notFound,
   pill,
   returnPath,
@@ -321,7 +320,7 @@ export function ordersBody(v) {
   return html`<h1>Orders</h1>
 <form class="search" role="search" method="get" action="/admin/orders">
   <label class="sr-only" for="f-q">Search orders</label>
-  <input type="search" id="f-q" name="q" value="${v.query}" placeholder="Name, phone or order number" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+  <input type="search" id="f-q" name="q" value="${v.query}" placeholder="Name, phone or order no." autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
   <button class="btn soft">Search</button>
 </form>
 ${
@@ -354,17 +353,16 @@ async function list(c) {
     cancelled: () => listOrders(db, { statuses: ["cancelled", "expired"], order: "changed", ...history }),
   };
   const paged = !query && (show === "past" || show === "cancelled");
-  const [settings, counts, found, badges] = await Promise.all([
+  const [settings, counts, found] = await Promise.all([
     getSettings(db),
     orderCounts(db, today, paidSince),
     query ? searchOrders(db, query, SEARCH_LIMIT) : lists[show](),
-    navBadges(db),
   ]);
   return adminPage({
     title: "Orders",
     section: "orders",
     url: c.url,
-    badges,
+    badges: c.badges,
     body: ordersBody({
       show,
       today,
@@ -478,7 +476,7 @@ const refundNotice = (order, late, bakeable, overDay) =>
   }
   <div class="row">
     ${late && bakeable ? actionForm(order.id, "reinstate", "Bake it after all", "small") : ""}
-    ${actionForm(order.id, "refunded", "Mark refunded", "small soft")}
+    <form method="post" action="/admin/orders/${order.id}/refunded"><button class="btn small soft" data-confirm="Have you sent ${rm(order.totalSen)} back to ${order.name} in CHIP? Marking it refunded takes it off your list.">Mark refunded</button></form>
   </div>
   ${late && bakeable ? html`<p class="hint">Baking it emails the customer their booking confirmation.</p>` : ""}
 </div>`;
@@ -626,6 +624,7 @@ async function detail(c) {
     title: nameOf(order),
     section: sectionOf(order, today),
     url: c.url,
+    badges: c.badges,
     // A message about this order shows in the page, where focus lands; any other ?m= shows in the usual place.
     flash: notice ? null : undefined,
     body: orderDetailBody({
@@ -651,6 +650,7 @@ async function confirmCancel(c) {
     title: "Cancel order",
     section: sectionOf(order, todayInMalaysia(c.now)),
     url: c.url,
+    badges: c.badges,
     body: cancelBody(order),
   });
 }
@@ -674,8 +674,9 @@ async function move(c) {
 /** @param {Ctx} c */
 async function saveNote(c) {
   const id = c.params[0];
-  const result = await c.deps.orders.setNote(c.env, { orderId: id, note: field(c.form, "note", NOTE_MAX) }, c.act);
-  return result.ok ? redirect(withFlash(`/admin/orders/${id}`, "noted")) : notFound(c.url);
+  const note = field(c.form, "note", NOTE_MAX);
+  const result = await c.deps.orders.setNote(c.env, { orderId: id, note }, c.act);
+  return result.ok ? redirect(withFlash(`/admin/orders/${id}`, note ? "noted" : "note_cleared")) : notFound(c.url);
 }
 
 /** @param {Ctx} c */
@@ -725,7 +726,7 @@ export function editBody({ order, settings, today, draft, error, warning }) {
   ${
     warning
       ? html`<div class="alert order-alert" role="alert"><p>${warning}</p><p>Save anyway if you can fit it in.</p></div>
-  <input type="hidden" name="confirm" value="1">`
+  <input type="hidden" name="confirm" value="${draft.date}">`
       : ""
   }
   ${formField({
@@ -766,6 +767,7 @@ const editPage = (c, order, settings, draft, problems = {}) =>
       title: "Change order",
       section: sectionOf(order, todayInMalaysia(c.now)),
       url: c.url,
+      badges: c.badges,
       body: editBody({ order, settings, today: todayInMalaysia(c.now), draft, ...problems }),
       error: problems.error,
     },
@@ -797,9 +799,14 @@ async function saveEdit(c) {
     slot: field(c.form, "slot", 20),
     messages: order.items.map((_, i) => field(c.form, `message-${i}`, 200)),
   };
-  // Moving to a full or closed day is Marina's call, so it asks once instead of refusing.
+  // Moving to a full or closed day is Marina's call, so it asks once instead of refusing. Her yes is for that day only.
   const today = todayInMalaysia(c.now);
-  if (!c.form.has("confirm") && draft.date !== order.pickupDate && isDate(draft.date) && draft.date >= today) {
+  if (
+    field(c.form, "confirm", 10) !== draft.date &&
+    draft.date !== order.pickupDate &&
+    isDate(draft.date) &&
+    draft.date >= today
+  ) {
     const warning = overWarning(await dayLoad(c, draft.date, settings), order.cakes, "Moving it there");
     if (warning) return editPage(c, order, settings, draft, { warning });
   }
@@ -816,7 +823,7 @@ async function saveEdit(c) {
       .replace(/^pickupSlot$/, "slot");
     return editPage(c, order, settings, draft, { error: { error: result.error, field } });
   }
-  return redirect(result.changed ? withFlash(`/admin/orders/${order.id}`, "changed") : `/admin/orders/${order.id}`);
+  return redirect(withFlash(`/admin/orders/${order.id}`, result.changed ? "changed" : "unchanged"));
 }
 
 const ORDER = "(BIC-[A-Z0-9]{6})";

@@ -229,7 +229,7 @@ async function home(c) {
     title: "Today",
     section: "today",
     url: c.url,
-    badges: { requests: requestCount },
+    badges: c.badges,
     // The page lands on the card she acted on, so the card carries the message and the top of the page stays quiet.
     flash: notice ? null : undefined,
     body: todayBody({ ...view, acted: card && notice ? { id: card.id, notice } : undefined }),
@@ -259,13 +259,12 @@ export function moreBody(waiting) {
 
 /** @param {Ctx} c */
 async function more(c) {
-  const waiting = await countNewRequests(c.env.DB);
   return adminPage({
     title: "More",
     section: "more",
     url: c.url,
-    badges: { requests: waiting },
-    body: moreBody(waiting),
+    badges: c.badges,
+    body: moreBody(c.badges.requests ?? 0),
   });
 }
 

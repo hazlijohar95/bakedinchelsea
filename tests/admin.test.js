@@ -173,6 +173,56 @@ test("opening the emailed link doesn't use it up; the Sign in button does, once"
   assert.equal(again.headers.get("set-cookie"), null);
 });
 
+test("signing in from a deep link goes back to it; an old link while signed in goes to the dashboard", async () => {
+  const h = harness();
+  const sent = await h.call("/admin/menu/black-forest?x=1");
+  assert.equal(sent.headers.get("location"), "/admin/login");
+  const remembered = /** @type {string} */ (sent.headers.get("set-cookie")).split(";")[0];
+  assert.equal(remembered, "bic_admin_return=/admin/menu/black-forest?x=1");
+  await h.call("/admin/login", { form: { email: ADMIN } });
+  const token = new URL(h.mails.at(-1).text.match(/http\S+/)[0]).searchParams.get("t");
+  const back = await h.call("/admin/auth", { form: { t: token }, cookie: remembered });
+  assert.equal(back.headers.get("location"), "/admin/menu/black-forest?x=1");
+  assert.match(back.headers.get("set-cookie") ?? "", /bic_admin_return=; .*Max-Age=0/);
+  const session = (back.headers.get("set-cookie") ?? "").split(";")[0];
+  const reused = await h.call("/admin/auth", { form: { t: token }, cookie: session });
+  assert.equal(reused.status, 303);
+  assert.equal(reused.headers.get("location"), "/admin");
+  const outside = await h.call("/admin/auth", {
+    form: { t: token },
+    cookie: `${session}; bic_admin_return=//evil.example`,
+  });
+  assert.equal(outside.headers.get("location"), "/admin", "only an /admin path is followed");
+});
+
+test("every signed-in page's nav counts the requests waiting for a quote", async () => {
+  const h = harness();
+  await h.signIn();
+  await insertRequest(h.db, {
+    id: "REQ-WAIT01",
+    name: "Nadia",
+    email: "n@example.com",
+    phone: "+60122223333",
+    wantedDate: addDays(todayInMalaysia(new Date()), 10),
+    servings: "10",
+    flavour: "Chocolate",
+    design: "Flowers",
+    budget: "",
+    createdAt: new Date().toISOString(),
+  });
+  for (const path of [
+    "/admin",
+    "/admin/menu",
+    "/admin/settings",
+    "/admin/calendar",
+    "/admin/popups",
+    "/admin/requests",
+  ]) {
+    const page = await (await h.call(path)).text();
+    assert.match(page, /class="nav-badge"><span class="sr-only">, <\/span>1</, path);
+  }
+});
+
 test("a session opens the dashboard until sign-out", async () => {
   const h = harness();
   await h.signIn();
