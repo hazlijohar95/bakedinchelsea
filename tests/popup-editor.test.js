@@ -68,11 +68,13 @@ test("the timeline runs from early access to the start, with the cut-off a save 
     { label: "Pre-orders close", text: "Fri 8 Jan, 8pm" },
     { label: "Pop-up", text: "Sat 9 Jan, 3–6pm" },
   ]);
-  const saved = summarise(values({ isNew: false }), NOW).timeline;
-  assert.deepEqual(saved.slice(0, 2), [
+  const draft = summarise(values({ isNew: false }), NOW).timeline;
+  assert.deepEqual(draft.slice(0, 2), [
     { label: "Pre-orders open", text: "as soon as you publish" },
-    { label: "Pre-orders close", text: "at the start, Sat 9 Jan, 3pm" },
+    { label: "Pre-orders close", text: "Fri 8 Jan, 8pm" },
   ]);
+  const live = summarise(values({ isNew: false, published: true }), NOW).timeline;
+  assert.deepEqual(live[1], { label: "Pre-orders close", text: "at the start, Sat 9 Jan, 3pm" });
   assert.deepEqual(summarise(values({ isNew: false, published: true }), NOW).timeline[0], {
     label: "Pre-orders open",
     text: "since you published",

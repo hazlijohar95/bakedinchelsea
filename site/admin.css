@@ -1862,6 +1862,7 @@ body:has(.door) .main {
   display: none;
 }
 .door-walkins__row {
+  position: relative;
   display: flex;
   gap: 8px;
   overflow-x: auto;
@@ -1923,8 +1924,34 @@ body:has(.door) .main {
 .nowrap {
   white-space: nowrap;
 }
+/* Positioned, so screen-reader-only text inside stays in the scroll area instead of widening the page. */
 .table-scroll {
+  position: relative;
   overflow-x: auto;
+}
+/* On a phone each refund is a block with its buttons on their own line, not a row wider than the screen. */
+@media (max-width: 599px) {
+  .refund-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .refund-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .refund-table td {
+    padding: 0;
+    border: 0;
+  }
+  .refund-table td:last-child {
+    grid-column: 1 / -1;
+  }
 }
 .cover-pick > summary {
   display: flex;
@@ -2246,7 +2273,7 @@ body:has(.door) .main {
   gap: 12px;
   margin: 0 calc(-1 * var(--gutter));
   padding: 12px var(--gutter);
-  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  background: var(--paper);
   border-top: 1px solid var(--line);
 }
 .save-bar p {

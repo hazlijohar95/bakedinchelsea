@@ -383,7 +383,9 @@ export function parsePopupForm(read, readAll) {
     const handle = h.trim().replace(/^@/, "").slice(0, 40);
     if (!handle) return;
     const icon = readAll("partnerIcon")[i] ?? "coffee";
-    const url = (readAll("partnerUrl")[i] ?? "").trim();
+    const typed = (readAll("partnerUrl")[i] ?? "").trim();
+    // "kopibar.my" is how people write a link; the page needs it whole.
+    const url = typed && !/^[a-z][a-z0-9+.-]*:/i.test(typed) ? `https://${typed.replace(/^\/+/, "")}` : typed;
     if (url && !/^https:\/\/[^\s"<>]+$/.test(url)) {
       errors.partners = `@${handle}: the link must start with https://`;
       return;

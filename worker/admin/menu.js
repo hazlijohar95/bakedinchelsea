@@ -4,7 +4,7 @@
 import { deleteUnorderedProduct, getProduct, listProducts, productOrdered, saveProduct, setMenuOrder } from "../db.js";
 import { COLLECTIONS, isCollectionId, SIZES } from "../domain/catalog.js";
 import { parseRm, rm } from "../domain/money.js";
-import { field, html, redirect } from "../http.js";
+import { field, html, raw, redirect } from "../http.js";
 import { PHOTOS } from "./photos.js";
 import { adminPage, formField, ICONS, moneyInput, notFound, photoLabel, withFlash } from "./ui.js";
 
@@ -180,6 +180,7 @@ const productRows = (products) =>
 </a>${
       products.length > 1
         ? html`<form method="post" action="/admin/menu/${p.slug}/move" class="setup-moves">
+  <input type="hidden" name="back" value="/admin/menu#p-${p.slug}">
   <button class="btn small soft" name="dir" value="up" aria-label="Move ${p.name} up"${i === 0 ? html` disabled` : ""}>↑</button>
   <button class="btn small soft" name="dir" value="down" aria-label="Move ${p.name} down"${i === products.length - 1 ? html` disabled` : ""}>↓</button>
 </form>`
@@ -251,7 +252,8 @@ export function productFormBody({ draft, action, title, isNew, error, copiedFrom
   return html`<p class="crumb"><a href="/admin/menu">Menu</a></p>
 <h1>${title}</h1>
 ${copiedFrom ? html`<p class="lede">Copied from ${copiedFrom}. Give it its own name; it stays hidden until you turn it on.</p>` : ""}
-<form method="post" action="${action}" class="stack">
+<form method="post" action="${action}" class="stack" data-guard${error ? raw(" data-dirty") : ""}>
+  ${copiedFrom ? html`<input type="hidden" name="copiedFrom" value="${copiedFrom}">` : ""}
   <section class="card stack">
     ${formField({
       label: "Name",
@@ -294,7 +296,7 @@ ${copiedFrom ? html`<p class="lede">Copied from ${copiedFrom}. Give it its own n
     ${textField({ label: "Tagline", name: "tagline", value: draft.tagline, hint: "One line under the name." })}
     ${textField({ label: "Description", name: "description", value: draft.description, rows: 4, max: 2000 })}
     ${textField({ label: "What's inside", name: "inside", value: draft.inside, rows: 3, max: 1000 })}
-    ${textField({ label: "Allergens", name: "allergens", value: draft.allergens, max: 300 })}
+    ${textField({ label: "Allergens", name: "allergens", value: draft.allergens, max: 300, rows: 2 })}
   </section>
   <section class="card stack">
     ${photoPicker(draft.images, error)}
@@ -322,13 +324,13 @@ ${
 /** @param {Ctx} c */
 async function list(c) {
   const products = await listProducts(c.env.DB, { includeHidden: true });
-  return adminPage({ title: "Menu", section: "menu", url: c.url, body: menuBody(products) });
+  return adminPage({ title: "Menu", section: "menu", url: c.url, badges: c.badges, body: menuBody(products) });
 }
 
 /** @param {Ctx} c @param {Parameters<typeof productFormBody>[0]} v */
 const formPage = (c, v) =>
   adminPage(
-    { title: v.title, section: "menu", url: c.url, error: v.error, body: productFormBody(v) },
+    { title: v.title, section: "menu", url: c.url, badges: c.badges, error: v.error, body: productFormBody(v) },
     v.error ? { status: 400 } : undefined,
   );
 
@@ -359,7 +361,7 @@ async function newForm(c) {
 async function create(c) {
   const draft = draftFromForm(c.form);
   const products = await listProducts(c.env.DB, { includeHidden: true });
-  const view = { ...NEW, draft };
+  const view = { ...NEW, draft, copiedFrom: field(c.form, "copiedFrom", 80) || undefined };
   const twin = products.find((p) => sameName(p.name) === sameName(draft.name));
   if (draft.name && twin) {
     return formPage(c, {
@@ -378,7 +380,9 @@ async function create(c) {
 async function removableOf(c, product) {
   if (product.active) return { why: "To delete this cake, hide it first." };
   if (await productOrdered(c.env.DB, product.slug))
-    return { why: "This cake has been ordered, so it stays in the menu's records. Hide it instead." };
+    return {
+      why: "This cake has been ordered, so it stays in the menu's records. Customers can't see it while it's hidden.",
+    };
   return { slug: product.slug };
 }
 
@@ -406,6 +410,13 @@ async function update(c) {
   const product = await getProduct(c.env.DB, c.params[0]);
   if (!product) return notFound(c.url);
   const draft = draftFromForm(c.form);
+  const products = await listProducts(c.env.DB, { includeHidden: true });
+  const twin = products.find((p) => p.slug !== product.slug && sameName(p.name) === sameName(draft.name));
+  if (draft.name && twin)
+    return editPage(c, product, draft, {
+      field: "name",
+      error: `There's already a cake called ${twin.name}. Pick a different name.`,
+    });
   const parsed = productFromDraft(draft, product.slug, product.sort);
   if (!parsed.ok) return editPage(c, product, draft, parsed);
   await saveProduct(c.env.DB, parsed.product);
@@ -441,6 +452,7 @@ async function confirmDelete(c) {
     title: `Delete ${product.name}`,
     section: "menu",
     url: c.url,
+    badges: c.badges,
     body: html`<p class="crumb"><a href="/admin/menu/${product.slug}">${product.name}</a></p>
 <h1>Delete ${product.name}?</h1>
 ${

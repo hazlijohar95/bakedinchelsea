@@ -10,11 +10,33 @@ document.addEventListener("click", (event) => {
   if (target?.closest("[data-print]")) window.print();
 });
 
+// A long form she has typed into and not saved carries data-dirty; a page that comes back saying "Not saved yet" has
+// it from the server. Sending another form redraws the page, and following a link leaves it, so both ask first.
+const LEAVE = "You have changes that aren't saved. Leave without saving them?";
+const dirtyForm = () => document.querySelector("form[data-guard][data-dirty]");
+document.addEventListener("input", (event) => {
+  const form = event.target instanceof Element ? event.target.closest("form[data-guard]") : null;
+  if (form instanceof HTMLFormElement) form.dataset.dirty = "1";
+});
+document.addEventListener("click", (event) => {
+  const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+  if (!(link instanceof HTMLAnchorElement) || link.target || (link.hash && link.pathname === location.pathname)) return;
+  if (dirtyForm() && !window.confirm(LEAVE)) event.preventDefault();
+});
+window.addEventListener("beforeunload", (event) => {
+  if (dirtyForm() && !document.querySelector("form[data-sending]")) event.preventDefault();
+});
+
 // A second tap while a POST is in flight would send it twice. Forms a script handles itself are left alone.
 document.addEventListener("submit", (event) => {
   const form = event.target;
   if (!(form instanceof HTMLFormElement) || event.defaultPrevented) return;
   if (form.dataset.sending) {
+    event.preventDefault();
+    return;
+  }
+  const dirty = dirtyForm();
+  if (dirty && dirty !== form && !window.confirm(LEAVE)) {
     event.preventDefault();
     return;
   }
@@ -121,7 +143,10 @@ function failed(form, submitter, message) {
   note.className = "field-error offline-note";
   note.setAttribute("role", "alert");
   note.textContent = message;
-  form.append(note);
+  // Beside the button she pressed, which on a long form is in the save bar pinned to the screen, not at the form's end.
+  if (submitter && form.contains(submitter)) submitter.after(note);
+  else form.append(note);
+  note.scrollIntoView({ block: "nearest" });
 }
 
 // Orders come in while her phone is in her pocket. Lists fetch again when she comes back after a minute, unless she
@@ -169,7 +194,12 @@ function settle(swapped, hash = "") {
   if (!swapped) return;
   typed = false;
   const target = hash ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
-  const focus = document.querySelector("[autofocus]") ?? target ?? document.querySelector(".main .flash, .main h1");
+  const focus =
+    document.querySelector("[autofocus]") ??
+    target ??
+    document.querySelector(".main .flash") ??
+    document.querySelector('.main [role="alert"]') ??
+    document.querySelector(".main h1");
   if (target) target.scrollIntoView({ block: "start" });
   else if (focus instanceof HTMLElement && focus.matches("[autofocus]")) focus.scrollIntoView({ block: "center" });
   else window.scrollTo(0, 0);

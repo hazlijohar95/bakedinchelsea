@@ -14,6 +14,7 @@ import {
   linkSentCookie,
   purgeExpired,
   redeemLoginToken,
+  returnCookie,
   sessionCookie,
   withRenewal,
 } from "./auth.js";
@@ -28,6 +29,7 @@ import {
   confirmSigninPage,
   linkExpiredPage,
   loginPage,
+  navBadges,
   notFound,
   sentRecentlyPage,
   signinEmail,
@@ -54,6 +56,7 @@ import {
  * @property {Date} now
  * @property {(work: Promise<unknown>) => void} waitUntil  Work to finish after the response, such as customer emails.
  * @property {import("../result.js").Act} act  Her, now, and waitUntil, as the order commands take them.
+ * @property {import("./ui.js").Badges} badges  What needs her in each section, for every page's nav.
  */
 
 /** @typedef {{ method: "GET" | "POST", path: RegExp, handle: (c: Ctx) => Promise<Response> }} Route */
@@ -103,6 +106,7 @@ export function createAdminRoutes(deps) {
     if (method === "POST" && !sameOrigin(request)) return new Response("Forbidden", { status: 403 });
     const now = new Date();
     const cookie = sessionCookie(env);
+    const back = returnCookie(env);
     const session = await adminSession(request, env, now);
     const { sessionId, admin } = session;
     const form = await formOf(request);
@@ -125,9 +129,15 @@ export function createAdminRoutes(deps) {
     if (path === "/admin/auth") {
       if (method === "POST") {
         const signedIn = await redeemLoginToken(env.DB, field(form, "t", 100), now);
-        if (!signedIn || !allowed(env, signedIn)) return linkExpiredPage();
+        const remembered = back.read(request);
+        const destination = remembered ?? "/admin";
+        // An old link opened while she's already signed in has nothing left to do.
+        if (!signedIn || !allowed(env, signedIn)) return admin ? redirect(destination) : linkExpiredPage();
         const id = await createSession(env.DB, signedIn, now);
-        return redirect("/admin", { "set-cookie": cookie.set(id) });
+        /** @type {[string, string][]} */
+        const cookies = [["set-cookie", cookie.set(id)]];
+        if (remembered) cookies.push(["set-cookie", back.clear()]);
+        return redirect(destination, cookies);
       }
       const token = url.searchParams.get("t") ?? "";
       return token ? confirmSigninPage(token.slice(0, 100)) : redirect("/admin/login");
@@ -138,7 +148,10 @@ export function createAdminRoutes(deps) {
       return redirect("/admin/login", { "set-cookie": cookie.clear() });
     }
 
-    if (!admin) return redirect("/admin/login");
+    if (!admin) {
+      const remember = method === "GET" ? back.set(url) : null;
+      return redirect("/admin/login", remember ? { "set-cookie": remember } : undefined);
+    }
 
     const route = ROUTES.find((r) => r.method === method && r.path.test(path));
     /** @param {Promise<unknown>} work */
@@ -154,6 +167,7 @@ export function createAdminRoutes(deps) {
           now,
           waitUntil,
           act: { actor: admin, now, later: waitUntil },
+          badges: await navBadges(env.DB),
         })
       : notFound(url);
     return withRenewal(response, env, session, now);

@@ -9,8 +9,9 @@ import { format, shortTime, timeRange } from "../schedule.js";
 /**
  * The editor's fields as typed.
  * @typedef {object} Values
- * @property {boolean} isNew  A new pop-up: an empty cut-off becomes 8pm the evening before, not the start.
+ * @property {boolean} isNew  A new pop-up, still to get its address.
  * @property {boolean} published  Already on the website: with no opening time, pre-orders opened when it went up.
+ *   Until then an empty cut-off becomes 8pm the evening before, not the start.
  * @property {{ startsAt: string, cutoffAt: string | null } | null} saved  The pop-up as stored, for a cut-off that follows a new date.
  * @property {string} title
  * @property {string} id
@@ -145,7 +146,8 @@ export function summarise(v, now) {
       cutoffFollowsDate(v.saved, { date: v.date, start: v.start, cutoffDate: v.cutoffDate, cutoffTime: v.cutoffTime }),
   );
   const typedCutoff = follows ? null : mytInstant(v.cutoffDate, v.cutoffTime);
-  const cutoff = typedCutoff ?? ((v.isNew || follows) && startsAt ? defaultCutoff({ startsAt, opensAt }, now) : null);
+  const cutoff =
+    typedCutoff ?? ((!v.published || follows) && startsAt ? defaultCutoff({ startsAt, opensAt }, now) : null);
   /** @type {{ label: string, text: string }[]} */
   const timeline = [];
   if (preorder > 0) {

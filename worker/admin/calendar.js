@@ -83,7 +83,10 @@ export function bakingList(orders, statuses = TO_BAKE) {
 
 /** @param {CalendarDay} day */
 export function dayStatus(day) {
-  if (!day.closedBy) return `${day.booked} of ${day.capacity} cakes`;
+  if (!day.closedBy)
+    return day.booked > day.capacity
+      ? `${day.booked} booked, takes ${day.capacity}`
+      : `${day.booked} of ${day.capacity} cakes`;
   const why = day.closedBy === "weekday" ? `${WEEKDAYS[weekday(day.date)]}s` : day.override?.note;
   const booked = day.booked ? ` · ${count(day.booked, "cake")} booked` : "";
   return `Closed${why ? ` · ${why}` : ""}${booked}`;
@@ -226,6 +229,7 @@ ${
     : html`<section class="card no-print">
   <h2>Change this day</h2>
   <form method="post" action="/admin/calendar/${day.date}" class="stack">
+    ${day.closedBy ? html`<button class="sr-only" tabindex="-1" aria-hidden="true" name="action" value="note">Save note</button>` : ""}
     ${formField({
       label: "Cakes you can take",
       name: "capacity",
@@ -242,6 +246,7 @@ ${
     })}
     <div class="row">
       <button class="btn primary" name="action" value="save">${day.closedBy ? "Open this day" : "Save"}</button>
+      ${day.closedBy ? html`<button class="btn soft" name="action" value="note" formnovalidate>Save note, keep closed</button>` : ""}
       ${day.closedBy ? "" : html`<button class="btn danger" name="action" value="close" formnovalidate>Close this day</button>`}
       ${day.override ? html`<button class="btn soft" name="action" value="reset" formnovalidate>Back to usual (${usual ? count(usual, "cake") : `closed on ${WEEKDAYS[weekday(day.date)]}s`})</button>` : ""}
     </div>
@@ -276,6 +281,7 @@ async function calendar(c) {
     title: "Calendar",
     section: "calendar",
     url: c.url,
+    badges: c.badges,
     body: calendarBody({ today, days, long, past, leadDays: settings.leadDays }),
   });
 }
@@ -301,18 +307,25 @@ async function loadDay(c, date) {
 async function day(c) {
   const date = c.params[0];
   if (!isDate(date)) return notFound(c.url);
-  return adminPage({ title: shortDate(date), section: "calendar", url: c.url, body: dayBody(await loadDay(c, date)) });
+  return adminPage({
+    title: shortDate(date),
+    section: "calendar",
+    url: c.url,
+    badges: c.badges,
+    body: dayBody(await loadDay(c, date)),
+  });
 }
 
 /**
  * What the day form asks for. `capacity` null means back to the weekly default.
  * @param {FormData} form
- * @returns {{ ok: true, action: "save" | "close" | "reset", capacity: number | null, note: string } | { ok: false, error: string, field: string }}
+ * @returns {{ ok: true, action: "save" | "close" | "reset" | "note", capacity: number | null, note: string } | { ok: false, error: string, field: string }}
  */
 export function parseDayForm(form) {
   const action = field(form, "action", 10);
   const note = field(form, "note", 100);
   if (action === "reset") return { ok: true, action, capacity: null, note: "" };
+  if (action === "note") return { ok: true, action, capacity: null, note };
   if (action === "close") return { ok: true, action, capacity: 0, note };
   const raw = field(form, "capacity", 5);
   const capacity = Number(raw);
@@ -325,10 +338,12 @@ export function parseDayForm(form) {
 /**
  * What a saved day stores. The usual number isn't pinned, so a later change to "Cakes a day" still reaches the day;
  * reopening a closed day drops the closure's note unless Marina rewrote it.
- * @param {CalendarDay} day @param {number} usual @param {{ action: "save" | "close" | "reset", capacity: number | null, note: string }} change
+ * A note on its own leaves the day's number as it is, so a closed day stays closed.
+ * @param {CalendarDay} day @param {number} usual @param {{ action: "save" | "close" | "reset" | "note", capacity: number | null, note: string }} change
  * @returns {{ capacity: number | null, note: string }}
  */
 export function dayChange(day, usual, change) {
+  if (change.action === "note") return { capacity: day.override?.capacity ?? null, note: change.note };
   if (change.action !== "save") return { capacity: change.capacity, note: change.note };
   const reopened = day.closedBy === "override" && change.capacity !== 0;
   const note = reopened && change.note === day.override?.note ? "" : change.note;
@@ -346,6 +361,7 @@ async function saveDay(c) {
         title: shortDate(date),
         section: "calendar",
         url: c.url,
+        badges: c.badges,
         error,
         body: dayBody({
           ...loaded,

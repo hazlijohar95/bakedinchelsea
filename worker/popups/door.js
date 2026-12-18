@@ -7,7 +7,7 @@ import { adminPage, notFound } from "../admin/ui.js";
 import { isFake, isPaid, purchaseStatus } from "../chip.js";
 import { DOOR_GRACE_MS, windowsOf } from "../domain/popup.js";
 import { windowText } from "../emails/popups.js";
-import { field, html, json } from "../http.js";
+import { field, html, json, redirect } from "../http.js";
 import { confirmPayment } from "../orders/commands.js";
 import { liveState } from "./live.js";
 import {
@@ -92,10 +92,13 @@ async function snapshot(c, popup) {
 async function doorPage(c) {
   const popup = await getPopup(c.env.DB, c.params[0]);
   if (!popup || popup.status === "draft") return notFound(c.url);
+  // Nobody is coming to a cancelled pop-up; its page says what happened and lists the refunds.
+  if (popup.status === "cancelled") return redirect(`/admin/popups/${popup.id}`);
   return adminPage({
     title: `Door · ${popup.title}`,
     section: "popups",
     url: c.url,
+    badges: c.badges,
     body: html`<div class="door" id="door" data-popup="${popup.id}">
   <header class="door-head">
     <div><p class="crumb"><a href="/admin/popups/${popup.id}">Exit door mode</a></p><h1>Door <span class="muted">· ${popup.title}</span></h1></div>

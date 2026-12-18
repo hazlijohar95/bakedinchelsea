@@ -221,7 +221,7 @@ test("every problem in the form is listed at once, in form order, and only the f
   assert.match(page, /5 things to fix before saving/);
   assert.equal(page.match(/autofocus/g).length >= 1, true);
   assert.ok(page.indexOf("autofocus") < page.indexOf('name="leadDays"'), "the first problem takes focus");
-  assert.match(page, /<details class="card fold stack" open>/, "Advanced opens to show its problem");
+  assert.match(page, /<details class="card fold" open>/, "Advanced opens to show its problem");
 });
 
 test("an empty plaque price is an error; 0 makes it free", async () => {
@@ -387,6 +387,23 @@ test("opening a closed day at the usual number takes it back to usual, closure n
   await h.call(`/admin/calendar/${date}`, { form: { action: "save", capacity: "6", note: "Wedding" } });
   assert.deepEqual(await rows(h.db, date), []);
   assert.match(await (await h.call(`/admin/calendar/${date}`)).text(), /<p class="lede">0 of 6 cakes<\/p>/);
+});
+
+test("a closed day's note changes without opening the day, by button or by Enter", async () => {
+  const h = harness();
+  await h.signIn();
+  const date = openDay(5);
+  await h.call(`/admin/calendar/${date}`, { form: { action: "close", note: "Wedding" } });
+  const page = await (await h.call(`/admin/calendar/${date}`)).text();
+  assert.ok(
+    page.indexOf('value="note"') < page.indexOf('value="save"'),
+    "Enter in the form presses Save note, not Open this day",
+  );
+  await h.call(`/admin/calendar/${date}`, { form: { action: "note", capacity: "6", note: "Wedding, Sat too" } });
+  assert.match(
+    await (await h.call(`/admin/calendar/${date}`)).text(),
+    /<p class="lede">Closed · Wedding, Sat too<\/p>/,
+  );
 });
 
 test("a past day shows what was baked but can't be changed", async () => {

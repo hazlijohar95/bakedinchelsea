@@ -138,6 +138,7 @@ async function list(c) {
     title: "Pop-ups",
     section: "popups",
     url: c.url,
+    badges: c.badges,
     body: html`<header class="page-head"><h1>Pop-ups</h1><div class="row"><a class="btn soft" href="/admin/priority">Priority list</a><a class="btn primary" href="/admin/popups/new">New pop-up</a></div></header>
 ${lives.length ? html`<ul class="rows card">${lives.map(currentRow)}</ul>` : html`<p class="muted">Nothing coming up. Start a new pop-up as a draft.</p>`}
 ${
@@ -435,7 +436,7 @@ function editorForm({ draft: d, action, saved, errors, covers, flavourNames, now
     <legend class="popup-legend">Ordering</legend>
     <div class="popup-pair">
       ${moment("opens", "Pre-orders open", "Leave empty to open them when you publish.")}
-      ${moment("cutoff", "Pre-orders close", isNew ? "Leave empty to close them at 8pm the evening before." : "Leave empty to close them at the start.")}
+      ${moment("cutoff", "Pre-orders close", published ? "Leave empty to close them at the start." : "Leave empty to close them at 8pm the evening before.")}
     </div>
     ${formField({
       label: "Early access, in hours",
@@ -615,9 +616,9 @@ function refundList(p, passes) {
   ${
     toDo.length
       ? html`<p class="muted">Refund each one through CHIP here. If you refunded one in the CHIP portal instead, mark it refunded. Customers have been emailed.</p>
-  <div class="table-scroll" tabindex="0" role="region" aria-label="Refunds to make"><table class="popup-table">
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Refunds to make"><table class="popup-table refund-table">
     <thead><tr><th scope="col">Pass</th><th scope="col">Name</th><th scope="col">CHIP purchase</th><th scope="col">Amount</th><th scope="col"><span class="sr-only">Done</span></th></tr></thead>
-    <tbody>${toDo.map((x) => html`<tr><td class="nowrap">${x.id}</td><td>${x.name}<br><span class="muted nowrap">${x.phone}</span></td><td>${purchase(x)}</td><td class="nowrap">${rm(x.totalSen)}</td><td><div class="row refund-actions">${x.paymentId ? html`<form method="post" action="/admin/popups/${p.id}/refund"><input type="hidden" name="order" value="${x.id}"><button class="btn small primary" data-confirm="Refund ${rm(x.totalSen)} to ${x.name} through CHIP? It goes back to the card or account they paid with.">Refund ${rm(x.totalSen)}</button></form>` : ""}<form method="post" action="/admin/popups/${p.id}/refunded"><input type="hidden" name="order" value="${x.id}"><button class="btn small quiet">Mark refunded</button></form></div></td></tr>`)}</tbody>
+    <tbody>${toDo.map((x) => html`<tr><td class="nowrap">${x.id}</td><td>${x.name}<br><span class="muted nowrap">${x.phone}</span></td><td>${purchase(x)}</td><td class="nowrap">${rm(x.totalSen)}</td><td><div class="row refund-actions">${x.paymentId ? html`<form method="post" action="/admin/popups/${p.id}/refund"><input type="hidden" name="order" value="${x.id}"><button class="btn small primary" data-confirm="Refund ${rm(x.totalSen)} to ${x.name} through CHIP? It goes back to the card or account they paid with.">Refund ${rm(x.totalSen)}</button></form>` : ""}<form method="post" action="/admin/popups/${p.id}/refunded"><input type="hidden" name="order" value="${x.id}"><button class="btn small quiet" data-confirm="Have you sent ${rm(x.totalSen)} back to ${x.name}? Marking it refunded takes it off this list.">Mark refunded</button></form></div></td></tr>`)}</tbody>
   </table></div>`
       : html`<p class="calm">${ADMIN_ICONS.check}Every refund is done.</p>`
   }
@@ -647,7 +648,7 @@ function actions(l, passes, now) {
   ${doorOpen ? html`<a class="btn primary" href="/admin/popups/${p.id}/door">Door mode</a>` : ""}
   <a class="btn quiet" href="/admin/popups/${p.id}/preview">Preview</a>
   ${p.status !== "draft" ? html`<a class="btn quiet" href="/popups/${p.id}" target="_blank" rel="noopener">View on site <span aria-hidden="true">↗</span><span class="sr-only"> (opens in a new tab)</span></a>` : ""}
-  ${p.flavours.length && p.status !== "draft" ? html`<a class="btn quiet" href="/admin/popups/${p.id}/prep">Prep list</a>` : ""}
+  ${p.flavours.length && p.status === "published" && l.phase !== "done" ? html`<a class="btn quiet" href="/admin/popups/${p.id}/prep">Prep list</a>` : ""}
   ${button("duplicate", "Duplicate", "quiet")}
 </div>
 ${p.status === "published" && holding ? html`<p class="muted">It can't be unpublished now that passes are sold. Cancel it instead, which emails everyone and lists their refunds.</p>` : ""}`;
@@ -661,7 +662,7 @@ function otherActions(l, passes) {
   const button = (action, label, cls, confirm) =>
     html`<form method="post" action="/admin/popups/${p.id}/${action}"><button class="btn ${cls}" data-confirm="${confirm}">${label}</button></form>`;
   const buttons = [
-    p.status === "published" && !holding
+    p.status === "published" && !holding && l.phase !== "done"
       ? button("unpublish", "Unpublish", "quiet", `Take ${p.title} off the website? It goes back to a draft.`)
       : "",
     p.status === "published" && l.phase !== "done"
@@ -718,6 +719,7 @@ async function editorPage(c, { popup, draft, errors = {} }) {
         title: "New pop-up",
         section: "popups",
         url: c.url,
+        badges: c.badges,
         error,
         body: html`<p class="crumb"><a href="/admin/popups">Pop-ups</a></p><header class="page-head"><h1>New pop-up</h1></header>
 ${editorForm({ draft, action: "/admin/popups/new", saved: null, errors, now: c.now, ...choices })}`,
@@ -751,6 +753,7 @@ ${editorForm({ draft, action: "/admin/popups/new", saved: null, errors, now: c.n
       title: popup.title,
       section: "popups",
       url: c.url,
+      badges: c.badges,
       error,
       body: html`<p class="crumb"><a href="/admin/popups">Pop-ups</a></p>
 <header class="page-head"><h1>${popup.title}</h1></header>
@@ -800,9 +803,14 @@ async function create(c) {
   if (!id) errors.id = "Use lower-case letters, numbers and dashes, like popup-02.";
   if (!id || !parsed.ok || Object.keys(errors).length) return editorPage(c, { popup: null, draft, errors });
   const fields = { ...parsed.value, cutoffAt: parsed.value.cutoffAt ?? defaultCutoff(parsed.value, c.now) };
-  if (!(await insertPopup(c.env.DB, id, fields, c.now)))
-    return editorPage(c, { popup: null, draft, errors: { id: "That address is taken." } });
-  return redirect(withFlash(`/admin/popups/${id}`, "popup_created"));
+  // An address she typed is hers to change. One made from the title takes the next free number, as Duplicate does.
+  const typed = Boolean(one(draft, "id").trim());
+  for (let n = 1; n <= (typed ? 1 : 20); n++) {
+    const tried = n === 1 ? id : `${id.slice(0, 36).replace(/-+$/, "")}-${n}`;
+    if (ID.test(tried) && (await insertPopup(c.env.DB, tried, fields, c.now)))
+      return redirect(withFlash(`/admin/popups/${tried}`, "popup_created"));
+  }
+  return editorPage(c, { popup: null, draft, errors: { id: "That address is taken." } });
 }
 
 /** @param {Ctx} c */
@@ -830,7 +838,9 @@ async function save(c) {
   const parsed = parsePopupForm(read, readAll);
   if (!parsed.ok) return editorPage(c, { popup, draft, errors: parsed.errors });
   const [usage, passes] = await Promise.all([usageOf(c.env.DB, popup.id, c.now), passesOf(c.env.DB, popup.id, c.now)]);
-  const fields = follows ? { ...parsed.value, cutoffAt: defaultCutoff(parsed.value, c.now) } : parsed.value;
+  // A draft treats an empty cut-off as a new pop-up does, so fixing a past date still gets the evening before.
+  const unset = popup.status === "draft" && !one(draft, "cutoffDate") && !one(draft, "cutoffTime");
+  const fields = follows || unset ? { ...parsed.value, cutoffAt: defaultCutoff(parsed.value, c.now) } : parsed.value;
   const problem = editProblem(popup, fields, usage);
   if (problem) return editorPage(c, { popup, draft, errors: problemErrors(draft, problem) });
   const notify =
@@ -881,6 +891,7 @@ const refused = (c, popup, error) =>
       title: popup.title,
       section: "popups",
       url: c.url,
+      badges: c.badges,
       error: { error },
       body: html`<p><a class="tap" href="/admin/popups/${popup.id}">Back to ${popup.title}</a></p>`,
     },
@@ -1071,6 +1082,7 @@ async function prep(c) {
     title: `Prep list · ${popup.title}`,
     section: "popups",
     url: c.url,
+    badges: c.badges,
     body: html`<p class="crumb"><a href="/admin/popups/${popup.id}">${popup.title}</a></p>
 <header class="page-head"><h1>Prep list</h1><button class="btn no-print" type="button" data-print hidden>Print</button></header>
 <p class="lede">${popup.title} · ${whenText(popup)} · ${popup.venue}</p>
