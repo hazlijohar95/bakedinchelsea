@@ -264,7 +264,7 @@ async function more(c) {
     section: "more",
     url: c.url,
     badges: c.badges,
-    body: moreBody(c.badges.requests ?? 0),
+    body: moreBody((await c.badges).requests ?? 0),
   });
 }
 

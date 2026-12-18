@@ -379,7 +379,8 @@ async function saveDay(c) {
   await setDayOverride(c.env.DB, date, capacity, note);
   const takes = capacity ?? usual;
   const over = parsed.action === "save" && takes > 0 && loaded.day.booked > takes;
-  return redirect(withFlash(`/admin/calendar/${date}`, over ? "saved_overbooked" : "saved"));
+  const flash = parsed.action === "note" ? "day_note" : over ? "saved_overbooked" : "saved";
+  return redirect(withFlash(`/admin/calendar/${date}`, flash));
 }
 
 /** @type {Route[]} */

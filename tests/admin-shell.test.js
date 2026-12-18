@@ -55,8 +55,8 @@ function harness() {
 }
 
 /** @param {Partial<Parameters<typeof adminPage>[0]>} over */
-const render = (over = {}) =>
-  adminPage({ title: "T", section: "menu", url: new URL(`${ORIGIN}/admin/menu`), body: [], ...over }).text();
+const render = async (over = {}) =>
+  (await adminPage({ title: "T", section: "menu", url: new URL(`${ORIGIN}/admin/menu`), body: [], ...over })).text();
 
 /* ---------- speed: fonts and caching ---------- */
 
