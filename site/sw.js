@@ -5,7 +5,7 @@
 
 // A hash of this file and every precached file. tests/pwa-sw.test.js fails until it matches; update it with
 // `node tools/sw-version.mjs`. A new value is what makes browsers install the new worker.
-const VERSION = "98d2a7283e17";
+const VERSION = "494f5d4bcb04";
 
 // Pages are versioned with the shell so a saved page never runs against scripts from another release. Photos and
 // the days copy don't depend on the scripts, so they survive an update.
@@ -65,7 +65,7 @@ const INFO_PAGES = ["/faq/", "/terms/", "/refunds/", "/privacy/", "/allergens/",
  */
 
 /**
- * @param {{ method: string, url: string }} request
+ * @param {{ method: string, url: string, mode?: string, referrer?: string }} request
  * @param {string} origin  The worker's own origin.
  * @returns {Route}
  */
@@ -76,6 +76,10 @@ function routeFor(request, origin) {
   if (request.method !== "GET" || url.origin !== origin) return { strategy: "browser", key: "" };
   if (/^\/admin(?:\/|\.css$|$)|^\/js\/admin\/|^\/assets\/fonts\//.test(url.pathname))
     return { strategy: "admin", key: "" };
+  // A file an admin page shares with the shop, such as tokens.css, comes from the network with the admin's own files,
+  // never from the shop's copy of another release.
+  const from = request.mode !== "navigate" && request.referrer ? new URL(request.referrer) : null;
+  if (from?.origin === origin && /^\/admin(?:\/|$)/.test(from.pathname)) return { strategy: "admin", key: "" };
   // Order links carry an access key and sign-in links a token: never store them, whatever the path.
   if (url.searchParams.has("k") || url.searchParams.has("t")) return network;
   const path = url.pathname;

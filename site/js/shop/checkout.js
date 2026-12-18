@@ -76,7 +76,8 @@ function redraw(el, markup) {
   const again =
     (same && el.querySelector(`${same}:not(:disabled)`)) ??
     el.querySelector("input:checked:not(:disabled)") ??
-    el.querySelector("input:not(:disabled), button:not(:disabled)");
+    el.querySelector("input:not(:disabled)") ??
+    el.querySelector("button:not(:disabled)");
   if (again instanceof HTMLElement) again.focus({ preventScroll: true });
 }
 
@@ -313,6 +314,14 @@ $("cal").addEventListener("click", (event) => {
     $("cal").querySelector(`[data-month="${button.dataset.month}"]:not(:disabled)`) ??
       $("cal").querySelector("[data-month]:not(:disabled)")
   )?.focus();
+});
+
+// Enter on a day chooses it, as Space does, instead of submitting the form and leaving for payment.
+$("cal").addEventListener("keydown", (event) => {
+  const day = event.target;
+  if (event.key !== "Enter" || !(day instanceof HTMLInputElement) || day.name !== "date") return;
+  event.preventDefault();
+  if (!day.checked) day.click();
 });
 
 const byPointer = pointerIntent(form);
