@@ -2,23 +2,23 @@
 // Cron jobs over orders: hold expiry, the payment check, the digest and reminders.
 
 import { ChipError, isClosed, isFake, isPaid, purchaseStatus } from "../chip.js";
-import * as db from "../db.js";
+import { closePaymentCheck, expiredHolds, listOrders, moveOrder, unconfirmedPayments } from "../db/orders.js";
+import { getSettings } from "../db/settings.js";
+import { waitlistDigest } from "../db/waitlist.js";
 import { buildDigest } from "../emails/digest.js";
 import { dueNow, getsReminder, quoteReminderDue, UPCOMING } from "../emails/schedule.js";
 import { notifyDigest, notifyOps, notifyQuoteReminder, notifyReminder } from "../notify.js";
 import { errorFrames, errorName, logEvent } from "../security/log.js";
-
-import { waitlistDigest } from "../waitlist/store.js";
 import { confirmPayment } from "./commands.js";
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/order.js").Standing} Standing */
-/** @typedef {import("../index.js").Routes} Routes */
+/** @typedef {import("../http.js").Routes} Routes */
 
 /** Cron: pending orders past their hold stop counting against the day. @param {Env} env */
 export async function expireHolds(env) {
   const now = new Date();
-  for (const id of await db.expiredHolds(env.DB, now)) {
-    if (await db.moveOrder(env.DB, id, ["pending_payment"], "expired", "system", now))
+  for (const id of await expiredHolds(env.DB, now)) {
+    if (await moveOrder(env.DB, id, ["pending_payment"], "expired", "system", now))
       logEvent("hold_expired", { orderId: id });
   }
 }
@@ -36,7 +36,7 @@ const RECONCILE = { lookbackMs: 24 * 60 * 60_000, batch: 25, downAfter: 3 };
 export async function reconcilePayments(env, now) {
   if (isFake(env)) return;
   const since = new Date(now.getTime() - RECONCILE.lookbackMs).toISOString();
-  const purchases = await db.unconfirmedPayments(env.DB, since, RECONCILE.batch);
+  const purchases = await unconfirmedPayments(env.DB, since, RECONCILE.batch);
   let failedInARow = 0;
   for (const { id, paymentId } of purchases) {
     let status;
@@ -62,7 +62,7 @@ export async function reconcilePayments(env, now) {
         logEvent("payment_reconciled", { orderId: id, purchaseId: paymentId });
         await confirmPayment(env, id, "payment check");
       } else if (isClosed(status)) {
-        await db.closePaymentCheck(env.DB, id, now);
+        await closePaymentCheck(env.DB, id, now);
       }
     } catch (error) {
       logEvent("payment_check_failed", { orderId: id, error: errorName(error), where: errorFrames(error) });
@@ -77,13 +77,13 @@ export async function reconcilePayments(env, now) {
  */
 export async function runSchedules(env, now) {
   const due = dueNow(now);
-  const settings = await db.getSettings(env.DB);
-  const unpaid = await db.listOrders(env.DB, { statuses: ["pending_payment"] });
+  const settings = await getSettings(env.DB);
+  const unpaid = await listOrders(env.DB, { statuses: ["pending_payment"] });
   for (const order of unpaid.filter((o) => quoteReminderDue(o, now))) await notifyQuoteReminder(env, order, settings);
   if (due.digest) {
     const [today, tomorrow] = due.digest.dates;
     const [orders, waitlist] = await Promise.all([
-      db.listOrders(env.DB, { from: today, to: tomorrow, statuses: UPCOMING }),
+      listOrders(env.DB, { from: today, to: tomorrow, statuses: UPCOMING }),
       waitlistDigest(env.DB, now),
     ]);
     // A day with no cakes still gets the digest while a waitlist has news, so its numbers reach Marina every morning.
@@ -91,7 +91,7 @@ export async function runSchedules(env, now) {
   }
   if (due.reminder) {
     const { pickupDate } = due.reminder;
-    const orders = await db.listOrders(env.DB, { from: pickupDate, to: pickupDate, statuses: UPCOMING });
+    const orders = await listOrders(env.DB, { from: pickupDate, to: pickupDate, statuses: UPCOMING });
     for (const order of orders.filter(getsReminder)) await notifyReminder(env, order, settings);
   }
 }

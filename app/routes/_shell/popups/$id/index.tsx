@@ -1,7 +1,7 @@
 import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import type { FormError } from "../../../../../worker/admin/app.js";
-import { dateTime } from "../../../../../worker/admin/ui.js";
+import { dateTime } from "../../../../../worker/domain/dates.js";
 import { rm } from "../../../../../worker/domain/money.js";
 import { slicesText } from "../../../../../worker/domain/popup.js";
 import type { loadPopup, PassRow } from "../../../../../worker/popups/admin.js";

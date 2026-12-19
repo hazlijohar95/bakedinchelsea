@@ -1,7 +1,7 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import type { loadRequest } from "../../../../worker/admin/requests.js";
-import { isDate } from "../../../../worker/domain/calendar.js";
+import { isDate } from "../../../../worker/domain/dates.js";
 import { ActionForm, Field, FieldError, useFormError } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
 import { Page, title } from "../../../components/Page";

@@ -5,9 +5,23 @@
 
 import { CAKES } from "../../site/content.js";
 import { timeRange } from "../../site/js/schedule.js";
-import { dateTime, withFlash } from "../admin/ui.js";
+import { withFlash } from "../admin/ui.js";
 import { ChipError, refundPurchase } from "../chip.js";
-import { listProducts, moveOrder } from "../db.js";
+import { listProducts } from "../db/menu.js";
+import { moveOrder } from "../db/orders.js";
+import { clearPassRefunded, getPass, passesOf, setPassRefunded } from "../db/passes.js";
+import {
+  deleteDraft,
+  getPopup,
+  insertPopup,
+  listPopups,
+  popupsForList,
+  setPopupStatus,
+  tallyCounts,
+  updatePopup,
+  usageOf,
+} from "../db/popups.js";
+import { dateTime } from "../domain/dates.js";
 import {
   asMyt,
   cutoffAt,
@@ -36,21 +50,6 @@ import { shell } from "../shop/layout.js";
 import { livePopup, publicView } from "./live.js";
 import { sendCancellations, sendPassCancelled } from "./notify.js";
 import { popupPage } from "./pages.js";
-import {
-  deleteDraft,
-  getPass,
-  getPopup,
-  insertPopup,
-  listPopups,
-  markRefunded,
-  passesOf,
-  popupsForList,
-  setPopupStatus,
-  tallyCounts,
-  unmarkRefunded,
-  updatePopup,
-  usageOf,
-} from "./store.js";
 
 /** @typedef {import("../admin/app.js").Route} Route */
 /** @typedef {import("../admin/app.js").Ctx} Ctx */
@@ -61,7 +60,7 @@ import {
 /** @typedef {import("../domain/popup.js").PopupFields} PopupFields */
 /** @typedef {import("../domain/popup.js").Phase} Phase */
 /** @typedef {import("../../app/lib/popup-form.js").PopupDraft} PopupDraft */
-/** @typedef {import("./store.js").Pass} Pass */
+/** @typedef {import("../db/passes.js").Pass} Pass */
 /** @typedef {import("./live.js").Live} Live */
 /** @typedef {Awaited<ReturnType<typeof tallyCounts>>} Tally */
 
@@ -587,7 +586,7 @@ export async function markPassRefunded(c, form) {
   const { id, popup } = await namedPopup(c, form);
   if (!popup) return gone(id);
   const order = field(form, "order", 20);
-  if (order) await markRefunded(c.env.DB, popup.id, order, c.admin, c.now);
+  if (order) await setPassRefunded(c.env.DB, popup.id, order, c.admin, c.now);
   return { to: withFlash(`/admin/popups/${popup.id}`, "refunded") };
 }
 
@@ -632,13 +631,13 @@ export async function refundPass(c, form) {
   const pass = await namedPass(c, popup, form);
   if (!pass?.paymentId || !(pass.paidAt || pass.paidAfterCancel))
     return { error: "That pass has no payment to refund." };
-  if (!(await markRefunded(c.env.DB, popup.id, pass.id, `${c.admin} through CHIP`, c.now)))
+  if (!(await setPassRefunded(c.env.DB, popup.id, pass.id, `${c.admin} through CHIP`, c.now)))
     return { to: `/admin/popups/${popup.id}#refunds` };
   try {
     const { pending } = await refundPurchase(c.env, pass.paymentId, pass.totalSen);
     return { to: withFlash(`/admin/popups/${popup.id}`, pending ? "refund_pending" : "refund_sent", "refunds") };
   } catch (error) {
-    await unmarkRefunded(c.env.DB, pass.id, c.now);
+    await clearPassRefunded(c.env.DB, pass.id, c.now);
     logEvent("chip_refund_failed", {
       orderId: pass.id,
       status: error instanceof ChipError ? error.status : undefined,

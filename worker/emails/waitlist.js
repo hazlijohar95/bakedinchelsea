@@ -3,6 +3,7 @@
 // Each one says only what is true when it is sent: real dates, real counts, and no promise of slices, because
 // invitations can outnumber them and the first to pay get them.
 
+import { longMoment } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { earlyFrom, opensAt } from "../domain/popup.js";
 import { renderEmail } from "./layout.js";
@@ -10,21 +11,9 @@ import { mapsUrl, whenText } from "./popups.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
-/** @typedef {import("../waitlist/store.js").Outgoing} Outgoing */
+/** @typedef {import("../db/waitlist.js").Outgoing} Outgoing */
 /** @typedef {import("./layout.js").Rendered} Rendered */
 /** @typedef {import("./layout.js").Fact} Fact */
-
-const momentFormat = new Intl.DateTimeFormat("en-GB", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-  timeZone: "Asia/Kuala_Lumpur",
-});
-/** "Thursday 7 January, 11:59 pm". @param {string} iso */
-export const moment = (iso) => momentFormat.format(new Date(iso)).replace(" at ", ", ");
 
 /** The first word of a name, for a greeting. @param {string} name */
 export const firstName = (name) => name.trim().split(/\s+/)[0] ?? "";
@@ -53,7 +42,7 @@ export function joined(e, w, siteUrl) {
       {
         kind: "list",
         items: [
-          `The waitlist closes ${moment(w.closesAt)}.`,
+          `The waitlist closes ${longMoment(w.closesAt)}.`,
           "It isn't first come, first served. We read every answer.",
           "Invitations go out by email, with your own link to choose your slices and pay before pre-orders open to everyone.",
         ],
@@ -85,8 +74,8 @@ export function earlyWindowText(p, now) {
   const until = opensAt(p);
   if (!from || !until) return null;
   return now.getTime() >= Date.parse(from)
-    ? `Your early access is open now, until ${moment(until)}.`
-    : `Your early access opens ${moment(from)} and runs until ${moment(until)}.`;
+    ? `Your early access is open now, until ${longMoment(until)}.`
+    : `Your early access opens ${longMoment(from)} and runs until ${longMoment(until)}.`;
 }
 
 /**
@@ -101,7 +90,7 @@ export function invitation(e, p, counts, siteUrl, now) {
     siteUrl,
     subject: `${firstName(e.name)}, you're invited to ${p.title}`,
     preheader: until
-      ? `Choose your slices before pre-orders open to everyone on ${moment(until)}.`
+      ? `Choose your slices before pre-orders open to everyone on ${longMoment(until)}.`
       : "Choose your slices before pre-orders open to everyone.",
     heading: `You're invited, ${firstName(e.name)}.`,
     blocks: [
@@ -128,7 +117,7 @@ export function invitation(e, p, counts, siteUrl, now) {
         ? [
             {
               kind: /** @type {const} */ ("text"),
-              text: `From ${moment(until)}, any slices left go on sale to everyone.`,
+              text: `From ${longMoment(until)}, any slices left go on sale to everyone.`,
             },
           ]
         : []),
@@ -148,13 +137,13 @@ export function lastCall(e, p, siteUrl) {
   const until = opensAt(p) ?? p.startsAt;
   return renderEmail({
     siteUrl,
-    subject: `Your early access to ${p.title} ends ${moment(until)}`,
+    subject: `Your early access to ${p.title} ends ${longMoment(until)}`,
     preheader: "Your invitation is still waiting. After that, any slices left go on sale to everyone.",
     heading: `Still want a slice, ${firstName(e.name)}?`,
     blocks: [
       {
         kind: "text",
-        text: `Your invitation to ${p.title} is still waiting. Early access ends ${moment(until)}. After that, any slices left go on sale to everyone.`,
+        text: `Your invitation to ${p.title} is still waiting. Early access ends ${longMoment(until)}. After that, any slices left go on sale to everyone.`,
       },
       { kind: "facts", rows: popupFacts(p) },
       { kind: "button", label: "Choose my slices", href: inviteUrl(siteUrl, e, p.id) },
@@ -176,7 +165,7 @@ export function notThisTime(e, w, p, siteUrl, now) {
   const generalSale =
     p && p.status === "published" && Date.parse(p.startsAt) > now.getTime()
       ? until && Date.parse(until) > now.getTime()
-        ? `If any slices are left after invitations, pre-orders open to everyone ${moment(until)}, and on the day walk-ins can buy what's left at the table.`
+        ? `If any slices are left after invitations, pre-orders open to everyone ${longMoment(until)}, and on the day walk-ins can buy what's left at the table.`
         : "On the day, walk-ins can buy what's left at the table."
       : null;
   return renderEmail({

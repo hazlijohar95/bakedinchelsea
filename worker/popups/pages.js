@@ -4,6 +4,7 @@
 import { glyphs, mascot, spots, steps } from "../../site/js/illustrations.js";
 import { qrSvg } from "../../site/js/qr.js";
 import { format, timeRange } from "../../site/js/schedule.js";
+import { clock, shortMoment } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { BEARER_NOTE, DOOR_GRACE_MS, NO_SHOW_POLICY, STAMPS_FOR_REWARD } from "../domain/popup.js";
 import { mapsUrl, whenText, windowText } from "../emails/popups.js";
@@ -12,33 +13,21 @@ import { photo } from "../shop/layout.js";
 
 /** @typedef {import("./live.js").PublicPopup} PublicPopup */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
-/** @typedef {import("./store.js").Pass} Pass */
+/** @typedef {import("../db/passes.js").Pass} Pass */
 /** @typedef {ReturnType<typeof import("../domain/popup.js").passport>} Passport */
 
 const external = raw('target="_blank" rel="noopener"');
-
-const momentFormat = new Intl.DateTimeFormat("en-GB", {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-  timeZone: "Asia/Kuala_Lumpur",
-});
-/** @param {string | null} iso */
-const moment = (iso) => (iso ? momentFormat.format(new Date(iso)).replace(" at ", ", ") : "");
 
 /** What the pre-order panel says above the form, by phase. @param {PublicPopup} v */
 function salesNote(v) {
   switch (v.phase) {
     case "upcoming":
-      return html`<div class="notice"><p><strong>Pre-orders open ${moment(v.opensAt)}.</strong> Have a look at the flavours now.</p></div>`;
+      return html`<div class="notice"><p><strong>Pre-orders open ${shortMoment(v.opensAt)}.</strong> Have a look at the flavours now.</p></div>`;
     case "early":
-      return html`<div class="notice notice--action"><p><strong>Early access first.</strong> Invited from the waitlist, or on our priority list? Pre-order now with the email or phone number you signed up with. Five stamps on your pop-up passport? Use the email and phone you collected with. Everyone else from ${moment(v.opensAt)}.</p></div>`;
+      return html`<div class="notice notice--action"><p><strong>Early access first.</strong> Invited from the waitlist, or on our priority list? Pre-order now with the email or phone number you signed up with. Five stamps on your pop-up passport? Use the email and phone you collected with. Everyone else from ${shortMoment(v.opensAt)}.</p></div>`;
     case "open":
       return v.cutoffAt
-        ? html`<p class="pop-sale__close">Pre-orders close ${moment(v.cutoffAt)}, or when the slices run out.</p>`
+        ? html`<p class="pop-sale__close">Pre-orders close ${shortMoment(v.cutoffAt)}, or when the slices run out.</p>`
         : "";
     case "sold_out":
       return html`<div class="notice"><p><strong>Pre-orders are sold out.</strong> Walk-ins are welcome while slices last.</p></div>`;
@@ -152,9 +141,9 @@ function invitation(v, invite) {
   </div>`;
   const when =
     v.phase === "early"
-      ? html`Your early access is open until <strong>${moment(v.opensAt)}</strong>, while slices last.`
+      ? html`Your early access is open until <strong>${shortMoment(v.opensAt)}</strong>, while slices last.`
       : v.phase === "upcoming" && v.earlyFrom
-        ? html`Your early access opens <strong>${moment(v.earlyFrom)}</strong>, before everyone else.`
+        ? html`Your early access opens <strong>${shortMoment(v.earlyFrom)}</strong>, before everyone else.`
         : v.phase === "open"
           ? html`Pre-orders are open to everyone now, so choose soon while slices last.`
           : html`Pre-orders aren't open right now.`;
@@ -255,13 +244,6 @@ export function passportCard(card) {
 </section>`;
 }
 
-const clock = new Intl.DateTimeFormat("en-GB", {
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-  timeZone: "Asia/Kuala_Lumpur",
-});
-
 /**
  * @param {{ popup: Popup, pass: Pass, link: string, passport: Passport, now: Date }} p
  */
@@ -282,7 +264,7 @@ export function passPage({ popup, pass, link, passport, now }) {
     </header>
     ${
       showCode
-        ? html`<div class="pass__qr ${stage === "collected" ? "is-used" : ""}">${raw(qrSvg(link, { label: `Pass ${pass.id}` }))}${stage === "collected" ? html`<span class="pass__used">Collected ${pass.collectedAt ? clock.format(new Date(pass.collectedAt)).replace(" ", "") : ""}</span>` : ""}</div>`
+        ? html`<div class="pass__qr ${stage === "collected" ? "is-used" : ""}">${raw(qrSvg(link, { label: `Pass ${pass.id}` }))}${stage === "collected" ? html`<span class="pass__used">Collected ${pass.collectedAt ? clock(pass.collectedAt).replace(" ", "") : ""}</span>` : ""}</div>`
         : ""
     }
     <p class="pass__code"><span class="visually-hidden">Pass code </span>${pass.id}</p>
@@ -296,7 +278,7 @@ export function passPage({ popup, pass, link, passport, now }) {
     </dl>
   </div>
 
-  ${stage === "pay" ? html`<div class="notice notice--action"><p>Your slices are held until ${moment(pass.holdUntil)}. Pay to get your pass.</p>${pass.paymentUrl ? html`<a class="btn btn--ink" href="${pass.paymentUrl}">Pay now</a>` : ""}</div>` : ""}
+  ${stage === "pay" ? html`<div class="notice notice--action"><p>Your slices are held until ${shortMoment(pass.holdUntil)}. Pay to get your pass.</p>${pass.paymentUrl ? html`<a class="btn btn--ink" href="${pass.paymentUrl}">Pay now</a>` : ""}</div>` : ""}
   ${stage === "lapsed" ? html`<div class="notice"><p><strong>This checkout expired.</strong> No payment was taken. <a href="/popups/${popup.id}">Pre-order again</a> while slices last.</p></div>` : ""}
   ${stage === "cancelled" ? html`<div class="notice"><p><strong>This pass is cancelled.</strong> If you paid, we've emailed you about your refund.</p></div>` : ""}
   ${stage === "missed" ? html`<div class="notice"><p><strong>Not collected.</strong> This pop-up has ended. ${NO_SHOW_POLICY}</p></div>` : ""}

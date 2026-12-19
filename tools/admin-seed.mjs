@@ -3,21 +3,20 @@
 //   PREVIEW_EMPTY=1 seeds no orders or requests, for the empty states.
 // Run `npm run db:local` (or `npm run dev`) once first, so the database exists. Sign in as an address in .dev.vars's
 // ADMIN_EMAILS; the sign-in link prints in the dev server's output.
-import {
-  addEvent,
-  insertOrderIfRoom,
-  insertRequest,
-  listProducts,
-  moveOrder,
-  saveSettings,
-  setDayOverride,
-} from "../worker/db.js";
-import { addDays, todayInMalaysia } from "../worker/domain/calendar.js";
+
+import { setDayOverride } from "../worker/db/calendar.js";
+import { listProducts } from "../worker/db/menu.js";
+import { addEvent, insertOrderIfRoom, moveOrder } from "../worker/db/orders.js";
+import { insertPassIfRoom } from "../worker/db/passes.js";
+import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
+import { insertPriorityEntry } from "../worker/db/priority.js";
+import { insertRequest } from "../worker/db/requests.js";
+import { saveSettings } from "../worker/db/settings.js";
+import { confirmEntry, insertWaitlist, inviteEntries, joinWaitlist, setPick } from "../worker/db/waitlist.js";
+import { addDays, todayInMalaysia } from "../worker/domain/dates.js";
+import { PAID_AFTER_CANCEL } from "../worker/domain/order.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
-import { PAID_AFTER_CANCEL } from "../worker/orders/commands.js";
-import { insertPassIfRoom, insertPopup, insertPriorityEntry, setPopupStatus } from "../worker/popups/store.js";
-import { confirmEntry, insertWaitlist, inviteEntries, joinWaitlist, setPick } from "../worker/waitlist/store.js";
 import { devDatabasePath, localD1 } from "./d1-local.mjs";
 
 const ADMIN = "marina@example.com";

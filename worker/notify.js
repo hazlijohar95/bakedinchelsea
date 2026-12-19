@@ -3,26 +3,19 @@
 // it is recorded in the sent ledger before sending, and released if the send fails so a later run can retry.
 // A failed notification is logged, never fatal to the order.
 
-import { claim, release } from "./emails/ledger.js";
+import { claim, release } from "./db/ledger.js";
 import * as messages from "./emails/messages.js";
+import { adminEmails } from "./env.js";
 import { errorName, logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */
-/** @typedef {Omit<import("./db.js").Order, "events">} Order */
-/** @typedef {import("./db.js").CustomRequest} CustomRequest */
+/** @typedef {Omit<import("./db/orders.js").Order, "events">} Order */
+/** @typedef {import("./db/requests.js").CustomRequest} CustomRequest */
 /** @typedef {import("./domain/settings.js").Settings} Settings */
-/** @typedef {import("./emails/ledger.js").Kind} Kind */
+/** @typedef {import("./db/ledger.js").Kind} Kind */
 /** @typedef {import("./emails/layout.js").Rendered} Rendered */
 /** @typedef {import("./emails/digest.js").DigestDay} DigestDay */
 /** @typedef {{ to: string, subject: string, html: string, text: string }} Mail */
-
-export const { longDate } = messages;
-
-/** @param {Env} env */
-export const adminEmails = (env) =>
-  env.ADMIN_EMAILS.split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
 
 /** @param {Env} env @param {Mail} mail */
 export async function sendEmail(env, mail) {
@@ -55,7 +48,7 @@ async function telegram(env, text) {
 }
 
 /**
- * @param {Env} env @param {import("./emails/ledger.js").Delivery} delivery @param {() => Promise<void>} send
+ * @param {Env} env @param {import("./db/ledger.js").Delivery} delivery @param {() => Promise<void>} send
  */
 async function once(env, delivery, send) {
   if (!(await claim(env.DB, delivery, new Date()))) return;
@@ -253,7 +246,7 @@ export async function notifyReminder(env, order, settings) {
 /**
  * Marina's morning digest, by Telegram and email.
  * @param {Env} env @param {DigestDay[]} days  Today, then tomorrow.
- * @param {import("./waitlist/store.js").WaitlistDigest | null} [waitlist]
+ * @param {import("./db/waitlist.js").WaitlistDigest | null} [waitlist]
  */
 export async function notifyDigest(env, days, waitlist = null) {
   const today = days[0]?.date;

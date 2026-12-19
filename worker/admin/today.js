@@ -2,15 +2,17 @@
 // Today, the home screen, as data: what needs Marina, who collects when, and what to bake next. The admin app draws
 // it (app/routes/_shell/index.tsx); the JSON API returns it.
 
-import { countNewRequests, getSettings, latestRequests, listOrders, orderCounts } from "../db.js";
-import { addDays, todayInMalaysia } from "../domain/calendar.js";
+import { listOrders, orderCounts } from "../db/orders.js";
+import { listPopups, passCounts } from "../db/popups.js";
+import { countNewRequests, latestRequests } from "../db/requests.js";
+import { getSettings } from "../db/settings.js";
+import { addDays, todayInMalaysia } from "../domain/dates.js";
 import { CONFIRMED } from "../domain/order.js";
 import { eventDate } from "../domain/popup.js";
-import { listPopups, passCounts } from "../popups/store.js";
 import { bakingList } from "./calendar.js";
 import { failedEmails, needsYou, newsOf, REQUESTS_SHOWN, refundsOwed, uncollectedFrom } from "./inbox.js";
 
-/** @typedef {import("../db.js").Order} Order */
+/** @typedef {import("../db/orders.js").Order} Order */
 /** @typedef {Omit<Order, "events">} ListedOrder */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {import("./inbox.js").InboxItem} InboxItem */

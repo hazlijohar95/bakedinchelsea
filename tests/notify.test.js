@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { beforeEach, test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
-import * as db from "../worker/db.js";
+import { getOrder, insertOrderIfRoom, moveOrder, setPayment } from "../worker/db/orders.js";
+import { getSettings, saveSettings } from "../worker/db/settings.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { buildDigest } from "../worker/emails/digest.js";
 import { renderEmail } from "../worker/emails/layout.js";
@@ -44,7 +45,7 @@ beforeEach(async () => {
       },
     },
   };
-  await db.saveSettings(d1, { ...DEFAULT_SETTINGS, pickupAddress: "1 Test Street, Kuala Lumpur" });
+  await saveSettings(d1, { ...DEFAULT_SETTINGS, pickupAddress: "1 Test Street, Kuala Lumpur" });
 });
 
 const to = (/** @type {string} */ address) => sent.filter((m) => m.to === address);
@@ -58,7 +59,7 @@ let seq = 0;
 async function paidOrder(o = {}) {
   const id = `BIC-T${String(++seq).padStart(5, "0")}`;
   const placed = new Date("2026-12-01T03:00:00Z");
-  await db.insertOrderIfRoom(
+  await insertOrderIfRoom(
     d1,
     {
       id,
@@ -92,9 +93,9 @@ async function paidOrder(o = {}) {
   );
   const status = o.status ?? "paid";
   if (status !== "pending_payment") {
-    await db.moveOrder(d1, id, ["pending_payment"], "paid", "payment", new Date(o.paidAt ?? "2026-12-01T03:10:00Z"));
+    await moveOrder(d1, id, ["pending_payment"], "paid", "payment", new Date(o.paidAt ?? "2026-12-01T03:10:00Z"));
   }
-  if (status === "cancelled") await db.moveOrder(d1, id, ["paid"], "cancelled", "marina@example.com", new Date());
+  if (status === "cancelled") await moveOrder(d1, id, ["paid"], "cancelled", "marina@example.com", new Date());
   return id;
 }
 
@@ -183,9 +184,9 @@ test("the thank-you goes once when an order is collected, even if Marina moves i
 test("everything a customer typed is escaped in HTML and Telegram, and kept as typed in plain text", async () => {
   const evil = `<img src=x onerror="alert(1)">`;
   const id = await paidOrder({ name: `Tom & <b>Jerry</b>`, note: evil, message: `"><script>x</script>` });
-  const order = await db.getOrder(d1, id);
+  const order = await getOrder(d1, id);
   assert.ok(order);
-  await notifyPaid(env, order, await db.getSettings(d1), false);
+  await notifyPaid(env, order, await getSettings(d1), false);
   for (const mail of sent) {
     assert.ok(!mail.html.includes("<img src=x"), `${mail.to} html`);
     assert.ok(!mail.html.includes("<script>"), `${mail.to} html`);
@@ -344,9 +345,9 @@ test("the confirmation promises a reminder only when one will be sent", async ()
   const early = await paidOrder({ paidAt: "2026-12-05T03:00:00Z", email: "early@example.com" });
   // 11am MYT on the 11th, an hour after reminders for the 12th went out.
   const late = await paidOrder({ paidAt: "2026-12-11T03:00:00Z", email: "late@example.com" });
-  const settings = await db.getSettings(d1);
+  const settings = await getSettings(d1);
   for (const id of [early, late]) {
-    const order = await db.getOrder(d1, id);
+    const order = await getOrder(d1, id);
     assert.ok(order);
     await notifyPaid(env, order, settings, false);
   }
@@ -377,7 +378,7 @@ test("Marina's phone links open WhatsApp in international format, however the cu
 async function quoted(created, days, email = "mei@example.com") {
   const id = `BIC-Q${String(++seq).padStart(5, "0")}`;
   const createdAt = new Date(created);
-  await db.insertOrderIfRoom(
+  await insertOrderIfRoom(
     d1,
     {
       id,
@@ -409,7 +410,7 @@ async function quoted(created, days, email = "mei@example.com") {
     createdAt,
     "marina@example.com",
   );
-  await db.setPayment(d1, id, `pur_${id}`, `https://gate.chip-in.asia/p/${id}/`);
+  await setPayment(d1, id, `pur_${id}`, `https://gate.chip-in.asia/p/${id}/`);
   return id;
 }
 
@@ -442,9 +443,9 @@ test("a one-day quote is reminded halfway, outside the night, and never in its l
 
 test("paid, expired and menu checkouts get no quote reminder", async () => {
   const paid = await quoted("2026-12-05T03:00:00Z", 1, "paid@example.com");
-  await db.moveOrder(d1, paid, ["pending_payment"], "paid", "payment", new Date("2026-12-05T04:00:00Z"));
+  await moveOrder(d1, paid, ["pending_payment"], "paid", "payment", new Date("2026-12-05T04:00:00Z"));
   const expired = await quoted("2026-12-05T03:00:00Z", 1, "expired@example.com");
-  await db.moveOrder(d1, expired, ["pending_payment"], "expired", "system", new Date("2026-12-05T04:00:00Z"));
+  await moveOrder(d1, expired, ["pending_payment"], "expired", "system", new Date("2026-12-05T04:00:00Z"));
   await paidOrder({ status: "pending_payment", email: "checkout@example.com" });
   await runSchedules(env, new Date("2026-12-06T01:00:00Z"));
   assert.deepEqual(

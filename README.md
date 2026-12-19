@@ -75,34 +75,52 @@ The admin is at <http://localhost:4173/admin>. Sign in with an address listed in
 
 ## Project layout
 
-| Path                       | Contents                                                                       |
-| -------------------------- | ------------------------------------------------------------------------------ |
-| `site/`                    | The deployed website. `index.html`, `styles.css`, `content.js` and the assets. |
-| `site/js/main.js`          | Renders `content.js` into the page and starts the interactive parts.           |
-| `site/js/schedule.js`      | Pop-up timing and Malaysia-time formatting. No DOM, fully tested.              |
-| `site/js/calendar.js`      | The "Add to calendar" `.ics` file. No DOM, fully tested.                       |
-| `site/js/illustrations.js` | Every drawing on the site, including the mascot, as SVG strings.               |
-| `site/js/music.js`         | The music-box tune for the story, synthesised with Web Audio.                  |
-| `app/`                     | The admin app: React routes, components and server functions (TanStack Start). |
-| `worker/`                  | The Worker: shop, checkout, orders, emails, and the admin's data and actions.  |
-| `tests/`                   | `node:test` suites, including one that validates `content.js`.                 |
-| `tools/`                   | The local server, the share-image card and an illustration preview page.       |
-| `cloudflare.config.ts`     | Cloudflare account, Worker name and domains.                                   |
-| `originals/`               | Full-size source photos. Git ignores this folder, so it never deploys.         |
+| Path                       | Contents                                                                                                        |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `site/`                    | The deployed website. `index.html`, `styles.css`, `content.js` and the assets.                                  |
+| `site/js/main.js`          | Renders `content.js` into the page and starts the interactive parts.                                            |
+| `site/js/schedule.js`      | Pop-up timing and Malaysia-time formatting. No DOM, fully tested.                                               |
+| `site/js/calendar.js`      | The "Add to calendar" `.ics` file. No DOM, fully tested.                                                        |
+| `site/js/illustrations.js` | Every drawing on the site, including the mascot, as SVG strings.                                                |
+| `site/js/music.js`         | The music-box tune for the story, synthesised with Web Audio.                                                   |
+| `app/`                     | The admin app: React routes, components and server functions (TanStack Start).                                  |
+| `worker/`                  | The Worker: shop, checkout, pop-ups, the waitlist, the admin's data and actions, and the timed jobs. See below. |
+| `migrations/`              | D1 schema migrations, applied in order.                                                                         |
+| `tests/`                   | `node:test` suites, including ones that validate `content.js` and the Worker's layers.                          |
+| `tools/`                   | The local server, the share-image card and an illustration preview page.                                        |
+| `cloudflare.config.ts`     | Cloudflare account, Worker name and domains.                                                                    |
+| `originals/`               | Full-size source photos. Git ignores this folder, so it never deploys.                                          |
+
+### The Worker
+
+`worker/index.js` sends each request through `guard.js`, then to the first section that answers its path, and runs the timed jobs from the cron. The code is in layers, lowest first. A module imports from its own layer or below, and one section's routes reach another's only through the admin's shared words and formats in `admin/ui.js` and the shop's page shell in `shop/layout.js`. The admin app's server functions in `app/server/` call the loaders and actions in `worker/admin/`, `worker/popups/admin.js` and `worker/waitlist/admin.js`. `tests/architecture.test.js` fails when a module breaks a rule, or when anything outside `worker/db/` runs SQL, `app/server/` included.
+
+| Layer    | Where                                                                               | What it holds                                                                            |
+| -------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Domain   | `domain/`                                                                           | The rules, as plain functions: orders, pop-ups, the waitlist, the menu, money and dates. |
+| Shared   | `env.js`, `http.js`, `result.js`, `security/log.js`, `security/secrets.js`          | Bindings, HTML templating and responses, command results, logs and secrets.              |
+| Data     | `db/`                                                                               | Every D1 query, one module per group of tables. Nothing else runs SQL.                   |
+| Services | `chip.js`, `guard.js`, `emails/`                                                    | Payments, the request gate, and the words of every email and alert.                      |
+| Notify   | `notify.js`, `popups/notify.js`, `popups/live.js`, `waitlist/notify.js`             | Sending email and Telegram once, a pop-up's live stock, and the waitlist's emails.       |
+| Commands | `orders/commands.js`, `orders/availability.js`                                      | Everything that changes an order, and which days are bookable.                           |
+| Jobs     | `orders/jobs.js`, `popups/schedule.js`, `retention.js`                              | What the cron runs: payment checks, reminders, pop-up notices, retention.                |
+| Routes   | `shop/`, `popups/`, `waitlist/`, `admin/`, `orders/routes.js`, `security/health.js` | Pages, endpoints and the admin's loaders and actions.                                    |
+
+The admin's sections take the order commands through `admin/routes.js`, so tests can run the admin without CHIP or email.
 
 ## Checks
 
 `npm run check` runs three things:
 
 - **Lint and format.** Biome, with its recommended rules. Two rules are off. `noImportantStyles` is off because the reduced-motion override and `[hidden]` must win. `noDescendingSpecificity` is off because it flags selectors that target different elements.
-- **Types.** TypeScript checks `content.js`, `schedule.js` and `calendar.js` through JSDoc, so a misspelt field in the content fails. It also checks the Worker, the service worker and the admin app in `app/`.
-- **Tests.** Pop-up states, time formatting, the calendar file, the real content, and the admin's sign-in and every screen's data and actions.
+- **Types.** TypeScript checks `content.js`, `schedule.js` and `calendar.js` through JSDoc, so a misspelt field in the content fails. It also checks the Worker, the service worker and the admin app in `app/`. A Worker file is checked only while it starts with `// @ts-check`, and a test fails if one doesn't.
+- **Tests.** Pop-up states, time formatting, the calendar file, the real content, the admin's sign-in and every screen's data and actions, and the Worker's layers.
 
 Run `npm run format` to apply the formatting.
 
 ## Deploy
 
-The site runs as an assets-only Cloudflare Worker named `bakedinchelsea`. It serves `bakedinchelsea.com` and `www.bakedinchelsea.com`. Deploys use the [`cf` CLI](https://developers.cloudflare.com/cf/). Sign in once with `cf auth login`. The account and domains live in `cloudflare.config.ts`.
+The site runs as the Cloudflare Worker `bakedinchelsea`, with the static files in `site/` as its assets, the admin app built into the same Worker, and orders in a D1 database. It serves `bakedinchelsea.com` and `www.bakedinchelsea.com`. Deploys use the [`cf` CLI](https://developers.cloudflare.com/cf/). Sign in once with `cf auth login`. The account, domains, bindings and the cron live in `cloudflare.config.ts`, and day-to-day operation is in [docs/operations.md](docs/operations.md).
 
 ## Logo, icons and share images
 

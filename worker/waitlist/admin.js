@@ -3,22 +3,7 @@
 // the settings and the export. Loaders and actions for app/routes/_shell/waitlist; see docs/waitlist.md.
 
 import { returnPath, withFlash } from "../admin/ui.js";
-import { earlyFrom, mytInstant, mytParts, opensAt } from "../domain/popup.js";
-import {
-  BEEN,
-  byRank,
-  expectedSlices,
-  flavourChoices,
-  inviteSuggestion,
-  SOURCES,
-  scoreOf,
-  waitlistPhase,
-} from "../domain/waitlist.js";
-import { firstName, inviteUrl } from "../emails/waitlist.js";
-import { field } from "../http.js";
-import { livePopup } from "../popups/live.js";
-import { listPopups } from "../popups/store.js";
-import { EMAIL_BATCH, runWaitlistSchedules, sendInvitations } from "./notify.js";
+import { listPopups } from "../db/popups.js";
 import {
   currentWaitlist,
   declineUninvited,
@@ -34,13 +19,29 @@ import {
   setNote,
   setPick,
   updateWaitlist,
-} from "./store.js";
+  waitlistOfEntry,
+} from "../db/waitlist.js";
+import { earlyFrom, mytInstant, mytParts, opensAt } from "../domain/popup.js";
+import {
+  BEEN,
+  byRank,
+  expectedSlices,
+  flavourChoices,
+  inviteSuggestion,
+  SOURCES,
+  scoreOf,
+  waitlistPhase,
+} from "../domain/waitlist.js";
+import { firstName, inviteUrl } from "../emails/waitlist.js";
+import { field } from "../http.js";
+import { livePopup } from "../popups/live.js";
+import { EMAIL_BATCH, runWaitlistSchedules, sendInvitations } from "./notify.js";
 
 /** @typedef {import("../admin/app.js").AdminCtx} AdminCtx */
 /** @typedef {import("../admin/app.js").ActionResult} ActionResult */
 /** @typedef {import("../admin/app.js").Ctx} Ctx */
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
-/** @typedef {import("./store.js").Entry} Entry */
+/** @typedef {import("../db/waitlist.js").Entry} Entry */
 /** @typedef {import("../popups/live.js").Live} Live */
 
 const ENTRY_ID = /^[0-9a-f-]{36}$/;
@@ -285,8 +286,8 @@ export async function loadWaitlist(c, query) {
 /** One signup, with why it ranks where it does and who it brought. @param {AdminCtx} c @param {string} id */
 export async function loadWaitlistEntry(c, id) {
   if (!ENTRY_ID.test(id)) return null;
-  const row = await c.env.DB.prepare("SELECT waitlist_id FROM waitlist_entries WHERE id = ?").bind(id).first();
-  const w = typeof row?.waitlist_id === "string" ? await getWaitlist(c.env.DB, row.waitlist_id) : null;
+  const waitlistId = await waitlistOfEntry(c.env.DB, id);
+  const w = waitlistId ? await getWaitlist(c.env.DB, waitlistId) : null;
   if (!w) return null;
   const [entries, friends, live] = await Promise.all([
     entriesOf(c.env.DB, w, c.now),
@@ -463,7 +464,7 @@ export async function declineRest(c, form) {
 /**
  * A waitlist's fields from the form, or why they can't be saved.
  * @param {FormData} form
- * @returns {{ ok: true, value: import("./store.js").WaitlistFields } | { ok: false, error: string, field: string }}
+ * @returns {{ ok: true, value: import("../db/waitlist.js").WaitlistFields } | { ok: false, error: string, field: string }}
  */
 export function waitlistFields(form) {
   const title = field(form, "title", 60);

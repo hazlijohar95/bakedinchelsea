@@ -1,5 +1,5 @@
 // @ts-check
-// What has been sent. These queries live here rather than in db.js only because db.js belongs to another branch.
+// What has been sent: each message is recorded before it goes, so it goes at most once.
 
 /**
  * @typedef {"confirmed" | "new_order" | "ready" | "cancelled" | "thank_you" | "request_received" | "new_request"
@@ -31,4 +31,30 @@ export async function release(db, d) {
     .bind(d.kind, d.ref, d.recipient)
     .run();
   return meta.changes === 1;
+}
+
+/**
+ * The failed-email alerts `notifyOps` recorded as `email_failed:<what>:<order id>` since `since`, newest first, with
+ * where each order stands now.
+ * @param {D1Database} db @param {string} since @param {string} [orderId]  Just this order's.
+ */
+export async function failedEmailAlerts(db, since, orderId) {
+  // 'email_failed:' is 13 characters and an order id 10, with a colon between what and the id.
+  const { results } = await db
+    .prepare(
+      `SELECT o.id, o.name, o.status, o.closed_reason, o.pickup_date, substr(n.ref, 14, length(n.ref) - 24) AS what
+       FROM notifications n JOIN orders o ON o.id = substr(n.ref, -10)
+       WHERE n.kind = 'ops' AND n.ref LIKE 'email_failed:%' AND n.sent_at >= ?1 AND (?2 = '' OR o.id = ?2)
+       ORDER BY n.sent_at DESC LIMIT 40`,
+    )
+    .bind(since, orderId ?? "")
+    .all();
+  return results.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    status: String(r.status),
+    closedReason: typeof r.closed_reason === "string" ? r.closed_reason : null,
+    pickupDate: String(r.pickup_date),
+    what: typeof r.what === "string" ? r.what : "",
+  }));
 }

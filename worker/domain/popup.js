@@ -167,6 +167,8 @@ export function usageWithout(usage, passes) {
  * @typedef {"draft" | "upcoming" | "early" | "open" | "sold_out" | "closed" | "live" | "done" | "cancelled"} Phase
  */
 
+/** A pop-up as it stands right now: its record, what is held, what is left and its phase. popups/live.js builds it. @typedef {{ popup: Popup, usage: Usage, inv: Inventory, phase: Phase }} Live */
+
 /**
  * Where the pop-up stands now. Only draft and cancelled are stored; the rest follows from the clock and the stock.
  * @param {Popup} p @param {Inventory} inv @param {Date} now

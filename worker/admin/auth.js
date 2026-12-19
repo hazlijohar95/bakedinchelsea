@@ -1,28 +1,16 @@
 // @ts-check
-// Magic-link sign-in. Tokens and session ids are random secrets; only their SHA-256 hashes are stored.
+// Magic-link sign-in and the session cookie. Tokens and session ids are random secrets; db/sessions.js stores only
+// their SHA-256 hashes.
 
-import { adminEmails } from "../notify.js";
+import * as sessions from "../db/sessions.js";
+import { adminEmails } from "../env.js";
+import { newSecret, sha256Hex } from "../security/secrets.js";
 
 /** @typedef {import("../env.js").Env} Env */
 
 export const TOKEN_TTL_MS = 15 * 60_000;
 export const RESEND_GAP_MS = 60_000;
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
-
-/** 32 random bytes, base64url. */
-export function newSecret() {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return btoa(String.fromCharCode(...bytes))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/=+$/, "");
-}
-
-/** @param {string} value */
-export async function sha256Hex(value) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 /** @param {string | null} header */
 export function parseCookies(header) {
@@ -109,38 +97,28 @@ const later = (now, ms) => new Date(now.getTime() + ms).toISOString();
 export async function issueLoginToken(db, email, now) {
   const token = newSecret();
   // login_tokens has no created_at: a token issued under a minute ago still has more than TTL minus a minute to live.
-  const { meta } = await db
-    .prepare(
-      `INSERT INTO login_tokens (token_hash, email, expires_at)
-       SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM login_tokens WHERE email = ? AND expires_at > ?)`,
-    )
-    .bind(await sha256Hex(token), email, later(now, TOKEN_TTL_MS), email, later(now, TOKEN_TTL_MS - RESEND_GAP_MS))
-    .run();
-  return meta.changes === 1 ? token : null;
+  const stored = await sessions.insertLoginToken(db, {
+    tokenHash: await sha256Hex(token),
+    email,
+    expiresAt: later(now, TOKEN_TTL_MS),
+    unlessExpiringAfter: later(now, TOKEN_TTL_MS - RESEND_GAP_MS),
+  });
+  return stored ? token : null;
 }
 
 /**
- * Mark the token used and return its email. One statement, so a double tap can't redeem it twice.
+ * Mark the token used and return its email, once.
  * @param {D1Database} db @param {string} token @param {Date} now
  * @returns {Promise<string | null>}
  */
 export async function redeemLoginToken(db, token, now) {
-  const email = await db
-    .prepare(
-      "UPDATE login_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING email",
-    )
-    .bind(now.toISOString(), await sha256Hex(token), now.toISOString())
-    .first("email");
-  return typeof email === "string" ? email : null;
+  return sessions.useLoginToken(db, await sha256Hex(token), now.toISOString());
 }
 
 /** Returns the session id for the cookie. @param {D1Database} db @param {string} email @param {Date} now */
 export async function createSession(db, email, now) {
   const id = newSecret();
-  await db
-    .prepare("INSERT INTO sessions (id_hash, email, expires_at) VALUES (?, ?, ?)")
-    .bind(await sha256Hex(id), email, later(now, SESSION_TTL_MS))
-    .run();
+  await sessions.insertSession(db, await sha256Hex(id), email, later(now, SESSION_TTL_MS));
   return id;
 }
 
@@ -192,15 +170,12 @@ export async function checkSession(db, id, now) {
   if (seen && age >= 0 && age < SESSION_RECHECK_MS && seen.expiresAt > t) {
     return { email: seen.email, renew: seen.expiresAt - t < SESSION_TTL_MS / 2 };
   }
-  const row = await db
-    .prepare("SELECT email, expires_at FROM sessions WHERE id_hash = ? AND expires_at > ?")
-    .bind(hash, now.toISOString())
-    .first();
-  if (!row || typeof row.email !== "string" || typeof row.expires_at !== "string" || signedOut.has(hash)) {
+  const row = await sessions.findSession(db, hash, now.toISOString());
+  if (!row || signedOut.has(hash)) {
     recent.delete(hash);
     return null;
   }
-  const expiresAt = Date.parse(row.expires_at);
+  const expiresAt = Date.parse(row.expiresAt);
   remember(hash, row.email, expiresAt, now);
   return { email: row.email, renew: expiresAt - t < SESSION_TTL_MS / 2 };
 }
@@ -208,7 +183,7 @@ export async function checkSession(db, id, now) {
 /** About once a fortnight of use. @param {D1Database} db @param {string} id @param {Date} now */
 export async function renewSession(db, id, now) {
   const hash = await sha256Hex(id);
-  await db.prepare("UPDATE sessions SET expires_at = ? WHERE id_hash = ?").bind(later(now, SESSION_TTL_MS), hash).run();
+  await sessions.extendSession(db, hash, later(now, SESSION_TTL_MS));
   const seen = recent.get(hash);
   if (seen && !signedOut.has(hash)) remember(hash, seen.email, now.getTime() + SESSION_TTL_MS, now);
 }
@@ -219,16 +194,12 @@ export async function deleteSession(db, id) {
   if (signedOut.size >= RECENT_MAX) signedOut.delete(signedOut.values().next().value ?? "");
   signedOut.add(hash);
   recent.delete(hash);
-  await db.prepare("DELETE FROM sessions WHERE id_hash = ?").bind(hash).run();
+  await sessions.deleteSession(db, hash);
 }
 
 /** @param {D1Database} db @param {Date} now */
 export async function purgeExpired(db, now) {
-  const at = now.toISOString();
-  await db.batch([
-    db.prepare("DELETE FROM login_tokens WHERE expires_at <= ?").bind(at),
-    db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(at),
-  ]);
+  await sessions.purgeExpired(db, now.toISOString());
 }
 
 /**

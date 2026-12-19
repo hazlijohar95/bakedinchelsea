@@ -2,7 +2,7 @@
 // When the timed messages go out, in Malaysia time. The cron fires every 10 minutes, so each message has a window
 // rather than a minute: a missed or failed run is picked up by the next one, and the sent ledger stops repeats.
 
-import { addDays, todayInMalaysia } from "../domain/calendar.js";
+import { addDays, hourInMalaysia, todayInMalaysia } from "../domain/dates.js";
 
 /** @typedef {import("../domain/order.js").Status} Status */
 
@@ -13,9 +13,6 @@ const HOUR_MS = 60 * 60 * 1000;
 const DIGEST = { from: 7, until: 12 };
 const REMINDER = { from: 10, until: 21 };
 const QUOTE_REMINDER = { from: 9, until: 21, lead: 24 * HOUR_MS, cutoff: HOUR_MS / 2 };
-
-/** @param {Date} now */
-export const hourInMalaysia = (now) => new Date(now.getTime() + 8 * HOUR_MS).getUTCHours();
 
 /**
  * Whether an order gets a reminder. One paid after 10am the day before has only just had its confirmation, which

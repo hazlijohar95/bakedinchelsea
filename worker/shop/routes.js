@@ -1,12 +1,16 @@
 // @ts-check
 // The customer-facing storefront: menu, cake pages, checkout, order status and custom requests.
 
-import { getOrder, getProduct, getSettings, insertRequest, listProducts } from "../db.js";
+import { getProduct, listProducts } from "../db/menu.js";
+import { getOrder } from "../db/orders.js";
+import { insertRequest } from "../db/requests.js";
+import { getSettings } from "../db/settings.js";
 import { COLLECTIONS, isCollectionId } from "../domain/catalog.js";
 import { newOrderId } from "../domain/order.js";
 import { edgeCached, edgeForget, html, page, redirect, sameOrigin } from "../http.js";
 import { notifyRequest } from "../notify.js";
-import { availability, checkoutDays } from "../orders/routes.js";
+import { availability, checkoutDays } from "../orders/availability.js";
+import { sameSecret } from "../security/secrets.js";
 import { cakePage, relatedTo } from "./cake.js";
 import { checkoutPage } from "./checkout.js";
 import { customPage, parseRequestForm } from "./custom.js";
@@ -32,14 +36,6 @@ export function matchRoute(method, pathname) {
   const order = pathname.match(/^\/order\/([A-Z]{3}-[A-Z0-9]{6})$/);
   if (order) return get ? { page: "order", id: order[1] } : null;
   return null;
-}
-
-/** Compare secrets without leaking where they differ through timing. @param {string} a @param {string} b */
-export function sameSecret(a, b) {
-  if (a.length !== b.length || a.length === 0) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
 }
 
 const MENU_CACHE = "public, max-age=60";
@@ -168,7 +164,7 @@ export async function shopRoutes(request, env, ctx, url) {
         return customResponse(url, input, 400);
       }
       if (!parsed.bot) {
-        /** @type {import("../db.js").CustomRequest} */
+        /** @type {import("../db/requests.js").CustomRequest} */
         const saved = {
           ...parsed.value,
           id: newOrderId().replace(/^BIC-/, "REQ-"),

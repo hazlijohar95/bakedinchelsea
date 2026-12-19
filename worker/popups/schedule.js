@@ -1,10 +1,10 @@
 // @ts-check
 // The pop-up jobs in the 10-minute cron. Each step is safe to repeat because every message goes through the ledger.
 
+import { listPopups } from "../db/popups.js";
 import { cutoffAt, eventDate, offersPreorders } from "../domain/popup.js";
 import { dueNow } from "../emails/schedule.js";
 import { sendCancellations, sendChangeNotices, sendCutoffSummary, sendPassCancelled, sendReminders } from "./notify.js";
-import { listPopups } from "./store.js";
 
 /** @typedef {import("../env.js").Env} Env */
 

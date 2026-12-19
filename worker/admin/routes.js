@@ -3,9 +3,9 @@
 // and createAdminApi.
 
 import start from "@tanstack/react-start/server-entry";
-import { createAdminApi } from "../api/admin.js";
 import { sendEmail } from "../notify.js";
 import * as orders from "../orders/commands.js";
+import { createAdminApi } from "./api.js";
 import { createAdminRoutes } from "./app.js";
 
 const deps = { orders, sendEmail };

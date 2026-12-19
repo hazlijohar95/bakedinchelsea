@@ -28,4 +28,8 @@
  * @property {string} DEV  "1" under `cf dev`: emails and Telegram alerts are logged, and CHIP is faked when it has no key.
  */
 
-export {};
+/** Who may sign in to the admin and gets Marina's emails, lower-cased. @param {Pick<Env, "ADMIN_EMAILS">} env */
+export const adminEmails = (env) =>
+  env.ADMIN_EMAILS.split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);

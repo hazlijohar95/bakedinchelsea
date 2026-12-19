@@ -35,7 +35,7 @@ const popup = {
   updatedAt: "2027-01-01T08:00:00+08:00",
 };
 
-/** @type {import("../worker/popups/store.js").Pass} */
+/** @type {import("../worker/db/passes.js").Pass} */
 const pass = {
   id: "BIC-PASS23",
   accessKey: "key",

@@ -1,6 +1,6 @@
 // The priority list's entry form, shared by the add form and an entry's page.
 
-import type { PriorityFields } from "../../worker/popups/store.js";
+import type { PriorityFields } from "../../worker/db/priority.js";
 import { Field } from "./forms";
 
 /** Name, phone, email and a note to herself. Either a phone or an email is enough. */

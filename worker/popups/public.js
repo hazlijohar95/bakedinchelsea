@@ -3,8 +3,14 @@
 
 import { icsFor } from "../../site/js/calendar.js";
 import { cancelPurchase, createPurchase } from "../chip.js";
-import * as db from "../db.js";
-import { newAccessKey, newOrderId } from "../domain/order.js";
+import { moveOrder, setPayment } from "../db/orders.js";
+import { getPass, insertPassIfRoom, openCheckouts, passesOf, passportOf } from "../db/passes.js";
+import { getPopup, listPopups } from "../db/popups.js";
+import { priorityFor } from "../db/priority.js";
+import { getSettings } from "../db/settings.js";
+import { entryKeys, paidPassOf } from "../db/waitlist.js";
+import { shortMoment } from "../domain/dates.js";
+import { newAccessKey, newOrderId, OPEN_CHECKOUTS_PER_CLIENT } from "../domain/order.js";
 import {
   cutoffAt,
   emailKey,
@@ -16,51 +22,17 @@ import {
   preorderProblem,
   windowsOf,
 } from "../domain/popup.js";
-import { limitKey } from "../guard.js";
+import { clientKeyOf } from "../guard.js";
 import { edgeCached, isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
+import { sameSecret } from "../security/secrets.js";
 import { shell } from "../shop/layout.js";
-import { sameSecret } from "../shop/routes.js";
-import { entryKeys, paidPassOf } from "../waitlist/store.js";
 import { livePopup, liveState, liveWithout, publicView } from "./live.js";
 import { passPage, popupPage } from "./pages.js";
-import {
-  getPass,
-  getPopup,
-  insertPassIfRoom,
-  listPopups,
-  openCheckouts,
-  passesOf,
-  passportOf,
-  priorityFor,
-} from "./store.js";
 
 /** @typedef {import("../env.js").Env} Env */
-/** @typedef {import("../index.js").Routes} Routes */
+/** @typedef {import("../http.js").Routes} Routes */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
-/** @typedef {import("./store.js").Pass} Pass */
-
-/** Unpaid pop-up checkouts one network may hold at once, as for cake orders. */
-const OPEN_CHECKOUTS_PER_CLIENT = 2;
-
-/** @param {Request} request */
-export async function clientKeyOf(request) {
-  const ip = request.headers.get("cf-connecting-ip");
-  if (!ip) return null;
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(limitKey(ip)));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-const time = new Intl.DateTimeFormat("en-GB", {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-  timeZone: "Asia/Kuala_Lumpur",
-});
-/** "Sat 9 Jan, 10:00 am". @param {string | null} iso */
-export const momentText = (iso) => (iso ? time.format(new Date(iso)).replace(" at ", ", ") : "");
+/** @typedef {import("../db/passes.js").Pass} Pass */
 
 /** @type {Routes} */
 export async function popupRoutes(request, env, ctx, url) {
@@ -205,7 +177,7 @@ const refuse = (error, status = 400) => json({ error }, { status });
 
 /** Why a buyer can't pre-order in the early window. @param {Popup} popup */
 const notEarly = (popup) =>
-  `No early access on these details. Pre-orders open to everyone ${momentText(opensAt(popup))}. Until then they're for people we've invited from the waitlist and people on our priority list, with the email or phone number they signed up with, and for passport holders with five stamps, with the email and phone they collected with.`;
+  `No early access on these details. Pre-orders open to everyone ${shortMoment(opensAt(popup))}. Until then they're for people we've invited from the waitlist and people on our priority list, with the email or phone number they signed up with, and for passport holders with five stamps, with the email and phone they collected with.`;
 
 /**
  * How an email and phone may pre-order in an early window: on the priority list, which names the entry the pass will
@@ -272,7 +244,7 @@ async function placePreorder(request, env) {
   // once, not five times. The checks below still run in their order, so a refusal reads the same as before.
   const [current, settings, open, passes] = await Promise.all([
     livePopup(env.DB, popupId, now),
-    db.getSettings(env.DB),
+    getSettings(env.DB),
     openCheckouts(env.DB, { emailKey: key, clientKey }, now),
     passesOf(env.DB, popupId, now),
   ]);
@@ -334,11 +306,9 @@ async function placePreorder(request, env) {
   /** @type {typeof mine} */
   const released = [];
   for (const o of mine)
-    if (await db.moveOrder(env.DB, o.id, ["pending_payment"], "cancelled", "customer", now)) released.push(o);
+    if (await moveOrder(env.DB, o.id, ["pending_payment"], "cancelled", "customer", now)) released.push(o);
   const giveBack = () =>
-    Promise.all(
-      released.map((o) => db.moveOrder(env.DB, o.id, ["cancelled"], "pending_payment", "customer", new Date())),
-    );
+    Promise.all(released.map((o) => moveOrder(env.DB, o.id, ["cancelled"], "pending_payment", "customer", new Date())));
 
   const pass = {
     id: newOrderId(),
@@ -380,12 +350,12 @@ async function placePreorder(request, env) {
       })),
       due: holdUntil,
     });
-    await db.setPayment(env.DB, pass.id, purchase.id, purchase.checkoutUrl);
+    await setPayment(env.DB, pass.id, purchase.id, purchase.checkoutUrl);
     for (const o of released) if (o.paymentId) await cancelPurchase(env, o.paymentId);
     return json({ url: purchase.checkoutUrl, orderId: pass.id });
   } catch (error) {
     console.error(error);
-    await db.moveOrder(env.DB, pass.id, ["pending_payment"], "cancelled", "system", new Date());
+    await moveOrder(env.DB, pass.id, ["pending_payment"], "cancelled", "system", new Date());
     await giveBack();
     return refuse("We couldn't start the payment. Please try again in a minute.", 502);
   }
@@ -393,7 +363,7 @@ async function placePreorder(request, env) {
 
 /** @param {Popup} popup @param {import("../domain/popup.js").Phase} phase */
 export function closedMessage(popup, phase) {
-  if (phase === "upcoming") return `Pre-orders open ${momentText(opensAt(popup))}.`;
+  if (phase === "upcoming") return `Pre-orders open ${shortMoment(opensAt(popup))}.`;
   if (phase === "sold_out") return "Pre-orders are sold out. Walk-ins are welcome while slices last.";
   if (phase === "closed" || phase === "live") return "Pre-orders are closed. Walk-ins are welcome while slices last.";
   if (phase === "cancelled") return "This pop-up is cancelled.";

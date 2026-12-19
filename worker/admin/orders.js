@@ -3,20 +3,31 @@
 // back, change its day or plaques, keep a private note, sort out a refund, send a failed email again. The admin app
 // draws them (app/routes/_shell/orders/, app/components/order.tsx).
 
-import { bookedByDay, dayOverrides, getOrder, getSettings, listOrders, orderCounts, searchOrders } from "../db.js";
-import { addDays, capacityOn, isDate, todayInMalaysia } from "../domain/calendar.js";
-import { CONFIRMED, canMove, EDITABLE, isStanding, refundOwed, standingOf } from "../domain/order.js";
+import { bookedByDay, dayOverrides } from "../db/calendar.js";
+import { getOrder, listOrders, orderCounts, searchOrders } from "../db/orders.js";
+import { getSettings } from "../db/settings.js";
+import { capacityOn } from "../domain/calendar.js";
+import { addDays, isDate, longDate, shortDate, todayInMalaysia } from "../domain/dates.js";
+import {
+  CONFIRMED,
+  canMove,
+  EDITABLE,
+  isStanding,
+  NOTE_MAX,
+  PAID_AFTER_CANCEL,
+  refundOwed,
+  standingOf,
+} from "../domain/order.js";
 import { slotText } from "../domain/settings.js";
-import { longDate, whatsappText } from "../emails/messages.js";
+import { whatsappText } from "../emails/messages.js";
 import { field } from "../http.js";
-import { NOTE_MAX, PAID_AFTER_CANCEL } from "../orders/commands.js";
 import { FAILED, failedEmails } from "./inbox.js";
-import { count, returnPath, STATUS_LABEL, shortDate, withFlash } from "./ui.js";
+import { count, returnPath, STATUS_LABEL, withFlash } from "./ui.js";
 
 /** @typedef {import("./app.js").AdminCtx} AdminCtx */
 /** @typedef {import("./app.js").ActionResult} ActionResult */
-/** @typedef {import("../db.js").Order} Order */
-/** @typedef {import("../db.js").EventKind} EventKind */
+/** @typedef {import("../db/orders.js").Order} Order */
+/** @typedef {import("../db/orders.js").EventKind} EventKind */
 /** @typedef {Omit<Order, "events">} ListedOrder */
 /** @typedef {import("../domain/order.js").Standing} Standing */
 /** @typedef {import("../domain/settings.js").Settings} Settings */

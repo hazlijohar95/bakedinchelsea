@@ -7,7 +7,7 @@ import { scenes } from "../../site/js/illustrations.js";
 import { html, raw } from "../http.js";
 
 /** @typedef {import("../domain/settings.js").Settings} Settings */
-/** @typedef {ReturnType<typeof import("../orders/routes.js").checkoutDays>} Days */
+/** @typedef {ReturnType<typeof import("../orders/availability.js").checkoutDays>} Days */
 
 /** JSON that can sit inside a <script> element: nothing in it can close the element. @param {unknown} data */
 const scriptJson = (data) => raw(JSON.stringify(data).replace(/</g, "\\u003c"));

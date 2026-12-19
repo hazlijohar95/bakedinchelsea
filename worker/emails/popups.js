@@ -8,8 +8,8 @@ import { html } from "../http.js";
 import { renderEmail } from "./layout.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */
-/** @typedef {import("../popups/store.js").Pass} Pass */
-/** @typedef {import("../popups/live.js").Live} Live */
+/** @typedef {import("../db/passes.js").Pass} Pass */
+/** @typedef {import("../domain/popup.js").Live} Live */
 /** @typedef {import("./layout.js").Block} Block */
 /** @typedef {import("./layout.js").Fact} Fact */
 /** @typedef {import("./layout.js").Rendered} Rendered */

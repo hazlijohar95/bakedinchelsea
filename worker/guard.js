@@ -4,6 +4,7 @@
 
 import { html, json, page } from "./http.js";
 import { errorFrames, errorName, logEvent } from "./security/log.js";
+import { sha256Hex } from "./security/secrets.js";
 
 /** @typedef {import("./env.js").Env} Env */
 
@@ -178,6 +179,16 @@ export function limitKey(ip) {
     .slice(0, 4)
     .map((g) => g.replace(/^0+(?=.)/, ""))
     .join(":")}::/64`;
+}
+
+/**
+ * The network a request came from, hashed so it can be stored on an order without keeping the address. Null when
+ * Cloudflare didn't say.
+ * @param {Request} request
+ */
+export async function clientKeyOf(request) {
+  const ip = request.headers.get("cf-connecting-ip");
+  return ip ? sha256Hex(limitKey(ip)) : null;
 }
 
 /**

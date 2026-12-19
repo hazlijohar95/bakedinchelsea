@@ -1,16 +1,15 @@
 // @ts-check
-// Every D1 query lives here. Rows are mapped to domain shapes on the way out, so nothing else sees snake_case or JSON columns.
+// Orders, their items and their history. A pop-up pass is an order with kind 'popup'; its own queries are in
+// passes.js.
 
-import { isCollectionId, isSizeId } from "./domain/catalog.js";
-import { CONFIRMED, isStanding, isStatus } from "./domain/order.js";
-import { parseSettings } from "./domain/settings.js";
+import { isSizeId } from "../domain/catalog.js";
+import { CONFIRMED, isStanding, isStatus, PAID_AFTER_CANCEL } from "../domain/order.js";
+import { HOLDING, nullable, num, text } from "./rows.js";
 
-/** @typedef {import("./domain/catalog.js").Product} Product */
-/** @typedef {import("./domain/order.js").OrderLine} OrderLine */
-/** @typedef {import("./domain/order.js").Status} Status */
-/** @typedef {import("./domain/order.js").Standing} Standing */
-/** @typedef {import("./domain/order.js").OrderKind} OrderKind */
-/** @typedef {import("./domain/settings.js").Settings} Settings */
+/** @typedef {import("../domain/order.js").OrderLine} OrderLine */
+/** @typedef {import("../domain/order.js").Status} Status */
+/** @typedef {import("../domain/order.js").Standing} Standing */
+/** @typedef {import("../domain/order.js").OrderKind} OrderKind */
 
 /**
  * @typedef {object} Order
@@ -43,284 +42,12 @@ import { parseSettings } from "./domain/settings.js";
  *
  * A history entry: the standing the order arrived at, or something Marina did that left its status alone.
  * @typedef {Standing | "refunded" | "changed"} EventKind
- *
- * @typedef {object} CustomRequest
- * @property {string} id
- * @property {"new" | "quoted" | "declined"} status
- * @property {string} name
- * @property {string} email
- * @property {string} phone
- * @property {string} wantedDate
- * @property {string} servings
- * @property {string} flavour
- * @property {string} design
- * @property {string} budget
- * @property {string} createdAt
- * @property {string | null} orderId  Set once Marina has quoted it.
- *
- * A stored request with the latest order quoted from it, as the admin reads it back.
- * @typedef {CustomRequest & { quote: RequestQuote | null }} QuotedRequest
- *
- * @typedef {object} RequestQuote
- * @property {string} orderId
- * @property {Status} status
- * @property {string | null} paidAt
- * @property {string | null} holdUntil
- * @property {number} totalSen
- * @property {string} pickupDate
- * @property {string} pickupSlot
- * @property {string} description  The line the customer saw on the quote.
  */
 
 /** A collection time's place in the day, as Settings lists the times. Times no longer listed sort last. */
 const SLOT_POSITION = `COALESCE((SELECT CAST(t.key AS INTEGER)
   FROM settings, json_each(CASE WHEN json_valid(settings.value) THEN settings.value ELSE '{}' END, '$.slots') AS t
   WHERE settings.key = 'shop' AND json_extract(t.value, '$.id') = orders.pickup_slot), 999)`;
-
-const HOLDING = `(status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")}) OR (status = 'pending_payment' AND hold_until > ?))`;
-
-/** @param {unknown} v */
-const text = (v) => (typeof v === "string" ? v : "");
-/** @param {unknown} v */
-const nullable = (v) => (typeof v === "string" ? v : null);
-/** @param {unknown} v */
-const num = (v) => (typeof v === "number" ? v : 0);
-
-// ---- Settings ----
-
-const SETTINGS_SQL = "SELECT value FROM settings WHERE key = 'shop'";
-
-/** @param {unknown} value  The stored JSON. */
-function toSettings(value) {
-  try {
-    return parseSettings(typeof value === "string" ? JSON.parse(value) : null);
-  } catch {
-    return parseSettings(null);
-  }
-}
-
-/** @param {D1Database} db */
-export async function getSettings(db) {
-  return toSettings(await db.prepare(SETTINGS_SQL).first("value"));
-}
-
-/** @param {D1Database} db @param {Settings} settings */
-export async function saveSettings(db, settings) {
-  await db
-    .prepare(
-      "INSERT INTO settings (key, value) VALUES ('shop', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-    )
-    .bind(JSON.stringify(settings))
-    .run();
-}
-
-// ---- Menu ----
-
-/** @param {Record<string, unknown>} row @param {Record<string, unknown>[]} prices @returns {Product | null} */
-function toProduct(row, prices) {
-  const collection = text(row.collection);
-  if (!isCollectionId(collection)) return null;
-  /** @type {Product["prices"]} */
-  const bySize = {};
-  for (const p of prices) {
-    const size = text(p.size);
-    if (p.slug === row.slug && isSizeId(size)) bySize[size] = num(p.price_sen);
-  }
-  /** @type {unknown} */
-  let images = [];
-  try {
-    images = JSON.parse(text(row.images));
-  } catch {}
-  return {
-    slug: text(row.slug),
-    name: text(row.name),
-    tagline: text(row.tagline),
-    description: text(row.description),
-    collection,
-    images: Array.isArray(images) ? images.filter((i) => typeof i === "string") : [],
-    inside: text(row.inside),
-    allergens: text(row.allergens),
-    active: row.active === 1,
-    sort: num(row.sort),
-    prices: bySize,
-  };
-}
-
-/**
- * @param {D1Database} db
- * @param {{ includeHidden?: boolean }} [options]
- * @returns {Promise<Product[]>}
- */
-export async function listProducts(db, { includeHidden = false } = {}) {
-  const [products, prices] = await db.batch([
-    db.prepare(`SELECT * FROM products ${includeHidden ? "" : "WHERE active = 1"} ORDER BY sort, name`),
-    db.prepare("SELECT * FROM product_prices"),
-  ]);
-  const priceRows = /** @type {Record<string, unknown>[]} */ (prices.results);
-  return /** @type {Record<string, unknown>[]} */ (products.results)
-    .map((row) => toProduct(row, priceRows))
-    .filter((p) => p !== null);
-}
-
-/** @param {D1Database} db @param {string} slug */
-export async function getProduct(db, slug) {
-  const [products, prices] = await db.batch([
-    db.prepare("SELECT * FROM products WHERE slug = ?").bind(slug),
-    db.prepare("SELECT * FROM product_prices WHERE slug = ?").bind(slug),
-  ]);
-  const row = /** @type {Record<string, unknown> | undefined} */ (products.results[0]);
-  return row ? toProduct(row, /** @type {Record<string, unknown>[]} */ (prices.results)) : null;
-}
-
-/** Insert or replace a product and its prices in one transaction. @param {D1Database} db @param {Product} p */
-export async function saveProduct(db, p) {
-  await db.batch([
-    db
-      .prepare(
-        `INSERT INTO products (slug, name, tagline, description, collection, images, inside, allergens, active, sort)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (slug) DO UPDATE SET name = excluded.name, tagline = excluded.tagline,
-           description = excluded.description, collection = excluded.collection, images = excluded.images,
-           inside = excluded.inside, allergens = excluded.allergens, active = excluded.active, sort = excluded.sort`,
-      )
-      .bind(
-        p.slug,
-        p.name,
-        p.tagline,
-        p.description,
-        p.collection,
-        JSON.stringify(p.images),
-        p.inside,
-        p.allergens,
-        p.active ? 1 : 0,
-        p.sort,
-      ),
-    db.prepare("DELETE FROM product_prices WHERE slug = ?").bind(p.slug),
-    ...Object.entries(p.prices).map(([size, sen]) =>
-      db.prepare("INSERT INTO product_prices (slug, size, price_sen) VALUES (?, ?, ?)").bind(p.slug, size, sen),
-    ),
-  ]);
-}
-
-/** Menu order as listed: the first slug comes first. @param {D1Database} db @param {string[]} slugs */
-export async function setMenuOrder(db, slugs) {
-  await db.batch(slugs.map((slug, i) => db.prepare("UPDATE products SET sort = ? WHERE slug = ?").bind(i + 1, slug)));
-}
-
-/**
- * Delete a hidden cake nobody has ordered. Order lines keep their own copy of the name, but a cake that has been sold
- * stays so its history reads the same. Returns whether it was deleted.
- * @param {D1Database} db @param {string} slug
- */
-export async function deleteUnorderedProduct(db, slug) {
-  const unsold =
-    "EXISTS (SELECT 1 FROM products WHERE slug = ?1 AND active = 0 AND NOT EXISTS (SELECT 1 FROM order_items WHERE slug = ?1))";
-  const [, deleted] = await db.batch([
-    db.prepare(`DELETE FROM product_prices WHERE slug = ?1 AND ${unsold}`).bind(slug),
-    db.prepare(`DELETE FROM products WHERE slug = ?1 AND ${unsold}`).bind(slug),
-  ]);
-  return deleted.meta.changes === 1;
-}
-
-/** @param {D1Database} db @param {string} slug */
-export async function productOrdered(db, slug) {
-  return (await db.prepare("SELECT 1 AS hit FROM order_items WHERE slug = ? LIMIT 1").bind(slug).first("hit")) !== null;
-}
-
-// ---- Calendar ----
-
-/**
- * Days set apart from the weekly default. `capacity` null means the day only carries a note.
- * @param {D1Database} db @param {string} from @param {string} to
- */
-export async function dayOverrides(db, from, to) {
-  const { results } = await db.prepare(OVERRIDES_SQL).bind(from, to).all();
-  return results.map(toOverride);
-}
-
-const OVERRIDES_SQL = "SELECT date, capacity, note FROM day_overrides WHERE date BETWEEN ? AND ? ORDER BY date";
-
-/** @param {Record<string, unknown>} r */
-const toOverride = (r) => ({
-  date: text(r.date),
-  capacity: r.capacity === null ? null : num(r.capacity),
-  note: text(r.note),
-});
-
-/**
- * `capacity` null keeps the weekly default and only stores the note; with no note either, the day goes back to usual.
- * @param {D1Database} db @param {string} date @param {number | null} capacity @param {string} note
- */
-export async function setDayOverride(db, date, capacity, note = "") {
-  if (capacity === null && !note) {
-    await db.prepare("DELETE FROM day_overrides WHERE date = ?").bind(date).run();
-    return;
-  }
-  await db
-    .prepare(
-      "INSERT INTO day_overrides (date, capacity, note) VALUES (?, ?, ?) ON CONFLICT (date) DO UPDATE SET capacity = excluded.capacity, note = excluded.note",
-    )
-    .bind(date, capacity, note)
-    .run();
-}
-
-/** Cakes holding each day. @param {D1Database} db @param {string} from @param {string} to @param {Date} now */
-export async function bookedByDay(db, from, to, now) {
-  const { results } = await db.prepare(BOOKED_SQL).bind(from, to, now.toISOString()).all();
-  return toBooked(results);
-}
-
-const BOOKED_SQL = `SELECT pickup_date, SUM(cakes) AS cakes FROM orders WHERE pickup_date BETWEEN ? AND ? AND kind <> 'popup' AND ${HOLDING} GROUP BY pickup_date`;
-
-/** @param {Record<string, unknown>[]} rows */
-const toBooked = (rows) => new Map(rows.map((r) => [text(r.pickup_date), num(r.cakes)]));
-
-/**
- * Settings, with the day overrides and the cakes booked on every day from `from` to `to`, in one round trip. `to`
- * may depend on the settings, so it's a function of them, applied to rows read up to the last date kept.
- * @param {D1Database} db @param {string} from @param {(settings: Settings) => string} toOf @param {Date} now
- */
-export async function capacityState(db, from, toOf, now) {
-  const [settings, overrides, booked] = await db.batch([
-    db.prepare(SETTINGS_SQL),
-    db.prepare(OVERRIDES_SQL).bind(from, LAST_DATE),
-    db.prepare(BOOKED_SQL).bind(from, LAST_DATE, now.toISOString()),
-  ]);
-  const parsed = toSettings(/** @type {Record<string, unknown> | undefined} */ (settings.results[0])?.value);
-  const to = toOf(parsed);
-  const within = (/** @type {Record<string, unknown>} */ r, /** @type {string} */ key) => text(r[key]) <= to;
-  return {
-    settings: parsed,
-    overrides: /** @type {Record<string, unknown>[]} */ (overrides.results)
-      .filter((r) => within(r, "date"))
-      .map(toOverride),
-    booked: toBooked(/** @type {Record<string, unknown>[]} */ (booked.results).filter((r) => within(r, "pickup_date"))),
-  };
-}
-
-/** Later than any ISO date, as an open upper bound. */
-const LAST_DATE = "9999-12-31";
-
-/**
- * Upcoming orders per collection time and the label each was booked with, so Settings can say who a change affects.
- * @param {D1Database} db @param {string} from @param {Date} now
- */
-export async function slotBookings(db, from, now) {
-  const { results } = await db
-    .prepare(
-      `SELECT pickup_slot, pickup_slot_label, COUNT(*) AS orders FROM orders
-       WHERE pickup_date >= ? AND kind <> 'popup' AND ${HOLDING} GROUP BY pickup_slot, pickup_slot_label`,
-    )
-    .bind(from, now.toISOString())
-    .all();
-  return results.map((r) => ({
-    slot: text(r.pickup_slot),
-    label: nullable(r.pickup_slot_label),
-    orders: num(r.orders),
-  }));
-}
-
-// ---- Orders ----
 
 /**
  * @typedef {object} NewOrder
@@ -706,7 +433,7 @@ export async function setNoShow(db, id, noShow, actor, now) {
 }
 
 /** Marina refunded a cancelled order in CHIP. Returns false if it was already marked. @param {D1Database} db @param {string} id @param {string} actor @param {Date} now */
-export async function markRefunded(db, id, actor, now) {
+export async function markOrderRefunded(db, id, actor, now) {
   const at = now.toISOString();
   const [updated] = await db.batch([
     db
@@ -757,121 +484,40 @@ export async function changeOrder(db, id, change, actor, now) {
   return updated.meta.changes === 1;
 }
 
-// ---- Custom requests ----
+/**
+ * A cancelled order whose money Marina still holds. `late`: it was paid after she cancelled, so while its day is ahead
+ * (`bakeable`) she can bake it after all.
+ * @typedef {{ id: string, name: string, totalSen: number, late: boolean, bakeable: boolean, popupId: string | null, popupTitle: string | null }} RefundOwed
+ */
 
-/** @param {Record<string, unknown>} r @returns {QuotedRequest} */
-function toRequest(r) {
-  const status = r.status === "quoted" || r.status === "declined" ? r.status : "new";
-  return {
-    id: text(r.id),
-    status,
-    name: text(r.name),
-    email: text(r.email),
-    phone: text(r.phone),
-    wantedDate: text(r.wanted_date),
-    servings: text(r.servings),
-    flavour: text(r.flavour),
-    design: text(r.design),
-    budget: text(r.budget),
-    createdAt: text(r.created_at),
-    orderId: nullable(r.order_id),
-    quote:
-      typeof r.order_id === "string"
-        ? {
-            orderId: r.order_id,
-            status: /** @type {Status} */ (text(r.order_status)),
-            paidAt: nullable(r.order_paid_at),
-            holdUntil: nullable(r.order_hold_until),
-            totalSen: num(r.order_total_sen),
-            pickupDate: text(r.order_pickup_date),
-            pickupSlot: text(r.order_pickup_slot),
-            description: text(r.order_description),
-          }
-        : null,
-  };
-}
-
-/** @param {D1Database} db @param {Omit<CustomRequest, "status" | "orderId">} r */
-export async function insertRequest(db, r) {
-  await db
-    .prepare(
-      `INSERT INTO custom_requests (id, status, name, email, phone, wanted_date, servings, flavour, design, budget, created_at)
-       VALUES (?, 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(r.id, r.name, r.email, r.phone, r.wantedDate, r.servings, r.flavour, r.design, r.budget, r.createdAt)
-    .run();
-}
-
-/** Each request with its latest quote. The inner lookup is a search of orders_by_request, not a scan of orders. */
-const REQUEST_SELECT = `SELECT r.*, q.id AS order_id, q.status AS order_status, q.paid_at AS order_paid_at,
-    q.hold_until AS order_hold_until, q.total_sen AS order_total_sen, q.pickup_date AS order_pickup_date,
-    q.pickup_slot AS order_pickup_slot,
-    (SELECT i.name FROM order_items i WHERE i.order_id = q.id ORDER BY i.line LIMIT 1) AS order_description
-  FROM custom_requests r
-  LEFT JOIN orders q ON q.id = (SELECT o.id FROM orders o WHERE o.request_id = r.id ORDER BY o.created_at DESC LIMIT 1)`;
-
-/** @param {D1Database} db */
-export async function listRequests(db) {
-  const { results } = await db.prepare(`${REQUEST_SELECT} ORDER BY r.created_at DESC LIMIT 200`).all();
-  return results.map(toRequest);
-}
-
-/** The newest requests in one state. @param {D1Database} db @param {"new" | "quoted" | "declined"} status @param {number} limit */
-export async function latestRequests(db, status, limit) {
+/**
+ * Cancelled orders and passes whose money Marina still holds and hasn't marked refunded: paid, then cancelled since
+ * `cancelledSince`, or a pass paid after it was cancelled since `paidLateSince`. The SQL twin of `refundOwed` in
+ * domain/order.js. `bakeable`: paid late, with its day today or ahead.
+ * @param {D1Database} db @param {{ paidLateSince: string, cancelledSince: string, today: string }} window
+ * @returns {Promise<RefundOwed[]>}
+ */
+export async function unrefunded(db, { paidLateSince, cancelledSince, today }) {
   const { results } = await db
-    .prepare(`${REQUEST_SELECT} WHERE r.status = ? ORDER BY r.created_at DESC LIMIT ?`)
-    .bind(status, limit)
-    .all();
-  return results.map(toRequest);
-}
-
-/** Requests still waiting for a quote. @param {D1Database} db @returns {Promise<number>} */
-export async function countNewRequests(db) {
-  const n = await db.prepare("SELECT COUNT(*) AS n FROM custom_requests WHERE status = 'new'").first("n");
-  return Number(n ?? 0);
-}
-
-/** @param {D1Database} db @param {string} id */
-export async function getRequest(db, id) {
-  const row = await db.prepare(`${REQUEST_SELECT} WHERE r.id = ?`).bind(id).first();
-  return row ? toRequest(row) : null;
-}
-
-/**
- * Mark a request quoted. A new or declined request can be quoted, and so can one whose every quote lapsed unpaid.
- * Returns false while a quote is paid or still payable, so a double-submitted quote stops here. A quoted request
- * with no order yet is mid-quote, so it is refused too. The new quote's own order, already inserted, is left out
- * of both checks: any other live order means another quote won.
- * @param {D1Database} db @param {string} id @param {string} orderId @param {Date} [now]
- */
-export async function claimRequest(db, id, orderId, now = new Date()) {
-  const { meta } = await db
     .prepare(
-      `UPDATE custom_requests SET status = 'quoted' WHERE id = ?1 AND (status IN ('new', 'declined') OR (
-         EXISTS (SELECT 1 FROM orders o WHERE o.request_id = ?1 AND o.id <> ?3) AND NOT EXISTS (
-           SELECT 1 FROM orders o WHERE o.request_id = ?1 AND o.id <> ?3
-             AND (o.paid_at IS NOT NULL OR (o.status = 'pending_payment' AND o.hold_until > ?2)))))`,
+      `SELECT o.id, o.name, o.total_sen, o.popup_id, p.title AS popup_title, o.pickup_date >= ?3 AS ahead,
+         EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1) AS late
+       FROM orders o LEFT JOIN popups p ON p.id = o.popup_id
+       WHERE o.status = 'cancelled' AND o.closed_reason IS NULL AND o.refunded_at IS NULL
+         AND (o.paid_at IS NOT NULL OR EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1))
+         AND (EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.status = 'cancelled' AND e.at >= ?4)
+           OR (o.kind = 'popup' AND EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1 AND e.at >= ?2)))
+       ORDER BY o.updated_at DESC LIMIT 100`,
     )
-    .bind(id, now.toISOString(), orderId)
-    .run();
-  return meta.changes === 1;
-}
-
-/**
- * Remove a quote's order that lost the claim, before any payment link or email existed, so it never reads as the
- * request's latest quote. Only an unpaid order with no CHIP purchase can go.
- * @param {D1Database} db @param {string} id
- */
-export async function discardUnsentOrder(db, id) {
-  const unsent = "SELECT id FROM orders WHERE id = ?1 AND status = 'pending_payment' AND payment_id IS NULL";
-  await db.batch([
-    db.prepare(`DELETE FROM order_items WHERE order_id IN (${unsent})`).bind(id),
-    db.prepare(`DELETE FROM order_events WHERE order_id IN (${unsent})`).bind(id),
-    db.prepare(`DELETE FROM orders WHERE id IN (${unsent})`).bind(id),
-  ]);
-}
-
-/** @param {D1Database} db @param {string} id @param {"new" | "quoted" | "declined"} status */
-export async function setRequestStatus(db, id, status) {
-  await db.prepare("UPDATE custom_requests SET status = ? WHERE id = ?").bind(status, id).run();
+    .bind(PAID_AFTER_CANCEL, paidLateSince, today, cancelledSince)
+    .all();
+  return results.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    totalSen: Number(r.total_sen),
+    late: Number(r.late) === 1,
+    bakeable: Number(r.late) === 1 && Number(r.ahead) === 1,
+    popupId: typeof r.popup_id === "string" ? r.popup_id : null,
+    popupTitle: typeof r.popup_title === "string" ? r.popup_title : null,
+  }));
 }

@@ -10,8 +10,10 @@ import {
   parseDayForm,
   saveDay,
 } from "../worker/admin/calendar.js";
-import { dayOverrides, getSettings, insertOrderIfRoom, saveSettings } from "../worker/db.js";
-import { addDays, todayInMalaysia } from "../worker/domain/calendar.js";
+import { dayOverrides } from "../worker/db/calendar.js";
+import { insertOrderIfRoom } from "../worker/db/orders.js";
+import { getSettings, saveSettings } from "../worker/db/settings.js";
+import { addDays, todayInMalaysia } from "../worker/domain/dates.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { adminHarness, form, landed } from "./support/admin.js";
 
@@ -71,7 +73,7 @@ async function book(db, { id, date, slot, label = null, status = "paid", cakes =
     await db.prepare("UPDATE orders SET status = ? WHERE id = ?").bind(status, id).run();
 }
 
-/** @param {Partial<import("../worker/db.js").Order>} over */
+/** @param {Partial<import("../worker/db/orders.js").Order>} over */
 const order = (over = {}) => ({
   id: "BIC-ABC234",
   accessKey: "k",

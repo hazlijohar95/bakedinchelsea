@@ -3,7 +3,10 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
-import * as db from "../worker/db.js";
+import { getOrder } from "../worker/db/orders.js";
+import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
+import { insertPriorityEntry, listPriority } from "../worker/db/priority.js";
+import { waitlistDigest } from "../worker/db/waitlist.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { byRank, inviteSuggestion, parseSignup, scoreOf, waitlistPhase } from "../worker/domain/waitlist.js";
 import { morningDigest, morningDigestTelegram } from "../worker/emails/messages.js";
@@ -11,7 +14,6 @@ import { sendEmail } from "../worker/notify.js";
 import * as orders from "../worker/orders/commands.js";
 import { reconcilePayments } from "../worker/orders/jobs.js";
 import { popupRoutes } from "../worker/popups/public.js";
-import { insertPopup, insertPriorityEntry, listPriority, setPopupStatus } from "../worker/popups/store.js";
 import { removePersonalData } from "../worker/retention.js";
 import {
   actOnTicked,
@@ -26,7 +28,6 @@ import {
 } from "../worker/waitlist/admin.js";
 import { runWaitlistSchedules } from "../worker/waitlist/notify.js";
 import { waitlistRoutes } from "../worker/waitlist/public.js";
-import { waitlistDigest } from "../worker/waitlist/store.js";
 
 const ORIGIN = "https://bakedinchelsea.com";
 const ADMIN = "marina@example.com";
@@ -243,7 +244,7 @@ async function buy(o = {}) {
 
 /** @param {string} orderId */
 async function pay(orderId) {
-  const order = await db.getOrder(env.DB, orderId);
+  const order = await getOrder(env.DB, orderId);
   assert.ok(order?.paymentId);
   chip.set(order.paymentId, "paid");
   await reconcilePayments(env, new Date());

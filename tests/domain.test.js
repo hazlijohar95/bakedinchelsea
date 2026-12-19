@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addDays, bookableDays, isDate, todayInMalaysia } from "../worker/domain/calendar.js";
+import { bookableDays } from "../worker/domain/calendar.js";
 import { fromPriceSen, sizesOf } from "../worker/domain/catalog.js";
+import { addDays, isDate, todayInMalaysia } from "../worker/domain/dates.js";
 import { parseRm, rm } from "../worker/domain/money.js";
 import { acceptsPayment, canMove, newAccessKey, newOrderId, priceCart } from "../worker/domain/order.js";
 import { DEFAULT_SETTINGS, parseSettings } from "../worker/domain/settings.js";

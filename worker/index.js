@@ -18,7 +18,7 @@ import { waitlistRoutes } from "./waitlist/public.js";
 
 /** @typedef {import("./env.js").Env} Env */
 /** @typedef {import("./guard.js").GuardEnv} GuardEnv */
-/** @typedef {(request: Request, env: Env, ctx: ExecutionContext, url: URL) => Promise<Response | null>} Routes */
+/** @typedef {import("./http.js").Routes} Routes */
 
 /** Each returns null when the path isn't theirs. @type {Routes[]} */
 const ROUTES = [

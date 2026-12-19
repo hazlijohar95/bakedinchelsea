@@ -11,24 +11,13 @@
 // - A share link with a capped, stated reward, so referrals bring friends without letting anyone farm the list.
 
 import { glyphs, mascot, spots, steps } from "../../site/js/illustrations.js";
+import { shortMoment } from "../domain/dates.js";
 import { BEEN, FLAVOURS_MAX, SHOW_COUNT_FROM, SLICES, SOURCES, WHY_MAX } from "../domain/waitlist.js";
 import { html, raw } from "../http.js";
 
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("../domain/waitlist.js").WaitlistPhase} WaitlistPhase */
 /** @typedef {import("../http.js").Html} Html */
-
-const momentFormat = new Intl.DateTimeFormat("en-GB", {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-  timeZone: "Asia/Kuala_Lumpur",
-});
-/** "Thu 7 Jan, 11:59 pm". @param {string} iso */
-export const moment = (iso) => momentFormat.format(new Date(iso)).replace(" at ", ", ");
 
 /**
  * What the form had in it, to show again after a refused post without JavaScript.
@@ -204,7 +193,7 @@ export function joinedPanel(done, w) {
       : ""
   }
   <ol class="wl-next-steps">
-    <li>The waitlist closes <strong>${moment(w.closesAt)}</strong>.</li>
+    <li>The waitlist closes <strong>${shortMoment(w.closesAt)}</strong>.</li>
     <li>We read every answer. It isn't first come, first served.</li>
     <li>Invitations go out by email, with your own link to choose your slices before anyone else.</li>
   </ol>
@@ -214,19 +203,19 @@ export function joinedPanel(done, w) {
 /** @param {PageView} v */
 function sideNote(v) {
   if (v.phase === "before")
-    return html`<p class="wl-when"><span class="wl-when__k">Opens</span> <time datetime="${v.waitlist.opensAt}" data-countdown="${v.waitlist.opensAt}">${moment(v.waitlist.opensAt)}</time></p>`;
+    return html`<p class="wl-when"><span class="wl-when__k">Opens</span> <time datetime="${v.waitlist.opensAt}" data-countdown="${v.waitlist.opensAt}">${shortMoment(v.waitlist.opensAt)}</time></p>`;
   if (v.phase === "open")
-    return html`<p class="wl-when"><span class="wl-when__k">Closes</span> <time datetime="${v.waitlist.closesAt}" data-countdown="${v.waitlist.closesAt}">${moment(v.waitlist.closesAt)}</time></p>
+    return html`<p class="wl-when"><span class="wl-when__k">Closes</span> <time datetime="${v.waitlist.closesAt}" data-countdown="${v.waitlist.closesAt}">${shortMoment(v.waitlist.closesAt)}</time></p>
     ${v.count >= SHOW_COUNT_FROM ? html`<p class="wl-count-people"><strong>${v.count.toLocaleString("en-GB")}</strong> people are already waiting</p>` : ""}`;
-  return html`<p class="wl-when"><span class="wl-when__k">Closed</span> ${moment(v.waitlist.closesAt)}</p>`;
+  return html`<p class="wl-when"><span class="wl-when__k">Closed</span> ${shortMoment(v.waitlist.closesAt)}</p>`;
 }
 
 /** @param {PageView} v */
 function body(v) {
   if (v.phase === "before")
     return html`<div class="wl-panel wl-panel--quiet">
-  <p class="wl-panel__title">The waitlist opens ${moment(v.waitlist.opensAt)}.</p>
-  <p>Come back then. It stays open until ${moment(v.waitlist.closesAt)}, and joining on the last day counts the same as the first.</p>
+  <p class="wl-panel__title">The waitlist opens ${shortMoment(v.waitlist.opensAt)}.</p>
+  <p>Come back then. It stays open until ${shortMoment(v.waitlist.closesAt)}, and joining on the last day counts the same as the first.</p>
 </div>`;
   if (v.phase === "closed")
     return html`<div class="wl-panel wl-panel--quiet">
@@ -252,7 +241,7 @@ export function waitlistPage(v) {
   </header>
 
   <ol class="wl-how" aria-label="How it works">
-    <li><span class="wl-how__art" aria-hidden="true">${raw(glyphs.heart())}</span><span><strong>Join</strong> by ${moment(w.closesAt)}. Four quick steps.</span></li>
+    <li><span class="wl-how__art" aria-hidden="true">${raw(glyphs.heart())}</span><span><strong>Join</strong> by ${shortMoment(w.closesAt)}. Four quick steps.</span></li>
     <li><span class="wl-how__art" aria-hidden="true">${raw(spots.slice())}</span><span><strong>We read every answer.</strong> Not first come, first served.</span></li>
     <li><span class="wl-how__art" aria-hidden="true">${raw(steps.bag())}</span><span><strong>Invitations by email.</strong> Pick your slices, pay, and collect with your pass. No queue.</span></li>
   </ol>
@@ -283,7 +272,7 @@ export function confirmPage(r, w) {
   return html`<article class="wl wl--slim"><div class="wl-panel">
   <div class="wl-done__art" aria-hidden="true">${raw(mascot({ pose: "cheer", face: "happy" }))}</div>
   <h1 class="wl-done__title">Confirmed. Thank you${r.name ? html`, ${r.name.split(" ")[0]}` : ""}.</h1>
-  <p>Your invitation will reach this inbox. The waitlist closes ${moment(w.closesAt)}.</p>
+  <p>Your invitation will reach this inbox. The waitlist closes ${shortMoment(w.closesAt)}.</p>
   ${
     r.share
       ? html`<div class="wl-share">

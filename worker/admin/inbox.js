@@ -2,13 +2,14 @@
 // "Needs you": the short list of things only Marina can sort out. Most rules clear themselves, by Marina acting on the
 // order or by their window passing. A refund she owes stays until she marks it refunded, because money doesn't expire.
 
-import { addDays, isDate, todayInMalaysia } from "../domain/calendar.js";
+import { failedEmailAlerts } from "../db/ledger.js";
+import { unrefunded } from "../db/orders.js";
+import { addDays, isDate, shortDate, todayInMalaysia } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
-import { PAID_AFTER_CANCEL } from "../orders/commands.js";
-import { count, shortDate } from "./ui.js";
+import { count } from "./ui.js";
 
-/** @typedef {import("../db.js").Order} Order */
-/** @typedef {import("../db.js").CustomRequest} CustomRequest */
+/** @typedef {import("../db/orders.js").Order} Order */
+/** @typedef {import("../db/requests.js").CustomRequest} CustomRequest */
 /** @typedef {Omit<Order, "events">} ListedOrder */
 /** @typedef {import("../emails/messages.js").WatchedEmail} WatchedEmail */
 
@@ -40,11 +41,7 @@ export const REQUESTS_SHOWN = 3;
  * @property {string} detail
  */
 
-/**
- * A cancelled order whose money Marina still holds. `late`: it was paid after she cancelled, so while its day is ahead
- * (`bakeable`) she can bake it after all.
- * @typedef {{ id: string, name: string, totalSen: number, late: boolean, bakeable: boolean, popupId: string | null, popupTitle: string | null }} RefundOwed
- */
+/** @typedef {import("../db/orders.js").RefundOwed} RefundOwed */
 /** @typedef {{ id: string, name: string, what: WatchedEmail }} FailedEmail */
 
 /**
@@ -53,30 +50,11 @@ export const REQUESTS_SHOWN = 3;
  * @param {D1Database} db @param {Date} now @returns {Promise<RefundOwed[]>}
  */
 export async function refundsOwed(db, now) {
-  const since = new Date(now.getTime() - WINDOW.paidAfterCancelDays * DAY_MS).toISOString();
-  const refundSince = new Date(now.getTime() - WINDOW.refundOwedDays * DAY_MS).toISOString();
-  const { results } = await db
-    .prepare(
-      `SELECT o.id, o.name, o.total_sen, o.popup_id, p.title AS popup_title, o.pickup_date >= ?3 AS ahead,
-         EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1) AS late
-       FROM orders o LEFT JOIN popups p ON p.id = o.popup_id
-       WHERE o.status = 'cancelled' AND o.closed_reason IS NULL AND o.refunded_at IS NULL
-         AND (o.paid_at IS NOT NULL OR EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1))
-         AND (EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.status = 'cancelled' AND e.at >= ?4)
-           OR (o.kind = 'popup' AND EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1 AND e.at >= ?2)))
-       ORDER BY o.updated_at DESC LIMIT 100`,
-    )
-    .bind(PAID_AFTER_CANCEL, since, todayInMalaysia(now), refundSince)
-    .all();
-  return results.map((r) => ({
-    id: String(r.id),
-    name: String(r.name),
-    totalSen: Number(r.total_sen),
-    late: Number(r.late) === 1,
-    bakeable: Number(r.late) === 1 && Number(r.ahead) === 1,
-    popupId: typeof r.popup_id === "string" ? r.popup_id : null,
-    popupTitle: typeof r.popup_title === "string" ? r.popup_title : null,
-  }));
+  return unrefunded(db, {
+    paidLateSince: new Date(now.getTime() - WINDOW.paidAfterCancelDays * DAY_MS).toISOString(),
+    cancelledSince: new Date(now.getTime() - WINDOW.refundOwedDays * DAY_MS).toISOString(),
+    today: todayInMalaysia(now),
+  });
 }
 
 /** When a failed email still matters: until its order moves on. @type {Record<WatchedEmail, (o: { status: string, closedReason: unknown, pickupDate: string }, today: string) => boolean>} */
@@ -100,22 +78,10 @@ const isWatched = (what) => typeof what === "string" && Object.hasOwn(STILL_MATT
  */
 export async function failedEmails(db, now, today, orderId) {
   const since = new Date(now.getTime() - WINDOW.failedEmailDays * DAY_MS).toISOString();
-  // 'email_failed:' is 13 characters and an order id 10, with a colon between what and the id.
-  const { results } = await db
-    .prepare(
-      `SELECT o.id, o.name, o.status, o.closed_reason, o.pickup_date, substr(n.ref, 14, length(n.ref) - 24) AS what
-       FROM notifications n JOIN orders o ON o.id = substr(n.ref, -10)
-       WHERE n.kind = 'ops' AND n.ref LIKE 'email_failed:%' AND n.sent_at >= ?1 AND (?2 = '' OR o.id = ?2)
-       ORDER BY n.sent_at DESC LIMIT 40`,
-    )
-    .bind(since, orderId ?? "")
-    .all();
-  return results.flatMap((r) => {
-    const o = { status: String(r.status), closedReason: r.closed_reason, pickupDate: String(r.pickup_date) };
-    return isWatched(r.what) && STILL_MATTERS[r.what](o, today)
-      ? [{ id: String(r.id), name: String(r.name), what: r.what }]
-      : [];
-  });
+  const alerts = await failedEmailAlerts(db, since, orderId);
+  return alerts.flatMap((a) =>
+    isWatched(a.what) && STILL_MATTERS[a.what](a, today) ? [{ id: a.id, name: a.name, what: a.what }] : [],
+  );
 }
 
 /**

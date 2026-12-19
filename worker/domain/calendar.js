@@ -1,27 +1,11 @@
 // @ts-check
-// Which collection days a customer can pick. Days are "YYYY-MM-DD" in Malaysia time, which has no daylight saving.
+// Which collection days a customer can pick. Days are "YYYY-MM-DD" in Malaysia time.
+
+import { addDays, todayInMalaysia, weekday } from "./dates.js";
 
 /** @typedef {import("./settings.js").Settings} Settings */
 /** @typedef {"open" | "full" | "closed"} DayStatus */
 /** @typedef {{ date: string, status: DayStatus, remaining: number }} Day */
-
-const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** @param {Date} now */
-export const todayInMalaysia = (now) => new Date(now.getTime() + MYT_OFFSET_MS).toISOString().slice(0, 10);
-
-/** @param {string} date @param {number} days */
-export const addDays = (date, days) =>
-  new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
-
-/** @param {string} date */
-export const weekday = (date) => new Date(`${date}T00:00:00Z`).getUTCDay();
-
-/** @param {string} value */
-export const isDate = (value) =>
-  DATE.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && addDays(value, 0) === value;
 
 /**
  * Cakes Marina can bake for a day. An override also opens a normally-closed weekday, for a one-off Monday.

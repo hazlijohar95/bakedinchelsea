@@ -29,15 +29,17 @@ import {
   suggestEmail,
 } from "../site/js/shop/details.js";
 import { localD1 } from "../tools/d1-local.mjs";
-import { getOrder, insertOrderIfRoom, moveOrder, saveSettings } from "../worker/db.js";
+import { getOrder, insertOrderIfRoom, moveOrder } from "../worker/db/orders.js";
+import { saveSettings } from "../worker/db/settings.js";
 import * as catalog from "../worker/domain/catalog.js";
 import { rm as serverRm } from "../worker/domain/money.js";
 import { priceCart } from "../worker/domain/order.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { isEmail, normalisePhone } from "../worker/http.js";
+import { sameSecret } from "../worker/security/secrets.js";
 import { cakeCard } from "../worker/shop/menu.js";
 import { orderStage } from "../worker/shop/order.js";
-import { forgetShopPages, matchRoute, sameSecret, shopRoutes } from "../worker/shop/routes.js";
+import { forgetShopPages, matchRoute, shopRoutes } from "../worker/shop/routes.js";
 
 /** @returns {import("../site/js/shop/box.js").BoxLine} */
 const line = (over = {}) => ({
@@ -332,9 +334,9 @@ test("every seeded cover photo exists in both sizes", () => {
   }
 });
 
-/** @param {Partial<import("../worker/db.js").Order>} over */
+/** @param {Partial<import("../worker/db/orders.js").Order>} over */
 const order = (over) =>
-  /** @type {import("../worker/db.js").Order} */ ({
+  /** @type {import("../worker/db/orders.js").Order} */ ({
     status: "pending_payment",
     paymentUrl: "https://pay",
     holdUntil: "2026-12-05T10:00:00.000Z",

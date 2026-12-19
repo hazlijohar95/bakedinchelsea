@@ -50,6 +50,16 @@ export const MOVES = {
 /** Statuses that hold capacity whatever the clock says. A pending order holds only until `hold_until`. */
 export const CONFIRMED = /** @type {Status[]} */ (["paid", "baking", "ready", "collected"]);
 
+/** The actor on the event recorded when money arrives for an order that was already cancelled. */
+export const PAID_AFTER_CANCEL = "payment received after cancellation";
+
+/** Unpaid checkouts one network may hold at once, for cakes and for pop-up passes alike. Two allows a household
+ * ordering separately; more is someone hoarding days or slices. */
+export const OPEN_CHECKOUTS_PER_CLIENT = 2;
+
+/** The longest private note Marina can keep on an order. */
+export const NOTE_MAX = 300;
+
 /** Booked orders Marina can still move to another day or re-letter: once a cake is ready, its plaque is piped. */
 export const EDITABLE = /** @type {Status[]} */ (["paid", "baking"]);
 

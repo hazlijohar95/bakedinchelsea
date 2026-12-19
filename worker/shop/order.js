@@ -2,13 +2,13 @@
 // GET /order/:id?k=: where the customer follows their order. The address shows only once it is paid.
 
 import { mascot, motifs, stages } from "../../site/js/illustrations.js";
+import { longDate, shortMoment } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { CONFIRMED, STATUSES } from "../domain/order.js";
 import { slotText } from "../domain/settings.js";
 import { html, raw } from "../http.js";
-import { longDate } from "../notify.js";
 
-/** @typedef {import("../db.js").Order} Order */
+/** @typedef {import("../db/orders.js").Order} Order */
 /** @typedef {import("../domain/order.js").Status} Status */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 
@@ -57,7 +57,7 @@ export function orderPage(order, settings, now) {
   }
   ${
     stage === "pay"
-      ? html`<div class="notice notice--action"><p>Your collection day is held until ${holdTime(order.holdUntil)}. Complete payment to confirm it.</p><a class="btn btn--ink" href="${order.paymentUrl}">Complete payment</a></div>`
+      ? html`<div class="notice notice--action"><p>Your collection day is held until ${shortMoment(order.holdUntil)}. Complete payment to confirm it.</p><a class="btn btn--ink" href="${order.paymentUrl}">Complete payment</a></div>`
       : ""
   }
   ${stage === "lapsed" ? html`<div class="notice"><p><strong>This checkout expired.</strong> No payment was taken. ${order.kind === "custom" ? html`<a href="/contact/">Get in touch</a> and Marina can send a new payment link.` : html`You can <a href="/shop">order again</a> and choose a new day.`}</p></div>` : ""}
@@ -100,16 +100,3 @@ function headline(order, stage) {
   if (order.status === "collected") return "Enjoy your cake";
   return "Thank you, it’s booked";
 }
-
-const time = new Intl.DateTimeFormat("en-GB", {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-  timeZone: "Asia/Kuala_Lumpur",
-});
-
-/** @param {string | null} iso */
-const holdTime = (iso) => (iso ? time.format(new Date(iso)) : "");
