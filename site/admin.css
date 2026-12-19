@@ -338,6 +338,40 @@ strong {
     font-size: 2rem;
   }
 }
+/* The loading bar (app/routes/_shell.tsx): while a screen loads or a form is on its way. It waits a moment before
+   showing, so an answer that comes quickly shows nothing. */
+.progress {
+  position: fixed;
+  inset: env(safe-area-inset-top, 0) 0 auto;
+  z-index: 100;
+  height: 3px;
+  pointer-events: none;
+  background: var(--berry-ink);
+  opacity: 0;
+  transform-origin: left;
+}
+.progress.on,
+body:has(form[aria-busy]) .progress {
+  opacity: 1;
+  transition: opacity 0s 150ms;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .progress.on,
+  body:has(form[aria-busy]) .progress {
+    animation: progress 1.2s ease-out 150ms infinite;
+  }
+}
+@keyframes progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+form[aria-busy] :is(button, .btn) {
+  cursor: progress;
+}
 /* Screens cross-fade and the bar or sidebar holds still, as in the shop (site/app.css). The app's router starts the
    transition on each in-app navigation (app/router.tsx), only when she hasn't asked for less motion. */
 @media (prefers-reduced-motion: no-preference) {

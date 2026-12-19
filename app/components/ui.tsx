@@ -2,8 +2,8 @@
 // and its tests agree on them.
 
 import { useRouter } from "@tanstack/react-router";
-import type { AnchorHTMLAttributes, MouseEvent } from "react";
-import { STATUS_LABEL, TONE, whatsapp } from "../../worker/admin/ui.js";
+import type { AnchorHTMLAttributes, FocusEvent, MouseEvent, TouchEvent } from "react";
+import { NAV, STATUS_LABEL, TONE, whatsapp } from "../../worker/admin/ui.js";
 import type { Standing } from "../../worker/domain/order.js";
 import { Icon } from "./Icon";
 
@@ -65,11 +65,47 @@ export function Calm({ children, check = false }: { children: React.ReactNode; c
   );
 }
 
+type Router = ReturnType<typeof useRouter>;
+
+/**
+ * Load the page at an admin address in the background, kept for when she goes there. The router reads `href` in place
+ * of `to`; its types just want a `to` beside it.
+ */
+export function preloadHref(router: Router, href: string) {
+  void router.preloadRoute({ to: ".", href });
+}
+
+/** How long after it is asked for the nav's sections start loading, clear of whatever the page is loading itself. */
+const SECTIONS_AFTER_MS = 1500;
+
+/**
+ * In a moment, load each section in the nav in the background, so going to one shows it at once instead of after a
+ * trip to the server. A section kept this way that has aged refetches as it opens, as one visited before does. Not
+ * offline, and not at the door, which runs on whatever signal the venue has. Returns a cancel.
+ */
+export function preloadSections(router: Router): () => void {
+  const timer = setTimeout(() => {
+    const here = window.location.pathname.replace(/\/+$/, "");
+    if (!navigator.onLine || here.endsWith("/door")) return;
+    for (const n of NAV) if (n.href !== here) preloadHref(router, n.href);
+  }, SECTIONS_AFTER_MS);
+  return () => clearTimeout(timer);
+}
+
 /**
  * A link to an admin address written out as a string, such as one a loader built ("/admin/orders/BIC-ABC234?m=moved").
  * It navigates inside the app like a <Link>; where a route is known when writing the code, use <Link> for its types.
+ * Like a <Link>, it starts loading the page as soon as she shows she means to go there: a finger landing on it, the
+ * pointer resting on it, or keyboard focus, so the page is often there by the time the tap ends.
  */
-export function A({ href, onClick, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
+export function A({
+  href,
+  onClick,
+  onMouseEnter,
+  onTouchStart,
+  onFocus,
+  ...rest
+}: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
   const router = useRouter();
   const inside = /^\/admin(?:[/?#]|$)/.test(href);
   function follow(event: MouseEvent<HTMLAnchorElement>) {
@@ -79,5 +115,26 @@ export function A({ href, onClick, ...rest }: AnchorHTMLAttributes<HTMLAnchorEle
     event.preventDefault();
     void router.navigate({ href });
   }
-  return <a href={href} onClick={follow} {...rest} />;
+  const preload = () => {
+    if (inside && !rest.target) preloadHref(router, href);
+  };
+  return (
+    <a
+      href={href}
+      onClick={follow}
+      onMouseEnter={(event: MouseEvent<HTMLAnchorElement>) => {
+        onMouseEnter?.(event);
+        preload();
+      }}
+      onTouchStart={(event: TouchEvent<HTMLAnchorElement>) => {
+        onTouchStart?.(event);
+        preload();
+      }}
+      onFocus={(event: FocusEvent<HTMLAnchorElement>) => {
+        onFocus?.(event);
+        preload();
+      }}
+      {...rest}
+    />
+  );
 }

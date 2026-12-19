@@ -10,6 +10,7 @@ import {
   parseCookies,
   purgeExpired,
   redeemLoginToken,
+  SESSION_RECHECK_MS,
   sessionCookie,
   sha256Hex,
 } from "../worker/admin/auth.js";
@@ -81,6 +82,66 @@ test("sessions last 30 days and end on sign-out", async () => {
   assert.equal(stored, await sha256Hex(id), "only the hash is stored");
   await deleteSession(db, id);
   assert.equal(await sessionEmail(db, id, at(0)), null);
+});
+
+test("a session read in the last minute is trusted without asking the database again", async () => {
+  const db = localD1();
+  const id = await createSession(db, "marina@example.com", at(0));
+  /** @type {string[]} */
+  const reads = [];
+  const D1 = {
+    ...db,
+    prepare: (/** @type {string} */ sql) => {
+      reads.push(sql);
+      return db.prepare(sql);
+    },
+  };
+  assert.equal(await sessionEmail(D1, id, at(MIN)), "marina@example.com");
+  assert.equal(await sessionEmail(D1, id, at(MIN + SESSION_RECHECK_MS - 1)), "marina@example.com");
+  assert.equal(reads.length, 1, "the second check came from memory");
+  await db.prepare("DELETE FROM sessions").run();
+  assert.equal(await sessionEmail(D1, id, at(MIN + SESSION_RECHECK_MS)), null, "after a minute it reads again");
+  assert.equal(reads.length, 2);
+
+  const out = await createSession(db, "marina@example.com", at(0));
+  assert.equal(await sessionEmail(db, out, at(MIN)), "marina@example.com");
+  await deleteSession(db, out);
+  assert.equal(await sessionEmail(db, out, at(MIN + 1)), null, "signing out forgets it at once");
+});
+
+test("a session read that was under way when she signed out isn't remembered", async () => {
+  const db = localD1();
+  const id = await createSession(db, "marina@example.com", at(0));
+  /** @type {() => void} */
+  let release = () => {};
+  const held = new Promise((resolve) => {
+    release = () => resolve(undefined);
+  });
+  // The session read finds the row, then waits, as one in flight would, until the sign-out has gone through.
+  const D1 = {
+    ...db,
+    prepare: (/** @type {string} */ sql) => {
+      const statement = db.prepare(sql);
+      if (!sql.startsWith("SELECT email")) return statement;
+      return {
+        bind: (/** @type {unknown[]} */ ...values) => {
+          const bound = statement.bind(...values);
+          return {
+            first: async () => {
+              const row = await bound.first();
+              await held;
+              return row;
+            },
+          };
+        },
+      };
+    },
+  };
+  const reading = sessionEmail(D1, id, at(MIN));
+  await deleteSession(db, id);
+  release();
+  assert.equal(await reading, null, "the read that raced the sign-out doesn't let her in");
+  assert.equal(await sessionEmail(db, id, at(MIN + 1)), null, "nor does a later check in the same minute");
 });
 
 test("purgeExpired removes only expired tokens and sessions", async () => {

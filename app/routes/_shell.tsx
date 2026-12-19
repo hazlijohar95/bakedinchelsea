@@ -1,8 +1,8 @@
-import { createFileRoute, Outlet, useMatches, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useMatches, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { type Badges, NAV, RARE, type Section } from "../../worker/admin/ui.js";
 import { Icon } from "../components/Icon";
-import { A, Brand } from "../components/ui";
+import { A, Brand, preloadSections } from "../components/ui";
 import { getBadges } from "../server/shell";
 
 /** Sections whose lists change while her phone sits in a pocket: they refetch when she comes back to them. */
@@ -55,6 +55,36 @@ function useRefetchOnReturn(live: boolean) {
   }, [live, router]);
 }
 
+/**
+ * The nav's sections load in the background once the frame is up, and again when she comes back after a minute away,
+ * by when what was kept has aged or been let go.
+ */
+function usePreloadSections() {
+  const router = useRouter();
+  useEffect(() => {
+    let cancel = preloadSections(router);
+    let hiddenAt = 0;
+    const onChange = () => {
+      if (document.visibilityState === "hidden") hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt >= AWAY_MS) {
+        cancel();
+        cancel = preloadSections(router);
+      }
+    };
+    document.addEventListener("visibilitychange", onChange);
+    return () => {
+      cancel();
+      document.removeEventListener("visibilitychange", onChange);
+    };
+  }, [router]);
+}
+
+/** A thin bar along the top while a screen loads or a form is on its way; site/admin.css shows it only after a moment. */
+function Progress() {
+  const loading = useRouterState({ select: (s) => s.status === "pending" });
+  return <div className={loading ? "progress on" : "progress"} aria-hidden="true" />;
+}
+
 function NavBadge({ n }: { n: number }) {
   if (n <= 0) return null;
   return (
@@ -92,8 +122,10 @@ function Shell() {
   const badges = Route.useLoaderData();
   const section = useSection();
   useRefetchOnReturn(section !== null && LIVE.has(section));
+  usePreloadSections();
   return (
     <>
+      <Progress />
       <a className="skip" href="#main">
         Skip to content
       </a>
