@@ -510,6 +510,34 @@ button,
 }
 
 /* ---------- event card ---------- */
+/* The next drop's waitlist, above the pop-up card while it's open or about to open. */
+.waitlist-call {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  margin: 0 0 20px;
+  padding: 20px 24px;
+  border-radius: var(--r-lg);
+  background: var(--berry-tint);
+  box-shadow: inset 0 0 0 1.5px var(--berry-ink);
+}
+.waitlist-call__text {
+  flex: 1 1 320px;
+}
+.waitlist-call .label {
+  margin-bottom: 6px;
+  color: var(--berry-ink);
+}
+.waitlist-call__title {
+  margin: 0 0 4px;
+  font: 500 24px / 1.2 var(--display);
+  font-variation-settings: "SOFT" 100;
+}
+.waitlist-call p:last-child {
+  margin: 0;
+}
 .event {
   display: grid;
   grid-template-columns: minmax(220px, 0.7fr) 1.3fr;

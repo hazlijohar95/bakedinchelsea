@@ -108,6 +108,25 @@
   width: 100%;
   margin-inline: auto;
 }
+/* The welcome a waitlist invitee sees above the form their link has filled in. */
+.pop-invite {
+  padding: 20px 22px;
+  border-radius: var(--r-md);
+  background: var(--berry-tint);
+  box-shadow: inset 0 0 0 1.5px var(--berry-ink);
+}
+.pop-invite .label {
+  margin-bottom: 6px;
+  color: var(--berry-ink);
+}
+.pop-invite__title {
+  margin: 0 0 6px;
+  font: 500 24px / 1.2 var(--display);
+  font-variation-settings: "SOFT" 100;
+}
+.pop-invite p:last-child {
+  margin: 0;
+}
 .pop-steps {
   display: grid;
   gap: 20px;

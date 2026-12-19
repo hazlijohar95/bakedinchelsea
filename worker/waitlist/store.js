@@ -1,0 +1,601 @@
+// @ts-check
+// Every waitlist query. Signups are one table; an invitation is a priority_list row naming the signup, so the
+// pop-up's guarded checkout is what decides who gets slices. See docs/waitlist.md.
+
+import { CONFIRMED, newAccessKey, randomCode } from "../domain/order.js";
+import { holding } from "../popups/store.js";
+
+/** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
+/** @typedef {import("../domain/waitlist.js").Signup} Signup */
+/** @typedef {import("../domain/waitlist.js").Been} Been */
+/** @typedef {import("../domain/order.js").Status} Status */
+
+/** @param {unknown} v */
+const text = (v) => (typeof v === "string" ? v : "");
+/** @param {unknown} v */
+const nullable = (v) => (typeof v === "string" ? v : null);
+/** @param {unknown} v */
+const num = (v) => (typeof v === "number" ? v : 0);
+
+/** @param {unknown} v @returns {string[]} */
+function names(v) {
+  try {
+    const parsed = JSON.parse(text(v));
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** @param {Record<string, unknown>} r @returns {Waitlist} */
+const toWaitlist = (r) => ({
+  id: text(r.id),
+  title: text(r.title),
+  opensAt: text(r.opens_at),
+  closesAt: text(r.closes_at),
+  popupId: nullable(r.popup_id),
+  flavours: names(r.flavours),
+  createdAt: text(r.created_at),
+  updatedAt: text(r.updated_at),
+});
+
+/** Every waitlist, newest first. @param {D1Database} db */
+export async function listWaitlists(db) {
+  const { results } = await db.prepare("SELECT * FROM waitlists ORDER BY julianday(opens_at) DESC").all();
+  return results.map(toWaitlist);
+}
+
+/** @param {D1Database} db @param {string} id */
+export async function getWaitlist(db, id) {
+  const row = await db.prepare("SELECT * FROM waitlists WHERE id = ?").bind(id).first();
+  return row ? toWaitlist(row) : null;
+}
+
+/**
+ * The waitlist the public page shows: the latest one that has opened, or failing that the next to open. A waitlist
+ * made for the drop after keeps the current one on the page until it opens itself.
+ * @param {D1Database} db @param {Date} now
+ */
+export async function currentWaitlist(db, now) {
+  const row = await db
+    .prepare(
+      `SELECT * FROM waitlists
+       ORDER BY julianday(opens_at) <= julianday(?1) DESC,
+         CASE WHEN julianday(opens_at) <= julianday(?1) THEN -julianday(opens_at) ELSE julianday(opens_at) END
+       LIMIT 1`,
+    )
+    .bind(now.toISOString())
+    .first();
+  return row ? toWaitlist(row) : null;
+}
+
+/** @typedef {{ title: string, opensAt: string, closesAt: string, popupId: string | null, flavours: string[] }} WaitlistFields */
+
+/** A new waitlist. Returns false if the id is taken. @param {D1Database} db @param {string} id @param {WaitlistFields} f @param {Date} now */
+export async function insertWaitlist(db, id, f, now) {
+  const at = now.toISOString();
+  const { meta } = await db
+    .prepare(
+      `INSERT INTO waitlists (id, title, opens_at, closes_at, popup_id, flavours, created_at, updated_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 WHERE NOT EXISTS (SELECT 1 FROM waitlists WHERE id = ?1)`,
+    )
+    .bind(id, f.title, f.opensAt, f.closesAt, f.popupId, JSON.stringify(f.flavours), at)
+    .run();
+  return meta.changes === 1;
+}
+
+/** @param {D1Database} db @param {string} id @param {WaitlistFields} f @param {Date} now */
+export async function updateWaitlist(db, id, f, now) {
+  const { meta } = await db
+    .prepare(
+      "UPDATE waitlists SET title = ?2, opens_at = ?3, closes_at = ?4, popup_id = ?5, flavours = ?6, updated_at = ?7 WHERE id = ?1",
+    )
+    .bind(id, f.title, f.opensAt, f.closesAt, f.popupId, JSON.stringify(f.flavours), now.toISOString())
+    .run();
+  return meta.changes === 1;
+}
+
+/** Signups so far, for the page's count. @param {D1Database} db @param {string} waitlistId */
+export async function countEntries(db, waitlistId) {
+  const row = await db
+    .prepare("SELECT COUNT(*) AS n FROM waitlist_entries WHERE waitlist_id = ?")
+    .bind(waitlistId)
+    .first();
+  return num(row?.n);
+}
+
+/** The names of the cakes on the menu, for the flavour question when Marina hasn't set her own. @param {D1Database} db */
+export async function menuNames(db) {
+  const { results } = await db.prepare("SELECT name FROM products WHERE active = 1 ORDER BY sort, name").all();
+  return results.map((r) => text(r.name));
+}
+
+/**
+ * @typedef {object} Joined  The signup as it stands after a join, whether it was new or already there.
+ * @property {string} id
+ * @property {string} code
+ * @property {string} accessKey
+ * @property {string} name
+ * @property {string} email
+ * @property {string} phone
+ * @property {boolean} created  False when this email had already joined.
+ * @property {boolean} confirmed
+ */
+
+/**
+ * Add a signup, only while the waitlist is open: the window is checked inside the statement, so nothing lands after
+ * the close. The same person joining again (same email key) updates their answers only when the phone matches too,
+ * so someone who knows another person's email can't rewrite their answers. A share code from the same person, by
+ * email or phone, doesn't count as a referral. Returns null when the waitlist isn't open.
+ * @param {D1Database} db @param {string} waitlistId @param {Signup} s @param {string | null} clientKey @param {Date} now
+ * @returns {Promise<Joined | null>}
+ */
+export async function joinWaitlist(db, waitlistId, s, clientKey, now) {
+  const at = now.toISOString();
+  const id = crypto.randomUUID();
+  const run = (/** @type {string} */ code) =>
+    db
+      .prepare(
+        `INSERT INTO waitlist_entries (id, waitlist_id, code, access_key, name, email, email_key, phone, been, flavours,
+           slices, why, source, updates, referred_by, landing, client_key, created_at, updated_at)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+           (SELECT r.id FROM waitlist_entries r WHERE r.waitlist_id = ?2 AND r.code = ?15 AND r.email_key <> ?7 AND r.phone <> ?8),
+           ?16, ?17, ?18, ?18
+         FROM waitlists w
+         WHERE w.id = ?2 AND julianday(w.opens_at) <= julianday(?18) AND julianday(?18) < julianday(w.closes_at)
+         ON CONFLICT (waitlist_id, email_key) DO UPDATE SET name = excluded.name, been = excluded.been,
+           flavours = excluded.flavours, slices = excluded.slices, why = excluded.why, source = excluded.source,
+           updates = excluded.updates, updated_at = excluded.updated_at
+         WHERE waitlist_entries.phone = excluded.phone`,
+      )
+      .bind(
+        id,
+        waitlistId,
+        code,
+        newAccessKey(),
+        s.name,
+        s.email,
+        s.emailKey,
+        s.phone,
+        s.been,
+        JSON.stringify(s.flavours),
+        s.slices,
+        s.why,
+        s.source,
+        s.updates ? 1 : 0,
+        s.ref,
+        s.landing,
+        clientKey,
+        at,
+      )
+      .run();
+  try {
+    await run(randomCode(6));
+  } catch (error) {
+    // A share code is 6 of 31 characters, so a clash is about one in a billion; one retry with a new code covers it.
+    if (!String(error).includes("UNIQUE")) throw error;
+    await run(randomCode(6));
+  }
+  const row = await db
+    .prepare(
+      `SELECT e.id, e.code, e.access_key, e.name, e.email, e.phone, e.confirmed_at FROM waitlist_entries e
+       JOIN waitlists w ON w.id = e.waitlist_id
+       WHERE e.waitlist_id = ?1 AND e.email_key = ?2
+         AND (e.id = ?3 OR (julianday(w.opens_at) <= julianday(?4) AND julianday(?4) < julianday(w.closes_at)))`,
+    )
+    .bind(waitlistId, s.emailKey, id, at)
+    .first();
+  if (!row) return null;
+  return {
+    id: text(row.id),
+    code: text(row.code),
+    accessKey: text(row.access_key),
+    name: text(row.name),
+    email: text(row.email),
+    phone: text(row.phone),
+    created: row.id === id,
+    confirmed: row.confirmed_at !== null,
+  };
+}
+
+/** A signup by id, with what its links need. @param {D1Database} db @param {string} id */
+export async function entryKeys(db, id) {
+  const row = await db
+    .prepare(
+      `SELECT e.id, e.waitlist_id, e.code, e.access_key, e.name, e.email, e.phone, e.confirmed_at,
+         i.popup_id AS invite_popup_id
+       FROM waitlist_entries e LEFT JOIN priority_list i ON i.waitlist_entry_id = e.id WHERE e.id = ?`,
+    )
+    .bind(id)
+    .first();
+  if (!row) return null;
+  return {
+    id: text(row.id),
+    waitlistId: text(row.waitlist_id),
+    code: text(row.code),
+    accessKey: text(row.access_key),
+    name: text(row.name),
+    email: text(row.email),
+    phone: text(row.phone),
+    confirmed: row.confirmed_at !== null,
+    invitePopupId: nullable(row.invite_popup_id),
+  };
+}
+
+/**
+ * Their paid pass for a pop-up, if they have one: one that used their invitation, or carries their email or phone.
+ * So opening the invitation again after paying leads to the pass rather than to a second pre-order.
+ * @param {D1Database} db @param {{ id: string, email: string, phone: string }} entry @param {string} popupId
+ * @returns {Promise<{ id: string, accessKey: string } | null>}
+ */
+export async function paidPassOf(db, entry, popupId) {
+  const row = await db
+    .prepare(
+      `SELECT o.id, o.access_key FROM orders o
+       LEFT JOIN priority_list i ON i.waitlist_entry_id = ?1
+       WHERE o.kind = 'popup' AND o.popup_id = ?2 AND o.status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")})
+         AND ((i.id IS NOT NULL AND o.priority_id = i.id) OR lower(o.email) = ?3 OR o.phone = ?4)
+       ORDER BY o.created_at LIMIT 1`,
+    )
+    .bind(entry.id, popupId, entry.email.toLowerCase(), entry.phone)
+    .first();
+  return row ? { id: text(row.id), accessKey: text(row.access_key) } : null;
+}
+
+/** Mark a signup's email confirmed, once. @param {D1Database} db @param {string} id @param {Date} now */
+export async function confirmEntry(db, id, now) {
+  await db
+    .prepare("UPDATE waitlist_entries SET confirmed_at = ?2 WHERE id = ?1 AND confirmed_at IS NULL")
+    .bind(id, now.toISOString())
+    .run();
+}
+
+// ---- The admin's view ----
+
+/**
+ * A signup as the admin ranks it: its answers, what the data knows about it, and how far its invitation has got.
+ * @typedef {object} Entry
+ * @property {string} id
+ * @property {string} code
+ * @property {string} name
+ * @property {string} email
+ * @property {string} phone
+ * @property {Been} been
+ * @property {string[]} flavours
+ * @property {number} slices
+ * @property {string} why
+ * @property {string} source
+ * @property {boolean} updates
+ * @property {string | null} referredBy
+ * @property {string} landing
+ * @property {string | null} clientKey
+ * @property {string | null} confirmedAt
+ * @property {-1 | 0 | 1} pick
+ * @property {string} note
+ * @property {string | null} declinedAt
+ * @property {string} createdAt
+ * @property {boolean} priority  On the hand-written priority list.
+ * @property {number} stamps
+ * @property {boolean} customer
+ * @property {number} referrals  Confirmed signups who joined by their link.
+ * @property {string | null} invitedAt
+ * @property {string | null} inviteId  The priority_list row that is their invitation.
+ * @property {string | null} invitePopupId  The pop-up their invitation is for.
+ * @property {{ id: string, status: Status } | null} pass  Their holding pass for the waitlist's pop-up, if any.
+ * @property {boolean} inviteSent
+ * @property {boolean} declineSent
+ */
+
+/** @param {Record<string, unknown>} r @returns {Entry} */
+function toEntry(r) {
+  const pick = num(r.pick);
+  return {
+    id: text(r.id),
+    code: text(r.code),
+    name: text(r.name),
+    email: text(r.email),
+    phone: text(r.phone),
+    been: /** @type {Been} */ (text(r.been)),
+    flavours: names(r.flavours),
+    slices: num(r.slices),
+    why: text(r.why),
+    source: text(r.source),
+    updates: num(r.updates) === 1,
+    referredBy: nullable(r.referred_by),
+    landing: text(r.landing),
+    clientKey: nullable(r.client_key),
+    confirmedAt: nullable(r.confirmed_at),
+    pick: pick === 1 ? 1 : pick === -1 ? -1 : 0,
+    note: text(r.note),
+    declinedAt: nullable(r.declined_at),
+    createdAt: text(r.created_at),
+    priority: num(r.on_priority) > 0,
+    stamps: num(r.stamps),
+    customer: num(r.customer) > 0,
+    referrals: num(r.referrals),
+    invitedAt: nullable(r.invited_at),
+    inviteId: nullable(r.invite_id),
+    invitePopupId: nullable(r.invite_popup_id),
+    pass: r.pass_id ? { id: text(r.pass_id), status: /** @type {Status} */ (text(r.pass_status)) } : null,
+    inviteSent: num(r.invite_sent) > 0,
+    declineSent: num(r.decline_sent) > 0,
+  };
+}
+
+/**
+ * Signups with everything ranking needs. `?1` now, `?2` the pop-up whose passes count as bought (may be null).
+ * A pass counts when it used their invitation, or carries their email or phone.
+ */
+const ENTRY_SELECT = `SELECT e.*,
+    EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id IS NULL
+      AND ((p.phone <> '' AND p.phone = e.phone) OR (p.email_key <> '' AND p.email_key = e.email_key))) AS on_priority,
+    (SELECT COUNT(DISTINCT o.popup_id) FROM orders o
+      WHERE o.kind = 'popup' AND o.status = 'collected' AND o.email_key = e.email_key) AS stamps,
+    EXISTS (SELECT 1 FROM orders o WHERE o.kind <> 'popup' AND o.paid_at IS NOT NULL
+      AND (lower(o.email) = e.email OR o.phone = e.phone)) AS customer,
+    (SELECT COUNT(*) FROM waitlist_entries r WHERE r.referred_by = e.id AND r.confirmed_at IS NOT NULL) AS referrals,
+    i.id AS invite_id, i.created_at AS invited_at, i.popup_id AS invite_popup_id,
+    po.id AS pass_id, po.status AS pass_status,
+    EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id) AS invite_sent,
+    EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_regret' AND n.ref = e.id) AS decline_sent
+  FROM waitlist_entries e
+  LEFT JOIN priority_list i ON i.waitlist_entry_id = e.id
+  LEFT JOIN orders po ON po.id = (
+    SELECT o.id FROM orders o
+    WHERE o.kind = 'popup' AND o.popup_id = ?2 AND ${holding("o")}
+      AND ((i.id IS NOT NULL AND o.priority_id = i.id) OR o.email_key = e.email_key OR o.phone = e.phone)
+    ORDER BY o.status = 'pending_payment', o.created_at LIMIT 1)`;
+
+/**
+ * Every signup of a waitlist, unranked. Ranking happens in worker/domain/waitlist.js so the list, the invitations and
+ * the export agree; a few thousand rows is one quick read.
+ * @param {D1Database} db @param {Waitlist} w @param {Date} now
+ */
+export async function entriesOf(db, w, now) {
+  const { results } = await db
+    .prepare(`${ENTRY_SELECT} WHERE e.waitlist_id = ?3`)
+    .bind(now.toISOString(), w.popupId, w.id)
+    .all();
+  return results.map(toEntry);
+}
+
+/** One signup, or null. @param {D1Database} db @param {Waitlist} w @param {string} id @param {Date} now */
+export async function getEntry(db, w, id, now) {
+  const row = await db
+    .prepare(`${ENTRY_SELECT} WHERE e.waitlist_id = ?3 AND e.id = ?4`)
+    .bind(now.toISOString(), w.popupId, w.id, id)
+    .first();
+  return row ? toEntry(row) : null;
+}
+
+/** Names of the signups who joined by this one's link. @param {D1Database} db @param {string} id */
+export async function referredBy(db, id) {
+  const { results } = await db
+    .prepare("SELECT id, name, confirmed_at FROM waitlist_entries WHERE referred_by = ? ORDER BY created_at")
+    .bind(id)
+    .all();
+  return results.map((r) => ({ id: text(r.id), name: text(r.name), confirmed: r.confirmed_at !== null }));
+}
+
+/** @param {D1Database} db @param {string} waitlistId @param {string} id @param {-1 | 0 | 1} pick @param {Date} now */
+export async function setPick(db, waitlistId, id, pick, now) {
+  const { meta } = await db
+    .prepare("UPDATE waitlist_entries SET pick = ?3, updated_at = ?4 WHERE waitlist_id = ?1 AND id = ?2")
+    .bind(waitlistId, id, pick, now.toISOString())
+    .run();
+  return meta.changes === 1;
+}
+
+/** @param {D1Database} db @param {string} waitlistId @param {string} id @param {string} note @param {Date} now */
+export async function setNote(db, waitlistId, id, note, now) {
+  const { meta } = await db
+    .prepare("UPDATE waitlist_entries SET note = ?3, updated_at = ?4 WHERE waitlist_id = ?1 AND id = ?2")
+    .bind(waitlistId, id, note, now.toISOString())
+    .run();
+  return meta.changes === 1;
+}
+
+/**
+ * Invite signups to a pop-up: each gets a priority-list place that counts only at that pop-up. A signup already
+ * invited is left as it is, so a double tap invites nobody twice. Returns how many were invited.
+ * @param {D1Database} db @param {string} waitlistId @param {string[]} ids @param {string} popupId @param {Date} now
+ */
+export async function inviteEntries(db, waitlistId, ids, popupId, now) {
+  if (!ids.length) return 0;
+  const at = now.toISOString();
+  const results = await db.batch(
+    [...new Set(ids)].map((entryId) =>
+      db
+        .prepare(
+          `INSERT INTO priority_list (id, position, name, phone, email, email_key, note, created_at, popup_id, waitlist_entry_id)
+           SELECT ?1, 0, e.name, e.phone, e.email, e.email_key, '', ?2, ?3, e.id FROM waitlist_entries e
+           WHERE e.waitlist_id = ?4 AND e.id = ?5
+             AND NOT EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id = e.id)`,
+        )
+        .bind(crypto.randomUUID(), at, popupId, waitlistId, entryId),
+    ),
+  );
+  return results.reduce((n, r) => n + r.meta.changes, 0);
+}
+
+/**
+ * Take an invitation back, unless a pass already used it (paid, or still being paid). Returns whether it was taken
+ * back. An invitation email already sent stays sent.
+ * @param {D1Database} db @param {string} entryId @param {Date} now
+ */
+export async function revokeInvite(db, entryId, now) {
+  const { meta } = await db
+    .prepare(
+      `DELETE FROM priority_list WHERE waitlist_entry_id = ?2
+         AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = priority_list.id AND (${holding("o")} OR o.paid_at IS NOT NULL))`,
+    )
+    .bind(now.toISOString(), entryId)
+    .run();
+  return meta.changes === 1;
+}
+
+/**
+ * Mark everyone not invited, and not told yet, to hear "not this time". The cron sends the emails.
+ * @param {D1Database} db @param {string} waitlistId @param {Date} now
+ */
+export async function declineUninvited(db, waitlistId, now) {
+  const { meta } = await db
+    .prepare(
+      `UPDATE waitlist_entries SET declined_at = ?2
+       WHERE waitlist_id = ?1 AND declined_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id = waitlist_entries.id)`,
+    )
+    .bind(waitlistId, now.toISOString())
+    .run();
+  return meta.changes;
+}
+
+// ---- What the cron sends ----
+
+/**
+ * @typedef {object} Outgoing
+ * @property {string} id
+ * @property {string} waitlistId
+ * @property {string} accessKey
+ * @property {string} code
+ * @property {string} name
+ * @property {string} email
+ * @property {string | null} popupId
+ */
+
+/** @param {Record<string, unknown>} r @returns {Outgoing} */
+const toOutgoing = (r) => ({
+  id: text(r.id),
+  waitlistId: text(r.waitlist_id),
+  accessKey: text(r.access_key),
+  code: text(r.code),
+  name: text(r.name),
+  email: text(r.email),
+  popupId: nullable(r.popup_id),
+});
+
+/**
+ * Invitations whose email hasn't gone, to pop-ups still taking early orders or not open yet, oldest first.
+ * @param {D1Database} db @param {Date} now @param {number} limit
+ */
+export async function invitesToSend(db, now, limit) {
+  const { results } = await db
+    .prepare(
+      `SELECT e.id, e.waitlist_id, e.access_key, e.code, e.name, e.email, i.popup_id
+       FROM priority_list i JOIN waitlist_entries e ON e.id = i.waitlist_entry_id
+       JOIN popups p ON p.id = i.popup_id
+       WHERE p.status = 'published' AND julianday(p.starts_at) > julianday(?1) AND e.email <> ''
+         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id)
+       ORDER BY i.created_at, e.id LIMIT ?2`,
+    )
+    .bind(now.toISOString(), limit)
+    .all();
+  return results.map(toOutgoing);
+}
+
+/**
+ * Invitees to remind before their early access ends: invited at least `minAgeMs` ago and told, with no pass for the
+ * pop-up yet. The caller decides whether the pop-up's window is in its last hours.
+ * @param {D1Database} db @param {string} popupId @param {Date} now @param {number} minAgeMs @param {number} limit
+ */
+export async function nudgesToSend(db, popupId, now, minAgeMs, limit) {
+  const { results } = await db
+    .prepare(
+      `SELECT e.id, e.waitlist_id, e.access_key, e.code, e.name, e.email, i.popup_id
+       FROM priority_list i JOIN waitlist_entries e ON e.id = i.waitlist_entry_id
+       WHERE i.popup_id = ?2 AND e.email <> '' AND julianday(i.created_at) <= julianday(?3)
+         AND EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id)
+         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_nudge' AND n.ref = e.id)
+         AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = ?2
+           AND (${holding("o")} OR o.paid_at IS NOT NULL)
+           AND (o.priority_id = i.id OR o.email_key = e.email_key OR o.phone = e.phone))
+       ORDER BY i.created_at, e.id LIMIT ?4`,
+    )
+    .bind(now.toISOString(), popupId, new Date(now.getTime() - minAgeMs).toISOString(), limit)
+    .all();
+  return results.map(toOutgoing);
+}
+
+/** "Not this time" emails Marina asked for that haven't gone. @param {D1Database} db @param {number} limit */
+export async function declinesToSend(db, limit) {
+  const { results } = await db
+    .prepare(
+      `SELECT e.id, e.waitlist_id, e.access_key, e.code, e.name, e.email, w.popup_id
+       FROM waitlist_entries e JOIN waitlists w ON w.id = e.waitlist_id
+       WHERE e.declined_at IS NOT NULL AND e.email <> ''
+         AND NOT EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id = e.id)
+         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_regret' AND n.ref = e.id)
+       ORDER BY e.declined_at, e.id LIMIT ?1`,
+    )
+    .bind(limit)
+    .all();
+  return results.map(toOutgoing);
+}
+
+/**
+ * Confirmation emails that failed when the signup was made, from the last two days, so the cron tries again.
+ * @param {D1Database} db @param {Date} now @param {number} limit
+ */
+export async function confirmationsToRetry(db, now, limit) {
+  const { results } = await db
+    .prepare(
+      `SELECT e.id, e.waitlist_id, e.access_key, e.code, e.name, e.email, NULL AS popup_id
+       FROM waitlist_entries e
+       WHERE e.confirmed_at IS NULL AND e.email <> '' AND julianday(e.created_at) > julianday(?1) - 2
+         AND julianday(e.created_at) < julianday(?1) - (5.0 / 1440)
+         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_joined' AND n.ref = e.id)
+       ORDER BY e.created_at LIMIT ?2`,
+    )
+    .bind(now.toISOString(), limit)
+    .all();
+  return results.map(toOutgoing);
+}
+
+/** Totals for an email: invited and paid passes, for the invitation's words. @param {D1Database} db @param {string} waitlistId */
+export async function waitlistCounts(db, waitlistId) {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS total,
+         (SELECT COUNT(*) FROM priority_list p JOIN waitlist_entries x ON x.id = p.waitlist_entry_id WHERE x.waitlist_id = ?1) AS invited
+       FROM waitlist_entries WHERE waitlist_id = ?1`,
+    )
+    .bind(waitlistId)
+    .first();
+  return { total: num(row?.total), invited: num(row?.invited) };
+}
+
+/**
+ * The morning digest's line about the waitlist: the current one while it's open and for a week after it closes, once
+ * someone has joined. Null otherwise, so the digest says nothing about it.
+ * @typedef {{ title: string, open: boolean, total: number, lastDay: number, invited: number, bought: number }} WaitlistDigest
+ * @param {D1Database} db @param {Date} now @returns {Promise<WaitlistDigest | null>}
+ */
+export async function waitlistDigest(db, now) {
+  const w = await currentWaitlist(db, now);
+  if (!w) return null;
+  const t = now.getTime();
+  if (t < Date.parse(w.opensAt) || t > Date.parse(w.closesAt) + 7 * 24 * 60 * 60_000) return null;
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS total,
+         COALESCE(SUM(julianday(e.created_at) > julianday(?2)), 0) AS last_day,
+         COUNT(i.id) AS invited,
+         COALESCE(SUM(EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = ?3
+           AND o.status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")})
+           AND ((i.id IS NOT NULL AND o.priority_id = i.id) OR o.email_key = e.email_key OR o.phone = e.phone))), 0) AS bought
+       FROM waitlist_entries e LEFT JOIN priority_list i ON i.waitlist_entry_id = e.id
+       WHERE e.waitlist_id = ?1`,
+    )
+    .bind(w.id, new Date(t - 24 * 60 * 60_000).toISOString(), w.popupId ?? "")
+    .first();
+  const total = num(row?.total);
+  if (!total) return null;
+  return {
+    title: w.title,
+    open: t < Date.parse(w.closesAt),
+    total,
+    lastDay: num(row?.last_day),
+    invited: num(row?.invited),
+    bought: num(row?.bought),
+  };
+}

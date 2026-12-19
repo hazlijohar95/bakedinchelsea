@@ -44,7 +44,7 @@ const record = (v) => (v !== null && typeof v === "object" ? /** @type {Record<s
  * A pass that holds stock: paid or collected, or unpaid within its hold. `?1` must be bound to now.
  * @param {string} alias
  */
-const holding = (alias) =>
+export const holding = (alias) =>
   `(${alias}.status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")}) OR (${alias}.status = 'pending_payment' AND ${alias}.hold_until > ?1))`;
 
 /** Slices of flavour `f.slug` on holding passes of pop-up `f.popup_id`. */
@@ -845,7 +845,7 @@ const ENTRY_SELECT = `SELECT e.id, e.position, e.name, e.phone, e.email, e.note,
 /** The whole list in serving order. @param {D1Database} db @param {Date} now */
 export async function listPriority(db, now) {
   const { results } = await db
-    .prepare(`${ENTRY_SELECT} ORDER BY e.position, e.created_at`)
+    .prepare(`${ENTRY_SELECT} WHERE e.waitlist_entry_id IS NULL ORDER BY e.position, e.created_at`)
     .bind(now.toISOString())
     .all();
   return results.map(toEntry);
@@ -853,27 +853,33 @@ export async function listPriority(db, now) {
 
 /** @param {D1Database} db @param {string} id @param {Date} now */
 export async function getPriorityEntry(db, id, now) {
-  const row = await db.prepare(`${ENTRY_SELECT} WHERE e.id = ?2`).bind(now.toISOString(), id).first();
+  const row = await db
+    .prepare(`${ENTRY_SELECT} WHERE e.id = ?2 AND e.waitlist_entry_id IS NULL`)
+    .bind(now.toISOString(), id)
+    .first();
   return row ? toEntry(row) : null;
 }
 
 /**
- * The first entry, in serving order, that matches this phone or email and whose early access no pass holds. Either
- * is enough: the list was written by hand, so one of the two may have been copied wrong. `except` leaves out the
- * checkouts a new one is about to replace.
- * @param {D1Database} db @param {{ emailKey: string, phone: string }} who @param {Date} now @param {string[]} [except]
+ * The first entry that matches this phone or email, counts at this pop-up, and whose early access no pass holds.
+ * Either is enough: the list was written by hand, so one of the two may have been copied wrong. An invitation from the
+ * waitlist counts only at its own pop-up and is used before a hand-written place, which would otherwise carry on to
+ * the pop-up after. `except` leaves out the checkouts a new one is about to replace.
+ * @param {D1Database} db @param {{ emailKey: string, phone: string }} who @param {string} popupId @param {Date} now
+ * @param {string[]} [except]
  * @returns {Promise<string | null>} The entry's id.
  */
-export async function priorityFor(db, who, now, except = []) {
+export async function priorityFor(db, who, popupId, now, except = []) {
   const row = await db
     .prepare(
       `SELECT e.id FROM priority_list e
        WHERE ((e.phone <> '' AND e.phone = ?2) OR (e.email_key <> '' AND e.email_key = ?3))
+         AND (e.popup_id IS NULL OR e.popup_id = ?5)
          AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = e.id AND ${holding("o")}
            AND o.id NOT IN (SELECT value FROM json_each(?4)))
-       ORDER BY e.position LIMIT 1`,
+       ORDER BY e.popup_id IS NULL, e.position LIMIT 1`,
     )
-    .bind(now.toISOString(), who.phone, who.emailKey, JSON.stringify(except))
+    .bind(now.toISOString(), who.phone, who.emailKey, JSON.stringify(except), popupId)
     .first();
   return row ? text(row.id) : null;
 }
@@ -881,13 +887,13 @@ export async function priorityFor(db, who, now, except = []) {
 /** @param {PriorityFields} f */
 const entryValues = (f) => [f.name, f.phone, f.email, f.email ? emailKey(f.email) : "", f.note];
 
-/** Add someone to the end of the list. @param {D1Database} db @param {PriorityFields} f @param {Date} now */
+/** Add someone to the end of the hand-written list; invitations from the waitlist don't take a number. @param {D1Database} db @param {PriorityFields} f @param {Date} now */
 export async function insertPriorityEntry(db, f, now) {
   const id = crypto.randomUUID();
   await db
     .prepare(
       `INSERT INTO priority_list (id, position, name, phone, email, email_key, note, created_at)
-       SELECT ?1, COALESCE(MAX(position), 0) + 1, ?2, ?3, ?4, ?5, ?6, ?7 FROM priority_list`,
+       SELECT ?1, COALESCE(MAX(position), 0) + 1, ?2, ?3, ?4, ?5, ?6, ?7 FROM priority_list WHERE waitlist_entry_id IS NULL`,
     )
     .bind(id, ...entryValues(f), now.toISOString())
     .run();

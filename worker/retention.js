@@ -19,6 +19,8 @@ export const RETENTION = {
   requestMonths: 12,
   /** Priority-list entries, from when they were added. A pass that used one keeps its own details as an order. */
   priorityMonths: 12,
+  /** Waitlist signups, from when their waitlist closed. A pass bought with an invitation keeps its own details. */
+  waitlistMonths: 12,
   /** Orders that took money: tax records, kept until seven full years after the year of payment or collection. */
   paidYears: 7,
   /** The page promises "within" the first two periods, so they start this much early to absorb failed nights and the batch cap. */
@@ -55,10 +57,13 @@ function cutoffs(now) {
   request.setUTCMonth(request.getUTCMonth() - RETENTION.requestMonths);
   const priority = new Date(early);
   priority.setUTCMonth(priority.getUTCMonth() - RETENTION.priorityMonths);
+  const waitlist = new Date(early);
+  waitlist.setUTCMonth(waitlist.getUTCMonth() - RETENTION.waitlistMonths);
   return {
     unpaid: new Date(early.getTime() - RETENTION.unpaidDays * DAY_MS).toISOString(),
     request: request.toISOString(),
     priority: priority.toISOString(),
+    waitlist: waitlist.toISOString(),
     paid: `${now.getUTCFullYear() - RETENTION.paidYears}-01-01`,
   };
 }
@@ -66,8 +71,10 @@ function cutoffs(now) {
 /**
  * Each table is marked first and blanked by the mark, in one transaction, so a payment that lands mid-run can't be
  * blanked by a decision made before it. Ledger rows go with their record: they hold the customer's address.
- * Priority-list entries are deleted outright: nothing counts them once they're gone.
- * @param {D1Database} db @param {Date} now @returns {Promise<{ orders: number, requests: number, priority: number }>}
+ * Priority-list entries and waitlist signups are deleted outright: nothing counts them once they're gone. A signup's
+ * emails in the ledger go first, in the same batch, since they hold its address.
+ * @param {D1Database} db @param {Date} now
+ * @returns {Promise<{ orders: number, requests: number, priority: number, waitlist: number }>}
  */
 export async function removePersonalData(db, now) {
   const at = now.toISOString();
@@ -117,10 +124,19 @@ export async function removePersonalData(db, now) {
     )
     .bind(cut.priority, RETENTION.batch)
     .run();
+  const due = `SELECT e.id FROM waitlist_entries e JOIN waitlists w ON w.id = e.waitlist_id
+    WHERE julianday(w.closes_at) < julianday(?1) ORDER BY e.id LIMIT ?2`;
+  const [, waitlist] = await db.batch([
+    db
+      .prepare(`DELETE FROM notifications WHERE kind LIKE 'waitlist_%' AND ref IN (${due})`)
+      .bind(cut.waitlist, RETENTION.batch),
+    db.prepare(`DELETE FROM waitlist_entries WHERE id IN (${due})`).bind(cut.waitlist, RETENTION.batch),
+  ]);
   return {
     orders: markedOrders?.meta.changes ?? 0,
     requests: markedRequests?.meta.changes ?? 0,
     priority: priority.meta.changes ?? 0,
+    waitlist: waitlist?.meta.changes ?? 0,
   };
 }
 
@@ -128,5 +144,6 @@ export async function removePersonalData(db, now) {
 export async function enforceRetention(env, now) {
   if (hourInMalaysia(now) !== RETENTION.hour) return;
   const removed = await removePersonalData(env.DB, now);
-  if (removed.orders || removed.requests || removed.priority) logEvent("personal_data_removed", removed);
+  if (removed.orders || removed.requests || removed.priority || removed.waitlist)
+    logEvent("personal_data_removed", removed);
 }

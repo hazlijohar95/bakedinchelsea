@@ -35,7 +35,7 @@ function salesNote(v) {
     case "upcoming":
       return html`<div class="notice"><p><strong>Pre-orders open ${moment(v.opensAt)}.</strong> Have a look at the flavours now.</p></div>`;
     case "early":
-      return html`<div class="notice notice--action"><p><strong>Early access first.</strong> On our priority list? Pre-order now with the phone number or email you signed up with. Five stamps on your pop-up passport? Use the email and phone you collected with. Everyone else from ${moment(v.opensAt)}.</p></div>`;
+      return html`<div class="notice notice--action"><p><strong>Early access first.</strong> Invited from the waitlist, or on our priority list? Pre-order now with the email or phone number you signed up with. Five stamps on your pop-up passport? Use the email and phone you collected with. Everyone else from ${moment(v.opensAt)}.</p></div>`;
     case "open":
       return v.cutoffAt
         ? html`<p class="pop-sale__close">Pre-orders close ${moment(v.cutoffAt)}, or when the slices run out.</p>`
@@ -85,10 +85,12 @@ function windowPicker(v) {
 </fieldset>`;
 }
 
-/** @param {PublicPopup} v @param {string} turnstileSiteKey */
-function preorderForm(v, turnstileSiteKey) {
+/** @typedef {{ name: string, email: string, phone: string, pass: string | null }} Invitee  `pass`: their paid pass's link, once they've pre-ordered. */
+
+/** @param {PublicPopup} v @param {string} turnstileSiteKey @param {Invitee | null} invite */
+function preorderForm(v, turnstileSiteKey, invite) {
   const enabled = v.selling;
-  return html`<form class="pop-form" id="pop-form" data-popup="${v.id}" data-price="${v.priceSen}" data-max="${v.perPersonMax}" novalidate>
+  return html`<form class="pop-form" id="pop-form" data-popup="${v.id}" data-price="${v.priceSen}" data-max="${v.perPersonMax}" ${invite && !invite.pass ? html`data-invitee="${JSON.stringify({ name: invite.name, email: invite.email, phone: invite.phone })}"` : ""} novalidate>
   <div class="pop-form__head">
     <h2 class="pop-form__title">Choose your slices</h2>
     <p class="pop-form__price"><strong>${rm(v.priceSen)}</strong> a slice</p>
@@ -136,10 +138,38 @@ function preorderForm(v, turnstileSiteKey) {
 }
 
 /**
- * @param {PublicPopup} v
- * @param {{ turnstileSiteKey: string, cancelled: boolean }} options
+ * Greets someone who opened the page from their waitlist invitation, by phase: what they can do now and until when.
+ * @param {PublicPopup} v @param {Invitee} invite
  */
-export function popupPage(v, { turnstileSiteKey, cancelled }) {
+function invitation(v, invite) {
+  const first = invite.name.split(" ")[0];
+  if (invite.pass)
+    return html`<div class="pop-invite" role="note">
+    <p class="label">From the waitlist</p>
+    <p class="pop-invite__title">You've pre-ordered, ${first}.</p>
+    <p>Your slices are paid for. Show your pass at the table on the day and collect.</p>
+    <p><a class="btn btn--ink" href="${invite.pass}">Open my pass</a></p>
+  </div>`;
+  const when =
+    v.phase === "early"
+      ? html`Your early access is open until <strong>${moment(v.opensAt)}</strong>, while slices last.`
+      : v.phase === "upcoming" && v.earlyFrom
+        ? html`Your early access opens <strong>${moment(v.earlyFrom)}</strong>, before everyone else.`
+        : v.phase === "open"
+          ? html`Pre-orders are open to everyone now, so choose soon while slices last.`
+          : html`Pre-orders aren't open right now.`;
+  return html`<div class="pop-invite" role="note">
+    <p class="label">From the waitlist</p>
+    <p class="pop-invite__title">You're invited, ${first}.</p>
+    <p>${when} We've filled in your details from the waitlist. Keep the same email or phone number, as that's how we know it's you.</p>
+  </div>`;
+}
+
+/**
+ * @param {PublicPopup} v
+ * @param {{ turnstileSiteKey: string, cancelled: boolean, invite?: Invitee | null }} options
+ */
+export function popupPage(v, { turnstileSiteKey, cancelled, invite = null }) {
   const start = new Date(v.start);
   const live = v.phase === "live";
   return html`<article class="pop" data-phase="${v.phase}">
@@ -173,9 +203,10 @@ export function popupPage(v, { turnstileSiteKey, cancelled }) {
       <li><span class="pop-steps__art" aria-hidden="true">${raw(spots.slice())}</span><span><strong>Pay now</strong> and get a pass by email.</span></li>
       <li><span class="pop-steps__art" aria-hidden="true">${raw(steps.bag())}</span><span><strong>Show your pass</strong> at the table and collect. No queue to pay.</span></li>
     </ol>
-    <div id="pop-status">${salesNote(v)}</div>
+    ${invite && v.phase !== "sold_out" ? invitation(v, invite) : ""}
+    <div id="pop-note">${invite && v.phase === "early" ? "" : salesNote(v)}</div>
     ${live || v.phase === "closed" || v.phase === "sold_out" ? html`<p class="pop-table" id="pop-table" ${v.atTable > 0 ? "" : raw("hidden")}><span data-at-table>${v.atTable}</span> slices at the table right now.</p>` : ""}
-    ${preorderForm(v, turnstileSiteKey)}
+    ${preorderForm(v, turnstileSiteKey, invite)}
   </section>`
           : html`<div class="notice"><p><strong>No pre-orders for this one.</strong> Come along and buy at the table while slices last.</p></div>`
   }

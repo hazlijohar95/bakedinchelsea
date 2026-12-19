@@ -1,0 +1,95 @@
+# The waitlist
+
+People join the waitlist for the next drop at `/waitlist`. After it closes (or while it's open), Marina picks who to invite, and each person she invites gets an email with their own link to pre-order early at that pop-up. Anyone who isn't invited can still buy once pre-orders open to everyone, if slices are left.
+
+The first one, `waitlist-01` "Pop-up №2", comes with migration `0011_waitlist.sql`: it opens 25 December 2026 at 00:00 and closes 7 January 2027 at 23:59, Malaysia time. Change both in **Waitlist → Settings**.
+
+## What Marina does
+
+1. **Settings.** Set the name, when it opens and closes, and **Invitations are for**: the pop-up invitees pre-order at. The flavour question offers the menu's cakes, or the flavours listed here. "Surprise me" is always added.
+2. **The pop-up.** In **Pop-ups**, set **Pre-orders open** and **Early access** hours, then publish. An invitation is early access, so the admin refuses to invite until the pop-up is published, has an early window, and hasn't opened to everyone or sold out. It says which of these is missing.
+3. **Read the list.** **Waitlist** ranks everyone, best first, with each person's answers and the reasons for their rank. Tap **☆ Shortlist** to put someone first, or **Not this time** to put them last. Tick several to shortlist them in one go. Tap a name to see the details, add a note, or see who else used the same phone.
+4. **Invite.** Three ways: the next N in ranking order (the screen suggests a number that covers the slices left, from what each person said they'd want), the shortlist, or the people ticked in the list. The first 40 emails go at once and the 10-minute cron sends the rest, 40 a run. The invite card shows how many emails have gone and how many invitees have paid. Inviting a few more than the slices cover is safe: slices go to whoever pays first, and nobody can buy more than the per-person limit.
+5. **Send it again by hand.** If someone says the email never came, their page has their link with **Copy link** and **Send on WhatsApp** (a message ready to go). The link only fills in their details, so sending it is safe. **Take back** the invitation there too, unless a pass already used it.
+6. **After it closes,** **Send "not this time"** emails everyone who wasn't invited, saying when any slices left go on sale. Anyone can still be invited afterwards.
+7. **Download everyone (CSV)** for a spreadsheet: ranked, with every answer and signal.
+
+## The page
+
+Four short steps, one question per screen, with a progress line:
+
+1. Had our cake before? (at a pop-up, a whole cake, both, not yet) One tap moves on.
+2. Which flavours would you come for (up to three)? How many slices (1, 2, 3, 4+)?
+3. Why do you want a slice? (optional, 280 characters) How did you find us? (optional)
+4. Name, email, phone, and an unticked box for emails about later pop-ups.
+
+Why it's built this way:
+
+- **Contact details last.** Small, easy questions first, then the commitment, once someone has invested a few taps. The progress bar shows a little progress from the start.
+- **Questions that do two jobs.** Flavours and slices tell Marina what to bake and let the screen suggest how many to invite. "Had our cake" and "found us" show where the demand comes from. The optional "why" is what Marina reads when she picks; it's never required, so it never costs a signup.
+- **Truthful scarcity.** The page says slices are limited and that it isn't first come, first served (joining early only breaks a tie). The deadline and a countdown are real. The count of people on the list only shows from 25, because a small number reads as nobody coming.
+- **No promises the system can't keep.** Nothing says how many will be invited or that an invitation guarantees slices; the invitation email says slices go to whoever pays first.
+- **Double opt-in.** The confirmation email's link marks the email confirmed, which adds to the score. An address that never confirms still gets an invitation: it's the same address, and many people don't click. Joining again with the same email and phone before confirming sends the email once more (`waitlist_resent`).
+- **Referrals capped.** Each joined friend who confirms adds a little, up to three, so sharing helps but can't buy a place.
+- **Coming back.** The browser remembers that someone joined, so returning to the page shows their thank-you and share link, with **Join with other details** for a second person on the same phone. The privacy page says so.
+- **Without JavaScript** the form posts as one page and works the same; refused answers come back with the values kept.
+- **Bots** fill a hidden box and get the same thank-you with nothing stored. Turnstile runs too once `TURNSTILE_SITE_KEY` is set, and `WAITLIST_LIMITER` allows 10 joins a minute per network.
+
+## Ranking
+
+Order: Marina's pick (shortlisted, none, not this time), then the score, then who joined first, then id. The score is points from what the data knows, worked out on each read so it's always current:
+
+| Signal                                               | Points           |
+| ---------------------------------------------------- | ---------------- |
+| On the hand-written priority list, by phone or email | 100              |
+| Collected a pass at a pop-up                         | 15 each, up to 2 |
+| Paid for a whole cake                                | 10               |
+| Confirmed their email                                | 15               |
+| A friend who joined with their link and confirmed    | 5 each, up to 3  |
+| Answered why: 40+ characters / 120+ characters       | 5 / 10           |
+
+The priority list outweighs everything else together (at most 85), as promised at the last pop-up. The weights are in `WEIGHTS` in `worker/domain/waitlist.js`.
+
+## How an invitation works
+
+An invitation is a `priority_list` row with `popup_id` (it counts only at that pop-up) and `waitlist_entry_id` (the signup). So the invitee buys through the pop-up's ordinary checkout, and the single guarded insert that already enforces stock, the per-person limit and one early pre-order per place enforces the invitation too. Nothing about payment, passes, the door or refunds is new.
+
+- The invitation link is `/popups/<id>?w=<signup>&k=<key>`. It fills in their name, email and phone and shows a welcome. It doesn't let them in by itself: checkout matches them by email or phone, as for the priority list, so a forwarded link doesn't help anyone else.
+- Invitations are hidden from **Pop-ups → Priority list** and its numbering.
+- Someone on both the hand-written list and invited uses the invitation first, keeping their hand-written place for a later pop-up.
+- Opening the invitation again after paying shows "You've pre-ordered" and a link to their pass, not an empty form.
+- Once pre-orders open to everyone, invitations no longer matter: anyone can buy.
+
+## Emails
+
+All go through the `notifications` ledger, so each person gets each one once, whoever triggers it.
+
+| Kind              | When                                                                                               |
+| ----------------- | -------------------------------------------------------------------------------------------------- |
+| `waitlist_joined` | On joining, with the confirm and share links. Retried by the cron for 2 days if it failed.         |
+| `waitlist_invite` | When invited: the first 40 at once, the rest by the cron.                                          |
+| `waitlist_nudge`  | Once, in the last 12 hours of early access, to invitees who haven't paid, invited 3+ hours before. |
+| `waitlist_regret` | When Marina sends "not this time" after the close.                                                 |
+
+Marina's morning digest (email and Telegram) adds a line while the waitlist is open and for a week after: how many joined, how many since yesterday, invited and pre-ordered. It goes even on days with no cake orders.
+
+Each cron run sends at most `EMAIL_BATCH` (40) across all kinds, so 1,000 invitations take about four hours. **Cloudflare Email Sending's limits for this account aren't recorded in this repo.** Check them in the dashboard before a big wave, and lower `EMAIL_BATCH` in `worker/waitlist/notify.js` if needed.
+
+## Data
+
+- `waitlists`: one per drop. `waitlist_entries`: one per person per waitlist (unique on the normalised email). Joining again with the same email and phone updates the answers; with a different phone it changes nothing, so knowing someone's email doesn't let you rewrite their answers.
+- `client_key` is a hash of the network address, never the address, for spotting many signups from one place (shown on a person's page from 5).
+- Signups and their ledger rows are deleted 12 months after their waitlist closes (`RETENTION.waitlistMonths`). The privacy page says so `[Marina to confirm]`.
+
+## Code
+
+| Where                                                    | What                                                                        |
+| -------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `worker/domain/waitlist.js`                              | Answers, parsing, the score, ranking order, the invite suggestion           |
+| `worker/waitlist/store.js`                               | Every query                                                                 |
+| `worker/waitlist/public.js`, `pages.js`                  | `/waitlist`, `/waitlist/confirm`, `/api/waitlist` (the home page's callout) |
+| `worker/waitlist/admin.js`                               | The admin's loaders and actions, and the CSV export                         |
+| `worker/waitlist/notify.js`, `worker/emails/waitlist.js` | When emails go, and their words                                             |
+| `app/routes/_shell/waitlist/`                            | The admin screens                                                           |
+| `site/waitlist.css`, `site/js/shop/waitlist.js`          | The page's look and steps                                                   |
+| `tests/waitlist.test.js`                                 | Join to invite to purchase, emails, retention                               |

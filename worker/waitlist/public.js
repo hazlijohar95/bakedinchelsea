@@ -1,0 +1,243 @@
+// @ts-check
+// The public side of the waitlist: the page, joining it, the confirmation link, and a small state answer for the
+// home page. Joining answers the same whether the email was new or already there, so the form can't be used to find
+// out who is on the list.
+
+import { flavourChoices, parseSignup, SHOW_COUNT_FROM, waitlistPhase } from "../domain/waitlist.js";
+import { shareUrl } from "../emails/waitlist.js";
+import { edgeCached, isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
+import { clientKeyOf } from "../popups/public.js";
+import { getPopup } from "../popups/store.js";
+import { logEvent } from "../security/log.js";
+import { shell } from "../shop/layout.js";
+import { sameSecret } from "../shop/routes.js";
+import { sendJoined } from "./notify.js";
+import { confirmPage, joinedPanel, waitlistPage } from "./pages.js";
+import {
+  confirmEntry,
+  countEntries,
+  currentWaitlist,
+  entryKeys,
+  getWaitlist,
+  joinWaitlist,
+  menuNames,
+} from "./store.js";
+
+/** @typedef {import("../env.js").Env} Env */
+/** @typedef {import("../index.js").Routes} Routes */
+/** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
+/** @typedef {import("./pages.js").Refused} Refused */
+
+/** Query values the page carries into the form, so a share code and a campaign link are kept with the signup. */
+const CARRY = ["ref", "utm_source", "utm_medium", "utm_campaign"];
+
+/** @type {Routes} */
+export async function waitlistRoutes(request, env, ctx, url) {
+  const path = url.pathname.replace(/\/+$/, "");
+  const get = request.method === "GET" || request.method === "HEAD";
+  if (path === "/api/waitlist" && get) {
+    // The home page asks on every view; a few seconds at the edge turns a launch crowd into one read per data centre.
+    const keep = { key: `${url.origin}/api/waitlist`, edgeSeconds: 30, cache: "public, max-age=30" };
+    return edgeCached(env, ctx, keep, () => stateApi(env));
+  }
+  if (path === "/waitlist" && get) return showPage(env, url, null, null);
+  if (path === "/waitlist" && request.method === "POST") {
+    if (!sameOrigin(request)) return json({ error: "Please join from bakedinchelsea.com." }, { status: 403 });
+    return join(request, env, ctx, url);
+  }
+  if (path === "/waitlist/confirm" && get) return confirm(env, url);
+  return null;
+}
+
+/** @param {Env} env */
+async function stateApi(env) {
+  const w = await currentWaitlist(env.DB, new Date());
+  if (!w) return json({ waitlist: null });
+  const count = await countEntries(env.DB, w.id);
+  return json({
+    waitlist: {
+      title: w.title,
+      phase: waitlistPhase(w, new Date()),
+      opensAt: w.opensAt,
+      closesAt: w.closesAt,
+      count: count >= SHOW_COUNT_FROM ? count : null,
+      url: "/waitlist",
+    },
+  });
+}
+
+/** The flavour choices on the form: Marina's for this waitlist, else the menu. @param {Env} env @param {Waitlist} w */
+const choicesFor = async (env, w) => flavourChoices(w.flavours, w.flavours.length ? [] : await menuNames(env.DB));
+
+/**
+ * The page, as it stands now: before, open or closed. `refused` shows a no-JavaScript post's problem with its values;
+ * `done` shows the thank-you panel in place of the form.
+ * @param {Env} env @param {URL} url @param {Refused | null} refused @param {{ name: string, share: string | null } | null} done
+ * @param {number} [status]
+ */
+async function showPage(env, url, refused, done, status = 200) {
+  const now = new Date();
+  const w = await currentWaitlist(env.DB, now);
+  if (!w) return null;
+  const phase = waitlistPhase(w, now);
+  const [count, flavours, popup] = await Promise.all([
+    countEntries(env.DB, w.id),
+    choicesFor(env, w),
+    w.popupId ? getPopup(env.DB, w.popupId) : null,
+  ]);
+  /** @type {Record<string, string>} */
+  const carry = {};
+  for (const key of CARRY) {
+    const value = (refused?.values[key] ?? url.searchParams.get(key) ?? "").toString().slice(0, 40);
+    if (value) carry[key] = value;
+  }
+  const view = {
+    waitlist: w,
+    phase,
+    count,
+    flavours,
+    popup: popup?.status === "published" ? { title: popup.title, url: `/popups/${popup.id}` } : null,
+    turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? "",
+    carry,
+    refused,
+    done,
+  };
+  return page(
+    shell({
+      title: `${w.title} waitlist · Baked in Chelsea`,
+      description: `Join the ${w.title} waitlist. Slices are cut by hand, so invitations to pre-order go out by email. Not first come, first served.`,
+      body: waitlistPage(view),
+      url,
+      script: "waitlist.js",
+      stylesheet: "waitlist.css",
+      noindex: Boolean(done || refused),
+    }),
+    { status },
+  );
+}
+
+/**
+ * Read a join from JSON (the page's script) or a posted form (no JavaScript) into one shape.
+ * @param {Request} request
+ * @returns {Promise<{ json: boolean, read: (k: string) => unknown, readAll: (k: string) => unknown[], values: Record<string, string | string[]> } | null>}
+ */
+async function readJoin(request) {
+  const type = request.headers.get("content-type") ?? "";
+  if (type.includes("application/json")) {
+    const parsed = await request.json().catch(() => null);
+    if (parsed === null || typeof parsed !== "object") return null;
+    const body = /** @type {Record<string, unknown>} */ (parsed);
+    return {
+      json: true,
+      read: (k) => body[k],
+      readAll: (k) => (Array.isArray(body[k]) ? /** @type {unknown[]} */ (body[k]).slice(0, 20) : []),
+      values: {},
+    };
+  }
+  const form = await request.formData().catch(() => null);
+  if (!form) return null;
+  /** @type {Record<string, string | string[]>} */
+  const values = {};
+  for (const key of new Set(form.keys())) {
+    const all = form
+      .getAll(key)
+      .filter((v) => typeof v === "string")
+      .map((v) => String(v).slice(0, 300));
+    values[key] = all.length > 1 ? all : (all[0] ?? "");
+  }
+  return {
+    json: false,
+    read: (k) => form.get(k),
+    readAll: (k) => form.getAll(k).slice(0, 20),
+    values,
+  };
+}
+
+/** @param {Request} request @param {Env} env @param {ExecutionContext} ctx @param {URL} url */
+async function join(request, env, ctx, url) {
+  const input = await readJoin(request);
+  if (!input) return json({ error: "Something went wrong. Please refresh and try again." }, { status: 400 });
+  /** @param {string} error @param {string} field @param {number} status */
+  const refuse = (error, field, status) =>
+    input.json
+      ? json({ error, field }, { status })
+      : showPage(env, url, { values: input.values, error, field }, null, status).then(
+          (r) => r ?? json({ error }, { status }),
+        );
+
+  const now = new Date();
+  const w = await currentWaitlist(env.DB, now);
+  if (!w) return refuse("There's no waitlist open right now.", "", 404);
+  const phase = waitlistPhase(w, now);
+  if (phase === "before") return refuse(`The waitlist isn't open yet.`, "", 409);
+  if (phase === "closed") return refuse("The waitlist has closed. Thank you for wanting a slice.", "", 409);
+
+  const name = typeof input.read("name") === "string" ? String(input.read("name")).trim().slice(0, 100) : "";
+  // A bot fills every box, including the one people never see. It gets the same thank-you and nothing is stored.
+  const trap = input.read("website");
+  if (typeof trap === "string" && trap.trim()) {
+    // Counted, so a person whose autofill fills the hidden box would show up in the logs.
+    logEvent("waitlist_trap", { path: "/waitlist" });
+    return answer(input.json, env, url, w, { name, share: null });
+  }
+
+  const parsed = parseSignup(input.read, input.readAll, {
+    flavours: await choicesFor(env, w),
+    normalisePhone,
+    isEmail,
+  });
+  if (!parsed.ok) return refuse(parsed.error, parsed.field, 400);
+
+  const joined = await joinWaitlist(env.DB, w.id, parsed.value, await clientKeyOf(request), now);
+  if (!joined) return refuse("The waitlist has closed. Thank you for wanting a slice.", "", 409);
+  if (!joined.confirmed) {
+    // Joining again with the same email and phone before confirming sends the email once more, for someone whose
+    // first copy went missing. Someone else's phone gets the thank-you and nothing is sent.
+    const again = !joined.created && joined.phone === parsed.value.phone;
+    if (joined.created || again) {
+      const outgoing = {
+        id: joined.id,
+        waitlistId: w.id,
+        accessKey: joined.accessKey,
+        code: joined.code,
+        name: joined.name,
+        email: joined.email,
+        popupId: null,
+      };
+      ctx.waitUntil(sendJoined(env, outgoing, w, joined.created ? "waitlist_joined" : "waitlist_resent"));
+    }
+  }
+  return answer(input.json, env, url, w, { name: parsed.value.name, share: shareUrl(env.SITE_URL, joined) });
+}
+
+/**
+ * The thank-you: for the script, the panel's markup to put in place of the form, drawn here so both read alike; for a
+ * plain post, the whole page.
+ * @param {boolean} asJson @param {Env} env @param {URL} url @param {Waitlist} w
+ * @param {{ name: string, share: string | null }} done
+ */
+async function answer(asJson, env, url, w, done) {
+  if (asJson) return json({ ok: true, html: joinedPanel(done, w).value });
+  return (await showPage(env, url, null, done)) ?? json({ ok: true });
+}
+
+/** `/waitlist/confirm?w=<signup>&k=<key>`: mark the email confirmed. @param {Env} env @param {URL} url */
+async function confirm(env, url) {
+  const id = url.searchParams.get("w") ?? "";
+  const entry = /^[0-9a-f-]{36}$/.test(id) ? await entryKeys(env.DB, id) : null;
+  const ok = entry !== null && sameSecret(url.searchParams.get("k") ?? "", entry.accessKey);
+  if (ok) await confirmEntry(env.DB, entry.id, new Date());
+  const w = entry ? await getWaitlist(env.DB, entry.waitlistId) : null;
+  return page(
+    shell({
+      title: "Waitlist · Baked in Chelsea",
+      description: "Your place on the waitlist.",
+      body: confirmPage({ ok, name: ok ? entry.name : "", share: ok ? shareUrl(env.SITE_URL, entry) : null }, w),
+      url,
+      script: "waitlist.js",
+      stylesheet: "waitlist.css",
+      noindex: true,
+    }),
+    { status: ok ? 200 : 404 },
+  );
+}

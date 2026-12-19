@@ -13,6 +13,8 @@ import { enforceRetention } from "./retention.js";
 import { healthRoute } from "./security/health.js";
 import { errorFrames, errorName, logEvent } from "./security/log.js";
 import { shopRoutes } from "./shop/routes.js";
+import { runWaitlistSchedules } from "./waitlist/notify.js";
+import { waitlistRoutes } from "./waitlist/public.js";
 
 /** @typedef {import("./env.js").Env} Env */
 /** @typedef {import("./guard.js").GuardEnv} GuardEnv */
@@ -27,6 +29,7 @@ const ROUTES = [
   adminApi,
   adminRoutes,
   popupRoutes,
+  waitlistRoutes,
   shopRoutes,
 ];
 
@@ -69,6 +72,7 @@ export default {
           .then(() => expireHolds(env).catch(report("hold expiry"))),
         runSchedules(env, now).catch(report("digest and reminders")),
         runPopupSchedules(env, now).catch(report("pop-ups")),
+        runWaitlistSchedules(env, now).catch(report("waitlist")),
         enforceRetention(env, now).catch(report("data retention")),
       ]),
     );

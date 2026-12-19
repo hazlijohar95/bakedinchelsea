@@ -20,6 +20,7 @@ import { limitKey } from "../guard.js";
 import { edgeCached, isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
 import { shell } from "../shop/layout.js";
 import { sameSecret } from "../shop/routes.js";
+import { entryKeys, paidPassOf } from "../waitlist/store.js";
 import { livePopup, liveState, liveWithout, publicView } from "./live.js";
 import { passPage, popupPage } from "./pages.js";
 import {
@@ -42,7 +43,7 @@ import {
 const OPEN_CHECKOUTS_PER_CLIENT = 2;
 
 /** @param {Request} request */
-async function clientKeyOf(request) {
+export async function clientKeyOf(request) {
   const ip = request.headers.get("cf-connecting-ip");
   if (!ip) return null;
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(limitKey(ip)));
@@ -91,6 +92,7 @@ export async function popupRoutes(request, env, ctx, url) {
     if (!live || live.popup.status === "draft") return null;
     const { popup } = live;
     const view = publicView(live);
+    const invite = await invitation(env.DB, url, popup.id);
     return page(
       shell({
         title: `${popup.title} · Baked in Chelsea`,
@@ -98,7 +100,9 @@ export async function popupRoutes(request, env, ctx, url) {
         body: popupPage(view, {
           turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? "",
           cancelled: popup.status === "cancelled",
+          invite,
         }),
+        noindex: invite !== null,
         url,
         script: "popup.js",
         stylesheet: "popups.css",
@@ -110,6 +114,28 @@ export async function popupRoutes(request, env, ctx, url) {
   const pass = path.match(/^\/pass\/(BIC-[A-Z0-9]{6})(\/calendar\.ics)?$/);
   if (pass && get) return passRoute(env, url, pass[1], Boolean(pass[2]));
   return null;
+}
+
+/**
+ * The invitee whose link opened the page (`?w=<signup>&k=<key>`), when it's their invitation to this pop-up, so the
+ * page can greet them and fill in their details, or once they have paid, point them to their pass. The link only fills
+ * the form: checkout matches the place by the email or phone typed, as for anyone on the priority list.
+ * @param {D1Database} d1 @param {URL} url @param {string} popupId
+ * @returns {Promise<import("./pages.js").Invitee | null>}
+ */
+async function invitation(d1, url, popupId) {
+  const id = url.searchParams.get("w") ?? "";
+  if (!/^[0-9a-f-]{36}$/.test(id)) return null;
+  const entry = await entryKeys(d1, id);
+  if (!entry || entry.invitePopupId !== popupId || !sameSecret(url.searchParams.get("k") ?? "", entry.accessKey))
+    return null;
+  const pass = await paidPassOf(d1, entry, popupId);
+  return {
+    name: entry.name,
+    email: entry.email,
+    phone: entry.phone,
+    pass: pass ? `/pass/${pass.id}?k=${pass.accessKey}` : null,
+  };
 }
 
 /** Published pop-ups for the home page, oldest first, as the content.js list used to be. @param {Env} env */
@@ -179,18 +205,19 @@ const refuse = (error, status = 400) => json({ error }, { status });
 
 /** Why a buyer can't pre-order in the early window. @param {Popup} popup */
 const notEarly = (popup) =>
-  `No early access on these details. Pre-orders open to everyone ${momentText(opensAt(popup))}. Until then they're for people on our priority list, with the phone number or email they signed up with, and for passport holders with five stamps, with the email and phone they collected with.`;
+  `No early access on these details. Pre-orders open to everyone ${momentText(opensAt(popup))}. Until then they're for people we've invited from the waitlist and people on our priority list, with the email or phone number they signed up with, and for passport holders with five stamps, with the email and phone they collected with.`;
 
 /**
  * How an email and phone may pre-order in an early window: on the priority list, which names the entry the pass will
  * use, or with a passport reward, which names none. Null when they may not. `except` leaves out the checkouts a new
  * one is about to replace, so replacing an early checkout doesn't spend early access twice.
- * @param {D1Database} d1 @param {string} key  The email key. @param {string} phone @param {Date} now @param {string[]} except
+ * @param {D1Database} d1 @param {string} popupId @param {string} key  The email key. @param {string} phone @param {Date} now
+ * @param {string[]} except
  * @returns {Promise<{ priorityId: string | null } | null>}
  */
-async function earlyAccessOf(d1, key, phone, now, except) {
+async function earlyAccessOf(d1, popupId, key, phone, now, except) {
   const [priorityId, card] = await Promise.all([
-    priorityFor(d1, { emailKey: key, phone }, now, except),
+    priorityFor(d1, { emailKey: key, phone }, popupId, now, except),
     passportOf(d1, key, now, except),
   ]);
   if (priorityId) return { priorityId };
@@ -218,7 +245,7 @@ async function earlyCheck(request, env) {
   ]);
   if (popup?.status !== "published") return refuse("Not found", 404);
   const mine = open.filter((o) => o.emailKey === key && o.phone === phone && o.popupId === popup.id).map((o) => o.id);
-  const early = (await earlyAccessOf(env.DB, key, phone, now, mine)) !== null;
+  const early = (await earlyAccessOf(env.DB, popup.id, key, phone, now, mine)) !== null;
   return json(early ? { early } : { early, message: notEarly(popup) });
 }
 
@@ -276,7 +303,7 @@ async function placePreorder(request, env) {
   /** The priority-list entry whose early access this pass uses. */
   let priorityId = null;
   if (live.phase === "early") {
-    const access = await earlyAccessOf(env.DB, key, phone, now, [...mineIds]);
+    const access = await earlyAccessOf(env.DB, popup.id, key, phone, now, [...mineIds]);
     if (!access) return refuse(notEarly(popup), 403);
     priorityId = access.priorityId;
   } else if (live.phase !== "open") {

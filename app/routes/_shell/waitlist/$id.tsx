@@ -1,0 +1,198 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { dateTime } from "../../../../worker/admin/ui.js";
+import { ActionForm, Field } from "../../../components/forms";
+import { Page, title } from "../../../components/Page";
+import { A, Contact } from "../../../components/ui";
+import { InviteOne, Known, PickButtons, SendInvite } from "../../../components/waitlist";
+import { getWaitlistEntry, revokeInvite, saveEntryNote } from "../../../server/waitlist";
+
+export const Route = createFileRoute("/_shell/waitlist/$id")({
+  staticData: { section: "waitlist" },
+  loader: ({ params }) => getWaitlistEntry({ data: { id: params.id } }),
+  head: ({ loaderData }) => title(loaderData?.entry.name ?? "Waitlist"),
+  component: WaitlistEntry,
+});
+
+function WaitlistEntry() {
+  const v = Route.useLoaderData();
+  const e = v.entry;
+  const back = `/admin/waitlist/${e.id}`;
+  const known = {
+    ...e,
+    confirmed: e.confirmedAt !== null,
+    invited: e.inviteId !== null,
+    declined: e.declinedAt !== null,
+    pass: e.pass ? { id: e.pass.id, state: e.passState } : null,
+  };
+  return (
+    <Page>
+      <p className="crumb">
+        <Link to="/waitlist" search={{ w: v.waitlist.id }} activeOptions={{ exact: true }}>
+          {v.waitlist.title} waitlist
+        </Link>
+      </p>
+      <h1>{e.name}</h1>
+      <p className="lede">
+        Number {e.rank} of {v.of}, with a score of {e.score}. Joined {dateTime(e.createdAt)}.
+      </p>
+      <Known e={known} />
+
+      <section className="card stack" aria-labelledby="answers-h">
+        <h2 id="answers-h">Their answers</h2>
+        {e.why ? <blockquote className="wl-why-big">{e.why}</blockquote> : <p className="muted">No answer to why.</p>}
+        <dl className="facts">
+          <div>
+            <dt>Had our cake</dt>
+            <dd>{e.beenLabel}</dd>
+          </div>
+          <div>
+            <dt>Would come for</dt>
+            <dd>{e.flavours.join(", ")}</dd>
+          </div>
+          <div>
+            <dt>Slices wanted</dt>
+            <dd>{e.slices === 4 ? "4 or more" : e.slices}</dd>
+          </div>
+          <div>
+            <dt>Found us</dt>
+            <dd>{e.sourceLabel || "Didn't say"}</dd>
+          </div>
+          <div>
+            <dt>Future pop-ups</dt>
+            <dd>{e.updates ? "Yes, email them" : "Not asked for"}</dd>
+          </div>
+          {e.landing ? (
+            <div>
+              <dt>Came from</dt>
+              <dd>{e.landing}</dd>
+            </div>
+          ) : null}
+        </dl>
+        <div className="row">
+          <PickButtons id={e.id} waitlistId={v.waitlist.id} pick={e.pick} back={back} name={e.name} />
+        </div>
+      </section>
+
+      <section className="card stack" aria-labelledby="rank-h">
+        <h2 id="rank-h">Why number {e.rank}</h2>
+        {e.pick === 1 ? <p>You shortlisted them, so they come before everyone you haven't.</p> : null}
+        {e.pick === -1 ? <p>You set them aside, so they come after everyone else.</p> : null}
+        {e.parts.length ? (
+          <ul className="wl-parts">
+            {e.parts.map((p) => (
+              <li key={p.label}>
+                <span>{p.label}</span>
+                <strong>+{p.points}</strong>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">Nothing the data knows adds to their score yet.</p>
+        )}
+        {v.referrer ? (
+          <p>
+            Joined with <A href={`/admin/waitlist/${v.referrer.id}`}>{v.referrer.name}</A>'s link.
+          </p>
+        ) : null}
+        {v.friends.length ? (
+          <p>
+            Brought:{" "}
+            {v.friends.map((f, i) => (
+              <span key={f.id}>
+                {i ? ", " : ""}
+                <A href={`/admin/waitlist/${f.id}`}>{f.name}</A>
+                {f.confirmed ? "" : " (not confirmed, doesn't count yet)"}
+              </span>
+            ))}
+          </p>
+        ) : null}
+        {v.samePhone.length ? (
+          <p className="alert" role="note">
+            Same phone as{" "}
+            {v.samePhone.map((x, i) => (
+              <span key={x.id}>
+                {i ? ", " : ""}
+                <A href={`/admin/waitlist/${x.id}`}>{x.name}</A>
+              </span>
+            ))}
+            . A family sharing a phone, or one person twice. At the pop-up their slices share one person's limit.
+          </p>
+        ) : null}
+        {v.sameNetwork >= 5 ? (
+          <p className="muted">
+            {v.sameNetwork} signups came from the same network. That can be an office or a household.
+          </p>
+        ) : null}
+      </section>
+
+      <section className="card stack" aria-labelledby="invite-h">
+        <h2 id="invite-h">Invitation</h2>
+        {e.passState === "bought" && e.pass ? (
+          <p>
+            Pre-ordered: pass <A href={`/admin/orders/${e.pass.id}`}>{e.pass.id}</A>.
+          </p>
+        ) : e.passState === "paying" && e.pass ? (
+          <p>
+            Paying now: pass <A href={`/admin/orders/${e.pass.id}`}>{e.pass.id}</A>.
+          </p>
+        ) : null}
+        {e.inviteId ? (
+          <>
+            <p>
+              Invited {e.invitedAt ? dateTime(e.invitedAt) : ""}.{" "}
+              {e.inviteSent ? "The email has gone." : "The email goes out within a few minutes."}
+            </p>
+            {v.invite && !e.passState ? (
+              <SendInvite url={v.invite.url} message={v.invite.message} phone={e.phone} />
+            ) : null}
+            {e.passState ? null : (
+              <ActionForm action={revokeInvite} hidden={{ id: e.id }}>
+                <button
+                  type="submit"
+                  className="btn danger"
+                  data-confirm={`Take back ${e.name}'s invitation? ${e.inviteSent ? "They already have the email; their link will stop letting them in early." : ""}`}
+                >
+                  Take back the invitation
+                </button>
+              </ActionForm>
+            )}
+          </>
+        ) : e.canInvite ? (
+          v.inviteProblem ? (
+            <p className="alert" role="note">
+              {v.inviteProblem}
+            </p>
+          ) : (
+            <InviteOne id={e.id} waitlistId={v.waitlist.id} back={back} />
+          )
+        ) : e.declinedAt ? (
+          <p className="muted">
+            Told “not this time” {e.declineSent ? "by email" : "(the email goes out soon)"}. You can still invite them
+            from the list.
+          </p>
+        ) : (
+          <p className="muted">Set aside. Bring them back to invite them.</p>
+        )}
+      </section>
+
+      <section className="card stack" aria-labelledby="contact-h">
+        <h2 id="contact-h">Contact</h2>
+        <Contact phone={e.phone} email={e.email} />
+        <p className="muted">
+          {e.confirmedAt ? `Confirmed their email ${dateTime(e.confirmedAt)}.` : "Hasn't confirmed their email yet."}
+        </p>
+      </section>
+
+      <ActionForm action={saveEntryNote} hidden={{ id: e.id, waitlistId: v.waitlist.id }} className="card stack">
+        <Field label="Your note" name="note" hint="Only you see this.">
+          {(c) => <input type="text" maxLength={300} autoComplete="off" {...c} defaultValue={e.note} />}
+        </Field>
+        <div>
+          <button type="submit" className="btn primary">
+            Save note
+          </button>
+        </div>
+      </ActionForm>
+    </Page>
+  );
+}

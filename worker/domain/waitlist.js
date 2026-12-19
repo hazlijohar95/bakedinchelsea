@@ -1,0 +1,252 @@
+// @ts-check
+// The waitlist as data: the questions and the answers they accept, the window it's open in, and how signups are
+// ranked for invitations. No I/O. worker/waitlist/ stores and serves it; docs/waitlist.md explains the choices.
+
+import { emailKey } from "./popup.js";
+
+/** @typedef {"before" | "open" | "closed"} WaitlistPhase */
+
+/**
+ * @typedef {object} Waitlist
+ * @property {string} id
+ * @property {string} title
+ * @property {string} opensAt  ISO instant with the Malaysia offset.
+ * @property {string} closesAt
+ * @property {string | null} popupId  The pop-up invitations are for.
+ * @property {string[]} flavours  Choices Marina set; [] offers the menu.
+ * @property {string} createdAt
+ * @property {string} updatedAt
+ */
+
+/** Have they had the cake? A known customer is also found from past orders, so this is what they say, not proof. */
+export const BEEN = /** @type {const} */ ({
+  popup: "Yes, at a pop-up",
+  cake: "Yes, a whole cake",
+  both: "Both",
+  new: "Not yet",
+});
+
+/** How they found us, for Marina's marketing. Optional. */
+export const SOURCES = /** @type {const} */ ({
+  instagram: "Instagram",
+  threads: "Threads",
+  friend: "A friend told me",
+  popup: "At a pop-up",
+  press: "Press or a blog",
+  other: "Somewhere else",
+});
+
+/** Slices they would want. 4 stands for "4 or more". The pop-up's own limit decides what they can buy. */
+export const SLICES = /** @type {const} */ ([1, 2, 3, 4]);
+
+/** The free-text answer Marina reads most closely. Long enough for a reason, short enough to read a thousand. */
+export const WHY_MAX = 280;
+/** Flavours one person may pick, so the votes mean something. */
+export const FLAVOURS_MAX = 3;
+/** The choice for someone who'd take anything. */
+export const SURPRISE = "Surprise me";
+/** Below this, a count of signups reads as nobody's interested, so the page doesn't show it. */
+export const SHOW_COUNT_FROM = 25;
+
+/** @typedef {keyof typeof BEEN} Been */
+/** @typedef {keyof typeof SOURCES} Source */
+
+/** @param {string} value @returns {value is Been} */
+export const isBeen = (value) => Object.hasOwn(BEEN, value);
+/** @param {string} value @returns {value is Source} */
+export const isSource = (value) => Object.hasOwn(SOURCES, value);
+
+/** @param {string} iso */
+const ms = (iso) => Date.parse(iso);
+
+/** @param {Pick<Waitlist, "opensAt" | "closesAt">} w @param {Date} now @returns {WaitlistPhase} */
+export function waitlistPhase(w, now) {
+  const t = now.getTime();
+  if (t < ms(w.opensAt)) return "before";
+  return t < ms(w.closesAt) ? "open" : "closed";
+}
+
+/**
+ * The flavour choices on the form: Marina's list when she set one, else the cakes on the menu, then "Surprise me".
+ * @param {string[]} set @param {string[]} menu
+ */
+export const flavourChoices = (set, menu) => [...new Set([...(set.length ? set : menu), SURPRISE])];
+
+/** Collapse runs of spaces and keep line breaks to one blank line. @param {string} s */
+const tidy = (s) =>
+  s
+    .replace(/\r\n?/g, "\n")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ ?\n ?/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+/**
+ * @typedef {object} Signup  A signup as it will be stored.
+ * @property {string} name
+ * @property {string} email
+ * @property {string} emailKey
+ * @property {string} phone  Normalised.
+ * @property {Been} been
+ * @property {string[]} flavours
+ * @property {number} slices
+ * @property {string} why
+ * @property {Source | ""} source
+ * @property {boolean} updates
+ * @property {string} ref  A share code, or "".
+ * @property {string} landing  "source / medium / campaign", or "".
+ */
+
+/**
+ * Read what the form sent, from JSON or a posted form alike. Every answer is checked against what the page offers, so
+ * the data holds only known codes and the offered flavours. Returns the first problem with the field to show it by.
+ * @param {(key: string) => unknown} read  One value.
+ * @param {(key: string) => unknown[]} readAll  Every value of a repeated field.
+ * @param {{ flavours: string[], normalisePhone: (s: string) => string | null, isEmail: (s: string) => boolean }} rules
+ * @returns {{ ok: true, value: Signup } | { ok: false, error: string, field: string }}
+ */
+export function parseSignup(read, readAll, rules) {
+  const str = (/** @type {unknown} */ v, /** @type {number} */ max) =>
+    typeof v === "string" ? v.trim().slice(0, max) : typeof v === "number" ? String(v) : "";
+  const been = str(read("been"), 10);
+  if (!isBeen(been)) return { ok: false, error: "Tell us if you've had our cake before.", field: "been" };
+  const offered = new Set(rules.flavours);
+  const flavours = [...new Set(readAll("flavours").map((f) => str(f, 80)))].filter((f) => f);
+  if (flavours.some((f) => !offered.has(f)))
+    return {
+      ok: false,
+      error: "One of those flavours isn't on the list any more. Please choose again.",
+      field: "flavours",
+    };
+  if (flavours.length === 0) return { ok: false, error: "Choose at least one flavour.", field: "flavours" };
+  if (flavours.length > FLAVOURS_MAX)
+    return { ok: false, error: `Choose up to ${FLAVOURS_MAX} flavours.`, field: "flavours" };
+  const slices = Number(str(read("slices"), 2));
+  if (!(/** @type {readonly number[]} */ (SLICES).includes(slices)))
+    return { ok: false, error: "Choose how many slices you'd want.", field: "slices" };
+  const why = tidy(str(read("why"), WHY_MAX * 2)).slice(0, WHY_MAX);
+  const typedSource = str(read("source"), 20);
+  if (typedSource && !isSource(typedSource)) return { ok: false, error: "Choose how you found us.", field: "source" };
+  const source = isSource(typedSource) ? typedSource : "";
+  const name = tidy(str(read("name"), 100)).replace(/\n/g, " ");
+  if (!name) return { ok: false, error: "Add your name.", field: "name" };
+  const email = str(read("email"), 254).toLowerCase();
+  if (!rules.isEmail(email)) return { ok: false, error: "Check your email address.", field: "email" };
+  const phone = rules.normalisePhone(str(read("phone"), 30));
+  if (!phone) return { ok: false, error: "Check your phone number, for example 012 345 6789.", field: "phone" };
+  const updates =
+    ["1", "on", "true", "yes"].includes(str(read("updates"), 5).toLowerCase()) || read("updates") === true;
+  const ref = str(read("ref"), 12).toUpperCase();
+  const landing = ["utm_source", "utm_medium", "utm_campaign"]
+    .map((k) => str(read(k), 40).replace(/[^\w .@-]/g, ""))
+    .join(" / ");
+  return {
+    ok: true,
+    value: {
+      name,
+      email,
+      emailKey: emailKey(email),
+      phone,
+      been,
+      flavours,
+      slices,
+      why,
+      source,
+      updates,
+      ref: /^[2-9A-HJKMNP-Z]{6}$/.test(ref) ? ref : "",
+      landing: landing === " /  / " ? "" : landing,
+    },
+  };
+}
+
+// ---- Ranking ----
+
+/**
+ * What the data already knows about a signup, read from the database rather than asked. Each feeds the score.
+ * @typedef {object} Signals
+ * @property {boolean} priority  On the hand-written priority list from the last pop-up, by phone or email.
+ * @property {number} stamps  Pop-ups they collected a pass at.
+ * @property {boolean} customer  They've paid for a whole cake.
+ * @property {boolean} confirmed  They opened the confirmation email.
+ * @property {number} referrals  Confirmed signups who joined with their link.
+ * @property {number} whyLength  Characters in their answer.
+ */
+
+/**
+ * Points for each signal. The priority list is a promise from the last pop-up, so it outweighs everything else put
+ * together; the rest are small nudges, and Marina's own pick always outranks the score.
+ */
+export const WEIGHTS = /** @type {const} */ ({
+  priority: 100,
+  stamp: 15,
+  stampsCounted: 2,
+  customer: 10,
+  confirmed: 15,
+  referral: 5,
+  referralsCounted: 3,
+  /** [characters, points]: a considered answer gets a little. Marina reads them; this only sorts the pile. */
+  why: [
+    [120, 10],
+    [40, 5],
+  ],
+});
+
+/**
+ * A signup's score and where it came from, so the admin can say why someone ranks where they do.
+ * @param {Signals} s @returns {{ total: number, parts: { label: string, points: number }[] }}
+ */
+export function scoreOf(s) {
+  /** @type {{ label: string, points: number }[]} */
+  const parts = [];
+  if (s.priority) parts.push({ label: "On the priority list", points: WEIGHTS.priority });
+  const stamps = Math.min(s.stamps, WEIGHTS.stampsCounted);
+  if (stamps)
+    parts.push({
+      label: `Collected at ${stamps === 1 ? "a pop-up" : `${s.stamps} pop-ups`}`,
+      points: stamps * WEIGHTS.stamp,
+    });
+  if (s.customer) parts.push({ label: "Has ordered a whole cake", points: WEIGHTS.customer });
+  if (s.confirmed) parts.push({ label: "Confirmed their email", points: WEIGHTS.confirmed });
+  const referrals = Math.min(s.referrals, WEIGHTS.referralsCounted);
+  if (referrals)
+    parts.push({
+      label: `Brought ${s.referrals} friend${s.referrals === 1 ? "" : "s"}`,
+      points: referrals * WEIGHTS.referral,
+    });
+  const why = WEIGHTS.why.find(([chars]) => s.whyLength >= chars);
+  if (why) parts.push({ label: "Answered why", points: why[1] });
+  return { total: parts.reduce((n, p) => n + p.points, 0), parts };
+}
+
+/**
+ * Ranking order: Marina's shortlist first and her "not this time" last, then the score, then who joined first.
+ * Joining early only breaks ties, so the page can truthfully say it isn't first come, first served.
+ * @param {{ pick: number, score: number, createdAt: string, id: string }} a
+ * @param {{ pick: number, score: number, createdAt: string, id: string }} b
+ */
+export const byRank = (a, b) =>
+  b.pick - a.pick || b.score - a.score || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+
+/**
+ * Slices an invitee is expected to buy: what they asked for, within the pop-up's limit.
+ * @param {number} wanted @param {number} perPersonMax
+ */
+export const expectedSlices = (wanted, perPersonMax) => Math.max(1, Math.min(wanted, perPersonMax || wanted));
+
+/**
+ * How many of the next people in ranking order to invite so their expected slices cover what's still unclaimed.
+ * Over-inviting is safe, because checkout takes slices atomically and the first to pay get them; under-inviting
+ * leaves slices for the general sale. Returns at least 1 when anyone is left and there are slices to cover.
+ * @param {number[]} nextWanted  Slices wanted by each uninvited person, best ranked first.
+ * @param {number} unclaimed  Slices left to pre-order, less what outstanding invitations are expected to take.
+ * @param {number} perPersonMax
+ */
+export function inviteSuggestion(nextWanted, unclaimed, perPersonMax) {
+  let covered = 0;
+  let n = 0;
+  while (n < nextWanted.length && covered < unclaimed) {
+    covered += expectedSlices(nextWanted[n], perPersonMax);
+    n++;
+  }
+  return n;
+}

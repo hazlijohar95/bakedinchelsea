@@ -16,7 +16,8 @@ import { addDays, todayInMalaysia } from "../worker/domain/calendar.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { PAID_AFTER_CANCEL } from "../worker/orders/commands.js";
-import { insertPassIfRoom, insertPopup, setPopupStatus } from "../worker/popups/store.js";
+import { insertPassIfRoom, insertPopup, insertPriorityEntry, setPopupStatus } from "../worker/popups/store.js";
+import { confirmEntry, insertWaitlist, inviteEntries, joinWaitlist, setPick } from "../worker/waitlist/store.js";
 import { devDatabasePath, localD1 } from "./d1-local.mjs";
 
 const ADMIN = "marina@example.com";
@@ -193,6 +194,7 @@ async function seed(db) {
   });
   await request("REQ-DEC001", "declined", "Lisa Ho", 2, {});
   await seedPopups(db, now);
+  await seedWaitlist(db, now);
   return today;
 }
 
@@ -275,6 +277,107 @@ async function seedPopups(db, now) {
     await pass(id, "Priya Menon", "+60123456704", [bf(1)], "pending_payment");
     await pass(id, "Wei Ming Ong", "+60123456705", [bf(3)], "paid");
   }
+}
+
+/**
+ * The waitlist, open now, inviting to a pop-up whose early access is open: 36 signups with a spread of answers, a few
+ * confirmed, shortlisted or set aside, one from the priority list and two already invited.
+ */
+async function seedWaitlist(db, now) {
+  const hour = 3_600_000;
+  const day = 24 * hour;
+  const myt = (ms) => `${new Date(ms + 8 * hour).toISOString().slice(0, 16)}:00+08:00`;
+  const start = Math.ceil((now.getTime() + 6 * day) / hour) * hour;
+  await insertPopup(
+    db,
+    "popup-02",
+    {
+      title: "Pop-up №2",
+      venue: "Paolo Paolo @ The Five",
+      area: "Damansara Heights, Kuala Lumpur",
+      mapsQuery: "",
+      notes: [],
+      partners: [],
+      cover: "",
+      priceSen: 3000,
+      perPersonMax: 4,
+      walkinReserve: 10,
+      opensAt: myt(Math.ceil((now.getTime() + 2 * day) / hour) * hour),
+      cutoffAt: null,
+      earlyHours: 72,
+      startsAt: myt(start),
+      endsAt: myt(start + 3 * hour),
+      windowMinutes: 0,
+      windowCapacity: 0,
+      flavours: [
+        { slug: "black-forest", name: "Black Forest", stock: 40 },
+        { slug: "mango", name: "Mango & Cream", stock: 30 },
+        { slug: "pistachio", name: "Pistachio Rose", stock: 20 },
+      ],
+    },
+    now,
+  );
+  await setPopupStatus(db, "popup-02", ["draft"], "published", now);
+  await insertWaitlist(
+    db,
+    "waitlist-01",
+    {
+      title: "Pop-up №2",
+      opensAt: myt(now.getTime() - 3 * day),
+      closesAt: myt(now.getTime() + 4 * day),
+      popupId: "popup-02",
+      flavours: ["Black Forest", "Mango & Cream", "Pistachio Rose"],
+    },
+    now,
+  );
+  await insertPriorityEntry(db, { name: "Nadia Zain", phone: "+60111111111", email: "", note: "Pop-up №1 sheet" }, now);
+  const why = [
+    "",
+    "My mum's 60th is the week after and she still talks about the black forest from the first pop-up.",
+    "Missed the first one by ten minutes. Never again.",
+    "Pistachio!",
+    "My daughter and I make a morning of it whenever you pop up. It's become our thing.",
+    "",
+    "Saw it on Threads and my whole office wants to come.",
+  ];
+  const first = ["Aisha", "Ben", "Cara", "Daniel", "Elena", "Farah", "Gwen", "Hafiz", "Iris", "Jun", "Kavya", "Liyana"];
+  const last = ["Rahman", "Tan", "Lim"];
+  const been = ["popup", "cake", "both", "new"];
+  const flavours = [["Black Forest"], ["Mango & Cream", "Black Forest"], ["Pistachio Rose"], ["Surprise me"]];
+  const sources = ["instagram", "threads", "friend", "popup", ""];
+  const ids = [];
+  for (let i = 0; i < 36; i++) {
+    const name = i === 5 ? "Nadia Zain" : `${first[i % 12]} ${last[Math.floor(i / 12)]}`;
+    const phone = i === 5 ? "+60111111111" : `+6012${String(3400000 + i).padStart(7, "0")}`;
+    const email = `${name.toLowerCase().replace(/\s+/g, ".")}@example.com`;
+    const joined = await joinWaitlist(
+      db,
+      "waitlist-01",
+      {
+        name,
+        email,
+        emailKey: emailKey(email),
+        phone,
+        been: been[i % 4],
+        flavours: flavours[i % 4],
+        slices: (i % 4) + 1,
+        why: why[i % 7],
+        source: sources[i % 5],
+        updates: i % 3 !== 0,
+        ref: "",
+        landing: i % 6 === 0 ? "ig / story / popup2" : "",
+      },
+      null,
+      new Date(now.getTime() - (36 - i) * hour),
+    );
+    if (!joined) throw new Error("the sample waitlist isn't open");
+    ids.push(joined.id);
+    if (i % 3 !== 2) await confirmEntry(db, joined.id, now);
+  }
+  await setPick(db, "waitlist-01", ids[1], 1, now);
+  await setPick(db, "waitlist-01", ids[4], 1, now);
+  await setPick(db, "waitlist-01", ids[13], -1, now);
+  await inviteEntries(db, "waitlist-01", [ids[5], ids[1]], "popup-02", now);
 }
 
 /** Empty every table the samples fill. The menu (seeded by a migration) and the migrations' own record stay. */

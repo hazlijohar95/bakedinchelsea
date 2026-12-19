@@ -152,8 +152,8 @@ export function priceCart(body, products, settings) {
 // No 0/O or 1/I/L, so an order number read out over the phone can't be misheard.
 const ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 
-/** @param {number} length */
-function randomCode(length) {
+/** Random letters and digits that can't be misread (no 0, O, 1, I or L). @param {number} length */
+export function randomCode(length) {
   const bytes = crypto.getRandomValues(new Uint8Array(length));
   return Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("");
 }

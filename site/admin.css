@@ -2473,3 +2473,207 @@ body:has(.door) .main {
 .row-text .muted {
   overflow-wrap: anywhere;
 }
+
+/* ---- Waitlist: the totals, what people want, and the ranked list with one-tap picks. ---- */
+
+.wl-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+@media (min-width: 700px) {
+  .wl-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.wl-stats > div {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: var(--lift-1);
+}
+.wl-stats dt {
+  font-size: 0.875rem;
+  color: var(--ink-2);
+}
+.wl-stats dd {
+  margin: 2px 0 0;
+  font: 700 1.5rem / 1.2 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.wl-stats small {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.wl-demand {
+  display: grid;
+  gap: 16px 32px;
+}
+@media (min-width: 760px) {
+  .wl-demand {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.wl-h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+.wl-h3:not(:first-child) {
+  margin-top: 16px;
+}
+.wl-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.wl-bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+}
+.wl-bars .meter {
+  grid-column: 1 / -1;
+}
+.wl-bars__n {
+  font-variant-numeric: tabular-nums;
+}
+.wl-known {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wl-rows {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+}
+.wl-row {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+}
+.wl-row + .wl-row {
+  border-top: 1px solid var(--line);
+}
+.wl-row.is-picked {
+  box-shadow: inset 4px 0 0 var(--berry-ink);
+}
+.wl-row.is-passed {
+  color: var(--ink-2);
+}
+.wl-row__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.wl-row__tick {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+.wl-row__rank {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--oat);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.wl-row__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  font-weight: 700;
+  font-size: 1.0625rem;
+  text-decoration: none;
+}
+.wl-row__name svg {
+  width: 18px;
+  height: 18px;
+  color: var(--line-strong);
+}
+.wl-row__why,
+.wl-why-big {
+  margin: 0;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--berry-soft);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.wl-why-big {
+  font-size: 1.125rem;
+}
+.wl-row__meta {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+.wl-row__actions,
+.wl-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.wl-ticked {
+  position: sticky;
+  bottom: calc(var(--nav-h) + 12px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 8px 8px 16px;
+  border-radius: var(--r-pill);
+  background: var(--card);
+  box-shadow: var(--lift-1);
+}
+.wl-ticked__n {
+  margin-right: auto;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.wl-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0 24px;
+}
+.wl-parts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.wl-parts li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 900px) {
+  .wl-ticked {
+    bottom: 12px;
+  }
+}
+/* Out of the way until something is ticked; kept in the page so the boxes always have their form. */
+.wl-ticked.is-empty {
+  display: none;
+}
+.lede + .wl-known {
+  margin-bottom: 16px;
+}

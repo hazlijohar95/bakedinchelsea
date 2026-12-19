@@ -8,7 +8,7 @@ import { errorFrames, errorName, logEvent } from "./security/log.js";
 /** @typedef {import("./env.js").Env} Env */
 
 /** @typedef {import("./env.js").RateLimiter} RateLimiter */
-/** @typedef {"ORDER_LIMITER" | "CUSTOM_LIMITER" | "LOGIN_LIMITER" | "CHIP_LIMITER"} LimiterName */
+/** @typedef {"ORDER_LIMITER" | "CUSTOM_LIMITER" | "LOGIN_LIMITER" | "CHIP_LIMITER" | "WAITLIST_LIMITER"} LimiterName */
 /** @typedef {Env} GuardEnv */
 
 /** @typedef {(request: Request, env: GuardEnv, ctx: ExecutionContext) => Promise<Response>} Handler */
@@ -34,6 +34,11 @@ const POLICIES = {
   // CHIP retries failed callbacks and sends them all from a few addresses, so this limit is effectively global.
   "/api/chip/callback": { methods: ["POST"], post: { limiter: "CHIP_LIMITER", maxBytes: 256 * KB } },
   "/custom": { methods: FORM, post: { limiter: "CUSTOM_LIMITER", maxBytes: 32 * KB, turnstile: true } },
+  // Joining emails a confirmation to the address typed, so it is limited like the custom request form, but higher:
+  // a launch brings many people on one mobile network's shared address at once.
+  "/waitlist": { methods: FORM, post: { limiter: "WAITLIST_LIMITER", maxBytes: 8 * KB, turnstile: true } },
+  "/waitlist/confirm": { methods: READ },
+  "/api/waitlist": { methods: READ },
   "/admin/login": { methods: FORM, post: { limiter: "LOGIN_LIMITER", maxBytes: 4 * KB } },
   "/admin/auth": { methods: FORM, post: { limiter: "LOGIN_LIMITER", maxBytes: 4 * KB } },
 };

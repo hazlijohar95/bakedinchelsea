@@ -1,0 +1,775 @@
+// The waitlist end to end against a real SQLite: joining from the page, confirming, ranking, Marina inviting, the
+// invitee buying in early access through the ordinary checkout, the emails the cron sends, and retention.
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, test } from "node:test";
+import { localD1 } from "../tools/d1-local.mjs";
+import * as db from "../worker/db.js";
+import { emailKey } from "../worker/domain/popup.js";
+import { byRank, inviteSuggestion, parseSignup, scoreOf, waitlistPhase } from "../worker/domain/waitlist.js";
+import { morningDigest, morningDigestTelegram } from "../worker/emails/messages.js";
+import { sendEmail } from "../worker/notify.js";
+import * as orders from "../worker/orders/commands.js";
+import { reconcilePayments } from "../worker/orders/jobs.js";
+import { popupRoutes } from "../worker/popups/public.js";
+import { insertPopup, insertPriorityEntry, listPriority, setPopupStatus } from "../worker/popups/store.js";
+import { removePersonalData } from "../worker/retention.js";
+import {
+  actOnTicked,
+  declineRest,
+  invite,
+  loadWaitlist,
+  loadWaitlistEntry,
+  pickEntry,
+  revoke,
+  saveWaitlist,
+  waitlistCsv,
+} from "../worker/waitlist/admin.js";
+import { runWaitlistSchedules } from "../worker/waitlist/notify.js";
+import { waitlistRoutes } from "../worker/waitlist/public.js";
+import { waitlistDigest } from "../worker/waitlist/store.js";
+
+const ORIGIN = "https://bakedinchelsea.com";
+const ADMIN = "marina@example.com";
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const realFetch = globalThis.fetch;
+console.log = () => {};
+
+/** @type {Map<string, string>} */
+let chip;
+/** @type {{ to: string, subject: string, text: string }[]} */
+let emails;
+let env;
+/** @type {Promise<unknown>[]} */
+const pending = [];
+const ctx = { waitUntil: (/** @type {Promise<unknown>} */ p) => void pending.push(p), passThroughOnException() {} };
+const settled = () => Promise.all(pending.splice(0));
+
+beforeEach(() => {
+  chip = new Map();
+  emails = [];
+  let purchases = 0;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith("https://api.telegram.org/")) return Response.json({ ok: true });
+    if (url.endsWith("/purchases/") && init?.method === "POST") {
+      const id = `purchase-${++purchases}`;
+      chip.set(id, "created");
+      return Response.json({ id, checkout_url: `https://gate.chip-in.asia/p/${id}/` });
+    }
+    const cancel = url.match(/\/purchases\/([^/]+)\/cancel\/$/);
+    if (cancel) {
+      chip.set(cancel[1], "cancelled");
+      return Response.json({});
+    }
+    const get = url.match(/\/purchases\/([^/]+)\/$/);
+    if (get) return Response.json({ status: chip.get(decodeURIComponent(get[1])) ?? "created" });
+    throw new Error(`unexpected fetch ${url}`);
+  };
+  env = {
+    DB: localD1(),
+    DEV: "0",
+    SITE_URL: ORIGIN,
+    MAIL_FROM: "orders@bakedinchelsea.com",
+    ADMIN_EMAILS: ADMIN,
+    CHIP_BRAND_ID: "brand",
+    CHIP_SECRET_KEY: "sk_test",
+    REPLY_TO: "",
+    TELEGRAM_BOT_TOKEN: "bot",
+    TELEGRAM_CHAT_ID: "chat",
+    EMAIL: {
+      async send(/** @type {{ to: string, subject: string, text: string }} */ mail) {
+        emails.push({ to: mail.to, subject: mail.subject, text: mail.text });
+      },
+    },
+  };
+});
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+// ---- Helpers ----
+
+const myt = (/** @type {number} */ t) => `${new Date(t + 8 * HOUR).toISOString().slice(0, 16)}:00+08:00`;
+const hourFrom = (/** @type {number} */ t) => Math.ceil(t / HOUR) * HOUR;
+const sql = () => env.DB.sqlite;
+
+/** The migration's waitlist, moved so it's open now (or as given) and inviting to `popupId`. */
+function openWaitlist({ opensIn = -DAY, closesIn = 5 * DAY, popupId = /** @type {string | null} */ (null) } = {}) {
+  sql()
+    .prepare("UPDATE waitlists SET opens_at = ?, closes_at = ?, popup_id = ?, flavours = ? WHERE id = 'waitlist-01'")
+    .run(
+      myt(Date.now() + opensIn),
+      myt(Date.now() + closesIn),
+      popupId,
+      JSON.stringify(["Black Forest", "Mango & Cream", "Pistachio"]),
+    );
+}
+
+/** A published pop-up whose early access is open now and pre-orders open to everyone tomorrow. */
+async function earlyPopup(id = "popup-02", over = {}) {
+  const start = hourFrom(Date.now() + 3 * DAY);
+  const now = new Date(Date.now() - MIN);
+  const fields = {
+    title: "Pop-up №2",
+    venue: "Paolo Paolo @ The Five",
+    area: "Damansara Heights, Kuala Lumpur",
+    mapsQuery: "",
+    startsAt: myt(start),
+    endsAt: myt(start + 3 * HOUR),
+    notes: [],
+    partners: [],
+    cover: "",
+    priceSen: 3000,
+    perPersonMax: 4,
+    walkinReserve: 0,
+    opensAt: myt(hourFrom(Date.now() + DAY)),
+    cutoffAt: null,
+    earlyHours: 48,
+    windowMinutes: /** @type {0} */ (0),
+    windowCapacity: 0,
+    flavours: [
+      { slug: "black-forest", name: "Black Forest", stock: 6 },
+      { slug: "mango", name: "Mango & Cream", stock: 6 },
+    ],
+    ...over,
+  };
+  assert.ok(await insertPopup(env.DB, id, fields, now));
+  assert.ok(await setPopupStatus(env.DB, id, ["draft"], "published", now));
+}
+
+let ip = 0;
+/** A join as the page's script sends it. */
+async function join(over = {}, { json = true, from = `10.0.0.${++ip}` } = {}) {
+  const fields = {
+    been: "popup",
+    flavours: ["Black Forest"],
+    slices: "2",
+    why: "",
+    source: "instagram",
+    name: "Aisha Rahman",
+    email: "aisha@example.com",
+    phone: "012-345 6789",
+    updates: "1",
+    website: "",
+    ...over,
+  };
+  const url = new URL(`${ORIGIN}/waitlist`);
+  /** @type {RequestInit} */
+  const init = json
+    ? { method: "POST", body: JSON.stringify(fields), headers: { "content-type": "application/json" } }
+    : (() => {
+        const body = new URLSearchParams();
+        for (const [k, v] of Object.entries(fields)) for (const one of [v].flat()) body.append(k, String(one));
+        return { method: "POST", body, headers: { "content-type": "application/x-www-form-urlencoded" } };
+      })();
+  const request = new Request(url, {
+    ...init,
+    headers: { ...init.headers, origin: ORIGIN, accept: "application/json", "cf-connecting-ip": from },
+  });
+  const response = await waitlistRoutes(request, env, ctx, url);
+  assert.ok(response);
+  await settled();
+  const type = response.headers.get("content-type") ?? "";
+  return { status: response.status, body: type.includes("json") ? await response.json() : await response.text() };
+}
+
+/** @param {string} path */
+async function get(path) {
+  const url = new URL(`${ORIGIN}${path}`);
+  const response = await waitlistRoutes(new Request(url), env, ctx, url);
+  assert.ok(response, path);
+  return { status: response.status, text: await response.text() };
+}
+
+/** @param {string} email */
+const entryOf = (email) => sql().prepare("SELECT * FROM waitlist_entries WHERE email_key = ?").get(emailKey(email));
+
+/** A signed-in admin. @returns {import("../worker/admin/app.js").AdminCtx} */
+function signedIn(now = new Date()) {
+  const waitUntil = (/** @type {Promise<unknown>} */ work) => void pending.push(work);
+  return {
+    env,
+    admin: ADMIN,
+    deps: { sendEmail, orders },
+    now,
+    waitUntil,
+    act: { actor: ADMIN, now, later: waitUntil },
+  };
+}
+
+/** @param {Record<string, string | string[]>} fields */
+function formOf(fields) {
+  const data = new FormData();
+  for (const [name, value] of Object.entries(fields)) for (const one of [value].flat()) data.append(name, one);
+  return data;
+}
+
+/**
+ * An admin action with its form, once the emails and other work it leaves running are done.
+ * @param {(c: import("../worker/admin/app.js").AdminCtx, form: FormData) => Promise<import("../worker/admin/app.js").ActionResult>} action
+ * @param {Record<string, string | string[]>} fields
+ * @returns {Promise<{ to?: string, error?: string }>}
+ */
+async function run(action, fields, now = new Date()) {
+  const result = await action(signedIn(now), formOf(fields));
+  await settled();
+  return result;
+}
+
+/** Buy through the pop-up's public API, as its page does. */
+async function buy(o = {}) {
+  const url = new URL(`${ORIGIN}/api/popup-orders`);
+  const body = {
+    popupId: "popup-02",
+    lines: [{ slug: "black-forest", qty: 2 }],
+    windowId: "any",
+    name: "Aisha Rahman",
+    email: "aisha@example.com",
+    phone: "012-345 6789",
+    ...o,
+  };
+  const request = new Request(url, {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { origin: ORIGIN, "content-type": "application/json", "cf-connecting-ip": `10.1.0.${++ip}` },
+  });
+  const response = await popupRoutes(request, env, ctx, url);
+  assert.ok(response);
+  return { status: response.status, body: await response.json() };
+}
+
+/** @param {string} orderId */
+async function pay(orderId) {
+  const order = await db.getOrder(env.DB, orderId);
+  assert.ok(order?.paymentId);
+  chip.set(order.paymentId, "paid");
+  await reconcilePayments(env, new Date());
+}
+
+const mailsTo = (/** @type {string} */ to, /** @type {RegExp} */ subject) =>
+  emails.filter((m) => m.to === to && subject.test(m.subject));
+
+// ---- The domain ----
+
+const rules = {
+  flavours: ["Black Forest", "Mango & Cream", "Surprise me"],
+  normalisePhone: (/** @type {string} */ s) => (/^[\d +-]{9,}$/.test(s) ? `+6${s.replace(/\D/g, "")}` : null),
+  isEmail: (/** @type {string} */ s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s),
+};
+/** @param {Record<string, unknown>} fields */
+const parse = (fields) =>
+  parseSignup(
+    (k) => fields[k],
+    (k) => [fields[k] ?? []].flat(),
+    rules,
+  );
+const good = {
+  been: "new",
+  flavours: ["Mango & Cream"],
+  slices: 3,
+  name: "  Ben   Tan ",
+  email: "Ben@Example.com",
+  phone: "0122222222",
+};
+
+test("a signup keeps only offered answers, and says which field is wrong", () => {
+  const ok = parse({ ...good, ref: "abc234", why: "  for my\n\n\n\nmum  ", source: "threads" });
+  assert.ok(ok.ok);
+  assert.equal(ok.value.name, "Ben Tan");
+  assert.equal(ok.value.email, "ben@example.com");
+  assert.equal(ok.value.ref, "ABC234");
+  assert.equal(ok.value.why, "for my\n\nmum");
+  assert.equal(ok.value.updates, false, "no box ticked means no marketing consent");
+  assert.equal(ok.value.landing, "");
+
+  const wrong = (/** @type {Record<string, unknown>} */ over) => {
+    const r = parse({ ...good, ...over });
+    assert.ok(!r.ok);
+    return r.field;
+  };
+  assert.equal(wrong({ been: "maybe" }), "been");
+  assert.equal(wrong({ flavours: [] }), "flavours");
+  assert.equal(wrong({ flavours: ["Durian"] }), "flavours", "a flavour the page didn't offer");
+});
+
+test("the flavour limit, slices and contact details are checked", () => {
+  const r = parse({ ...good, flavours: ["Black Forest", "Mango & Cream", "Surprise me"] });
+  assert.ok(r.ok, "three is the limit, and allowed");
+  const field = (/** @type {Record<string, unknown>} */ over) => {
+    const x = parse({ ...good, ...over });
+    return x.ok ? null : x.field;
+  };
+  assert.equal(field({ slices: 5 }), "slices");
+  assert.equal(field({ slices: "" }), "slices");
+  assert.equal(field({ name: " " }), "name");
+  assert.equal(field({ email: "ben@" }), "email");
+  assert.equal(field({ phone: "12" }), "phone");
+  assert.equal(field({ source: "tiktok" }), "source");
+  assert.equal(field({ ref: "O0O0O0" }), null, "a code with letters we never use is ignored, not refused");
+});
+
+test("the score: the priority list outweighs everything else together; Marina's pick outranks the score", () => {
+  const most = scoreOf({ priority: false, stamps: 9, customer: true, confirmed: true, referrals: 9, whyLength: 300 });
+  assert.equal(most.total, 30 + 10 + 15 + 15 + 10, "stamps and friends are capped");
+  assert.ok(
+    scoreOf({ priority: true, stamps: 0, customer: false, confirmed: false, referrals: 0, whyLength: 0 }).total >
+      most.total,
+  );
+  assert.equal(
+    scoreOf({ priority: false, stamps: 0, customer: false, confirmed: false, referrals: 0, whyLength: 39 }).total,
+    0,
+  );
+  assert.equal(
+    scoreOf({ priority: false, stamps: 0, customer: false, confirmed: false, referrals: 0, whyLength: 40 }).total,
+    5,
+  );
+
+  const at = (/** @type {number} */ m) => new Date(Date.UTC(2026, 11, 25, 0, m)).toISOString();
+  const people = [
+    { id: "a", pick: 0, score: 100, createdAt: at(5) },
+    { id: "b", pick: 1, score: 0, createdAt: at(9) },
+    { id: "c", pick: 0, score: 100, createdAt: at(1) },
+    { id: "d", pick: -1, score: 200, createdAt: at(0) },
+  ];
+  assert.deepEqual(
+    people.sort(byRank).map((p) => p.id),
+    ["b", "c", "a", "d"],
+    "shortlist, then score, then who joined first; set aside last",
+  );
+});
+
+test("the invite suggestion covers the slices left by what each person asked for, within the limit", () => {
+  assert.equal(inviteSuggestion([4, 4, 4], 6, 2), 3, "each is expected to take the limit of 2");
+  assert.equal(inviteSuggestion([4, 1, 1, 1], 6, 4), 3);
+  assert.equal(inviteSuggestion([2, 2], 100, 4), 2, "never more than are waiting");
+  assert.equal(inviteSuggestion([2, 2], 0, 4), 0);
+});
+
+test("the phase follows the open and close times", () => {
+  const w = { opensAt: "2026-12-25T00:00:00+08:00", closesAt: "2027-01-07T23:59:00+08:00" };
+  assert.equal(waitlistPhase(w, new Date("2026-12-24T15:59:00Z")), "before");
+  assert.equal(waitlistPhase(w, new Date("2026-12-24T16:00:00Z")), "open");
+  assert.equal(waitlistPhase(w, new Date("2027-01-07T15:59:00Z")), "closed");
+});
+
+// ---- The page ----
+
+test("the migration's waitlist is Pop-up №2, opening on Christmas Day and closing on 7 January, Malaysia time", () => {
+  const w = sql().prepare("SELECT * FROM waitlists WHERE id = 'waitlist-01'").get();
+  assert.equal(w.title, "Pop-up №2");
+  assert.equal(w.opens_at, "2026-12-25T00:00:00+08:00");
+  assert.equal(w.closes_at, "2027-01-07T23:59:00+08:00");
+});
+
+test("before it opens the page says when, and a join is refused", async () => {
+  openWaitlist({ opensIn: DAY, closesIn: 5 * DAY });
+  const page = await get("/waitlist");
+  assert.equal(page.status, 200);
+  assert.match(page.text, /The waitlist opens/);
+  assert.doesNotMatch(page.text, /id="wl-form"/);
+  const refused = await join();
+  assert.equal(refused.status, 409);
+  assert.equal(entryOf("aisha@example.com"), undefined);
+});
+
+test("joining: stored once, a confirmation email, the count only once there are enough, and a bot gets nothing", async () => {
+  openWaitlist();
+  const page = await get("/waitlist?ref=ABC234&utm_source=ig");
+  assert.match(page.text, /id="wl-form"/);
+  assert.match(page.text, /name="ref" value="ABC234"/, "the share code is carried into the form");
+  assert.match(page.text, /Black Forest/);
+  assert.match(page.text, /Surprise me/);
+  assert.doesNotMatch(page.text, /people have joined|already on the list/i, "no count below 25");
+
+  const joined = await join({ why: "My sister's birthday, she loved the black forest at the first one." });
+  assert.equal(joined.status, 200, JSON.stringify(joined.body));
+  assert.equal(joined.body.ok, true);
+  assert.match(joined.body.html, /You're on the list, Aisha\./);
+  assert.match(joined.body.html, /\/waitlist\?ref=[2-9A-HJKMNP-Z]{6}/);
+
+  const row = entryOf("aisha@example.com");
+  assert.equal(row.phone, "+60123456789");
+  assert.equal(row.been, "popup");
+  assert.deepEqual(JSON.parse(row.flavours), ["Black Forest"]);
+  assert.equal(row.slices, 2);
+  assert.equal(row.updates, 1);
+  assert.ok(row.client_key, "a hash of the network, never the address");
+  assert.doesNotMatch(row.client_key, /10\.0\.0/);
+
+  const [mail] = mailsTo("aisha@example.com", /./);
+  assert.ok(mail, "a confirmation email");
+  assert.match(mail.text, new RegExp(`/waitlist/confirm\\?w=${row.id}&k=${row.access_key}`));
+
+  const bot = await join({ email: "bot@example.com", website: "http://spam" });
+  assert.equal(bot.status, 200, "the bot sees the same thank-you");
+  assert.equal(entryOf("bot@example.com"), undefined, "and nothing is stored");
+
+  const api = await (async () => {
+    const url = new URL(`${ORIGIN}/api/waitlist`);
+    return (await waitlistRoutes(new Request(url), env, ctx, url))?.json();
+  })();
+  assert.equal(api.waitlist.phase, "open");
+  assert.equal(api.waitlist.count, null, "one person isn't social proof");
+});
+
+test("joining again updates the answers only with the same phone, and resends the confirmation once", async () => {
+  openWaitlist();
+  await join();
+  const again = await join({ slices: "4", name: "Aisha R." });
+  assert.equal(again.status, 200);
+  assert.equal(entryOf("aisha@example.com").slices, 4);
+  assert.equal(entryOf("aisha@example.com").name, "Aisha R.");
+  assert.equal(mailsTo("aisha@example.com", /./).length, 2, "one more copy, for a first one that went missing");
+  await join({ slices: "4" });
+  assert.equal(mailsTo("aisha@example.com", /./).length, 2, "and only one more");
+
+  const stranger = await join({ slices: "1", name: "Not Aisha", phone: "019 999 9999" });
+  assert.equal(stranger.status, 200, "no hint that the email is on the list");
+  assert.equal(entryOf("aisha@example.com").slices, 4, "someone else's phone can't rewrite her answers");
+  assert.equal(entryOf("aisha@example.com").phone, "+60123456789");
+  assert.equal(sql().prepare("SELECT COUNT(*) AS n FROM waitlist_entries").get().n, 1);
+  assert.equal(mailsTo("aisha@example.com", /./).length, 2, "someone else's phone sends nothing");
+});
+
+test("a refused field comes back by name, and without JavaScript the page is drawn again with the answers kept", async () => {
+  openWaitlist();
+  const missing = await join({ been: "" });
+  assert.equal(missing.status, 400);
+  assert.equal(missing.body.field, "been");
+
+  const plain = await join({ phone: "12", why: "Because <b>cake</b>" }, { json: false });
+  assert.equal(plain.status, 400);
+  assert.match(plain.body, /Check your phone number/);
+  assert.match(plain.body, /Because &lt;b&gt;cake&lt;\/b&gt;/, "kept, and escaped");
+  assert.match(plain.body, /value="aisha@example.com"/);
+
+  const ok = await join({}, { json: false });
+  assert.equal(ok.status, 200);
+  assert.match(ok.body, /You're on the list, Aisha\./);
+});
+
+test("a friend's link counts once they confirm, and your own link never counts", async () => {
+  openWaitlist();
+  await join();
+  const aisha = entryOf("aisha@example.com");
+  await join({ email: "ben@example.com", phone: "012 222 2222", name: "Ben", ref: aisha.code });
+  await join({ email: "aisha.r@example.com", phone: "012-345 6789", name: "Aisha again", ref: aisha.code });
+  assert.equal(entryOf("ben@example.com").referred_by, aisha.id);
+  assert.equal(entryOf("aisha.r@example.com").referred_by, null, "same phone: the same person");
+
+  const entry = async () => (await loadWaitlistEntry(signedIn(), aisha.id))?.entry;
+  assert.equal((await entry())?.referrals, 0, "an unconfirmed friend doesn't count yet");
+  const ben = entryOf("ben@example.com");
+  const confirmed = await get(`/waitlist/confirm?w=${ben.id}&k=${ben.access_key}`);
+  assert.equal(confirmed.status, 200);
+  assert.match(confirmed.text, /Confirmed\. Thank you, Ben\./);
+  assert.ok(entryOf("ben@example.com").confirmed_at);
+  assert.equal((await entry())?.referrals, 1);
+
+  const wrong = await get(`/waitlist/confirm?w=${ben.id}&k=nope`);
+  assert.equal(wrong.status, 404);
+});
+
+test("after it closes nothing more lands", async () => {
+  openWaitlist({ opensIn: -5 * DAY, closesIn: -MIN });
+  const closed = await join();
+  assert.equal(closed.status, 409);
+  assert.match((await get("/waitlist")).text, /The waitlist is closed/);
+  assert.equal(entryOf("aisha@example.com"), undefined);
+});
+
+// ---- Ranking, inviting and buying ----
+
+/** Three signups: a stranger who joined first, someone from the last pop-up's priority list, and a thoughtful answer. */
+async function threeSignups() {
+  await join({ email: "first@example.com", phone: "011 1000 0001", name: "First In", been: "new" });
+  await insertPriorityEntry(env.DB, { name: "Nadia", phone: "+601111111111", email: "", note: "" }, new Date());
+  await join({ email: "nadia@example.com", phone: "011-1111 1111", name: "Nadia Z", been: "popup" });
+  await join({
+    email: "cara@example.com",
+    phone: "018 888 8888",
+    name: "Cara",
+    been: "cake",
+    why: "We order her cakes for every family birthday and the pop-up was the one thing my daughter asked for.",
+  });
+}
+
+test("the list ranks the priority list first, then a considered answer, then who joined first", async () => {
+  await earlyPopup();
+  openWaitlist({ popupId: "popup-02" });
+  await threeSignups();
+  const v = await loadWaitlist(signedIn(), {});
+  assert.ok("rows" in v && v.rows);
+  assert.deepEqual(
+    v.rows.map((r) => [r.rank, r.name]),
+    [
+      [1, "Nadia Z"],
+      [2, "Cara"],
+      [3, "First In"],
+    ],
+  );
+  assert.equal(v.rows[0].priority, true);
+  assert.equal(v.stats.joined, 3);
+  assert.equal(v.plan.problem, null);
+  assert.equal(v.popup?.poolLeft, 12);
+  assert.equal(v.plan.suggestion, 3, "two slices each, twelve left: all three");
+  assert.deepEqual(
+    v.demand.flavours.map((f) => [f.label, f.count]),
+    [["Black Forest", 3]],
+  );
+
+  // Marina's shortlist puts First In at the top; "not this time" puts Nadia at the bottom.
+  const first = entryOf("first@example.com");
+  const nadia = entryOf("nadia@example.com");
+  await run(pickEntry, { waitlistId: "waitlist-01", id: first.id, pick: "1" });
+  await run(pickEntry, { waitlistId: "waitlist-01", id: nadia.id, pick: "-1" });
+  const after = await loadWaitlist(signedIn(), {});
+  assert.ok("rows" in after && after.rows);
+  assert.deepEqual(
+    after.rows.map((r) => r.name),
+    ["First In", "Cara", "Nadia Z"],
+  );
+  const searched = await loadWaitlist(signedIn(), { q: "cara@" });
+  assert.ok("rows" in searched && searched.rows);
+  assert.deepEqual(
+    searched.rows.map((r) => r.name),
+    ["Cara"],
+  );
+});
+
+test("invitations: refused until the pop-up can take early pre-orders", async () => {
+  await earlyPopup("popup-02", { earlyHours: 0 });
+  openWaitlist({ popupId: null });
+  await threeSignups();
+  const noPopup = await run(invite, { waitlistId: "waitlist-01", count: "1" });
+  assert.match(noPopup.error, /Choose the pop-up/);
+
+  await run(saveWaitlist, {
+    waitlistId: "waitlist-01",
+    title: "Pop-up №2",
+    opensDate: new Date(Date.now() - DAY + 8 * HOUR).toISOString().slice(0, 10),
+    opensTime: "00:00",
+    closesDate: new Date(Date.now() + 5 * DAY + 8 * HOUR).toISOString().slice(0, 10),
+    closesTime: "23:59",
+    popupId: "popup-02",
+    flavours: "Black Forest\nMango & Cream",
+  });
+  assert.equal(sql().prepare("SELECT popup_id FROM waitlists").get().popup_id, "popup-02");
+  const noEarly = await run(invite, { waitlistId: "waitlist-01", count: "1" });
+  assert.match(noEarly.error, /no early access/);
+  assert.equal(sql().prepare("SELECT COUNT(*) AS n FROM priority_list").get().n, 1, "only Nadia's own place");
+});
+
+test("an invitee buys in early access with their link; nobody else can, and the invitation is for this pop-up only", async () => {
+  await earlyPopup("popup-02");
+  await earlyPopup("popup-03", { title: "Pop-up №3" });
+  openWaitlist({ popupId: "popup-02" });
+  await threeSignups();
+
+  // Invite the top two by count: Nadia (priority list) and Cara.
+  const result = await run(invite, { waitlistId: "waitlist-01", count: "2" });
+  assert.ok("to" in result, JSON.stringify(result));
+  assert.match(result.to, /m=invited/);
+  const cara = entryOf("cara@example.com");
+  const invites = sql().prepare("SELECT * FROM priority_list WHERE waitlist_entry_id IS NOT NULL ORDER BY name").all();
+  assert.deepEqual(
+    invites.map((p) => [p.name, p.popup_id]),
+    [
+      ["Cara", "popup-02"],
+      ["Nadia Z", "popup-02"],
+    ],
+  );
+  assert.equal((await listPriority(env.DB, new Date())).length, 1, "invitations stay off Marina's priority list");
+
+  const [mail] = mailsTo("cara@example.com", /invit/i);
+  assert.ok(mail, "the invitation went straight away");
+  const link = `/popups/popup-02?w=${cara.id}&k=${cara.access_key}`;
+  assert.ok(mail.text.includes(`${ORIGIN}${link}`), mail.text);
+
+  // The link fills in her details on the pop-up's page.
+  const pageUrl = new URL(`${ORIGIN}${link}`);
+  const page = await popupRoutes(new Request(pageUrl), env, ctx, pageUrl);
+  const html = await page?.text();
+  assert.match(html ?? "", /You're invited, Cara\./);
+  assert.match(html ?? "", /data-invitee=/);
+  const forged = new URL(`${ORIGIN}/popups/popup-02?w=${cara.id}&k=wrong`);
+  assert.doesNotMatch(
+    (await (await popupRoutes(new Request(forged), env, ctx, forged))?.text()) ?? "",
+    /You're invited/,
+  );
+
+  const stranger = await buy({ email: "first@example.com", phone: "011 1000 0001", name: "First In" });
+  assert.equal(stranger.status, 403, "not invited: waits for everyone's turn");
+  const elsewhere = await buy({ popupId: "popup-03", email: "cara@example.com", phone: "018 888 8888", name: "Cara" });
+  assert.equal(elsewhere.status, 403, "the invitation is for Pop-up №2 only");
+
+  const bought = await buy({ email: "cara@example.com", phone: "018 888 8888", name: "Cara" });
+  assert.equal(bought.status, 200, bought.body.error);
+  const caraInvite = invites.find((p) => p.name === "Cara");
+  assert.equal(
+    sql().prepare("SELECT priority_id FROM orders WHERE id = ?").get(bought.body.orderId).priority_id,
+    caraInvite.id,
+  );
+  await pay(bought.body.orderId);
+
+  const v = await loadWaitlist(signedIn(), { show: "bought" });
+  assert.ok("rows" in v && v.rows);
+  assert.deepEqual(
+    v.rows.map((r) => [r.name, r.pass?.state]),
+    [["Cara", "bought"]],
+  );
+  assert.equal(v.stats.bought, 1);
+  assert.equal(v.popup?.poolLeft, 10);
+  assert.equal(v.stats.invited, 2);
+  assert.equal(v.stats.inviteSent, 2, "both invitation emails went with the button's first batch");
+
+  // Opening the invitation again after paying leads to the pass, not to a second pre-order with her details filled in.
+  const reopened = await popupRoutes(new Request(pageUrl), env, ctx, pageUrl);
+  const paidHtml = (await reopened?.text()) ?? "";
+  assert.match(paidHtml, /You've pre-ordered, Cara\./);
+  assert.match(paidHtml, new RegExp(`/pass/${bought.body.orderId}\\?k=`));
+  assert.doesNotMatch(paidHtml, /data-invitee=/);
+
+  // Nadia hasn't bought: her page carries her own invitation link, ready to copy or send on WhatsApp.
+  const nadiaPage = await loadWaitlistEntry(signedIn(), entryOf("nadia@example.com").id);
+  const nadiaRow = entryOf("nadia@example.com");
+  assert.equal(nadiaPage?.invite?.url, `${ORIGIN}/popups/popup-02?w=${nadiaRow.id}&k=${nadiaRow.access_key}`);
+  assert.match(nadiaPage?.invite?.message ?? "", /^Hi Nadia, here's your invitation to pre-order at Pop-up №2: /);
+  assert.equal((await loadWaitlistEntry(signedIn(), entryOf("first@example.com").id))?.invite, null);
+
+  // A used invitation stays; an unused one can be taken back, and then it no longer gets anyone in.
+  const used = await run(revoke, { id: cara.id });
+  assert.match(used.error, /used for a pass/);
+  const nadia = entryOf("nadia@example.com");
+  assert.ok("to" in (await run(revoke, { id: nadia.id })));
+  assert.equal(sql().prepare("SELECT COUNT(*) AS n FROM priority_list WHERE waitlist_entry_id = ?").get(nadia.id).n, 0);
+  const nadiaBuys = await buy({ email: "nadia@example.com", phone: "011-1111 1111", name: "Nadia Z" });
+  assert.equal(nadiaBuys.status, 200, "her own priority-list place still gets her in");
+
+  // Inviting twice invites nobody twice.
+  const again = await run(invite, { waitlistId: "waitlist-01", ids: [cara.id] });
+  assert.match(again.error, /already invited/);
+});
+
+test("the cron sends invitations in batches, reminds in the last hours, and sends 'not this time' once closed", async () => {
+  await earlyPopup("popup-02", { opensAt: myt(hourFrom(Date.now() + 6 * HOUR)) });
+  openWaitlist({ popupId: "popup-02" });
+  for (let i = 0; i < 45; i++)
+    await join({ email: `p${i}@example.com`, phone: `011 2000 ${String(i).padStart(4, "0")}`, name: `Person ${i}` });
+  emails = [];
+
+  // Invite 42 of 45: the button sends a first batch, the cron the rest, and nobody hears twice.
+  const result = await run(invite, { waitlistId: "waitlist-01", count: "42" });
+  assert.ok("to" in result, JSON.stringify(result));
+  const invitations = () => emails.filter((m) => /invit/i.test(m.subject)).length;
+  assert.equal(invitations(), 40, "one batch from the button");
+  await runWaitlistSchedules(env, new Date());
+  assert.equal(invitations(), 42);
+  await runWaitlistSchedules(env, new Date());
+  assert.equal(invitations(), 42, "a second run sends nothing again");
+
+  // Three hours on, early access ends within 12 hours: the invitees who haven't bought get one reminder.
+  const later = new Date(Date.now() + 3 * HOUR + MIN);
+  emails = [];
+  await runWaitlistSchedules(env, later);
+  await runWaitlistSchedules(env, new Date(later.getTime() + 10 * MIN));
+  const reminded = new Set(emails.map((m) => m.to));
+  assert.equal(emails.length, 42, "one reminder each, across runs");
+  assert.equal(reminded.size, 42);
+
+  // "Not this time" only after the close, and only to the three not invited.
+  const early = await run(declineRest, { waitlistId: "waitlist-01" });
+  assert.match(early.error, /Wait until the waitlist closes/);
+  sql()
+    .prepare("UPDATE waitlists SET closes_at = ?")
+    .run(myt(Date.now() - MIN));
+  emails = [];
+  const done = await run(declineRest, { waitlistId: "waitlist-01" });
+  assert.ok("to" in done, JSON.stringify(done));
+  const uninvited = sql()
+    .prepare(
+      "SELECT email FROM waitlist_entries e WHERE NOT EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id = e.id) ORDER BY email",
+    )
+    .all()
+    .map((/** @type {{ email: string }} */ r) => r.email);
+  assert.equal(uninvited.length, 3);
+  assert.deepEqual(emails.map((m) => m.to).sort(), uninvited);
+  await runWaitlistSchedules(env, new Date());
+  assert.equal(emails.length, 3, "and only once");
+  assert.ok(emails.every((m) => !/invit/i.test(m.subject)));
+});
+
+test("the export is ranked, opens in a spreadsheet, and never runs a formula", async () => {
+  openWaitlist();
+  await join({ name: "=HYPERLINK(1)", why: 'Say "hi"' });
+  const v = await loadWaitlistEntry(signedIn(), entryOf("aisha@example.com").id);
+  assert.ok(v);
+  const csv = waitlistCsv([{ ...v.entry, rank: 1 }]);
+  assert.ok(csv.startsWith('\ufeff"Rank"'));
+  assert.match(csv, /"'=HYPERLINK\(1\)"/);
+  assert.match(csv, /"Say ""hi"""/);
+});
+
+test("signups go twelve months after their waitlist closed, with their emails' ledger rows", async () => {
+  openWaitlist();
+  await join();
+  assert.equal((await removePersonalData(env.DB, new Date())).waitlist, 0, "kept while the waitlist is recent");
+  sql()
+    .prepare("UPDATE waitlists SET closes_at = ?")
+    .run(new Date(Date.now() - 400 * DAY).toISOString());
+  const removed = await removePersonalData(env.DB, new Date());
+  assert.equal(removed.waitlist, 1);
+  assert.equal(sql().prepare("SELECT COUNT(*) AS n FROM waitlist_entries").get().n, 0);
+  assert.equal(sql().prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind LIKE 'waitlist_%'").get().n, 0);
+});
+
+test("ticked people can be shortlisted together, even before invitations can go", async () => {
+  openWaitlist({ popupId: null });
+  await threeSignups();
+  const ids = [entryOf("first@example.com").id, entryOf("cara@example.com").id];
+  const done = await run(actOnTicked, { waitlistId: "waitlist-01", do: "shortlist", ids });
+  assert.ok(done.to?.includes("m=shortlisted"), JSON.stringify(done));
+  const v = await loadWaitlist(signedIn(), {});
+  assert.ok("rows" in v && v.rows);
+  assert.deepEqual(
+    v.rows.map((r) => [r.name, r.pick]),
+    [
+      ["Cara", 1],
+      ["First In", 1],
+      ["Nadia Z", 0],
+    ],
+  );
+  const refused = await run(actOnTicked, { waitlistId: "waitlist-01", do: "invite", ids });
+  assert.match(refused.error ?? "", /Choose the pop-up/, "inviting still waits for the pop-up");
+  assert.equal(sql().prepare("SELECT COUNT(*) AS n FROM priority_list WHERE waitlist_entry_id IS NOT NULL").get().n, 0);
+});
+
+test("the morning digest carries the waitlist while it's open and a week after, once anyone has joined", async () => {
+  openWaitlist();
+  assert.equal(await waitlistDigest(env.DB, new Date()), null, "nobody yet: nothing to say");
+  await join();
+  await join({ email: "ben@example.com", phone: "012 222 2222", name: "Ben" });
+  sql()
+    .prepare("UPDATE waitlist_entries SET created_at = ? WHERE email = 'aisha@example.com'")
+    .run(new Date(Date.now() - 2 * DAY).toISOString());
+  const w = await waitlistDigest(env.DB, new Date());
+  assert.deepEqual(w, { title: "Pop-up №2", open: true, total: 2, lastDay: 1, invited: 0, bought: 0 });
+  assert.ok(w);
+  const telegram = morningDigestTelegram([], ORIGIN, w);
+  assert.match(telegram, /<b>Pop-up №2 waitlist<\/b>\n2 people \(\+1 since yesterday\)/);
+  const mail = morningDigest([], ORIGIN, w);
+  assert.match(mail.text, /POP-UP №2 WAITLIST/);
+  assert.match(mail.text, /2 people \(\+1 since yesterday\)/);
+
+  sql()
+    .prepare("UPDATE waitlists SET closes_at = ?")
+    .run(new Date(Date.now() - 6 * DAY).toISOString());
+  assert.equal((await waitlistDigest(env.DB, new Date()))?.open, false);
+  sql()
+    .prepare("UPDATE waitlists SET closes_at = ?")
+    .run(new Date(Date.now() - 8 * DAY).toISOString());
+  assert.equal(await waitlistDigest(env.DB, new Date()), null, "a week after closing it drops out");
+});

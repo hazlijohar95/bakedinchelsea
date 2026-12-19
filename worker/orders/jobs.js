@@ -8,6 +8,7 @@ import { dueNow, getsReminder, quoteReminderDue, UPCOMING } from "../emails/sche
 import { notifyDigest, notifyOps, notifyQuoteReminder, notifyReminder } from "../notify.js";
 import { errorFrames, errorName, logEvent } from "../security/log.js";
 
+import { waitlistDigest } from "../waitlist/store.js";
 import { confirmPayment } from "./commands.js";
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/order.js").Standing} Standing */
@@ -81,8 +82,12 @@ export async function runSchedules(env, now) {
   for (const order of unpaid.filter((o) => quoteReminderDue(o, now))) await notifyQuoteReminder(env, order, settings);
   if (due.digest) {
     const [today, tomorrow] = due.digest.dates;
-    const orders = await db.listOrders(env.DB, { from: today, to: tomorrow, statuses: UPCOMING });
-    if (orders.length) await notifyDigest(env, buildDigest(orders, settings, due.digest.dates));
+    const [orders, waitlist] = await Promise.all([
+      db.listOrders(env.DB, { from: today, to: tomorrow, statuses: UPCOMING }),
+      waitlistDigest(env.DB, now),
+    ]);
+    // A day with no cakes still gets the digest while a waitlist has news, so its numbers reach Marina every morning.
+    if (orders.length || waitlist) await notifyDigest(env, buildDigest(orders, settings, due.digest.dates), waitlist);
   }
   if (due.reminder) {
     const { pickupDate } = due.reminder;

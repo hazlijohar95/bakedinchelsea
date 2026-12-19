@@ -20,6 +20,7 @@
  * @property {RateLimiter} [CUSTOM_LIMITER]
  * @property {RateLimiter} [LOGIN_LIMITER]
  * @property {RateLimiter} [CHIP_LIMITER]
+ * @property {RateLimiter} [WAITLIST_LIMITER]
  * @property {string} [TURNSTILE_SECRET]  Secret.
  * @property {string} [TURNSTILE_SITE_KEY]  Empty turns Turnstile off on the custom request form.
  * @property {{ id: string, tag: string, timestamp: string }} [CF_VERSION_METADATA]
