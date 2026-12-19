@@ -12,6 +12,8 @@ The admin needs JavaScript. Only the sign-in, confirm and sign-out forms work wi
    - With one, the request goes to Start with a request context: `{ nonce, admin, env, deps, waitUntil }`. The door's JSON endpoints and the pop-up page preview are answered here instead, because they aren't React screens.
 3. Start renders the route, or runs the server function, and the gate puts a CSP on the response that allows only scripts carrying this response's nonce. The router puts that nonce on every script Start writes (`app/router.tsx`).
 
+Checking the session costs a trip to the database, and every request makes one, each server function call included. So each isolate keeps the sessions it has read for a minute (`SESSION_RECHECK_MS` in `worker/admin/auth.js`). Signing out forgets the session in the isolate that handles it at once; another isolate that read it in the last minute may still accept it until its minute is up.
+
 Server functions are served under `/admin/_fn/…`, behind the same gate. They read the request context as `context`, and `signedIn(context)` (`app/server/session.ts`) refuses to run without an admin.
 
 ## Where things live
@@ -42,7 +44,9 @@ A loader that finds nothing returns `null`, and its server function throws `notF
 
 **Query strings** are plain words: the router is set up not to read them as JSON (`?page=2` stays `"2"`). Read them with `useQuery()`.
 
-**Links**: use `<Link to="/orders/$id" params={{ id }}>` when the route is known while writing the code, and `<A href={…}>` for an address a loader built. A breadcrumb or "Back to" link to a parent page needs `activeOptions={{ exact: true }}`, or the router marks it `aria-current="page"` on every page below it.
+**Links**: use `<Link to="/orders/$id" params={{ id }}>` when the route is known while writing the code, and `<A href={…}>` for an address a loader built. A breadcrumb or "Back to" link to a parent page needs `activeOptions={{ exact: true }}`, or the router marks it `aria-current="page"` on every page below it. Both start loading the page they lead to when a finger lands on them, the pointer rests on them or they take focus, and the nav's sections load in the background once the frame is up, so most taps find their page already there.
+
+**Speed**: nearly all of a screen's time is trips to the database, each about 90 ms from the edge, and every trip a loader waits on before starting the next adds that again. A loader reads everything it needs at once, by the id it was given, rather than reading a record first and then what hangs off it; see `loadPopup` and `loadToday`. After an action, `ActionForm` reloads the page in one go and shows the message with the fresh page (`land` in `app/components/forms.tsx`).
 
 **New routes**: while `npm run dev` runs, the route generator rewrites `app/routeTree.gen.ts` and fills an empty new route file with a placeholder. Write the file's content in one go, then check it wasn't replaced.
 

@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import type { ActionResult, FormError } from "../../worker/admin/app.js";
+import { preloadSections } from "./ui";
 
 /** A server function that takes a form, as every action does. */
 export type Action = (opts: { data: FormData }) => Promise<ActionResult>;
@@ -29,6 +30,29 @@ const ErrorContext = createContext<FormError | undefined>(undefined);
  * runs while one of them has changes, since landing where the action says would lose them; then nothing asks again.
  */
 const unsavedForms = new Map<symbol, () => void>();
+
+const pathOf = (url: URL) => url.pathname.replace(/\/+$/, "");
+
+/**
+ * Go where an action sent her, with every page fresh, in one trip to the server. Pages kept from before the action
+ * may be out of date, so they are dropped. Landing back on this page, it reloads before the address changes, so the
+ * action's message and the page as it now stands appear together. Landing elsewhere, that page loads as she goes, and
+ * the frame, which stays on screen, refreshes its counts in the background. Then the nav's sections load afresh.
+ */
+async function land(router: ReturnType<typeof useRouter>, href: string) {
+  const here = new URL(window.location.href);
+  const stays = pathOf(new URL(href, here)) === pathOf(here);
+  router.clearCache();
+  if (stays) {
+    await router.invalidate({ sync: true });
+    await router.navigate({ href });
+  } else {
+    const left = Date.now();
+    await router.navigate({ href });
+    void router.invalidate({ filter: (m) => m.updatedAt < left });
+  }
+  preloadSections(router);
+}
 
 /** The rejected form's complaint, for the fields inside an ActionForm. */
 export const useFormError = () => useContext(ErrorContext);
@@ -122,8 +146,7 @@ export function ActionForm({
         forget();
         for (const [, forgetOther] of others) forgetOther();
         setError(undefined);
-        await router.navigate({ href: result.to });
-        await router.invalidate();
+        await land(router, result.to);
       } else {
         setError(result);
         onError?.(result);
