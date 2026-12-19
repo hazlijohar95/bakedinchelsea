@@ -162,10 +162,23 @@ if (form) {
       ...details.values(),
     });
 
+  /** The details from a waitlist invitation's link, which fill the form until this tab has typed its own. */
+  const invitee = (() => {
+    try {
+      const v = JSON.parse(form.dataset.invitee ?? "null");
+      return v && typeof v === "object"
+        ? { name: String(v.name ?? ""), email: String(v.email ?? ""), phone: String(v.phone ?? "") }
+        : null;
+    } catch {
+      return null;
+    }
+  })();
+
   /** Put back what was chosen in this tab, within what's left now and the limit. */
   const restore = () => {
     const draft = loadPreorder(session, popupId);
-    details.restore(draft ?? undefined);
+    const typed = draft && (draft.name || draft.email || draft.phone);
+    details.restore(typed ? draft : (invitee ?? draft ?? undefined));
     if (!draft) return;
     for (const line of draft.lines) {
       if (!qty.has(line.slug)) continue;

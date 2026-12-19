@@ -152,6 +152,8 @@ People who sign up at a pop-up table to be served first next time go on the prio
 
 Entries are deleted 12 months after they were added (`RETENTION.priorityMonths`), and the privacy page says so `[Marina to confirm]`. Nobody on the list is emailed when the early window opens; Marina tells them herself.
 
+Waitlist invitations are priority-list rows too, with `popup_id` (they count only at that pop-up) and `waitlist_entry_id` (the signup) set. They are left out of this screen and its numbering. When someone is on both, `priorityFor` spends the invitation first, so their hand-written place is kept for a later pop-up. See [waitlist.md](waitlist.md).
+
 ### Notifications
 
 All go through the existing send-once ledger:

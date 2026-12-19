@@ -28,6 +28,13 @@ const PATHS = {
       <path d="M5 12v8h14v-8" />
     </>
   ),
+  waitlist: (
+    <>
+      <circle cx="9" cy="8" r="3.2" />
+      <path d="M3.5 19a5.5 5.5 0 0 1 11 0" />
+      <path d="M17 8v6M14 11h6" />
+    </>
+  ),
   priority: (
     <>
       <path d="M10 6h10M10 12h10M10 18h10" />

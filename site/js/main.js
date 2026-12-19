@@ -34,8 +34,15 @@ function paintIllustrations(root = document) {
 
 /* ---------- pop-ups ---------- */
 
-function renderAnnouncement({ next, phase }) {
+function renderAnnouncement({ next, phase }, waitlist) {
   const bar = $("#announce");
+  // While the waitlist is open it leads, unless a pop-up is happening right now.
+  if (waitlist?.phase === "open" && phase !== "live") {
+    bar.hidden = false;
+    bar.href = waitlist.url;
+    bar.innerHTML = `<b>${escapeHtml(waitlist.title)} waitlist</b> · open until ${format.short.format(new Date(waitlist.closesAt))} · Join`;
+    return;
+  }
   if (!next) return;
   bar.hidden = false;
   bar.innerHTML =
@@ -83,6 +90,36 @@ async function loadPopups() {
   } catch {
     return null;
   }
+}
+
+/** The waitlist for the next drop, or null when there's none or it can't be reached. */
+async function loadWaitlist() {
+  try {
+    const response = await fetch("/api/waitlist", { headers: { accept: "application/json" } });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return data?.waitlist ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function renderWaitlist(waitlist) {
+  const slot = $("#waitlist-slot");
+  if (!waitlist || waitlist.phase === "closed") return;
+  const open = waitlist.phase === "open";
+  const when = open
+    ? `Open until ${format.date.format(new Date(waitlist.closesAt))}`
+    : `Opens ${format.date.format(new Date(waitlist.opensAt))}`;
+  const count = waitlist.count ? ` · ${waitlist.count.toLocaleString("en-MY")} on the list` : "";
+  slot.innerHTML = `
+    <div class="waitlist-call__text">
+      <p class="label">${escapeHtml(waitlist.title)} waitlist</p>
+      <p class="waitlist-call__title">Slices are cut by hand, so we send invitations.</p>
+      <p class="muted">${when}${count}. Four quick questions. We read every answer.</p>
+    </div>
+    <a class="btn btn--ink" href="${escapeHtml(waitlist.url)}">${open ? "Join the waitlist" : "See the waitlist"}</a>`;
+  slot.hidden = false;
 }
 
 function popupCard(next, phase) {
@@ -364,13 +401,15 @@ function startMusic() {
 /* ---------- start ---------- */
 
 paintIllustrations();
-loadPopups().then((popups) => {
+Promise.all([loadPopups(), loadWaitlist()]).then(([popups, waitlist]) => {
+  renderWaitlist(waitlist);
   if (!popups) {
     $("#event-slot").innerHTML = unavailableState();
+    renderAnnouncement({ next: null, phase: null }, waitlist);
     return;
   }
   const state = stateAt(schedule(popups), now());
-  renderAnnouncement(state);
+  renderAnnouncement(state, waitlist);
   renderPopups(state);
   addEventSchema(state);
 });

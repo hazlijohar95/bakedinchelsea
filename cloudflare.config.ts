@@ -25,6 +25,8 @@ const WORKER_PATHS = [
   "/popups/*",
   "/pass/*",
   "/custom",
+  "/waitlist",
+  "/waitlist/*",
   "/dev/*",
 ];
 
@@ -74,6 +76,7 @@ export default defineConfig(({ mode }) => {
         CUSTOM_LIMITER: rateLimit(1002, 3),
         LOGIN_LIMITER: rateLimit(1003, 5),
         CHIP_LIMITER: rateLimit(1004, 300),
+        WAITLIST_LIMITER: rateLimit(1005, 10),
         // Deploy refuses to run until this secret exists. Turnstile stays off until TURNSTILE_SITE_KEY is also set.
         TURNSTILE_SECRET: bindings.secret(),
         // Turnstile on the custom request form is off while this is "". See docs/operations.md before setting it.

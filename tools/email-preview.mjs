@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { buildDigest } from "../worker/emails/digest.js";
 import * as m from "../worker/emails/messages.js";
+import * as wl from "../worker/emails/waitlist.js";
 
 const out = resolve(process.argv[2] ?? join(tmpdir(), "bakedinchelsea-emails"));
 mkdirSync(out, { recursive: true });
@@ -139,6 +140,55 @@ const digestDays = buildDigest(
   ["2026-12-12", "2026-12-13"],
 );
 
+const waitlist = {
+  id: "waitlist-01",
+  title: "Pop-up №2",
+  opensAt: "2026-12-25T00:00:00+08:00",
+  closesAt: "2027-01-07T23:59:00+08:00",
+  popupId: "popup-02",
+  flavours: [],
+  createdAt: "2026-12-19T00:00:00+08:00",
+  updatedAt: "2026-12-19T00:00:00+08:00",
+};
+const signup = {
+  id: "00000000-0000-4000-8000-000000000000",
+  waitlistId: "waitlist-01",
+  accessKey: "PREVIEWKEY",
+  code: "7KQ2MX",
+  name: "Aisha Rahman",
+  email: "aisha@example.com",
+  popupId: "popup-02",
+};
+const popup = {
+  id: "popup-02",
+  status: /** @type {const} */ ("published"),
+  title: "Pop-up №2",
+  venue: "[Venue from the admin]",
+  area: "Kuala Lumpur",
+  mapsQuery: "",
+  startsAt: "2027-01-17T11:00:00+08:00",
+  endsAt: "2027-01-17T14:00:00+08:00",
+  notes: [],
+  partners: [],
+  cover: "",
+  priceSen: 3000,
+  perPersonMax: 4,
+  walkinReserve: 0,
+  opensAt: "2027-01-12T20:00:00+08:00",
+  cutoffAt: null,
+  earlyHours: 48,
+  windowMinutes: /** @type {const} */ (0),
+  windowCapacity: 0,
+  flavours: [{ slug: "black-forest", name: "Black Forest", stock: 10 }],
+  publishedAt: "2027-01-08T09:00:00+08:00",
+  cancelledAt: null,
+  changedAt: null,
+  revision: 0,
+  createdAt: "2027-01-08T08:00:00+08:00",
+  updatedAt: "2027-01-08T08:00:00+08:00",
+};
+const inviteDay = new Date("2027-01-10T09:00:00+08:00");
+
 const emails = {
   "order-confirmed": m.orderConfirmed(order, ctx),
   "collection-reminder": m.collectionReminder(order, ctx),
@@ -152,6 +202,18 @@ const emails = {
   "marina-new-order-late": m.newOrderForMarina(order, ctx, true),
   "marina-custom-request": m.newRequestForMarina(request, ctx.siteUrl),
   "marina-morning-digest": m.morningDigest(digestDays, ctx.siteUrl),
+  "marina-morning-digest-waitlist": m.morningDigest(digestDays, ctx.siteUrl, {
+    title: "Pop-up №2",
+    open: true,
+    total: 412,
+    lastDay: 38,
+    invited: 40,
+    bought: 9,
+  }),
+  "waitlist-joined": wl.joined(signup, waitlist, ctx.siteUrl),
+  "waitlist-invitation": wl.invitation(signup, popup, { total: 640, invited: 120 }, ctx.siteUrl, inviteDay),
+  "waitlist-last-call": wl.lastCall(signup, popup, ctx.siteUrl),
+  "waitlist-not-this-time": wl.notThisTime(signup, waitlist, popup, ctx.siteUrl, new Date("2027-01-08T09:00:00+08:00")),
 };
 const telegrams = {
   "telegram-new-order": m.newOrderTelegram(order, ctx, false),

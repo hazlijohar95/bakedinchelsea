@@ -1,0 +1,71 @@
+import { notFound } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
+import {
+  createWaitlist as create,
+  declineRest as decline,
+  invite as inviteAction,
+  loadWaitlist,
+  loadWaitlistEntry,
+  loadWaitlistSettings,
+  saveEntryNote as note,
+  pickEntry as pick,
+  revoke as revokeAction,
+  saveWaitlist as save,
+  actOnTicked as ticked,
+} from "../../worker/waitlist/admin.js";
+import { formInput, signedIn } from "./session";
+
+const maybe = (value: unknown) => (typeof value === "string" ? value : undefined);
+
+export const getWaitlist = createServerFn({ method: "GET" })
+  .validator((d: { w?: string; show?: string; q?: string; page?: string }) => ({
+    w: maybe(d.w),
+    show: maybe(d.show),
+    q: maybe(d.q),
+    page: maybe(d.page),
+  }))
+  .handler(({ data, context }) => loadWaitlist(signedIn(context), data));
+
+export const getWaitlistEntry = createServerFn({ method: "GET" })
+  .validator((d: { id: string }) => d)
+  .handler(async ({ data, context }) => {
+    const view = await loadWaitlistEntry(signedIn(context), data.id);
+    if (!view) throw notFound();
+    return view;
+  });
+
+export const getWaitlistSettings = createServerFn({ method: "GET" })
+  .validator((d: { w?: string }) => ({ w: maybe(d.w) }))
+  .handler(({ data, context }) => loadWaitlistSettings(signedIn(context), data.w));
+
+export const pickEntry = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => pick(signedIn(context), data));
+
+export const saveEntryNote = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => note(signedIn(context), data));
+
+export const invite = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => inviteAction(signedIn(context), data));
+
+export const actOnTicked = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => ticked(signedIn(context), data));
+
+export const revokeInvite = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => revokeAction(signedIn(context), data));
+
+export const declineRest = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => decline(signedIn(context), data));
+
+export const saveWaitlist = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => save(signedIn(context), data));
+
+export const createWaitlist = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => create(signedIn(context), data));

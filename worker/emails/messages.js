@@ -387,8 +387,13 @@ const dayTitle = (day, when) =>
 /** @param {import("./digest.js").Plaque} p */
 const plaqueLine = (p) => `“${p.message}”${p.qty > 1 ? ` ×${p.qty}` : ""} on ${p.cake} · ${p.orderId} · ${p.slot}`;
 
-/** @param {DigestDay[]} days  Today, then tomorrow. @param {string} siteUrl @returns {Rendered} */
-export function morningDigest(days, siteUrl) {
+/**
+ * @param {DigestDay[]} days  Today, then tomorrow.
+ * @param {string} siteUrl
+ * @param {import("../waitlist/store.js").WaitlistDigest | null} [waitlist]  How the waitlist is going, when there is one.
+ * @returns {Rendered}
+ */
+export function morningDigest(days, siteUrl, waitlist = null) {
   const labels = ["Today", "Tomorrow"];
   /** @type {Block[]} */
   const blocks = days.flatMap((day, i) => {
@@ -417,7 +422,17 @@ export function morningDigest(days, siteUrl) {
       ? `${count(days[0].plaques.length, "plaque")} to pipe today.`
       : "Here's the bake.",
     heading: "Good morning. Here's the bake.",
-    blocks: [...blocks, { kind: "button", label: "Open orders", href: `${siteUrl}/admin` }],
+    blocks: [
+      ...blocks,
+      ...(waitlist
+        ? [
+            { kind: /** @type {const} */ ("section"), text: `${waitlist.title} waitlist` },
+            { kind: /** @type {const} */ ("text"), text: waitlistLine(waitlist) },
+            { kind: /** @type {const} */ ("button"), label: "Open the waitlist", href: `${siteUrl}/admin/waitlist` },
+          ]
+        : []),
+      { kind: "button", label: "Open orders", href: `${siteUrl}/admin` },
+    ],
   });
 }
 
@@ -460,8 +475,25 @@ export function newRequestTelegram(request, siteUrl) {
   ].join("\n");
 }
 
-/** @param {DigestDay[]} days  Today, then tomorrow. @param {string} siteUrl */
-export function morningDigestTelegram(days, siteUrl) {
+/**
+ * The waitlist in a sentence, for both digests.
+ * @param {import("../waitlist/store.js").WaitlistDigest} w
+ */
+const waitlistLine = (w) =>
+  [
+    `${w.total} ${w.total === 1 ? "person" : "people"}${w.lastDay ? ` (+${w.lastDay} since yesterday)` : ""}${w.open ? "" : ", now closed"}`,
+    w.invited ? `${w.invited} invited` : "",
+    w.invited ? `${w.bought} pre-ordered` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+/**
+ * @param {DigestDay[]} days  Today, then tomorrow.
+ * @param {string} siteUrl
+ * @param {import("../waitlist/store.js").WaitlistDigest | null} [waitlist]
+ */
+export function morningDigestTelegram(days, siteUrl, waitlist = null) {
   const labels = ["Today", "Tomorrow"];
   const sections = days.map((day, i) => {
     const lines = [html`<b>${dayTitle(day, labels[i] ?? longDate(day.date))}</b>`];
@@ -478,7 +510,10 @@ export function morningDigestTelegram(days, siteUrl) {
       lines.push(html`<i>Notes</i>`, ...day.notes.map((n) => html`${n.orderId}, ${n.name}: ${n.note}`));
     return lines.join("\n");
   });
-  return [html`<b>Good morning. Here's the bake.</b>`, ...sections, html`${siteUrl}/admin`].join("\n\n");
+  const wl = waitlist
+    ? [html`<b>${waitlist.title} waitlist</b>\n${waitlistLine(waitlist)}\n${siteUrl}/admin/waitlist`]
+    : [];
+  return [html`<b>Good morning. Here's the bake.</b>`, ...sections, ...wl, html`${siteUrl}/admin`].join("\n\n");
 }
 
 /**

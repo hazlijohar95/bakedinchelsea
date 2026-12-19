@@ -4,8 +4,10 @@
 /**
  * @typedef {"confirmed" | "new_order" | "ready" | "cancelled" | "thank_you" | "request_received" | "new_request"
  *   | "quote" | "quote_reminder" | "reminder" | "digest" | "paid_after_cancel" | "ops" | "pass" | "popup_reminder"
- *   | "popup_changed" | "popup_cancelled" | "pass_cancelled" | "popup_soldout" | "popup_cutoff" | "popup_late" | "order_changed"} Kind
+ *   | "popup_changed" | "popup_cancelled" | "pass_cancelled" | "popup_soldout" | "popup_cutoff" | "popup_late" | "order_changed"
+ *   | "waitlist_joined" | "waitlist_resent" | "waitlist_invite" | "waitlist_nudge" | "waitlist_regret"} Kind
  * `ref` starts with the order id for messages about an order (a change notice adds "~revision"); retention relies on it.
+ * Waitlist messages use the signup's id, and retention deletes them with the signup.
  * @typedef {{ kind: Kind, ref: string, recipient: string }} Delivery
  */
 

@@ -250,13 +250,17 @@ export async function notifyReminder(env, order, settings) {
   ]);
 }
 
-/** Marina's morning digest, by Telegram and email. @param {Env} env @param {DigestDay[]} days  Today, then tomorrow. */
-export async function notifyDigest(env, days) {
+/**
+ * Marina's morning digest, by Telegram and email.
+ * @param {Env} env @param {DigestDay[]} days  Today, then tomorrow.
+ * @param {import("./waitlist/store.js").WaitlistDigest | null} [waitlist]
+ */
+export async function notifyDigest(env, days, waitlist = null) {
   const today = days[0]?.date;
   if (!today) return;
-  const digest = messages.morningDigest(days, env.SITE_URL);
+  const digest = messages.morningDigest(days, env.SITE_URL, waitlist);
   await settle(today, [
-    alert(env, "digest", today, messages.morningDigestTelegram(days, env.SITE_URL)),
+    alert(env, "digest", today, messages.morningDigestTelegram(days, env.SITE_URL, waitlist)),
     ...adminEmails(env).map((to) => email(env, "digest", today, to, digest)),
   ]);
 }

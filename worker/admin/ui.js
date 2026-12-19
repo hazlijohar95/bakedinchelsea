@@ -7,7 +7,7 @@ import { html } from "../http.js";
 /** @typedef {import("../domain/order.js").Status} Status */
 /** @typedef {import("../domain/order.js").Standing} Standing */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
-/** @typedef {"today" | "orders" | "calendar" | "requests" | "popups" | "priority" | "menu" | "settings" | "more"} Section */
+/** @typedef {"today" | "orders" | "calendar" | "requests" | "popups" | "waitlist" | "priority" | "menu" | "settings" | "more"} Section */
 /** A rejected form: what to say, and the field to say it beside. @typedef {{ error: string, field?: string }} FormError */
 
 const MONTHS = [
@@ -47,6 +47,7 @@ export const NAV = [
   { id: "calendar", href: "/admin/calendar", label: "Calendar", place: "main" },
   { id: "requests", href: "/admin/requests", label: "Custom requests", place: "rare" },
   { id: "popups", href: "/admin/popups", label: "Pop-ups", place: "rare" },
+  { id: "waitlist", href: "/admin/waitlist", label: "Waitlist", place: "rare" },
   { id: "priority", href: "/admin/priority", label: "Priority list", place: "rare" },
   { id: "menu", href: "/admin/menu", label: "Menu", place: "rare" },
   { id: "settings", href: "/admin/settings", label: "Settings", place: "rare" },
@@ -57,6 +58,7 @@ export const NAV = [
 export const ABOUT = {
   requests: "Quote or decline one-off cakes",
   popups: "Plan a pop-up, take slice pre-orders, run the door",
+  waitlist: "Who wants in, ranked: read answers, send invitations",
   priority: "People who pre-order first at the next pop-up",
   menu: "Prices, photos, show or hide a cake",
   settings: "Pause orders, collection days and times, pickup address",
@@ -88,6 +90,11 @@ export const FLASH = {
   deleted: "Draft deleted.",
   priority_added: "Added to the priority list.",
   priority_removed: "Removed from the priority list.",
+  invited: "Invited. Their emails go out over the next few minutes, a batch at a time.",
+  shortlisted: "Shortlisted. They're at the top of the list now.",
+  invite_revoked: "Invitation taken back. They can't pre-order early with it any more.",
+  declines_queued: "“Not this time” emails are on their way to everyone not invited, a batch every 10 minutes.",
+  waitlist_created: "Waitlist saved. It opens on its own at the time you set.",
   noted: "Note saved.",
   note_cleared: "Note removed.",
   day_note: "Note saved. The day is still closed; Open this day takes orders again.",
