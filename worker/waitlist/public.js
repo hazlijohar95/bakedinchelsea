@@ -3,16 +3,7 @@
 // home page. Joining answers the same whether the email was new or already there, so the form can't be used to find
 // out who is on the list.
 
-import { flavourChoices, parseSignup, SHOW_COUNT_FROM, waitlistPhase } from "../domain/waitlist.js";
-import { shareUrl } from "../emails/waitlist.js";
-import { edgeCached, isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
-import { clientKeyOf } from "../popups/public.js";
-import { getPopup } from "../popups/store.js";
-import { logEvent } from "../security/log.js";
-import { shell } from "../shop/layout.js";
-import { sameSecret } from "../shop/routes.js";
-import { sendJoined } from "./notify.js";
-import { confirmPage, joinedPanel, waitlistPage } from "./pages.js";
+import { getPopup } from "../db/popups.js";
 import {
   confirmEntry,
   countEntries,
@@ -21,10 +12,19 @@ import {
   getWaitlist,
   joinWaitlist,
   menuNames,
-} from "./store.js";
+} from "../db/waitlist.js";
+import { flavourChoices, parseSignup, SHOW_COUNT_FROM, waitlistPhase } from "../domain/waitlist.js";
+import { shareUrl } from "../emails/waitlist.js";
+import { clientKeyOf } from "../guard.js";
+import { edgeCached, isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
+import { logEvent } from "../security/log.js";
+import { sameSecret } from "../security/secrets.js";
+import { shell } from "../shop/layout.js";
+import { sendJoined } from "./notify.js";
+import { confirmPage, joinedPanel, waitlistPage } from "./pages.js";
 
 /** @typedef {import("../env.js").Env} Env */
-/** @typedef {import("../index.js").Routes} Routes */
+/** @typedef {import("../http.js").Routes} Routes */
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("./pages.js").Refused} Refused */
 

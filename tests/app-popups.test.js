@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { foldRows, keptDraft, revealRow, summarise, valuesOfDraft, withRows } from "../app/lib/popup-form.js";
 import { loadToday } from "../worker/admin/today.js";
-import * as db from "../worker/db.js";
+import { getOrder } from "../worker/db/orders.js";
+import { insertPassIfRoom } from "../worker/db/passes.js";
+import { getPopup, insertPopup, setPopupStatus, updatePopup, usageOf } from "../worker/db/popups.js";
 import { emailKey } from "../worker/domain/popup.js";
 import {
   cancelPass,
@@ -22,14 +24,6 @@ import {
   unpublishPopup,
 } from "../worker/popups/admin.js";
 import { runPopupSchedules } from "../worker/popups/schedule.js";
-import {
-  getPopup,
-  insertPassIfRoom,
-  insertPopup,
-  setPopupStatus,
-  updatePopup,
-  usageOf,
-} from "../worker/popups/store.js";
 import { ADMIN, adminHarness, form, landed } from "./support/admin.js";
 
 const MIN = 60_000;
@@ -269,7 +263,7 @@ function editorRefusal(result) {
 }
 
 /** @param {string} id */
-const statusOf = async (id) => (await db.getOrder(h.db, id))?.status;
+const statusOf = async (id) => (await getOrder(h.db, id))?.status;
 
 // ---- The editor ----
 
@@ -874,12 +868,12 @@ test("a refund goes through CHIP once, and one CHIP refuses or doesn't answer st
   const bea = await pass("popup-02");
   await settled(cancelPass(h.ctx(), form({ id: "popup-02", order: aisha })));
   await settled(cancelPass(h.ctx(), form({ id: "popup-02", order: bea })));
-  const purchaseOf = async (/** @type {string} */ id) => (await db.getOrder(h.db, id))?.paymentId;
+  const purchaseOf = async (/** @type {string} */ id) => (await getOrder(h.db, id))?.paymentId;
   const refund = (/** @type {string} */ order) => refundPass(h.ctx(), form({ id: "popup-02", order }));
 
   assert.match(landed(await refund(aisha)).search, /m=refund_sent/);
   assert.deepEqual(refunds, [{ purchase: await purchaseOf(aisha), amount: 3000 }], "the whole amount, stated");
-  const order = await db.getOrder(h.db, aisha);
+  const order = await getOrder(h.db, aisha);
   assert.ok(order?.refundedAt);
   assert.ok(order.events.some((e) => e.status === "refunded" && e.actor === `${ADMIN} through CHIP`));
   await refund(aisha);
@@ -887,18 +881,18 @@ test("a refund goes through CHIP once, and one CHIP refuses or doesn't answer st
 
   refundReply = 400;
   assert.match(refusal(await refund(bea)).error, /CHIP refused the refund/);
-  assert.equal((await db.getOrder(h.db, bea))?.refundedAt, null, "still owed");
+  assert.equal((await getOrder(h.db, bea))?.refundedAt, null, "still owed");
 
   refundReply = "down";
   assert.match(refusal(await refund(bea)).error, /CHIP didn't answer/);
-  const stillOwed = await db.getOrder(h.db, bea);
+  const stillOwed = await getOrder(h.db, bea);
   assert.equal(stillOwed?.refundedAt, null);
   assert.ok(!stillOwed?.events.some((e) => e.status === "refunded"), "no refund left in its history");
 
   refundReply = 200;
   landed(await refund(bea));
   assert.equal(refunds.length, 2);
-  assert.ok((await db.getOrder(h.db, bea))?.refundedAt);
+  assert.ok((await getOrder(h.db, bea))?.refundedAt);
 
   assert.match(refusal(await refund("BIC-NOPE22")).error, /no payment to refund/);
 });

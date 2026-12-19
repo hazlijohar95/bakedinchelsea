@@ -8,28 +8,20 @@ import { icsFor } from "../site/js/calendar.js";
 import { schedule } from "../site/js/schedule.js";
 import { localD1 } from "../tools/d1-local.mjs";
 import { loadOrder } from "../worker/admin/orders.js";
-import * as db from "../worker/db.js";
+import { getOrder, listOrders } from "../worker/db/orders.js";
+import { insertPassIfRoom, passesOf } from "../worker/db/passes.js";
+import { addTally, getPopup, insertPopup, setPopupStatus, updatePopup, usageOf } from "../worker/db/popups.js";
+import { insertPriorityEntry, listPriority } from "../worker/db/priority.js";
+import { PAID_AFTER_CANCEL } from "../worker/domain/order.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { sendEmail } from "../worker/notify.js";
 import * as orders from "../worker/orders/commands.js";
-import { confirmPayment, PAID_AFTER_CANCEL } from "../worker/orders/commands.js";
+import { confirmPayment } from "../worker/orders/commands.js";
 import { expireHolds, reconcilePayments } from "../worker/orders/jobs.js";
 import { cancelPass, cancelPopup, loadPopup, savePopup, unpublishPopup } from "../worker/popups/admin.js";
 import { doorApiRoutes } from "../worker/popups/door.js";
 import { popupRoutes } from "../worker/popups/public.js";
 import { runPopupSchedules } from "../worker/popups/schedule.js";
-import {
-  addTally,
-  getPopup,
-  insertPassIfRoom,
-  insertPopup,
-  insertPriorityEntry,
-  listPriority,
-  passesOf,
-  setPopupStatus,
-  updatePopup,
-  usageOf,
-} from "../worker/popups/store.js";
 import { removePersonalData } from "../worker/retention.js";
 import { shopRoutes } from "../worker/shop/routes.js";
 import { moveNow } from "./support/act.js";
@@ -200,13 +192,13 @@ async function buyAndPay(o) {
 
 /** @param {string} orderId */
 async function pay(orderId) {
-  const order = await db.getOrder(env.DB, orderId);
+  const order = await getOrder(env.DB, orderId);
   assert.ok(order?.paymentId);
   chip.set(order.paymentId, "paid");
   await reconcilePayments(env, new Date());
 }
 
-const statusOf = async (/** @type {string} */ id) => (await db.getOrder(env.DB, id))?.status;
+const statusOf = async (/** @type {string} */ id) => (await getOrder(env.DB, id))?.status;
 
 /** Slices on holding passes plus the tally, per flavour, against stock: the invariant. */
 function overcommitted(popupId) {
@@ -405,7 +397,7 @@ test("the migration keeps every existing order and moves pop-up №1 into the da
 test("a menu order is untouched by pop-ups: kinds, capacity and the order list", async () => {
   await createPopup("popup-02");
   await buyAndPay();
-  const orders = await db.listOrders(env.DB, {});
+  const orders = await listOrders(env.DB, {});
   assert.ok(
     orders.every((o) => o.kind !== "popup"),
     "passes stay out of the cake order list",
@@ -467,7 +459,7 @@ test("going back and checking out again replaces the unpaid checkout instead of 
   const second = await buy({ lines: [{ slug: "black-forest", qty: 2 }] });
   assert.equal(second.status, 200, second.body.error);
   assert.equal(await statusOf(first.body.orderId), "cancelled");
-  const firstPayment = (await db.getOrder(env.DB, first.body.orderId))?.paymentId;
+  const firstPayment = (await getOrder(env.DB, first.body.orderId))?.paymentId;
   assert.equal(chip.get(firstPayment), "cancelled", "the old checkout can't be paid any more");
 
   const stranger = await buy({ phone: "0199999999", lines: [{ slug: "mango", qty: 1 }] });
@@ -496,7 +488,7 @@ test("a change that is refused leaves the buyer's checkout as it was", async () 
   assert.equal(change.status, 409);
   assert.match(change.body.error, /Black Forest has just sold out/);
   assert.equal(await statusOf(first.body.orderId), "pending_payment", "the first checkout still holds its slices");
-  const firstPayment = (await db.getOrder(env.DB, first.body.orderId))?.paymentId;
+  const firstPayment = (await getOrder(env.DB, first.body.orderId))?.paymentId;
   assert.equal(chip.get(firstPayment), "created", "and can still be paid");
 });
 
@@ -508,7 +500,7 @@ test("a change CHIP can't start a payment for gives the buyer's checkout back", 
   const change = await buy({ lines: [{ slug: "mango", qty: 1 }] });
   assert.equal(change.status, 502);
   assert.equal(await statusOf(first.body.orderId), "pending_payment", "the first checkout holds its slices again");
-  const firstPayment = (await db.getOrder(env.DB, first.body.orderId))?.paymentId;
+  const firstPayment = (await getOrder(env.DB, first.body.orderId))?.paymentId;
   assert.equal(chip.get(firstPayment), "created", "and its payment was never stopped");
 
   purchasesDown = false;
@@ -560,7 +552,7 @@ test("the hold never outlasts the cut-off, and a checkout too close to it is ref
   await createPopup("popup-02", { cutoffAt: myt(Date.now() + 12 * MIN) });
   const bought = await buy();
   assert.equal(bought.status, 200);
-  const order = await db.getOrder(env.DB, bought.body.orderId);
+  const order = await getOrder(env.DB, bought.body.orderId);
   assert.ok(Date.parse(order.holdUntil) <= Date.parse(myt(Date.now() + 12 * MIN)));
 
   await createPopup("popup-03", { cutoffAt: myt(Date.now() + 3 * MIN) });
@@ -648,7 +640,7 @@ test("a late payment for a pop-up that is cancelled or over is refunded, not con
     "Marina hears about the money",
   );
   const owed = (await popupPage("popup-02")).refunds?.toDo.map((x) => x.paymentId) ?? [];
-  assert.ok(owed.includes((await db.getOrder(env.DB, lapsed)).paymentId), "on the refund list");
+  assert.ok(owed.includes((await getOrder(env.DB, lapsed)).paymentId), "on the refund list");
 
   await createPopup("popup-03");
   const over = (await buy({ popupId: "popup-03", email: "b@example.com", phone: "0122222222" })).body.orderId;
@@ -679,7 +671,7 @@ test("a pass stays out of the cake workflow in the admin", async () => {
 test("a pass is a bearer ticket on its own page, offline-ready, with a calendar file", async () => {
   await createPopup("popup-02", { windowMinutes: 20, windowCapacity: 5 });
   const id = await buyAndPay({ windowId: "40" });
-  const order = await db.getOrder(env.DB, id);
+  const order = await getOrder(env.DB, id);
   const url = new URL(`${ORIGIN}/pass/${id}?k=${order.accessKey}`);
   const page = await (await popupRoutes(new Request(url), env, ctx, url)).text();
   assert.match(page, /<svg class="qr"/);
@@ -957,8 +949,7 @@ test("the door asks CHIP about a pass that isn't paid here yet, even one whose c
   env.DB.sqlite
     .prepare("UPDATE orders SET status = 'expired', hold_until = ? WHERE id = ?")
     .run(new Date(Date.now() - MIN).toISOString(), lapsed);
-  for (const id of [waiting, lapsed])
-    chip.set(/** @type {string} */ ((await db.getOrder(env.DB, id))?.paymentId), "paid");
+  for (const id of [waiting, lapsed]) chip.set(/** @type {string} */ ((await getOrder(env.DB, id))?.paymentId), "paid");
   /** @param {string} order */
   const check = (order) => door("popup-02", "check", { order });
 
@@ -993,13 +984,13 @@ test("the door tells a cancelled checkout from a cancelled pass that was paid", 
   const check = (order) => door("popup-02", "check", { order });
   assert.equal((await check(replaced)).outcome, "cancelled", "never paid, so nothing is being refunded");
 
-  chip.set(/** @type {string} */ ((await db.getOrder(env.DB, replaced))?.paymentId), "paid");
+  chip.set(/** @type {string} */ ((await getOrder(env.DB, replaced))?.paymentId), "paid");
   assert.equal(
     (await check(replaced)).outcome,
     "refunding",
     "paid after it was replaced: CHIP is asked, Marina refunds",
   );
-  assert.ok((await db.getOrder(env.DB, replaced))?.events.some((e) => e.actor === PAID_AFTER_CANCEL));
+  assert.ok((await getOrder(env.DB, replaced))?.events.some((e) => e.actor === PAID_AFTER_CANCEL));
 });
 
 test("double hand-over: online, offline on two devices, and a retried sync", async () => {
@@ -1153,12 +1144,12 @@ test("cancelling refunds everyone who paid, stops unpaid checkouts, and lists th
   assert.equal("to" in cancelled && cancelled.to, "/admin/popups/popup-02?m=popup_cancelled");
   assert.equal(await statusOf(paid), "cancelled");
   assert.equal(await statusOf(unpaid), "cancelled");
-  assert.equal(chip.get((await db.getOrder(env.DB, unpaid)).paymentId), "cancelled");
+  assert.equal(chip.get((await getOrder(env.DB, unpaid)).paymentId), "cancelled");
   assert.equal(emails.length, 1);
   assert.match(emails[0].text, /RM30/);
   const refunds = (await popupPage("popup-02")).refunds;
   assert.ok(refunds, "Refunds to make");
-  const purchase = (await db.getOrder(env.DB, paid)).paymentId;
+  const purchase = (await getOrder(env.DB, paid)).paymentId;
   assert.ok(
     refunds.toDo.some((x) => x.paymentId === purchase),
     "the CHIP purchase to refund",
@@ -1168,7 +1159,7 @@ test("cancelling refunds everyone who paid, stops unpaid checkouts, and lists th
   await pay(unpaid);
   assert.equal(await statusOf(unpaid), "cancelled");
   const after = (await popupPage("popup-02")).refunds?.toDo.map((x) => x.paymentId) ?? [];
-  assert.ok(after.includes((await db.getOrder(env.DB, unpaid)).paymentId));
+  assert.ok(after.includes((await getOrder(env.DB, unpaid)).paymentId));
   await runPopupSchedules(env, new Date());
   assert.equal(emails.filter((e) => e.to === "b@example.com").length, 1, "the late payer hears about the refund too");
 });
@@ -1203,7 +1194,7 @@ test("a repeated payment callback for a pass Marina cancelled isn't news", async
   telegrams.length = 0;
   await confirmPayment(env, aisha, "callback");
   assert.deepEqual(telegrams, [], "no paid-after-cancel alert");
-  assert.ok(!(await db.getOrder(env.DB, aisha))?.events.some((e) => e.actor === PAID_AFTER_CANCEL));
+  assert.ok(!(await getOrder(env.DB, aisha))?.events.some((e) => e.actor === PAID_AFTER_CANCEL));
 });
 
 test("Marina's prep list goes once at the cut-off, and reminders go the day before", async () => {

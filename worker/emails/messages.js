@@ -1,7 +1,7 @@
 // @ts-check
 // Every message's words, as pure functions of the order and the shop settings. notify.js decides when they go out.
 
-import { isDate } from "../domain/calendar.js";
+import { isDate, longDate, longMoment, shortDate } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { slotText } from "../domain/settings.js";
 import { html, normalisePhone } from "../http.js";
@@ -9,46 +9,16 @@ import { cakeName } from "./digest.js";
 import { INSTAGRAM, renderEmail } from "./layout.js";
 import { getsReminder } from "./schedule.js";
 
-/** @typedef {Omit<import("../db.js").Order, "events">} Order */
-/** @typedef {import("../db.js").CustomRequest} CustomRequest */
+/** @typedef {Omit<import("../db/orders.js").Order, "events">} Order */
+/** @typedef {import("../db/requests.js").CustomRequest} CustomRequest */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {import("./layout.js").Block} Block */
 /** @typedef {import("./layout.js").Rendered} Rendered */
 /** @typedef {import("./digest.js").DigestDay} DigestDay */
 /** @typedef {{ siteUrl: string, settings: Settings }} Context */
 
-const dateFormat = new Intl.DateTimeFormat("en-GB", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-  timeZone: "UTC",
-});
-const shortDateFormat = new Intl.DateTimeFormat("en-GB", {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-  timeZone: "UTC",
-});
-const momentFormat = new Intl.DateTimeFormat("en-GB", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-  timeZone: "Asia/Kuala_Lumpur",
-});
-
-/** "Saturday 12 December". @param {string} date */
-export const longDate = (date) => dateFormat.format(new Date(`${date}T00:00:00Z`));
-/** "Sat 12 Dec". @param {string} date */
-const shortDate = (date) => shortDateFormat.format(new Date(`${date}T00:00:00Z`));
-/** "Tuesday 8 December, 3:45 pm" in Malaysia time. @param {string} iso */
-const moment = (iso) =>
-  momentFormat
-    .format(new Date(iso))
-    .replace(" at ", ", ")
-    .replace(/ ([ap]m)$/, "\u00a0$1");
+/** A moment in an email, with a no-break space before am/pm so it never wraps alone. @param {string} iso */
+const moment = (iso) => longMoment(iso).replace(/ ([ap]m)$/, "\u00a0$1");
 
 /** @param {Context} ctx @param {Order} order */
 const orderLink = (ctx, order) => `${ctx.siteUrl}/order/${order.id}?k=${order.accessKey}`;
@@ -390,7 +360,7 @@ const plaqueLine = (p) => `“${p.message}”${p.qty > 1 ? ` ×${p.qty}` : ""} o
 /**
  * @param {DigestDay[]} days  Today, then tomorrow.
  * @param {string} siteUrl
- * @param {import("../waitlist/store.js").WaitlistDigest | null} [waitlist]  How the waitlist is going, when there is one.
+ * @param {import("../db/waitlist.js").WaitlistDigest | null} [waitlist]  How the waitlist is going, when there is one.
  * @returns {Rendered}
  */
 export function morningDigest(days, siteUrl, waitlist = null) {
@@ -477,7 +447,7 @@ export function newRequestTelegram(request, siteUrl) {
 
 /**
  * The waitlist in a sentence, for both digests.
- * @param {import("../waitlist/store.js").WaitlistDigest} w
+ * @param {import("../db/waitlist.js").WaitlistDigest} w
  */
 const waitlistLine = (w) =>
   [
@@ -491,7 +461,7 @@ const waitlistLine = (w) =>
 /**
  * @param {DigestDay[]} days  Today, then tomorrow.
  * @param {string} siteUrl
- * @param {import("../waitlist/store.js").WaitlistDigest | null} [waitlist]
+ * @param {import("../db/waitlist.js").WaitlistDigest | null} [waitlist]
  */
 export function morningDigestTelegram(days, siteUrl, waitlist = null) {
   const labels = ["Today", "Tomorrow"];

@@ -1,6 +1,11 @@
 // @ts-check
 // HTML templating that escapes by default, and small response helpers.
 
+/**
+ * A section of the site: answers its paths, and null for every other path so the next section can try.
+ * @typedef {(request: Request, env: import("./env.js").Env, ctx: ExecutionContext, url: URL) => Promise<Response | null>} Routes
+ */
+
 /** Markup that is already safe to emit. Only `html` and `raw` create it. */
 export class Html {
   /** @param {string} value */

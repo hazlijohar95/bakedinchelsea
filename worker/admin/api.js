@@ -3,21 +3,21 @@
 // as the HTML admin, so the two can never disagree about what is allowed. Every response is written out field by
 // field: an order's access key and payment link never leave through here.
 
-import { adminSession, withRenewal } from "../admin/auth.js";
-import { loadToday } from "../admin/today.js";
-import { getOrder, listOrders, searchOrders } from "../db.js";
-import { isDate } from "../domain/calendar.js";
+import { getOrder, listOrders, searchOrders } from "../db/orders.js";
+import { isDate } from "../domain/dates.js";
 import { isStanding, isStatus, MOVES, STATUSES, standingOf } from "../domain/order.js";
 import { json, sameOrigin } from "../http.js";
+import { adminSession, withRenewal } from "./auth.js";
+import { loadToday } from "./today.js";
 
 /** @typedef {import("../env.js").Env} Env */
-/** @typedef {import("../db.js").Order} Order */
+/** @typedef {import("../db/orders.js").Order} Order */
 /** @typedef {Omit<Order, "events">} ListedOrder */
 /** @typedef {import("../domain/order.js").Status} Status */
 /** @typedef {import("../result.js").Act} Act */
 /** @typedef {import("../result.js").Failure} Failure */
 /** @typedef {import("../result.js").FailureCode} FailureCode */
-/** @typedef {import("../admin/app.js").Deps} Deps */
+/** @typedef {import("./app.js").Deps} Deps */
 
 /**
  * A signed-in API request. `body` is the parsed JSON object on POST, empty on GET.

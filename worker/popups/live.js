@@ -2,6 +2,7 @@
 // A pop-up as it stands right now: its stored record plus what is sold, what is left and its phase. Every page,
 // API answer and alert reads this, so they never disagree about what's left.
 
+import { getPopup, usageOf } from "../db/popups.js";
 import {
   cutoffAt,
   earlyFrom,
@@ -13,14 +14,13 @@ import {
   usageWithout,
   windowsOf,
 } from "../domain/popup.js";
-import { getPopup, usageOf } from "./store.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("../domain/popup.js").Inventory} Inventory */
 /** @typedef {import("../domain/popup.js").Phase} Phase */
 /** @typedef {import("../domain/popup.js").Usage} Usage */
 
-/** @typedef {{ popup: Popup, usage: Usage, inv: Inventory, phase: Phase }} Live */
+/** @typedef {import("../domain/popup.js").Live} Live */
 
 /** @param {Popup} popup @param {Usage} usage @param {Date} now @returns {Live} */
 function liveOf(popup, usage, now) {

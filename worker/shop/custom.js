@@ -2,7 +2,7 @@
 // GET and POST /custom: a request for a cake that isn't on the menu. Marina replies with a quote and a payment link.
 
 import { mascot, scenes } from "../../site/js/illustrations.js";
-import { addDays, isDate, todayInMalaysia } from "../domain/calendar.js";
+import { addDays, isDate, todayInMalaysia } from "../domain/dates.js";
 import { field, html, isEmail, normalisePhone, raw } from "../http.js";
 
 /** @typedef {import("../http.js").Html} Html */

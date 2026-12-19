@@ -2,7 +2,14 @@
 // The menu: every cake, shown or hidden, with its copy, photos and prices. Loaders and actions for the admin app
 // (app/routes/_shell/menu/), and the draft rules its form shares.
 
-import { deleteUnorderedProduct, getProduct, listProducts, productOrdered, saveProduct, setMenuOrder } from "../db.js";
+import {
+  deleteUnorderedProduct,
+  getProduct,
+  listProducts,
+  productOrdered,
+  saveProduct,
+  setMenuOrder,
+} from "../db/menu.js";
 import { isCollectionId, SIZES } from "../domain/catalog.js";
 import { parseRm, rm } from "../domain/money.js";
 import { field } from "../http.js";

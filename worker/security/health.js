@@ -1,6 +1,7 @@
 // @ts-check
 // GET /api/health: proves the Worker runs, D1 answers, and says which deployed version is serving.
 
+import { ping } from "../db/settings.js";
 import { json } from "../http.js";
 import { logEvent } from "./log.js";
 
@@ -13,8 +14,7 @@ export async function healthRoute(request, env, _ctx, url) {
     ? { id: env.CF_VERSION_METADATA.id, tag: env.CF_VERSION_METADATA.tag, timestamp: env.CF_VERSION_METADATA.timestamp }
     : null;
   try {
-    const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM settings").first("n");
-    if (typeof row !== "number") throw new Error("unexpected D1 result");
+    await ping(env.DB);
     return json({ ok: true, db: "ok", version });
   } catch (error) {
     logEvent("health_failed", { error: error instanceof Error ? error.name : typeof error });

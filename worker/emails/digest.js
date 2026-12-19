@@ -1,7 +1,7 @@
 // @ts-check
 // Marina's morning digest as data: what to bake, what to pipe, and who is coming when.
 
-/** @typedef {Omit<import("../db.js").Order, "events">} Order */
+/** @typedef {Omit<import("../db/orders.js").Order, "events">} Order */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 
 /**

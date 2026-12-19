@@ -14,8 +14,8 @@ import {
   view,
   walkinBar,
 } from "../app/lib/door-view.js";
+import { getPopup, insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { doorApiRoutes, loadDoor } from "../worker/popups/door.js";
-import { getPopup, insertPopup, setPopupStatus } from "../worker/popups/store.js";
 import { adminHarness, form, ORIGIN } from "./support/admin.js";
 
 const MIN = 60_000;

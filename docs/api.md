@@ -1,6 +1,6 @@
 # Admin JSON API
 
-The admin's JSON API lives under `/api/v1/admin/`. It runs the same order commands as the HTML admin in `worker/orders/commands.js`, so both enforce the same rules. The code is in `worker/api/admin.js`.
+The admin's JSON API lives under `/api/v1/admin/`. It runs the same order commands as the HTML admin in `worker/orders/commands.js`, so both enforce the same rules. The code is in `worker/admin/api.js`.
 
 ## Sign in
 
@@ -61,4 +61,4 @@ The guard answers some requests before the API sees them: `405` for a method no 
 
 ## Not covered yet
 
-Pop-ups and door mode, the menu, settings, the calendar, and declining a request are HTML only for now. Each one joins the API the same way: move its writes into commands that return a `Result` (`worker/result.js`), then add routes in `worker/api/admin.js` that call them.
+Pop-ups and door mode, the menu, settings, the calendar, and declining a request are HTML only for now. Each one joins the API the same way: move its writes into commands that return a `Result` (`worker/result.js`), then add routes in `worker/admin/api.js` that call them.

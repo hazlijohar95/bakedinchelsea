@@ -2,15 +2,18 @@
 // The coming weeks: how full each day is, closing or resizing a day, and the baking list Marina prints. The admin app
 // draws them (app/routes/_shell/calendar/).
 
-import { bookedByDay, dayOverrides, getSettings, listOrders, setDayOverride } from "../db.js";
-import { addDays, capacityOn, isDate, todayInMalaysia, weekday } from "../domain/calendar.js";
+import { bookedByDay, dayOverrides, setDayOverride } from "../db/calendar.js";
+import { listOrders } from "../db/orders.js";
+import { getSettings } from "../db/settings.js";
+import { capacityOn } from "../domain/calendar.js";
+import { addDays, isDate, todayInMalaysia, weekday } from "../domain/dates.js";
 import { CONFIRMED } from "../domain/order.js";
 import { field } from "../http.js";
 import { count, withFlash } from "./ui.js";
 
 /** @typedef {import("./app.js").AdminCtx} AdminCtx */
 /** @typedef {import("./app.js").ActionResult} ActionResult */
-/** @typedef {import("../db.js").Order} Order */
+/** @typedef {import("../db/orders.js").Order} Order */
 /** @typedef {import("../domain/order.js").Status} Status */
 /** @typedef {Omit<Order, "events">} ListedOrder */
 /** @typedef {import("../domain/settings.js").Settings} Settings */

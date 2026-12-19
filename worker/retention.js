@@ -3,8 +3,8 @@
 // and blanked rather than deleted, so capacity, sales history and order links still add up. Idempotent: a Time
 // Travel restore is wiped again by the next run.
 
-import { hourInMalaysia } from "./emails/schedule.js";
-import { PAID_AFTER_CANCEL } from "./orders/commands.js";
+import { redactDue } from "./db/retention.js";
+import { hourInMalaysia } from "./domain/dates.js";
 import { logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */
@@ -31,26 +31,7 @@ export const RETENTION = {
   batch: 500,
 };
 
-/** When money was received: `paid_at`, or the event logged when a cancelled order was paid anyway. */
-const MONEY_AT = `COALESCE(o.paid_at, (SELECT MIN(e.at) FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1))`;
-
-const LAPSED = `(o.status IN ('expired', 'cancelled') AND ${MONEY_AT} IS NULL)`;
-
-const DUE_ORDERS = `
-  SELECT o.id FROM orders o
-  WHERE o.redacted_at IS NULL AND (
-    (${LAPSED} AND o.created_at < ?2)
-    OR (${MONEY_AT} IS NOT NULL AND MAX(${MONEY_AT}, o.pickup_date) < ?3)
-  )
-  ORDER BY o.id LIMIT ?4`;
-
-const DUE_REQUESTS = `
-  SELECT r.id FROM custom_requests r
-  WHERE r.redacted_at IS NULL AND r.created_at < ?2
-    AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.request_id = r.id AND o.redacted_at IS NULL AND NOT ${LAPSED})
-  ORDER BY r.id LIMIT ?3`;
-
-/** @param {Date} now */
+/** @param {Date} now @returns {import("./db/retention.js").Cutoffs} */
 function cutoffs(now) {
   const early = new Date(now.getTime() + RETENTION.marginDays * DAY_MS);
   const request = new Date(early);
@@ -69,76 +50,11 @@ function cutoffs(now) {
 }
 
 /**
- * Each table is marked first and blanked by the mark, in one transaction, so a payment that lands mid-run can't be
- * blanked by a decision made before it. Ledger rows go with their record: they hold the customer's address.
- * Priority-list entries and waitlist signups are deleted outright: nothing counts them once they're gone. A signup's
- * emails in the ledger go first, in the same batch, since they hold its address.
+ * Blank or delete what is due now, in batches of RETENTION.batch per table.
  * @param {D1Database} db @param {Date} now
  * @returns {Promise<{ orders: number, requests: number, priority: number, waitlist: number }>}
  */
-export async function removePersonalData(db, now) {
-  const at = now.toISOString();
-  const cut = cutoffs(now);
-  const [markedOrders] = await db.batch([
-    db
-      .prepare(`UPDATE orders SET redacted_at = ?5 WHERE id IN (${DUE_ORDERS})`)
-      .bind(PAID_AFTER_CANCEL, cut.unpaid, cut.paid, RETENTION.batch, at),
-    db
-      .prepare(
-        `DELETE FROM notifications WHERE recipient <> 'telegram' AND substr(ref, 1, 10) IN (SELECT id FROM orders WHERE redacted_at = ?1)`,
-      )
-      .bind(at),
-    db
-      .prepare(
-        `UPDATE order_items SET message = '',
-           name = CASE WHEN (SELECT kind FROM orders WHERE id = order_id) = 'custom' THEN 'Custom cake' ELSE name END
-         WHERE order_id IN (SELECT id FROM orders WHERE redacted_at = ?1)`,
-      )
-      .bind(at),
-    db
-      .prepare(
-        `UPDATE orders SET name = '', email = '', phone = '', note = '', admin_note = '', client_key = NULL, email_key = NULL WHERE redacted_at = ?1`,
-      )
-      .bind(at),
-  ]);
-  const [markedRequests] = await db.batch([
-    db
-      .prepare(`UPDATE custom_requests SET redacted_at = ?4 WHERE id IN (${DUE_REQUESTS})`)
-      .bind(PAID_AFTER_CANCEL, cut.request, RETENTION.batch, at),
-    db
-      .prepare(
-        `DELETE FROM notifications WHERE recipient <> 'telegram'
-         AND ref IN (SELECT id FROM custom_requests WHERE redacted_at = ?1)`,
-      )
-      .bind(at),
-    db
-      .prepare(
-        `UPDATE custom_requests SET name = '', email = '', phone = '', servings = '', flavour = '', design = '', budget = ''
-         WHERE redacted_at = ?1`,
-      )
-      .bind(at),
-  ]);
-  const priority = await db
-    .prepare(
-      "DELETE FROM priority_list WHERE id IN (SELECT id FROM priority_list WHERE created_at < ?1 ORDER BY id LIMIT ?2)",
-    )
-    .bind(cut.priority, RETENTION.batch)
-    .run();
-  const due = `SELECT e.id FROM waitlist_entries e JOIN waitlists w ON w.id = e.waitlist_id
-    WHERE julianday(w.closes_at) < julianday(?1) ORDER BY e.id LIMIT ?2`;
-  const [, waitlist] = await db.batch([
-    db
-      .prepare(`DELETE FROM notifications WHERE kind LIKE 'waitlist_%' AND ref IN (${due})`)
-      .bind(cut.waitlist, RETENTION.batch),
-    db.prepare(`DELETE FROM waitlist_entries WHERE id IN (${due})`).bind(cut.waitlist, RETENTION.batch),
-  ]);
-  return {
-    orders: markedOrders?.meta.changes ?? 0,
-    requests: markedRequests?.meta.changes ?? 0,
-    priority: priority.meta.changes ?? 0,
-    waitlist: waitlist?.meta.changes ?? 0,
-  };
-}
+export const removePersonalData = (db, now) => redactDue(db, cutoffs(now), RETENTION.batch, now);
 
 /** The cron entry point: runs during RETENTION.hour only. @param {Env} env @param {Date} now */
 export async function enforceRetention(env, now) {

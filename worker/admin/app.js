@@ -3,11 +3,12 @@
 // Every /admin request passes here first, so a page, a server function and a raw endpoint are all refused alike
 // without a session. Server functions only ever run for a signed-in admin.
 
+import { adminEmails } from "../env.js";
 import { CSP_NONCE_BYTES, cspWithNonce } from "../guard.js";
 import { field, isEmail, json, redirect, sameOrigin } from "../http.js";
-import { adminEmails } from "../notify.js";
 import { popupPreviewRoutes } from "../popups/admin.js";
 import { doorApiRoutes } from "../popups/door.js";
+import { newSecret } from "../security/secrets.js";
 import { waitlistRawRoutes } from "../waitlist/admin.js";
 import {
   adminSession,
@@ -15,7 +16,6 @@ import {
   deleteSession,
   issueLoginToken,
   linkSentCookie,
-  newSecret,
   purgeExpired,
   redeemLoginToken,
   returnCookie,

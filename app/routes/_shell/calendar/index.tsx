@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { type CalendarCell, WEEKS } from "../../../../worker/admin/calendar.js";
-import { shortDate } from "../../../../worker/admin/ui.js";
+import { shortDate } from "../../../../worker/domain/dates.js";
 import { Page, title } from "../../../components/Page";
 import { A } from "../../../components/ui";
 import { getCalendar } from "../../../server/calendar";

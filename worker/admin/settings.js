@@ -2,8 +2,9 @@
 // Shop settings: taking orders, lead time, capacity, collection days and times, plaque price and where to collect.
 // Loaders and actions for the admin app (app/routes/_shell/settings.tsx), and the draft rules its form shares.
 
-import { getSettings, saveSettings, slotBookings } from "../db.js";
-import { todayInMalaysia } from "../domain/calendar.js";
+import { slotBookings } from "../db/calendar.js";
+import { getSettings, saveSettings } from "../db/settings.js";
+import { todayInMalaysia } from "../domain/dates.js";
 import { parseRm } from "../domain/money.js";
 import { BOUNDS, parseSettings, sameTime } from "../domain/settings.js";
 import { field } from "../http.js";

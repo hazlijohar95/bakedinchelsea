@@ -4,22 +4,22 @@
 // for the admin app's screens (app/routes/_shell/priority).
 
 import { withFlash } from "../admin/ui.js";
-import { earlyFrom } from "../domain/popup.js";
-import { field, isEmail, normalisePhone } from "../http.js";
+import { popupsForList } from "../db/popups.js";
 import {
   deletePriorityEntry,
   getPriorityEntry,
   insertPriorityEntry,
   listPriority,
-  popupsForList,
   updatePriorityEntry,
-} from "./store.js";
+} from "../db/priority.js";
+import { earlyFrom } from "../domain/popup.js";
+import { field, isEmail, normalisePhone } from "../http.js";
 
 /** @typedef {import("../admin/app.js").AdminCtx} AdminCtx */
 /** @typedef {import("../admin/app.js").ActionResult} ActionResult */
 /** @typedef {import("../admin/ui.js").FormError} FormError */
-/** @typedef {import("./store.js").PriorityEntry} PriorityEntry */
-/** @typedef {import("./store.js").PriorityFields} PriorityFields */
+/** @typedef {import("../db/priority.js").PriorityEntry} PriorityEntry */
+/** @typedef {import("../db/priority.js").PriorityFields} PriorityFields */
 
 /** An entry's id: a UUID. */
 const ENTRY = /^[0-9a-f-]{36}$/;

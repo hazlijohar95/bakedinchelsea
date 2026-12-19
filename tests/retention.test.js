@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
-import * as db from "../worker/db.js";
+import { getOrder } from "../worker/db/orders.js";
+import { getRequest } from "../worker/db/requests.js";
+import { PAID_AFTER_CANCEL } from "../worker/domain/order.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { notifyStatus } from "../worker/notify.js";
-import { PAID_AFTER_CANCEL } from "../worker/orders/commands.js";
 import { enforceRetention, removePersonalData } from "../worker/retention.js";
 import { orderPage } from "../worker/shop/order.js";
 import { quoteNow } from "./support/act.js";
@@ -145,7 +146,7 @@ test("personal data goes when its period ends, and stays until then", async () =
   for (const kept of ["REQ-NEW", "REQ-PAID", "REQ-LIVE"])
     assert.deepEqual(traces(kept), ["name", "phone", "servings", "flavour", "design", "budget", "email"], kept);
 
-  const custom = await db.getOrder(d1, "PAID-2018");
+  const custom = await getOrder(d1, "PAID-2018");
   assert.equal(custom?.items[0].name, "Custom cake", "Marina's quote description can name the customer");
   assert.equal(custom?.totalSen, 25800, "the sale itself stays in the books");
   const telegram = d1.sqlite.prepare("SELECT COUNT(*) AS n FROM notifications WHERE ref = 'UNPAID-OLD'").get();
@@ -208,7 +209,7 @@ test("a blanked order still renders for its customer, and sends to no one", asyn
     paidAt: "2018-06-02T00:00:00.000Z",
   });
   await removePersonalData(d1, NOW);
-  const order = await db.getOrder(d1, "PAID-2018");
+  const order = await getOrder(d1, "PAID-2018");
   assert.ok(order);
   // The admin side of a blanked order is in tests/app-orders.test.js.
   assert.ok(orderPage(order, DEFAULT_SETTINGS, NOW));
@@ -225,7 +226,7 @@ test("a blanked order still renders for its customer, and sends to no one", asyn
 test("a blanked custom request can't be quoted", async () => {
   seedRequest("REQ-OLD", ago(400));
   await removePersonalData(d1, NOW);
-  const request = await db.getRequest(d1, "REQ-OLD");
+  const request = await getRequest(d1, "REQ-OLD");
   assert.ok(request);
   // The admin side of a blanked request is in tests/app-requests.test.js.
   const env = /** @type {import("../worker/env.js").Env} */ ({ DB: d1, DEV: "1", SITE_URL: "http://localhost:8787" });

@@ -1,6 +1,8 @@
 // The admin app's priority list: the loaders and actions behind the list, its add form and an entry's page.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
+import { listPriority } from "../worker/db/priority.js";
 import {
   addPriority,
   loadPriorityEntry,
@@ -8,7 +10,6 @@ import {
   removePriority,
   savePriority,
 } from "../worker/popups/priority.js";
-import { insertPopup, listPriority, setPopupStatus } from "../worker/popups/store.js";
 import { adminHarness, form, landed } from "./support/admin.js";
 
 const HOUR = 60 * 60_000;

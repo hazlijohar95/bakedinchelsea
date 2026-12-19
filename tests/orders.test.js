@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
-import * as db from "../worker/db.js";
+import { getOrder } from "../worker/db/orders.js";
+import { getRequest, insertRequest, setRequestStatus } from "../worker/db/requests.js";
 import { confirmPayment } from "../worker/orders/commands.js";
 import { expireHolds } from "../worker/orders/jobs.js";
 import { devPayRoutes, orderApi } from "../worker/orders/routes.js";
@@ -79,7 +80,7 @@ test("an order is priced from the menu, holds its cakes, and goes to payment", a
   assert.equal(response.status, 200);
   const { url, orderId } = await response.json();
   assert.match(url, /\/dev\/pay\/BIC-/);
-  const saved = await db.getOrder(d1, orderId);
+  const saved = await getOrder(d1, orderId);
   assert.equal(saved?.status, "pending_payment");
   assert.equal(saved?.totalSen, 27000);
   assert.equal(saved?.email, "aisha@example.com");
@@ -121,12 +122,12 @@ test("bad input and cross-site posts are refused", async () => {
 
 test("payment confirms once, however many times it is reported", async () => {
   const { orderId } = await (await order()).json();
-  const saved = await db.getOrder(d1, orderId);
+  const saved = await getOrder(d1, orderId);
   const pay = `/dev/pay/${orderId}?k=${saved?.accessKey}`;
   assert.equal((await call(pay, { method: "POST" })).status, 303);
   await confirmPayment(env, orderId, "payment");
   await call(pay, { method: "POST" });
-  const paid = await db.getOrder(d1, orderId);
+  const paid = await getOrder(d1, orderId);
   assert.equal(paid?.status, "paid");
   assert.ok(paid?.paidAt);
   assert.deepEqual(
@@ -151,10 +152,10 @@ test("an unpaid checkout expires, frees its cakes, and a late payment is still a
   ).json();
   d1.sqlite.prepare("UPDATE orders SET hold_until = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(orderId);
   await expireHolds(env);
-  assert.equal((await db.getOrder(d1, orderId)).status, "expired");
+  assert.equal((await getOrder(d1, orderId)).status, "expired");
   assert.equal((await order({ pickupDate: date, lines: [{ slug: "mango-cream", size: "6in", qty: 5 }] })).status, 200);
   await confirmPayment(env, orderId, "payment");
-  assert.equal((await db.getOrder(d1, orderId)).status, "paid");
+  assert.equal((await getOrder(d1, orderId)).status, "paid");
   assert.ok(telegrams().some((l) => l.includes("hold expired")));
 });
 
@@ -166,12 +167,12 @@ test("Marina moves orders only along allowed steps", async () => {
   assert.equal(await moveNow(env, orderId, "collected", "marina@example.com"), false);
   assert.equal(await moveNow(env, orderId, "ready", "marina@example.com"), true);
   assert.ok(logs.some((l) => l.includes("Your cake is ready")));
-  const events = (await db.getOrder(d1, orderId))?.events ?? [];
+  const events = (await getOrder(d1, orderId))?.events ?? [];
   assert.equal(events.at(-1)?.actor, "marina@example.com");
 });
 
 test("a custom request becomes a payable order with a quote email", async () => {
-  await db.insertRequest(d1, {
+  await insertRequest(d1, {
     id: "REQ-ABC234",
     name: "Lee Mei",
     email: "mei@example.com",
@@ -190,11 +191,11 @@ test("a custom request becomes a payable order with a quote email", async () => 
     "marina@example.com",
   );
   assert.ok(result.ok);
-  const saved = await db.getOrder(d1, result.orderId);
+  const saved = await getOrder(d1, result.orderId);
   assert.equal(saved?.kind, "custom");
   assert.equal(saved?.items[0].size, "custom");
   assert.match(saved?.paymentUrl ?? "", /\/dev\/pay\//);
-  assert.equal((await db.getRequest(d1, "REQ-ABC234")).status, "quoted");
+  assert.equal((await getRequest(d1, "REQ-ABC234")).status, "quoted");
   assert.ok(logs.some((l) => l.includes("Your cake quote: RM480")));
 });
 
@@ -205,7 +206,7 @@ test("checking out again replaces your earlier checkout instead of holding two d
   ).json();
   const again = await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "6in", qty: 5 }] });
   assert.equal(again.status, 200);
-  assert.equal((await db.getOrder(d1, first.orderId))?.status, "cancelled");
+  assert.equal((await getOrder(d1, first.orderId))?.status, "cancelled");
 });
 
 test("one connection can't hold more than two open checkouts", async () => {
@@ -222,14 +223,14 @@ test("paying for a cancelled order alerts Marina once and leaves it cancelled", 
   assert.equal(await moveNow(env, orderId, "cancelled", "marina@example.com"), true);
   await confirmPayment(env, orderId, "payment");
   await confirmPayment(env, orderId, "payment");
-  const saved = await db.getOrder(d1, orderId);
+  const saved = await getOrder(d1, orderId);
   assert.equal(saved?.status, "cancelled");
   assert.equal(saved?.events.filter((e) => e.actor.includes("after cancellation")).length, 1);
   assert.equal(telegrams().filter((l) => l.includes("Paid after cancellation")).length, 1);
 });
 
 test("a quote can only be sent once per request", async () => {
-  await db.insertRequest(d1, {
+  await insertRequest(d1, {
     id: "REQ-DUP234",
     name: "Lee Mei",
     email: "mei@example.com",
@@ -252,7 +253,7 @@ test("a quote can only be sent once per request", async () => {
 });
 
 test("when CHIP refuses a quote's payment link, the request goes back to how it was and keeps no order", async () => {
-  await db.insertRequest(d1, {
+  await insertRequest(d1, {
     id: "REQ-DEC234",
     name: "Lisa Ho",
     email: "lisa@example.com",
@@ -264,7 +265,7 @@ test("when CHIP refuses a quote's payment link, the request goes back to how it 
     budget: "",
     createdAt: new Date().toISOString(),
   });
-  await db.setRequestStatus(d1, "REQ-DEC234", "declined");
+  await setRequestStatus(d1, "REQ-DEC234", "declined");
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response("down", { status: 503 });
   try {
@@ -278,5 +279,5 @@ test("when CHIP refuses a quote's payment link, the request goes back to how it 
   } finally {
     globalThis.fetch = realFetch;
   }
-  assert.equal((await db.getRequest(d1, "REQ-DEC234"))?.status, "declined");
+  assert.equal((await getRequest(d1, "REQ-DEC234"))?.status, "declined");
 });

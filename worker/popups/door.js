@@ -5,23 +5,13 @@
 // itself is app/routes/_shell/popups/$id/door.tsx; this module gives it its heading and answers its JSON endpoints.
 
 import { isFake, isPaid, purchaseStatus } from "../chip.js";
+import { getPass, passesOf, recordTap, redeemPass, tapAnswer, undoRedeem } from "../db/passes.js";
+import { addTally, getPopup, removeTally, tallyCounts } from "../db/popups.js";
 import { DOOR_GRACE_MS, windowsOf } from "../domain/popup.js";
 import { windowText } from "../emails/popups.js";
 import { field, json } from "../http.js";
 import { confirmPayment } from "../orders/commands.js";
 import { liveState } from "./live.js";
-import {
-  addTally,
-  getPass,
-  getPopup,
-  passesOf,
-  recordTap,
-  redeemPass,
-  removeTally,
-  tallyCounts,
-  tapAnswer,
-  undoRedeem,
-} from "./store.js";
 
 /** @typedef {import("../admin/app.js").Route} Route */
 /** @typedef {import("../admin/app.js").Ctx} Ctx */

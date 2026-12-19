@@ -7,13 +7,14 @@ import { createAdminRoutes, SERVER_FN_BASE } from "../worker/admin/app.js";
 import { forgetSessions, SESSION_TTL_MS } from "../worker/admin/auth.js";
 import { needsYou } from "../worker/admin/inbox.js";
 import { bakeNext, loadToday, timeline } from "../worker/admin/today.js";
-import { navBadges, returnPath, shortDate } from "../worker/admin/ui.js";
-import { addEvent, insertOrderIfRoom, insertRequest, moveOrder } from "../worker/db.js";
-import { addDays, todayInMalaysia } from "../worker/domain/calendar.js";
+import { navBadges, returnPath } from "../worker/admin/ui.js";
+import { addEvent, insertOrderIfRoom, moveOrder } from "../worker/db/orders.js";
+import { insertRequest } from "../worker/db/requests.js";
+import { addDays, shortDate, todayInMalaysia } from "../worker/domain/dates.js";
+import { PAID_AFTER_CANCEL } from "../worker/domain/order.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { CSP, cspWithNonce, guard } from "../worker/guard.js";
 import * as orders from "../worker/orders/commands.js";
-import { PAID_AFTER_CANCEL } from "../worker/orders/commands.js";
 import { ADMIN, ORIGIN } from "./support/admin.js";
 
 // The admin's gate (worker/admin/app.js) in front of a stand-in for the React app, and Today's data. The React
@@ -25,7 +26,7 @@ const read = (path) => readFileSync(new URL(path, site), "utf8");
 /** The document every admin page is drawn in: its head lists the stylesheets, fonts and icons. */
 const documentRoute = readFileSync(new URL("../app/routes/__root.tsx", import.meta.url), "utf8");
 
-/** @param {Partial<import("../worker/db.js").Order>} over */
+/** @param {Partial<import("../worker/db/orders.js").Order>} over */
 const order = (over = {}) => ({
   id: "BIC-ABC234",
   accessKey: "k",

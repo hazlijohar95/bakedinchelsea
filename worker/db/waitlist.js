@@ -1,9 +1,9 @@
 // @ts-check
-// Every waitlist query. Signups are one table; an invitation is a priority_list row naming the signup, so the
+// The waitlist. Signups are one table; an invitation is a priority_list row naming the signup, so the
 // pop-up's guarded checkout is what decides who gets slices. See docs/waitlist.md.
 
 import { CONFIRMED, newAccessKey, randomCode } from "../domain/order.js";
-import { holding } from "../popups/store.js";
+import { holding } from "./rows.js";
 
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("../domain/waitlist.js").Signup} Signup */
@@ -43,6 +43,12 @@ const toWaitlist = (r) => ({
 export async function listWaitlists(db) {
   const { results } = await db.prepare("SELECT * FROM waitlists ORDER BY julianday(opens_at) DESC").all();
   return results.map(toWaitlist);
+}
+
+/** The waitlist a signup is on, or null. @param {D1Database} db @param {string} id */
+export async function waitlistOfEntry(db, id) {
+  const row = await db.prepare("SELECT waitlist_id FROM waitlist_entries WHERE id = ?").bind(id).first();
+  return typeof row?.waitlist_id === "string" ? row.waitlist_id : null;
 }
 
 /** @param {D1Database} db @param {string} id */

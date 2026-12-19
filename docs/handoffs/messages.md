@@ -31,7 +31,7 @@ The work was built on branch `ordering-comms` (from `20d32a2` to `9d730b0`) and 
 - **The quote.** It shows only the pickup area, matching the settings rule that the address goes out once paid.
 - **Greetings.** Every greeting uses the full name. The old code took the first word, which for a Malaysian Chinese name like "Lee Mei Ling" greets the customer by surname.
 
-**Never send twice** (`migrations/0003_notifications.sql`, `worker/emails/ledger.js`).
+**Never send twice** (`migrations/0003_notifications.sql`, `worker/db/ledger.js`).
 
 - **One row per message.** Each row is keyed by `(kind, ref, recipient)`. `ref` is the order id, the request id, or the date for the digest.
 - **Insert before sending.** `notify.js` inserts the row with `INSERT OR IGNORE` and sends only if the insert went in.
@@ -70,7 +70,7 @@ The work was built on branch `ordering-comms` (from `20d32a2` to `9d730b0`) and 
 - **Late orders skip the reminder.** An order paid after 10am the day before has just received its confirmation, which carries the same date, slot and address. One rule, `getsReminder()` in `worker/emails/schedule.js`, decides this for both the cron and the confirmation email, so the confirmation promises a reminder only when one will be sent.
 - **Reminder scope.** Reminders and the digest cover `paid`, `baking` and `ready` only.
 - **The thank-you is immediate** on "collected". Sending it that evening or the next morning would land after the cake is eaten and might draw more photos. That needs a collected-at time in the schedule, so I kept it simple.
-- **Ledger queries location.** They live in `worker/emails/ledger.js`, not `worker/db.js`, only because `db.js` belongs to another branch. Move the two functions into `db.js` when the branches merge.
+- **Ledger queries location.** Done: they live in `worker/db/ledger.js` with every other query.
 - **Order type.** The email code types orders as `Omit<Order, "events">`, because `db.listOrders` returns rows without events.
 
 ## Needs Marina

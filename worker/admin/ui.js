@@ -1,7 +1,7 @@
 // @ts-check
 // The admin's shared words and formats: the nav, flash messages, status labels, dates, and the sign-in email.
 
-import { countNewRequests } from "../db.js";
+import { countNewRequests } from "../db/requests.js";
 import { html } from "../http.js";
 
 /** @typedef {import("../domain/order.js").Status} Status */
@@ -151,26 +151,6 @@ export const TONE = {
   cancelled: "off",
   no_show: "off",
 };
-
-const dayFormat = new Intl.DateTimeFormat("en-GB", {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-  timeZone: "UTC",
-});
-/** "Sat 12 Dec". @param {string} date */
-export const shortDate = (date) => dayFormat.format(new Date(`${date}T00:00:00Z`));
-
-const timeFormat = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-  timeZone: "Asia/Kuala_Lumpur",
-});
-/** An ISO instant in Malaysia time: "5 Dec, 2:14 pm". @param {string} iso */
-export const dateTime = (iso) => timeFormat.format(new Date(iso));
 
 /** A WhatsApp chat, started with `text` when given. @param {string} phone @param {string} [text] */
 export const whatsapp = (phone, text) =>

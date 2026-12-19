@@ -3,10 +3,7 @@
 // the cron can all call these without anyone hearing twice. Invitations and "not this time" go in batches from the
 // 10-minute cron, so inviting a thousand people never sends a thousand emails from one request.
 
-import { earlyFrom, opensAt } from "../domain/popup.js";
-import * as words from "../emails/waitlist.js";
-import { email, settle } from "../notify.js";
-import { getPopup, listPopups } from "../popups/store.js";
+import { getPopup, listPopups } from "../db/popups.js";
 import {
   confirmationsToRetry,
   declinesToSend,
@@ -14,12 +11,15 @@ import {
   invitesToSend,
   nudgesToSend,
   waitlistCounts,
-} from "./store.js";
+} from "../db/waitlist.js";
+import { earlyFrom, opensAt } from "../domain/popup.js";
+import * as words from "../emails/waitlist.js";
+import { email, settle } from "../notify.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
-/** @typedef {import("./store.js").Outgoing} Outgoing */
+/** @typedef {import("../db/waitlist.js").Outgoing} Outgoing */
 
 /**
  * Emails per run, across every kind. Each costs a ledger write and a send; at one run every 10 minutes this is 240 an

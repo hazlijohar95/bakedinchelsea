@@ -6,14 +6,13 @@ import {
   createSession,
   deleteSession,
   issueLoginToken,
-  newSecret,
   parseCookies,
   purgeExpired,
   redeemLoginToken,
   SESSION_RECHECK_MS,
   sessionCookie,
-  sha256Hex,
 } from "../worker/admin/auth.js";
+import { newSecret, sha256Hex } from "../worker/security/secrets.js";
 
 const MIN = 60_000;
 const at = (ms) => new Date(Date.UTC(2026, 11, 5, 3) + ms);

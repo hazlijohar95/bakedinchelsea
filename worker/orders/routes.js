@@ -2,53 +2,21 @@
 // The public ordering endpoints: collection days, checkout, the return from CHIP and its callback.
 
 import { createPurchase, isFake, isPaid, purchaseStatus } from "../chip.js";
-import * as db from "../db.js";
-import { addDays, bookableDays, capacityOn, isDate, todayInMalaysia } from "../domain/calendar.js";
+import { listProducts } from "../db/menu.js";
+import { getOrder, insertOrderIfRoom, liveHolds, moveOrder, orderIdForPayment, setPayment } from "../db/orders.js";
+import { capacityOn } from "../domain/calendar.js";
+import { isDate } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
-import { acceptsPayment, newAccessKey, newOrderId, priceCart } from "../domain/order.js";
+import { acceptsPayment, newAccessKey, newOrderId, OPEN_CHECKOUTS_PER_CLIENT, priceCart } from "../domain/order.js";
 import { slotText } from "../domain/settings.js";
-import { limitKey } from "../guard.js";
+import { clientKeyOf } from "../guard.js";
 import { html, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "../http.js";
-
+import { availability, checkoutDays } from "./availability.js";
 import { cancelUnpaid, confirmPayment } from "./commands.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/order.js").Standing} Standing */
-/** @typedef {import("../index.js").Routes} Routes */
-
-/** Unpaid checkouts one network may hold at once. Two allows a household ordering separately; more is someone hoarding days. */
-const OPEN_CHECKOUTS_PER_CLIENT = 2;
-
-/** @param {Request} request */
-async function clientKeyOf(request) {
-  const ip = request.headers.get("cf-connecting-ip");
-  if (!ip) return null;
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(limitKey(ip)));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-/** Settings plus every bookable day with its live remaining capacity. @param {Env} env @param {Date} now */
-export async function availability(env, now) {
-  const from = todayInMalaysia(now);
-  const { settings, overrides, booked } = await db.capacityState(env.DB, from, (s) => addDays(from, s.windowDays), now);
-  const days = bookableDays({ settings, now, overrides: new Map(overrides.map((o) => [o.date, o.capacity])), booked });
-  return { settings, days, overrides };
-}
-
-/**
- * What checkout needs to offer collection days: GET /api/days, and inlined into /checkout.
- * @param {Awaited<ReturnType<typeof availability>>} availability
- */
-export function checkoutDays({ settings, days }) {
-  return {
-    ordersOpen: settings.ordersOpen,
-    leadDays: settings.leadDays,
-    slots: settings.slots,
-    days,
-    pickupArea: settings.pickupArea,
-    plaquePriceSen: settings.plaquePriceSen,
-  };
-}
+/** @typedef {import("../http.js").Routes} Routes */
 
 /** @type {Routes} */
 export async function orderApi(request, env, _ctx, url) {
@@ -60,7 +28,7 @@ export async function orderApi(request, env, _ctx, url) {
   }
   const back = url.pathname.match(/^\/order\/(BIC-[A-Z0-9]{6})\/return$/);
   if (back && request.method === "GET") {
-    const order = await db.getOrder(env.DB, back[1]);
+    const order = await getOrder(env.DB, back[1]);
     if (!order || order.accessKey !== url.searchParams.get("k")) return null;
     // A redirect is not proof of payment, so ask CHIP. The callback usually got there first.
     if (order.paymentId && acceptsPayment(order.status) && !isFake(env)) {
@@ -100,8 +68,8 @@ async function placeOrder(request, env) {
   // once, not four times. The checks below still run in their order, so a refusal reads the same as before.
   let [{ settings, days, overrides }, menu, holds] = await Promise.all([
     availability(env, now),
-    db.listProducts(env.DB),
-    db.liveHolds(env.DB, { email, clientKey }, now),
+    listProducts(env.DB),
+    liveHolds(env.DB, { email, clientKey }, now),
   ]);
   if (!settings.ordersOpen) return json({ error: "Ordering is paused for now. Check back soon." }, { status: 400 });
 
@@ -155,7 +123,7 @@ async function placeOrder(request, env) {
     lines: priced.lines,
   };
   const override = overrides.find((o) => o.date === pickupDate)?.capacity;
-  const placed = await db.insertOrderIfRoom(env.DB, order, capacityOn(settings, pickupDate, override), now, "customer");
+  const placed = await insertOrderIfRoom(env.DB, order, capacityOn(settings, pickupDate, override), now, "customer");
   if (!placed) return json({ error: "That day has just filled up. Please choose another." }, { status: 409 });
 
   try {
@@ -170,11 +138,11 @@ async function placeOrder(request, env) {
       })),
       due: holdUntil,
     });
-    await db.setPayment(env.DB, order.id, purchase.id, purchase.checkoutUrl);
+    await setPayment(env.DB, order.id, purchase.id, purchase.checkoutUrl);
     return json({ url: purchase.checkoutUrl, orderId: order.id, orderUrl: `/order/${order.id}?k=${order.accessKey}` });
   } catch (error) {
     console.error(error);
-    await db.moveOrder(env.DB, order.id, ["pending_payment"], "cancelled", "system", new Date());
+    await moveOrder(env.DB, order.id, ["pending_payment"], "cancelled", "system", new Date());
     return json({ error: "We couldn't start the payment. Please try again in a minute." }, { status: 502 });
   }
 }
@@ -194,7 +162,7 @@ export async function handleChipCallback(request, env, _ctx, url) {
   const purchaseId =
     body !== null && typeof body === "object" && "id" in body && typeof body.id === "string" ? body.id : null;
   if (!purchaseId) return json({ error: "missing id" }, { status: 400 });
-  const orderId = await db.orderIdForPayment(env.DB, purchaseId);
+  const orderId = await orderIdForPayment(env.DB, purchaseId);
   if (!orderId) return json({ ok: true });
   // CHIP retries a failed callback and the payment check catches up, so an unreachable CHIP is a 502, not an error page.
   const status = await purchaseStatus(env, purchaseId).catch(() => null);
@@ -210,7 +178,7 @@ export async function handleChipCallback(request, env, _ctx, url) {
 export async function devPayRoutes(request, env, _ctx, url) {
   const match = url.pathname.match(/^\/dev\/pay\/(BIC-[A-Z0-9]{6})$/);
   if (!match || !isFake(env)) return null;
-  const order = await db.getOrder(env.DB, match[1]);
+  const order = await getOrder(env.DB, match[1]);
   if (!order || order.accessKey !== url.searchParams.get("k")) return null;
   if (request.method === "POST") {
     await confirmPayment(env, order.id, "payment");

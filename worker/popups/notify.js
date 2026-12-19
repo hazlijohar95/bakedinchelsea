@@ -2,19 +2,21 @@
 // When pop-up messages go out. Every send goes through the once-only ledger in worker/notify.js, so the payment
 // callback, the return redirect and the cron can all call these without anyone hearing twice.
 
-import { getSettings, moveOrder } from "../db.js";
+import { moveOrder } from "../db/orders.js";
+import { getPass, passesOf } from "../db/passes.js";
+import { getPopup } from "../db/popups.js";
+import { getSettings } from "../db/settings.js";
+import { PAID_AFTER_CANCEL } from "../domain/order.js";
 import { eventDate } from "../domain/popup.js";
 import * as words from "../emails/popups.js";
 import { getsReminder } from "../emails/schedule.js";
 import { alert, email, notifyOps, notifyPaidAfterCancel, settle } from "../notify.js";
-import { PAID_AFTER_CANCEL } from "../orders/commands.js";
 import { liveState } from "./live.js";
-import { getPass, getPopup, passesOf } from "./store.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
-/** @typedef {import("./store.js").Pass} Pass */
-/** @typedef {Omit<import("../db.js").Order, "events">} Order */
+/** @typedef {import("../db/passes.js").Pass} Pass */
+/** @typedef {Omit<import("../db/orders.js").Order, "events">} Order */
 
 /**
  * A pass was paid. Sends the pass, warns Marina if a late payment oversold a flavour, and tells her once when the

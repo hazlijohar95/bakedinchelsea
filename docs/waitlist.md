@@ -86,7 +86,7 @@ Each cron run sends at most `EMAIL_BATCH` (40) across all kinds, so 1,000 invita
 | Where                                                    | What                                                                        |
 | -------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `worker/domain/waitlist.js`                              | Answers, parsing, the score, ranking order, the invite suggestion           |
-| `worker/waitlist/store.js`                               | Every query                                                                 |
+| `worker/db/waitlist.js`                                  | Every query                                                                 |
 | `worker/waitlist/public.js`, `pages.js`                  | `/waitlist`, `/waitlist/confirm`, `/api/waitlist` (the home page's callout) |
 | `worker/waitlist/admin.js`                               | The admin's loaders and actions, and the CSV export                         |
 | `worker/waitlist/notify.js`, `worker/emails/waitlist.js` | When emails go, and their words                                             |

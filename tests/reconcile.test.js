@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
-import * as db from "../worker/db.js";
+import { getOrder } from "../worker/db/orders.js";
 import worker from "../worker/index.js";
 import { notifyOps } from "../worker/notify.js";
 import { expireHolds, reconcilePayments } from "../worker/orders/jobs.js";
@@ -104,19 +104,19 @@ async function placeOrder(email = "aisha@example.com") {
   const response = await orderApi(request, env, ctx, url);
   assert.ok(response);
   const { orderId } = await response.json();
-  const order = await db.getOrder(env.DB, orderId);
+  const order = await getOrder(env.DB, orderId);
   assert.ok(order?.paymentId);
   logs = [];
   return { orderId, paymentId: order.paymentId };
 }
 
-const status = async (id) => (await db.getOrder(env.DB, id))?.status;
+const status = async (id) => (await getOrder(env.DB, id))?.status;
 
 test("a paid order whose callback never came is confirmed by the payment check", async () => {
   const { orderId, paymentId } = await placeOrder();
   chip.set(paymentId, "paid");
   await reconcilePayments(env, new Date());
-  const order = await db.getOrder(env.DB, orderId);
+  const order = await getOrder(env.DB, orderId);
   assert.equal(order?.status, "paid");
   assert.equal(order?.events.at(-1)?.actor, "payment check");
   assert.ok(
@@ -320,7 +320,7 @@ test("cancelling an order that was already paid never looks like a new payment",
   const lookups = await lookupsDuring(() => reconcilePayments(env, new Date()));
   assert.deepEqual(lookups, [], "a paid order is never checked again");
   assert.ok(!telegrams.some((t) => t.includes("Paid after cancellation")));
-  const order = await db.getOrder(env.DB, orderId);
+  const order = await getOrder(env.DB, orderId);
   assert.ok(!order?.events.some((e) => e.actor.includes("after cancellation")));
 });
 
