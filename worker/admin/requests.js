@@ -180,11 +180,18 @@ function initialDraft(r, today) {
   };
 }
 
-/** @param {D1Database} db @param {Settings} settings @param {string} date @param {Date} now @returns {Promise<DayLoad | null>} */
+/**
+ * @param {D1Database} db @param {Settings | Promise<Settings>} settings  A promise lets them be read in the same trip.
+ * @param {string} date @param {Date} now @returns {Promise<DayLoad | null>}
+ */
 async function loadOn(db, settings, date, now) {
   if (!isDate(date)) return null;
-  const [booked, overrides] = await Promise.all([bookedByDay(db, date, date, now), dayOverrides(db, date, date)]);
-  return { date, booked: booked.get(date) ?? 0, capacity: capacityOn(settings, date, overrides[0]?.capacity) };
+  const [shop, booked, overrides] = await Promise.all([
+    settings,
+    bookedByDay(db, date, date, now),
+    dayOverrides(db, date, date),
+  ]);
+  return { date, booked: booked.get(date) ?? 0, capacity: capacityOn(shop, date, overrides[0]?.capacity) };
 }
 
 /**
@@ -192,7 +199,7 @@ async function loadOn(db, settings, date, now) {
  * @param {AdminCtx} c @param {string} date
  */
 export async function loadDayLoad(c, date) {
-  const load = await loadOn(c.env.DB, await getSettings(c.env.DB), date, c.now);
+  const load = await loadOn(c.env.DB, getSettings(c.env.DB), date, c.now);
   return { load, hint: dayLoadHint(load, todayInMalaysia(c.now)) };
 }
 

@@ -261,19 +261,20 @@ export function overWarning(load, cakes, verb) {
  */
 export async function loadOrder(c, id) {
   if (!ORDER_ID.test(id)) return null;
-  const [order, settings] = await Promise.all([getOrder(c.env.DB, id), getSettings(c.env.DB)]);
+  const today = todayInMalaysia(c.now);
+  const [order, settings, failed] = await Promise.all([
+    getOrder(c.env.DB, id),
+    getSettings(c.env.DB),
+    failedEmails(c.env.DB, c.now, today, id),
+  ]);
   if (!order) return null;
   if (order.kind === "popup") return { redirect: order.popupId ? `/admin/popups/${order.popupId}` : "/admin/popups" };
-  const today = todayInMalaysia(c.now);
   const standing = standingOf(order);
   const paidLate = order.events.some((e) => e.actor === PAID_AFTER_CANCEL);
   const owed = refundOwed(order, paidLate);
-  const [failed, overDay] = await Promise.all([
-    failedEmails(c.env.DB, c.now, today, order.id),
-    paidLate && owed
-      ? dayLoad(c, order.pickupDate, settings).then((load) => overWarning(load, order.cakes, "Baking it"))
-      : null,
-  ]);
+  // Only a cancelled order paid afterwards needs its day's load, so only it takes a second trip.
+  const overDay =
+    paidLate && owed ? overWarning(await dayLoad(c, order.pickupDate, settings), order.cakes, "Baking it") : null;
   const [before, after] = DATE_WORD[standing];
   return {
     section: sectionOf(order, today),

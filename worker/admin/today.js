@@ -6,7 +6,7 @@ import { countNewRequests, getSettings, latestRequests, listOrders, orderCounts 
 import { addDays, todayInMalaysia } from "../domain/calendar.js";
 import { CONFIRMED } from "../domain/order.js";
 import { eventDate } from "../domain/popup.js";
-import { listPopups, passesOf } from "../popups/store.js";
+import { listPopups, passCounts } from "../popups/store.js";
 import { bakingList } from "./calendar.js";
 import { failedEmails, needsYou, newsOf, REQUESTS_SHOWN, refundsOwed, uncollectedFrom } from "./inbox.js";
 
@@ -53,23 +53,21 @@ export function bakeNext(orders) {
  * @param {D1Database} db @param {Date} now @param {string} today @returns {Promise<PopupDay[]>}
  */
 async function popupsSoon(db, now, today) {
-  const soon = (await listPopups(db, { statuses: ["published"], endedAfter: now.toISOString() })).filter((p) =>
-    [today, addDays(today, 1)].includes(eventDate(p)),
-  );
-  return Promise.all(
-    soon.map(async (p) => {
-      const passes = (await passesOf(db, p.id, now)).filter((x) => x.status === "paid" || x.status === "collected");
-      return {
-        id: p.id,
-        title: p.title,
-        date: eventDate(p),
-        startsAt: p.startsAt,
-        endsAt: p.endsAt,
-        collected: passes.filter((x) => x.status === "collected").length,
-        passes: passes.length,
-      };
-    }),
-  );
+  const [live, counts] = await Promise.all([
+    listPopups(db, { statuses: ["published"], endedAfter: now.toISOString() }),
+    passCounts(db, now),
+  ]);
+  return live
+    .filter((p) => [today, addDays(today, 1)].includes(eventDate(p)))
+    .map((p) => ({
+      id: p.id,
+      title: p.title,
+      date: eventDate(p),
+      startsAt: p.startsAt,
+      endsAt: p.endsAt,
+      collected: counts.get(p.id)?.collected ?? 0,
+      passes: counts.get(p.id)?.passes ?? 0,
+    }));
 }
 
 /**

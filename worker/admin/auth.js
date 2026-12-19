@@ -145,34 +145,81 @@ export async function createSession(db, email, now) {
 }
 
 /**
+ * How long this isolate trusts a session it has read, before reading it again. Every admin request, each server
+ * function call included, needs her session, and a read costs a trip to the database; within this window it costs
+ * nothing. Signing out forgets it here at once; another isolate that read it in the last minute may still accept it
+ * until then.
+ */
+export const SESSION_RECHECK_MS = 60_000;
+
+/** Sessions this isolate has read lately, by id hash. @type {Map<string, { email: string, expiresAt: number, readAt: number }>} */
+const recent = new Map();
+/** Enough for every device she and Hazli sign in on; past it, the oldest is dropped. */
+const RECENT_MAX = 50;
+
+/**
+ * Sessions signed out through this isolate, by id hash. A read already on its way when she signed out still finds
+ * the row; this keeps it from being remembered, and later checks need not ask. An id is never issued twice.
+ * @type {Set<string>}
+ */
+const signedOut = new Set();
+
+/** Forget every session this isolate has read, as if it had just started. For tests that change sessions in SQL. */
+export const forgetSessions = () => {
+  recent.clear();
+  signedOut.clear();
+};
+
+/** @param {string} hash @param {string} email @param {number} expiresAt @param {Date} now */
+function remember(hash, email, expiresAt, now) {
+  recent.delete(hash);
+  if (recent.size >= RECENT_MAX) recent.delete(recent.keys().next().value ?? "");
+  recent.set(hash, { email, expiresAt, readAt: now.getTime() });
+}
+
+/**
  * The signed-in email for a session id, or null. A session lasts SESSION_TTL_MS from its last renewal; `renew` says
  * less than half is left, so the caller should renewSession and send the cookie again in the same response.
  * @param {D1Database} db @param {string} id @param {Date} now
  * @returns {Promise<{ email: string, renew: boolean } | null>}
  */
 export async function checkSession(db, id, now) {
+  const hash = await sha256Hex(id);
+  if (signedOut.has(hash)) return null;
+  const t = now.getTime();
+  const seen = recent.get(hash);
+  const age = seen ? t - seen.readAt : -1;
+  if (seen && age >= 0 && age < SESSION_RECHECK_MS && seen.expiresAt > t) {
+    return { email: seen.email, renew: seen.expiresAt - t < SESSION_TTL_MS / 2 };
+  }
   const row = await db
     .prepare("SELECT email, expires_at FROM sessions WHERE id_hash = ? AND expires_at > ?")
-    .bind(await sha256Hex(id), now.toISOString())
+    .bind(hash, now.toISOString())
     .first();
-  if (!row || typeof row.email !== "string" || typeof row.expires_at !== "string") return null;
-  return { email: row.email, renew: Date.parse(row.expires_at) - now.getTime() < SESSION_TTL_MS / 2 };
+  if (!row || typeof row.email !== "string" || typeof row.expires_at !== "string" || signedOut.has(hash)) {
+    recent.delete(hash);
+    return null;
+  }
+  const expiresAt = Date.parse(row.expires_at);
+  remember(hash, row.email, expiresAt, now);
+  return { email: row.email, renew: expiresAt - t < SESSION_TTL_MS / 2 };
 }
 
 /** About once a fortnight of use. @param {D1Database} db @param {string} id @param {Date} now */
 export async function renewSession(db, id, now) {
-  await db
-    .prepare("UPDATE sessions SET expires_at = ? WHERE id_hash = ?")
-    .bind(later(now, SESSION_TTL_MS), await sha256Hex(id))
-    .run();
+  const hash = await sha256Hex(id);
+  await db.prepare("UPDATE sessions SET expires_at = ? WHERE id_hash = ?").bind(later(now, SESSION_TTL_MS), hash).run();
+  const seen = recent.get(hash);
+  if (seen && !signedOut.has(hash)) remember(hash, seen.email, now.getTime() + SESSION_TTL_MS, now);
 }
 
 /** @param {D1Database} db @param {string} id */
 export async function deleteSession(db, id) {
-  await db
-    .prepare("DELETE FROM sessions WHERE id_hash = ?")
-    .bind(await sha256Hex(id))
-    .run();
+  const hash = await sha256Hex(id);
+  if (signedOut.size >= RECENT_MAX) signedOut.delete(signedOut.values().next().value ?? "");
+  signedOut.add(hash);
+  recent.delete(hash);
+  await db.prepare("DELETE FROM sessions WHERE id_hash = ?").bind(hash).run();
 }
 
 /** @param {D1Database} db @param {Date} now */

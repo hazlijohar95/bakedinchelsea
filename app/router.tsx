@@ -40,6 +40,10 @@ export function getRouter() {
     stringifySearch,
     scrollRestoration: true,
     defaultPreload: "intent",
+    // A page loaded in the last few seconds is shown as it is rather than fetched again: going back and forth, or
+    // refreshing the frame's counts just after landing on a page, doesn't load that page twice. Anything older shows
+    // at once and refreshes behind it. An action, or coming back to the app after a while, reloads regardless.
+    defaultStaleTime: 5_000,
     // Screens cross-fade (site/admin.css), unless she has asked for less motion. The server never navigates.
     defaultViewTransition:
       typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: no-preference)").matches,

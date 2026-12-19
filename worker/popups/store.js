@@ -101,10 +101,12 @@ function toPopup(r, flavours) {
 
 /**
  * @param {D1Database} db
- * @param {{ statuses?: PopupStatus[], endedAfter?: string }} [filter]  endedAfter: ISO; older pop-ups are left out.
+ * @param {{ statuses?: PopupStatus[], endedAfter?: string, onAfterStartOf?: string }} [filter]  endedAfter: ISO;
+ *   older pop-ups are left out. onAfterStartOf: a pop-up id; only others still on when it starts are listed, so a
+ *   page can ask for its pop-up's possible clashes in the same trip as the pop-up itself.
  * @returns {Promise<Popup[]>}
  */
-export async function listPopups(db, { statuses, endedAfter } = {}) {
+export async function listPopups(db, { statuses, endedAfter, onAfterStartOf } = {}) {
   /** @type {string[]} */
   const where = [];
   /** @type {string[]} */
@@ -116,6 +118,10 @@ export async function listPopups(db, { statuses, endedAfter } = {}) {
   if (endedAfter) {
     where.push("julianday(ends_at) > julianday(?)");
     binds.push(endedAfter);
+  }
+  if (onAfterStartOf) {
+    where.push("id <> ? AND julianday(ends_at) > (SELECT julianday(s.starts_at) FROM popups s WHERE s.id = ?)");
+    binds.push(onAfterStartOf, onAfterStartOf);
   }
   const filter = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const [rows, flavours] = await db.batch([
@@ -187,6 +193,23 @@ export async function popupsForList(db, now, pastLimit) {
     past: rowsOf(past).map((r) => toPopup(r, [])),
     pastTotal: num(rowsOf(pastTotal)[0]?.n),
   };
+}
+
+/**
+ * Paid and collected passes of each published pop-up that isn't over yet, by pop-up id.
+ * @param {D1Database} db @param {Date} now @returns {Promise<Map<string, { passes: number, collected: number }>>}
+ */
+export async function passCounts(db, now) {
+  const { results } = await db
+    .prepare(
+      `SELECT o.popup_id, COUNT(*) AS passes, COALESCE(SUM(o.status = 'collected'), 0) AS collected
+       FROM orders o JOIN popups p ON p.id = o.popup_id
+       WHERE p.status = 'published' AND julianday(p.ends_at) > julianday(?) AND o.status IN ('paid', 'collected')
+       GROUP BY o.popup_id`,
+    )
+    .bind(now.toISOString())
+    .all();
+  return new Map(results.map((r) => [text(r.popup_id), { passes: num(r.passes), collected: num(r.collected) }]));
 }
 
 /** @param {D1Database} db @param {string} id @returns {Promise<Popup | null>} */

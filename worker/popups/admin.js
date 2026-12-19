@@ -33,7 +33,7 @@ import { field, html, page } from "../http.js";
 import { cancelUnpaid } from "../orders/commands.js";
 import { errorName, logEvent } from "../security/log.js";
 import { shell } from "../shop/layout.js";
-import { liveState, publicView } from "./live.js";
+import { livePopup, publicView } from "./live.js";
 import { sendCancellations, sendPassCancelled } from "./notify.js";
 import { popupPage } from "./pages.js";
 import {
@@ -393,13 +393,13 @@ function passListOf(p, passes, filter, now) {
 
 /**
  * Other drafts and published pop-ups on at the same time as this one, while it is still to come or on. Nothing stops
- * two at once, but it is usually a wrong date, so the page says so.
- * @param {AdminCtx} c @param {Popup} popup @returns {Promise<Popup[]>}
+ * two at once, but it is usually a wrong date, so the page says so. `others` are those still on when it starts, read
+ * by its id alongside the pop-up itself.
+ * @param {AdminCtx} c @param {Popup} popup @param {Popup[]} others @returns {Popup[]}
  */
-async function clashesWith(c, popup) {
+function clashesWith(c, popup, others) {
   if (popup.status === "cancelled" || Date.parse(popup.endsAt) <= c.now.getTime()) return [];
-  const others = await listPopups(c.env.DB, { statuses: ["draft", "published"], endedAfter: popup.startsAt });
-  return others.filter((o) => o.id !== popup.id && overlaps(o, popup));
+  return others.filter((o) => overlaps(o, popup));
 }
 
 /**
@@ -408,15 +408,17 @@ async function clashesWith(c, popup) {
  * @param {AdminCtx} c @param {string} id @param {{ q?: string, show?: string }} [filter]  The passes' search.
  */
 export async function loadPopup(c, id, { q = "", show = "" } = {}) {
-  const popup = await getPopup(c.env.DB, id);
-  if (!popup) return null;
-  const [choices, l, passes, tally, clashes] = await Promise.all([
+  // Everything is read by the id she asked for, in one trip, rather than finding the pop-up first.
+  const [l, choices, passes, tally, others] = await Promise.all([
+    livePopup(c.env.DB, id, c.now),
     coverChoices(c),
-    liveState(c.env.DB, popup, c.now),
-    passesOf(c.env.DB, popup.id, c.now),
-    tallyCounts(c.env.DB, popup.id),
-    clashesWith(c, popup),
+    passesOf(c.env.DB, id, c.now),
+    tallyCounts(c.env.DB, id),
+    listPopups(c.env.DB, { statuses: ["draft", "published"], onAfterStartOf: id }),
   ]);
+  if (!l) return null;
+  const { popup } = l;
+  const clashes = clashesWith(c, popup, others);
   return {
     popup,
     phase: l.phase,
@@ -709,9 +711,9 @@ const prepRow = (x) => ({ id: x.id, name: x.name, lines: linesText(x) });
  * @param {AdminCtx} c @param {string} id
  */
 export async function loadPrep(c, id) {
-  const popup = await getPopup(c.env.DB, id);
-  if (!popup) return null;
-  const [l, all] = await Promise.all([liveState(c.env.DB, popup, c.now), passesOf(c.env.DB, popup.id, c.now)]);
+  const [l, all] = await Promise.all([livePopup(c.env.DB, id, c.now), passesOf(c.env.DB, id, c.now)]);
+  if (!l) return null;
+  const { popup } = l;
   const passes = all.filter(paidOrCollected).sort(tableOrder);
   const unpaid = all.filter((x) => x.status === "pending_payment");
   /** Slices of each flavour on these passes. @param {Pass[]} xs @param {string} slug */
@@ -752,9 +754,9 @@ export async function loadPrep(c, id) {
 
 /** The public page as it will look, with the form switched off. @param {Ctx} c */
 async function preview(c) {
-  const popup = await getPopup(c.env.DB, c.params[0]);
-  if (!popup) return new Response("Not found", { status: 404 });
-  const live = await liveState(c.env.DB, popup, c.now);
+  const live = await livePopup(c.env.DB, c.params[0], c.now);
+  if (!live) return new Response("Not found", { status: 404 });
+  const { popup } = live;
   const view = { ...publicView(live), selling: false };
   return page(
     shell({

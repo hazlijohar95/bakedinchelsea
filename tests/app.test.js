@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { immutablePaths, stamped } from "../tools/asset-version.mjs";
 import { localD1 } from "../tools/d1-local.mjs";
 import { createAdminRoutes, SERVER_FN_BASE } from "../worker/admin/app.js";
-import { SESSION_TTL_MS } from "../worker/admin/auth.js";
+import { forgetSessions, SESSION_TTL_MS } from "../worker/admin/auth.js";
 import { needsYou } from "../worker/admin/inbox.js";
 import { bakeNext, loadToday, timeline } from "../worker/admin/today.js";
 import { navBadges, returnPath, shortDate } from "../worker/admin/ui.js";
@@ -286,11 +286,14 @@ test("the guard replaces a CSP a route loosened, keeping only one built with csp
 test("a session she keeps using doesn't end 30 days after sign-in", async () => {
   const { db, call, signIn } = harness();
   const cookie = await signIn();
-  const setExpiry = (ms) =>
-    db
+  // Time passing in the database: the isolate re-reads a session after SESSION_RECHECK_MS, as if that long went by.
+  const setExpiry = async (ms) => {
+    await db
       .prepare("UPDATE sessions SET expires_at = ?")
       .bind(new Date(Date.now() + ms).toISOString())
       .run();
+    forgetSessions();
+  };
   const expiry = async () =>
     Date.parse(String(await db.prepare("SELECT expires_at FROM sessions").first("expires_at")));
 
