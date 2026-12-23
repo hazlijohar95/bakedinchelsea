@@ -46,8 +46,9 @@
 @media (max-width: 819px) {
   .wl-hero__art {
     grid-row: 1;
-    width: 160px;
-    padding: 12px;
+    width: 112px;
+    padding: 10px;
+    border-radius: var(--r-lg);
     justify-self: start;
   }
 }
@@ -70,6 +71,7 @@
   font-weight: 500;
 }
 .wl-left {
+  display: block;
   color: var(--berry-ink);
   font-weight: 500;
 }
@@ -345,20 +347,18 @@
 
 .wl-nav {
   display: flex;
-  flex-wrap: wrap;
   gap: 12px;
-  justify-content: space-between;
-  align-items: center;
+  align-items: stretch;
   margin-top: 8px;
 }
 .wl-next,
 .wl-submit {
-  flex: 1 1 220px;
+  flex: 1;
   min-height: 56px;
   font-size: 17px;
 }
 .wl-back {
-  flex: 0 0 auto;
+  flex: none;
 }
 .wl-submit:disabled {
   opacity: 0.6;
@@ -400,6 +400,9 @@
   margin: 8px 0 8px;
   font: 500 clamp(28px, 4vw, 34px) / 1.15 var(--display);
   font-variation-settings: "SOFT" 100;
+}
+.wl-done__email {
+  overflow-wrap: anywhere;
 }
 .wl-share {
   margin: 20px 0 8px;

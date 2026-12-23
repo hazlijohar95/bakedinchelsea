@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { whatsapp } from "../../worker/admin/ui.js";
 import { invite, pickEntry } from "../server/waitlist";
-import { ActionForm } from "./forms";
+import { type Action, ActionForm } from "./forms";
 import { Icon } from "./Icon";
 
 type Known = {
@@ -56,22 +56,32 @@ export function Bars({ items, label }: { items: { label: string; count: number; 
   );
 }
 
-/** Shortlist, set aside, or clear: one tap each, landing back where she was. */
+export type Pick = -1 | 0 | 1;
+
+/** Shortlist, set aside, or clear: one tap each, landing back where she was. `onPicked` hears it once it's saved. */
 export function PickButtons({
   id,
   waitlistId,
   pick,
   back,
   name,
+  onPicked,
 }: {
   id: string;
   waitlistId: string;
-  pick: -1 | 0 | 1;
+  pick: Pick;
   back: string;
   name: string;
+  onPicked?: (now: Pick) => void;
 }) {
+  const act: Action = async (opts) => {
+    const now = opts.data.get("pick");
+    const result = await pickEntry(opts);
+    if ("to" in result) onPicked?.(now === "1" ? 1 : now === "-1" ? -1 : 0);
+    return result;
+  };
   return (
-    <ActionForm action={pickEntry} hidden={{ id, waitlistId, back }} className="wl-pick">
+    <ActionForm action={act} hidden={{ id, waitlistId, back }} className="wl-pick">
       <button
         type="submit"
         name="pick"

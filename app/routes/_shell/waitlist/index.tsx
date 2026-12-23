@@ -1,13 +1,13 @@
 import { createFileRoute, Link, useRouter, useRouterState } from "@tanstack/react-router";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import { SHOWS, type Show } from "../../../../worker/waitlist/admin.js";
 import { ActionForm, Field } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
 import { Page, title } from "../../../components/Page";
 import { A, Calm } from "../../../components/ui";
-import { Bars, InviteOne, Known, PickButtons } from "../../../components/waitlist";
-import { actOnTicked, declineRest, getWaitlist, invite } from "../../../server/waitlist";
+import { Bars, InviteOne, Known, type Pick, PickButtons } from "../../../components/waitlist";
+import { actOnTicked, declineRest, getWaitlist, invite, pickEntry } from "../../../server/waitlist";
 
 type Search = { w?: string; show?: string; q?: string; page?: string };
 const word = (value: unknown) => (typeof value === "string" && value ? value : undefined);
@@ -73,14 +73,6 @@ function Stats({ v }: { v: Ready }) {
         </dd>
       </div>
       <div>
-        <dt>Shortlisted</dt>
-        <dd>{s.shortlisted}</dd>
-      </div>
-      <div>
-        <dt>Invited</dt>
-        <dd>{s.invited}</dd>
-      </div>
-      <div>
         <dt>Pre-ordered</dt>
         <dd>
           {s.bought}
@@ -90,16 +82,6 @@ function Stats({ v }: { v: Ready }) {
       <div>
         <dt>Slices wanted</dt>
         <dd>{v.demand.slices}</dd>
-      </div>
-      <div>
-        <dt>Came by a friend</dt>
-        <dd>{s.referred}</dd>
-      </div>
-      <div>
-        <dt>Want future news</dt>
-        <dd>
-          {s.updates} <small>{pct(s.updates)}</small>
-        </dd>
       </div>
     </dl>
   );
@@ -130,6 +112,10 @@ function Sending({ v }: { v: Ready }) {
 function Plan({ v }: { v: Ready }) {
   const { plan, popup } = v;
   const back = href(v, {});
+  const start = String(Math.max(1, Math.min(plan.suggestion || 10, plan.left)));
+  const [count, setCount] = useState(start);
+  // After a wave goes, the box offers the next suggestion.
+  useEffect(() => setCount(start), [start]);
   if (plan.problem)
     return (
       <section className="card stack" aria-labelledby="plan-h">
@@ -168,7 +154,7 @@ function Plan({ v }: { v: Ready }) {
       ) : null}
       {plan.left ? (
         <>
-          <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, back }} className="wl-invite-next">
+          <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, back }} className="stack">
             <Field
               label="How many of the next people to invite"
               name="count"
@@ -187,17 +173,18 @@ function Plan({ v }: { v: Ready }) {
                   max={plan.left}
                   required
                   {...c}
-                  defaultValue={String(Math.max(1, Math.min(plan.suggestion || 10, plan.left)))}
+                  value={count}
+                  onChange={(event) => setCount(event.target.value)}
                 />
               )}
             </Field>
-            <div className="row">
+            <div>
               <button
                 type="submit"
                 className="btn primary"
-                data-confirm="Invite them now? Each gets an email with their own link."
+                data-confirm={`Invite the next ${count === "1" ? "person" : `${count} people`} now? Each gets an email with their own link.`}
               >
-                Invite in ranking order
+                Invite the next {count || "…"}
               </button>
             </div>
             <p className="hint">
@@ -226,9 +213,18 @@ function Plan({ v }: { v: Ready }) {
 
 function Demand({ v }: { v: Ready }) {
   if (!v.stats.joined) return null;
+  const top = v.demand.flavours[0];
+  const s = v.stats;
   return (
-    <section className="card stack" aria-labelledby="demand-h">
-      <h2 id="demand-h">What they want</h2>
+    <details className="card wl-more">
+      <summary>
+        <h2>What they want</h2>
+        {top ? (
+          <span className="muted">
+            {top.label} leads, {top.share}%
+          </span>
+        ) : null}
+      </summary>
       <div className="wl-demand">
         <div>
           <h3 className="wl-h3">Flavours</h3>
@@ -241,7 +237,10 @@ function Demand({ v }: { v: Ready }) {
           <Bars items={v.demand.sources} label="How they found us" />
         </div>
       </div>
-    </section>
+      <p className="muted">
+        {s.referred} came with a friend's link. {s.updates} want to hear about later pop-ups.
+      </p>
+    </details>
   );
 }
 
@@ -278,7 +277,44 @@ function SearchForm({ v }: { v: Ready }) {
   );
 }
 
-function EntryRow({ e, v, back }: { e: Row; v: Ready; back: string }) {
+/** What she just did to someone, who may have moved out of sight, with a way to undo it. */
+type Picked = { id: string; name: string; was: Pick; now: Pick };
+const PICKED = { "1": "is on your shortlist", "0": "is back in the list", "-1": "is set aside" } as const;
+
+function PickedNote({ picked, v, clear }: { picked: Picked | null; v: Ready; clear: () => void }) {
+  useEffect(() => {
+    if (!picked) return;
+    const timer = setTimeout(clear, 8000);
+    return () => clearTimeout(timer);
+  }, [picked, clear]);
+  return (
+    <div className={`wl-ticked${picked ? "" : " is-empty"}`}>
+      <span className="wl-ticked__n" role="status">
+        {picked ? (
+          <>
+            <strong>{picked.name}</strong> {PICKED[`${picked.now}`]}
+          </>
+        ) : null}
+      </span>
+      {picked ? (
+        <ActionForm
+          action={async (opts) => {
+            const result = await pickEntry(opts);
+            clear();
+            return result;
+          }}
+          hidden={{ id: picked.id, waitlistId: v.waitlist.id, pick: String(picked.was), back: href(v, {}) }}
+        >
+          <button type="submit" className="btn small">
+            Undo
+          </button>
+        </ActionForm>
+      ) : null}
+    </div>
+  );
+}
+
+function EntryRow({ e, v, back, onPicked }: { e: Row; v: Ready; back: string; onPicked: (p: Picked) => void }) {
   return (
     <li className={`wl-row${e.pick === 1 ? " is-picked" : ""}${e.pick === -1 ? " is-passed" : ""}`}>
       <div className="wl-row__head">
@@ -308,18 +344,28 @@ function EntryRow({ e, v, back }: { e: Row; v: Ready; back: string }) {
         {e.been} · {e.flavours.join(", ")} · {e.slices === 4 ? "4+" : e.slices} slice{e.slices === 1 ? "" : "s"}
       </p>
       <div className="wl-row__actions">
-        <PickButtons id={e.id} waitlistId={v.waitlist.id} pick={e.pick} back={back} name={e.name} />
+        <PickButtons
+          id={e.id}
+          waitlistId={v.waitlist.id}
+          pick={e.pick}
+          back={back}
+          name={e.name}
+          onPicked={(now) => onPicked({ id: e.id, name: e.name, was: e.pick, now })}
+        />
         {e.canInvite && !v.plan.problem ? <InviteOne id={e.id} waitlistId={v.waitlist.id} back={back} /> : null}
       </div>
     </li>
   );
 }
 
-function Entries({ v }: { v: Ready }) {
+function Entries({ v, onPicked, onTick }: { v: Ready; onPicked: (p: Picked) => void; onTick: () => void }) {
   const back = href(v, {});
   const list = useRef<HTMLOListElement>(null);
   const [ticked, setTicked] = useState(0);
-  const recount = () => setTicked(list.current?.querySelectorAll("input[name=ids]:checked").length ?? 0);
+  const recount = () => {
+    setTicked(list.current?.querySelectorAll("input[name=ids]:checked").length ?? 0);
+    onTick();
+  };
   // Fresh rows (after shortlisting or inviting, or another page) start with nothing ticked, so the bar never acts on
   // people from before.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the effect runs because the rows changed, not to read them
@@ -327,22 +373,13 @@ function Entries({ v }: { v: Ready }) {
     for (const box of list.current?.querySelectorAll<HTMLInputElement>("input[name=ids]") ?? []) box.checked = false;
     setTicked(0);
   }, [v.rows]);
-  if (!v.rows.length)
-    return (
-      <Calm>
-        {v.query
-          ? `Nobody matches “${v.query}”.`
-          : v.show === "all"
-            ? "Nobody has joined yet."
-            : "Nobody here right now."}
-      </Calm>
-    );
+  if (!v.rows.length) return <Calm>{v.query ? `Nobody matches “${v.query}”.` : "Nobody here right now."}</Calm>;
   const tickable = v.rows.some((r) => r.canInvite);
   return (
     <>
       <ol className="wl-rows card" ref={list} onChange={recount}>
         {v.rows.map((e) => (
-          <EntryRow key={e.id} e={e} v={v} back={back} />
+          <EntryRow key={e.id} e={e} v={v} back={back} onPicked={onPicked} />
         ))}
       </ol>
       {tickable ? (
@@ -425,6 +462,8 @@ function Decline({ v }: { v: Ready }) {
 
 function Waitlist() {
   const v = Route.useLoaderData();
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const clear = useCallback(() => setPicked(null), []);
   // Read so the list re-renders when only the query string changes.
   useRouterState({ select: (s) => s.location.searchStr });
   if (!("phase" in v) || !v.waitlist)
@@ -441,7 +480,7 @@ function Waitlist() {
     <Page>
       <header className="page-head">
         <h1>
-          {v.waitlist.title} waitlist{v.stats.joined ? <span className="count">{v.stats.joined}</span> : null}
+          {v.waitlist.title} waitlist {v.stats.joined ? <span className="count">{v.stats.joined}</span> : null}
         </h1>
         <Link className="btn" to="/waitlist/settings" search={{ w: v.waitlist.id }}>
           Settings
@@ -451,11 +490,16 @@ function Waitlist() {
         <PhaseLine v={v} />{" "}
         <a href="/waitlist" target="_blank" rel="noopener">
           Open the page
-        </a>{" "}
-        ·{" "}
-        <a href={`/admin/waitlist/${v.waitlist.id}/export.csv`} download>
-          Download everyone (CSV)
         </a>
+        {v.stats.joined ? (
+          <>
+            {" "}
+            ·{" "}
+            <a href={`/admin/waitlist/${v.waitlist.id}/export.csv`} download>
+              Download everyone (CSV)
+            </a>
+          </>
+        ) : null}
       </p>
       {v.waitlists.length > 1 ? (
         <nav className="chips" aria-label="Which waitlist">
@@ -466,33 +510,37 @@ function Waitlist() {
           ))}
         </nav>
       ) : null}
-      <Stats v={v} />
+      {v.stats.joined ? <Stats v={v} /> : null}
       <Plan v={v} />
       <Demand v={v} />
-      <h2 className="section-head" id="people">
-        People, best first
-      </h2>
-      <p className="muted">
-        Your shortlist comes first, then the score: the priority list from the last pop-up, regulars, a confirmed email,
-        friends brought and a considered answer. Joining early only breaks a tie. Tap a name for the reasons.
-      </p>
-      <SearchForm v={v} />
-      {v.query ? null : (
-        <nav className="chips" aria-label="Which people">
-          {SHOW_IDS.map((id) => (
-            <A key={id} href={href(v, { show: id, page: "1" })} aria-current={id === v.show ? "page" : undefined}>
-              {SHOWS[id]}
-              {v.counts[id] ? (
-                <>
-                  {" "}
-                  <span className="count">{v.counts[id]}</span>
-                </>
-              ) : null}
-            </A>
-          ))}
-        </nav>
+      {v.stats.joined ? (
+        <>
+          <h2 className="section-head" id="people">
+            People, best first
+          </h2>
+          <p className="muted">Your shortlist, then the score, then who joined first. Tap a name for the reasons.</p>
+          <SearchForm v={v} />
+          {v.query ? null : (
+            <nav className="chips" aria-label="Which people">
+              {SHOW_IDS.map((id) => (
+                <A key={id} href={href(v, { show: id, page: "1" })} aria-current={id === v.show ? "page" : undefined}>
+                  {SHOWS[id]}
+                  {v.counts[id] ? (
+                    <>
+                      {" "}
+                      <span className="count">{v.counts[id]}</span>
+                    </>
+                  ) : null}
+                </A>
+              ))}
+            </nav>
+          )}
+          <Entries v={v} onPicked={setPicked} onTick={clear} />
+          <PickedNote picked={picked} v={v} clear={clear} />
+        </>
+      ) : (
+        <Calm>Nobody has joined yet. People show here, ranked, as they do.</Calm>
       )}
-      <Entries v={v} />
       <Decline v={v} />
     </Page>
   );

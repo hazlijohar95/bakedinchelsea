@@ -25,6 +25,12 @@ import { html, raw } from "../http.js";
  */
 
 /**
+ * Someone who has joined, for their thank-you. `email` is the address they typed, so a slip shows; `confirmed` is the
+ * page their confirmation link opens.
+ * @typedef {{ name: string, email: string, share: string | null, confirmed?: boolean }} Done
+ */
+
+/**
  * @typedef {object} PageView
  * @property {Waitlist} waitlist
  * @property {WaitlistPhase} phase
@@ -34,7 +40,7 @@ import { html, raw } from "../http.js";
  * @property {string} turnstileSiteKey
  * @property {Record<string, string>} carry  The share code and utm values the visitor arrived with.
  * @property {Refused | null} refused
- * @property {{ name: string, share: string | null } | null} done  Joined: the thank-you takes the form's place.
+ * @property {Done | null} done  Joined: the thank-you takes the form's place.
  */
 
 /** @param {Record<string, string | string[]> | undefined} values @param {string} key */
@@ -56,7 +62,7 @@ const step = (
   body,
   hint,
 ) => html`<fieldset class="wl-step" data-step="${n}" ${hint ? html`aria-describedby="wl-hint-${n}"` : ""}>
-  <legend class="wl-step__q"><span class="wl-step__n" aria-hidden="true">${n}</span>${legend}</legend>
+  <legend class="wl-step__q" tabindex="-1"><span class="wl-step__n" aria-hidden="true">${n}</span>${legend}</legend>
   ${hint ? html`<p class="wl-hint" id="wl-hint-${n}">${hint}</p>` : ""}
   ${body}
 </fieldset>`;
@@ -166,15 +172,20 @@ function form(v) {
 }
 
 /**
- * The thank-you panel. The script draws the same markup after a sent form, so both read alike.
- * @param {{ name: string, share: string | null }} done @param {Waitlist} w
+ * The thank-you panel, after joining and after confirming. The script puts the same markup in place of the form and
+ * keeps the latest one for when they come back.
+ * @param {Done} done @param {Waitlist} w
  */
 export function joinedPanel(done, w) {
   return html`<div class="wl-done" id="wl-done" tabindex="-1">
   <div class="wl-done__art" aria-hidden="true">${raw(mascot({ pose: "cheer", face: "wow" }))}</div>
-  <h2 class="wl-done__title">You're on the list${done.name ? html`, ${done.name.split(" ")[0]}` : ""}.</h2>
-  <p>Check your inbox and tap <strong>Confirm my email</strong>, so your invitation reaches you. A confirmed email counts in your favour when we choose.</p>
-  <p class="wl-fine">Nothing there after a few minutes? Check your spam folder, or join again with the same email and phone number and we'll send it once more.</p>
+  <h2 class="wl-done__title">${done.confirmed ? html`You're confirmed` : html`You're on the list`}${done.name ? html`, ${done.name.split(" ")[0]}` : ""}.</h2>
+  ${
+    done.confirmed
+      ? html`<p>Your email is confirmed, so your invitation will reach you. Nothing else to do.</p>`
+      : html`<p>One thing left: open the email we've sent${done.email ? html` to <strong class="wl-done__email">${done.email}</strong>` : ""} and tap <strong>Confirm my email</strong>. It's how we know your invitation will reach you, and it counts in your favour when we choose.</p>
+  <p class="wl-fine">Nothing there after a few minutes? Check your spam folder, or join again with the same email and phone number and we'll send it once more. Already confirmed? You're all set.</p>`
+  }
   ${
     done.share
       ? html`<div class="wl-share">
@@ -240,13 +251,13 @@ export function waitlistPage(v) {
     <div class="wl-hero__art" aria-hidden="true">${raw(mascot({ pose: "wave", face: "happy" }))}</div>
   </header>
 
+  <section class="wl-main" aria-label="Join the waitlist">${body(v)}</section>
+
   <ol class="wl-how" aria-label="How it works">
     <li><span class="wl-how__art" aria-hidden="true">${raw(glyphs.heart())}</span><span><strong>Join</strong> by ${shortMoment(w.closesAt)}. Four quick steps.</span></li>
     <li><span class="wl-how__art" aria-hidden="true">${raw(spots.slice())}</span><span><strong>We read every answer.</strong> Not first come, first served.</span></li>
     <li><span class="wl-how__art" aria-hidden="true">${raw(steps.bag())}</span><span><strong>Invitations by email.</strong> Pick your slices, pay, and collect with your pass. No queue.</span></li>
   </ol>
-
-  <section class="wl-main" aria-label="Join the waitlist">${body(v)}</section>
 
   <section class="wl-faq" aria-labelledby="wl-faq-title">
     <h2 class="wl-faq__title" id="wl-faq-title">Good to know</h2>
@@ -269,23 +280,8 @@ export function confirmPage(r, w) {
   <h1 class="wl-panel__title">That link doesn't work.</h1>
   <p>It may have been copied only in part. Open it again from the email, or <a href="/waitlist">go to the waitlist</a>.</p>
 </div></article>`;
-  return html`<article class="wl wl--slim"><div class="wl-panel">
-  <div class="wl-done__art" aria-hidden="true">${raw(mascot({ pose: "cheer", face: "happy" }))}</div>
-  <h1 class="wl-done__title">Confirmed. Thank you${r.name ? html`, ${r.name.split(" ")[0]}` : ""}.</h1>
-  <p>Your invitation will reach this inbox. The waitlist closes ${shortMoment(w.closesAt)}.</p>
-  ${
-    r.share
-      ? html`<div class="wl-share">
-    <p class="wl-share__title">Bring a friend</p>
-    <p>When a friend joins with your link and confirms their email, you move up our list. Up to three friends count.</p>
-    <div class="wl-share__link">
-      <label class="visually-hidden" for="wl-share-url">Your link</label>
-      <input class="input" id="wl-share-url" value="${r.share}" readonly>
-      <button class="btn" type="button" data-copy="${r.share}">Copy</button>
-    </div>
-    <p class="wl-share__actions"><a class="btn btn--ink" href="https://wa.me/?text=${encodeURIComponent(`I just joined the Baked in Chelsea ${w.title} waitlist. Join with my link: ${r.share}`)}" target="_blank" rel="noopener">Share on WhatsApp</a></p>
-  </div>`
-      : ""
-  }
-</div></article>`;
+  return html`<article class="wl wl--slim">
+  <h1 class="visually-hidden">${w.title} waitlist</h1>
+  <div class="wl-panel" id="wl-panel" data-confirmed="${w.id}">${joinedPanel({ name: r.name, email: "", share: r.share, confirmed: true }, w)}</div>
+</article>`;
 }

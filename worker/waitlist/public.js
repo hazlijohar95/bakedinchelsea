@@ -27,6 +27,7 @@ import { confirmPage, joinedPanel, waitlistPage } from "./pages.js";
 /** @typedef {import("../http.js").Routes} Routes */
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("./pages.js").Refused} Refused */
+/** @typedef {import("./pages.js").Done} Done */
 
 /** Query values the page carries into the form, so a share code and a campaign link are kept with the signup. */
 const CARRY = ["ref", "utm_source", "utm_medium", "utm_campaign"];
@@ -72,7 +73,7 @@ const choicesFor = async (env, w) => flavourChoices(w.flavours, w.flavours.lengt
 /**
  * The page, as it stands now: before, open or closed. `refused` shows a no-JavaScript post's problem with its values;
  * `done` shows the thank-you panel in place of the form.
- * @param {Env} env @param {URL} url @param {Refused | null} refused @param {{ name: string, share: string | null } | null} done
+ * @param {Env} env @param {URL} url @param {Refused | null} refused @param {Done | null} done
  * @param {number} [status]
  */
 async function showPage(env, url, refused, done, status = 200) {
@@ -173,12 +174,13 @@ async function join(request, env, ctx, url) {
   if (phase === "closed") return refuse("The waitlist has closed. Thank you for wanting a slice.", "", 409);
 
   const name = typeof input.read("name") === "string" ? String(input.read("name")).trim().slice(0, 100) : "";
+  const email = typeof input.read("email") === "string" ? String(input.read("email")).trim().slice(0, 254) : "";
   // A bot fills every box, including the one people never see. It gets the same thank-you and nothing is stored.
   const trap = input.read("website");
   if (typeof trap === "string" && trap.trim()) {
     // Counted, so a person whose autofill fills the hidden box would show up in the logs.
     logEvent("waitlist_trap", { path: "/waitlist" });
-    return answer(input.json, env, url, w, { name, share: null });
+    return answer(input.json, env, url, w, { name, email, share: null });
   }
 
   const parsed = parseSignup(input.read, input.readAll, {
@@ -207,14 +209,18 @@ async function join(request, env, ctx, url) {
       ctx.waitUntil(sendJoined(env, outgoing, w, joined.created ? "waitlist_joined" : "waitlist_resent"));
     }
   }
-  return answer(input.json, env, url, w, { name: parsed.value.name, share: shareUrl(env.SITE_URL, joined) });
+  return answer(input.json, env, url, w, {
+    name: parsed.value.name,
+    email: parsed.value.email,
+    share: shareUrl(env.SITE_URL, joined),
+  });
 }
 
 /**
  * The thank-you: for the script, the panel's markup to put in place of the form, drawn here so both read alike; for a
  * plain post, the whole page.
  * @param {boolean} asJson @param {Env} env @param {URL} url @param {Waitlist} w
- * @param {{ name: string, share: string | null }} done
+ * @param {Done} done
  */
 async function answer(asJson, env, url, w, done) {
   if (asJson) return json({ ok: true, html: joinedPanel(done, w).value });

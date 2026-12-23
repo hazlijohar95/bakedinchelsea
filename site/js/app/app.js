@@ -18,10 +18,11 @@ const storage = browserStorage();
 async function registerWorker() {
   if (!("serviceWorker" in navigator)) return;
   // A new worker takes over as soon as it installs (see sw.js). A page that was already controlled keeps the
-  // scripts it loaded, so offer a reload, but never on checkout, where it would throw away what was typed.
+  // scripts it loaded, so offer a reload, but never on checkout, where it would throw away what was typed,
+  // or on the waitlist, where the note would cover the form's buttons.
   const updating = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!updating || location.pathname === "/checkout") return;
+    if (!updating || ["/checkout", "/waitlist"].includes(location.pathname)) return;
     note({
       id: "app-update",
       text: "A new version of the shop is ready.",
