@@ -118,7 +118,7 @@ export const nameOf = (o) => o.name || "Details removed";
 export const dayName = (date, today) =>
   date === today ? "Today" : date === addDays(today, 1) ? "Tomorrow" : shortDate(date);
 
-/** "1× Triple Chocolate 8", 2× Black Forest 6"". @param {ListedOrder["items"]} items */
+/** "1× Triple Chocolate 8", 2× Black Forest 9"". @param {ListedOrder["items"]} items */
 export const itemSummary = (items) => items.map((i) => `${i.qty}× ${i.name} ${i.sizeLabel}`).join(", ");
 
 /** The list an order belongs in, for the way back to it. @param {ListedOrder} o @param {string} today @returns {Show} */

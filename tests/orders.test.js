@@ -53,7 +53,7 @@ async function firstOpenDay() {
 /** @param {object} overrides @param {string} [ip] */
 async function order(overrides = {}, ip) {
   const body = {
-    lines: [{ slug: "black-forest", size: "6in", qty: 1, priceSen: 1 }],
+    lines: [{ slug: "black-forest", size: "9in", qty: 1, priceSen: 1 }],
     pickupDate: await firstOpenDay(),
     pickupSlot: "11-13",
     name: "Aisha Rahman",
@@ -82,7 +82,7 @@ test("an order is priced from the menu, holds its cakes, and goes to payment", a
   assert.match(url, /\/dev\/pay\/BIC-/);
   const saved = await getOrder(d1, orderId);
   assert.equal(saved?.status, "pending_payment");
-  assert.equal(saved?.totalSen, 27000);
+  assert.equal(saved?.totalSen, 48000);
   assert.equal(saved?.email, "aisha@example.com");
   assert.equal(saved?.phone, "+60123456789");
   assert.equal(saved?.items[0].name, "Black Forest");
@@ -92,20 +92,20 @@ test("a day can't be oversold", async () => {
   const date = await firstOpenDay();
   const big = await order({
     pickupDate: date,
-    lines: [{ slug: "black-forest", size: "8in", qty: 5 }],
+    lines: [{ slug: "black-forest", size: "9in", qty: 5 }],
     email: "a@example.com",
   });
   assert.equal(big.status, 200);
   const tooMany = await order({
     pickupDate: date,
-    lines: [{ slug: "mango-cream", size: "6in", qty: 2 }],
+    lines: [{ slug: "mango-cream", size: "9in", qty: 2 }],
     email: "b@example.com",
   });
   assert.equal(tooMany.status, 409);
   assert.match((await tooMany.json()).error, /1 more cake/);
   const fits = await order({
     pickupDate: date,
-    lines: [{ slug: "mango-cream", size: "6in", qty: 1 }],
+    lines: [{ slug: "mango-cream", size: "9in", qty: 1 }],
     email: "c@example.com",
   });
   assert.equal(fits.status, 200);
@@ -148,12 +148,12 @@ test("the fake pay page needs the order's access key", async () => {
 test("an unpaid checkout expires, frees its cakes, and a late payment is still accepted with a warning", async () => {
   const date = await firstOpenDay();
   const { orderId } = await (
-    await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "6in", qty: 5 }] })
+    await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "9in", qty: 5 }] })
   ).json();
   d1.sqlite.prepare("UPDATE orders SET hold_until = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(orderId);
   await expireHolds(env);
   assert.equal((await getOrder(d1, orderId)).status, "expired");
-  assert.equal((await order({ pickupDate: date, lines: [{ slug: "mango-cream", size: "6in", qty: 5 }] })).status, 200);
+  assert.equal((await order({ pickupDate: date, lines: [{ slug: "mango-cream", size: "9in", qty: 5 }] })).status, 200);
   await confirmPayment(env, orderId, "payment");
   assert.equal((await getOrder(d1, orderId)).status, "paid");
   assert.ok(telegrams().some((l) => l.includes("hold expired")));
@@ -202,9 +202,9 @@ test("a custom request becomes a payable order with a quote email", async () => 
 test("checking out again replaces your earlier checkout instead of holding two days", async () => {
   const date = await firstOpenDay();
   const first = await (
-    await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "6in", qty: 5 }] })
+    await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "9in", qty: 5 }] })
   ).json();
-  const again = await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "6in", qty: 5 }] });
+  const again = await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "9in", qty: 5 }] });
   assert.equal(again.status, 200);
   assert.equal((await getOrder(d1, first.orderId))?.status, "cancelled");
 });

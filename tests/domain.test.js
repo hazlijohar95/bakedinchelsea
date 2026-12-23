@@ -19,7 +19,7 @@ const cake = {
   allergens: "",
   active: true,
   sort: 0,
-  prices: { "6in": 16800, "8in": 24800 },
+  prices: { "8in": 16800, "9in": 24800 },
 };
 const products = new Map([[cake.slug, cake]]);
 
@@ -39,8 +39,8 @@ test("admin-typed amounts parse to sen", () => {
 
 test("a product lists its sizes smallest first and prices from the cheapest", () => {
   assert.deepEqual(
-    sizesOf({ ...cake, prices: { "8in": 24800, "6in": 16800 } }).map((s) => s.id),
-    ["6in", "8in"],
+    sizesOf({ ...cake, prices: { "9in": 24800, "8in": 16800 } }).map((s) => s.id),
+    ["8in", "9in"],
   );
   assert.equal(fromPriceSen(cake), 16800);
 });
@@ -48,8 +48,8 @@ test("a product lists its sizes smallest first and prices from the cheapest", ()
 test("pricing uses menu prices and adds the plaque only when there is a message", () => {
   const result = priceCart(
     [
-      { slug: "triple-chocolate", size: "8in", qty: 1, message: "  Happy   30th Aisha " },
-      { slug: "triple-chocolate", size: "6in", qty: 2, priceSen: 1 },
+      { slug: "triple-chocolate", size: "9in", qty: 1, message: "  Happy   30th Aisha " },
+      { slug: "triple-chocolate", size: "8in", qty: 2, priceSen: 1 },
     ],
     products,
     DEFAULT_SETTINGS,
@@ -66,13 +66,13 @@ test("pricing rejects what the menu doesn't sell", () => {
   const reject = (/** @type {unknown} */ body) => priceCart(body, products, DEFAULT_SETTINGS).ok;
   assert.equal(reject([]), false);
   assert.equal(reject("nope"), false);
-  assert.equal(reject([{ slug: "missing", size: "6in", qty: 1 }]), false);
+  assert.equal(reject([{ slug: "missing", size: "8in", qty: 1 }]), false);
   assert.equal(reject([{ slug: "triple-chocolate", size: "10in", qty: 1 }]), false);
-  assert.equal(reject([{ slug: "triple-chocolate", size: "6in", qty: 0 }]), false);
-  assert.equal(reject([{ slug: "triple-chocolate", size: "6in", qty: 1.5 }]), false);
-  assert.equal(reject([{ slug: "triple-chocolate", size: "6in", qty: 1, message: "x".repeat(33) }]), false);
+  assert.equal(reject([{ slug: "triple-chocolate", size: "8in", qty: 0 }]), false);
+  assert.equal(reject([{ slug: "triple-chocolate", size: "8in", qty: 1.5 }]), false);
+  assert.equal(reject([{ slug: "triple-chocolate", size: "8in", qty: 1, message: "x".repeat(33) }]), false);
   const hidden = new Map([[cake.slug, { ...cake, active: false }]]);
-  assert.equal(priceCart([{ slug: cake.slug, size: "6in", qty: 1 }], hidden, DEFAULT_SETTINGS).ok, false);
+  assert.equal(priceCart([{ slug: cake.slug, size: "8in", qty: 1 }], hidden, DEFAULT_SETTINGS).ok, false);
 });
 
 test("Marina moves orders forward or one step back; payment alone confirms", () => {

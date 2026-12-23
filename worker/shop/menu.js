@@ -27,6 +27,7 @@ const CARD_SIZES = "(max-width: 640px) 38vw, (max-width: 960px) 46vw, 380px";
 /** @param {Product} product @param {boolean} [hidden]  Filtered out of the collection being shown. */
 export function cakeCard(product, hidden = false) {
   const href = `/shop/${product.slug}`;
+  const servings = servesRange(product);
   return html`<li class="card" data-collection="${product.collection}" ${hidden ? raw("hidden") : ""}>
   <div class="card__tile">
     ${photo(product.images[0], "", CARD_SIZES, { className: "card__img" })}
@@ -34,7 +35,7 @@ export function cakeCard(product, hidden = false) {
   </div>
   <h3 class="card__name">${product.name}</h3>
   <p class="card__tagline">${product.tagline}</p>
-  <p class="card__stat">${raw(PEOPLE)}${servesRange(product)}</p>
+  ${servings ? html`<p class="card__stat">${raw(PEOPLE)}${servings}</p>` : ""}
   <p class="card__price"><span>From</span> ${rm(fromPriceSen(product))}</p>
   <a class="card__link" href="${href}">View cake<span class="visually-hidden">: ${product.name}</span><span class="card__arrow" aria-hidden="true">→</span></a>
 </li>`;

@@ -1,17 +1,25 @@
 // @ts-check
 // What the shop sells. Sizes and collections are fixed registries; products and prices live in D1 so Marina can edit them.
 
-/** @typedef {"6in" | "8in"} SizeId */
+/** @typedef {"8in" | "9in"} SizeId */
+/** No longer sold, but past orders keep it. @typedef {"6in"} RetiredSizeId */
 /** @typedef {"chocolate" | "fruit" | "caramel"} CollectionId */
 
-/** @type {Record<SizeId, { label: string, servesMin: number, servesMax: number }>} */
+/**
+ * Smallest first. `serves` is left out until Marina confirms how many a size feeds, and the shop then says nothing.
+ * @type {Record<SizeId, { label: string, serves?: { min: number, max: number } }>}
+ */
 export const SIZES = {
-  "6in": { label: '6"', servesMin: 8, servesMax: 10 },
-  "8in": { label: '8"', servesMin: 14, servesMax: 18 },
+  "8in": { label: '8"', serves: { min: 14, max: 18 } },
+  "9in": { label: '9"' },
 };
 
-/** "Serves 8–10". @param {SizeId} size */
-export const serves = (size) => `Serves ${SIZES[size].servesMin}–${SIZES[size].servesMax}`;
+/** "Serves 14–18" across the sizes given, or "" if any of them has no figure. @param {SizeId[]} sizes */
+export function serves(sizes) {
+  const ranges = sizes.flatMap((id) => SIZES[id].serves ?? []);
+  if (!ranges.length || ranges.length < sizes.length) return "";
+  return `Serves ${Math.min(...ranges.map((r) => r.min))}–${Math.max(...ranges.map((r) => r.max))}`;
+}
 
 /** @type {Record<CollectionId, { label: string, blurb: string }>} */
 export const COLLECTIONS = {
