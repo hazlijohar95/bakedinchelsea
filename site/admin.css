@@ -2507,9 +2507,19 @@ body:has(.door) .main {
   font-weight: 500;
   color: var(--ink-2);
 }
+.wl-more summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+}
+.wl-more summary h2 {
+  display: inline;
+  margin-right: 8px;
+}
 .wl-demand {
   display: grid;
   gap: 16px 32px;
+  margin: 12px 0;
 }
 @media (min-width: 760px) {
   .wl-demand {
@@ -2651,6 +2661,19 @@ body:has(.door) .main {
   justify-content: space-between;
   gap: 12px;
   margin: 12px 0 24px;
+}
+/* A row's three buttons stay on one line on a phone. */
+@media (max-width: 480px) {
+  .wl-row__actions,
+  .wl-row__actions .wl-pick {
+    gap: 6px;
+  }
+  .wl-row__actions .btn.small {
+    padding-inline: 12px;
+  }
+  .wl-row__actions .btn.quiet {
+    padding-inline: 6px;
+  }
 }
 .wl-parts {
   list-style: none;

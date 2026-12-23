@@ -389,6 +389,7 @@ test("joining: stored once, a confirmation email, the count only once there are 
   assert.equal(joined.status, 200, JSON.stringify(joined.body));
   assert.equal(joined.body.ok, true);
   assert.match(joined.body.html, /You're on the list, Aisha\./);
+  assert.match(joined.body.html, /aisha@example\.com/, "the address it went to, so a slip shows");
   assert.match(joined.body.html, /\/waitlist\?ref=[2-9A-HJKMNP-Z]{6}/);
 
   const row = entryOf("aisha@example.com");
@@ -466,7 +467,9 @@ test("a friend's link counts once they confirm, and your own link never counts",
   const ben = entryOf("ben@example.com");
   const confirmed = await get(`/waitlist/confirm?w=${ben.id}&k=${ben.access_key}`);
   assert.equal(confirmed.status, 200);
-  assert.match(confirmed.text, /Confirmed\. Thank you, Ben\./);
+  assert.match(confirmed.text, /You're confirmed, Ben\./);
+  assert.match(confirmed.text, /data-confirmed="waitlist-01"/, "the script keeps this panel for when they come back");
+  assert.doesNotMatch(confirmed.text, /Confirm my email/);
   assert.ok(entryOf("ben@example.com").confirmed_at);
   assert.equal((await entry())?.referrals, 1);
 
