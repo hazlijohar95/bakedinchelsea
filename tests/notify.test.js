@@ -79,8 +79,8 @@ async function paidOrder(o = {}) {
         {
           slug: "black-forest",
           name: "Black Forest",
-          size: "6in",
-          sizeLabel: '6"',
+          size: "9in",
+          sizeLabel: '9"',
           qty: 1,
           message: o.message ?? "",
           unitPriceSen: 18800,
@@ -137,7 +137,7 @@ test("the 7am digest covers today and tomorrow in Malaysia time, not in UTC", as
   assert.equal(digest.subject, "Today 1 cake · Tomorrow 1 cake");
   assert.match(digest.text, /TODAY, FRIDAY 11 DECEMBER/);
   assert.match(digest.text, /TOMORROW, SATURDAY 12 DECEMBER/);
-  assert.match(digest.text, /“Happy birthday, Sara” on Black Forest 6"/);
+  assert.match(digest.text, /“Happy birthday, Sara” on Black Forest 9"/);
   assert.equal(telegrams().length, 1);
   assert.match(telegrams()[0], /4–6pm: 1 order, 1 cake/);
   assert.equal(to("aisha@example.com").length, 0, "no reminder before 10am");
@@ -276,8 +276,8 @@ test("the digest groups cakes by product and size, lists plaques for piping, and
   const line = (/** @type {Partial<import("../worker/domain/order.js").OrderLine>} */ l) => ({
     slug: "black-forest",
     name: "Black Forest",
-    size: /** @type {const} */ ("6in"),
-    sizeLabel: '6"',
+    size: /** @type {const} */ ("9in"),
+    sizeLabel: '9"',
     qty: 1,
     message: "",
     unitPriceSen: 1,
@@ -317,16 +317,16 @@ test("the digest groups cakes by product and size, lists plaques for piping, and
     ["2026-12-12", "2026-12-13"],
   );
   assert.deepEqual(today.bake, [
-    { cake: 'Black Forest 6"', qty: 4 },
     { cake: 'Black Forest 8"', qty: 1 },
-    { cake: 'Mango & Cream 6"', qty: 1 },
+    { cake: 'Black Forest 9"', qty: 4 },
+    { cake: 'Mango & Cream 9"', qty: 1 },
     { cake: "Two-tier wedding", qty: 1 },
   ]);
   assert.deepEqual(
     today.plaques.map((p) => [p.message, p.cake, p.qty, p.orderId, p.slot]),
     [
       ["Happy 30th", 'Black Forest 8"', 1, "A", "11am–1pm"],
-      ["Love you Mum", 'Black Forest 6"', 2, "B", "11am–1pm"],
+      ["Love you Mum", 'Black Forest 9"', 2, "B", "11am–1pm"],
     ],
   );
   assert.deepEqual(today.slots, [

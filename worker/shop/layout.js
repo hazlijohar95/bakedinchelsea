@@ -4,7 +4,7 @@
 import { SITE } from "../../site/content.js";
 import { PWA_HEAD } from "../../site/js/app/head.js";
 import { glyphs, mascot, spots } from "../../site/js/illustrations.js";
-import { SIZES, sizesOf } from "../domain/catalog.js";
+import { serves, sizesOf } from "../domain/catalog.js";
 import { html, raw } from "../http.js";
 
 /** @typedef {import("../http.js").Html} Html */
@@ -194,12 +194,8 @@ export function photo(stem, alt, sizes, { eager = false, className = "" } = {}) 
   return html`<img class="${className}" src="/assets/img/${stem}_s.webp" srcset="/assets/img/${stem}_s.webp ${small}w, /assets/img/${stem}.webp ${large}w" sizes="${sizes}" width="${large}" height="${height}" alt="${alt}" ${eager ? raw('fetchpriority="high"') : raw('loading="lazy"')} decoding="async">`;
 }
 
-/** "Serves 8–18" across every size a cake comes in. @param {Product} product */
-export function servesRange(product) {
-  const sizes = sizesOf(product).map((s) => SIZES[s.id]);
-  if (!sizes.length) return "";
-  return `Serves ${Math.min(...sizes.map((s) => s.servesMin))}–${Math.max(...sizes.map((s) => s.servesMax))}`;
-}
+/** How many a cake serves across every size it comes in, or "" when that isn't known. @param {Product} product */
+export const servesRange = (product) => serves(sizesOf(product).map((s) => s.id));
 
 /** Sellable: active with at least one price. @param {Product} product */
 export const onSale = (product) => product.active && sizesOf(product).length > 0;

@@ -5,6 +5,7 @@ import { isSizeId, MESSAGE_MAX, QTY_MAX, SIZES } from "./catalog.js";
 
 /** @typedef {import("./catalog.js").Product} Product */
 /** @typedef {import("./catalog.js").SizeId} SizeId */
+/** @typedef {import("./catalog.js").RetiredSizeId} RetiredSizeId */
 /** @typedef {import("./settings.js").Settings} Settings */
 
 /**
@@ -106,7 +107,7 @@ export const acceptsPayment = (status) => status === "pending_payment" || status
  * @typedef {object} OrderLine  What gets stored.
  * @property {string} slug
  * @property {string} name
- * @property {SizeId | "custom" | "slice"} size  "custom" for a quoted custom cake, "slice" on a pop-up pass.
+ * @property {SizeId | RetiredSizeId | "custom" | "slice"} size  "custom" for a quoted custom cake, "slice" on a pop-up pass.
  * @property {string} sizeLabel
  * @property {number} qty
  * @property {string} message

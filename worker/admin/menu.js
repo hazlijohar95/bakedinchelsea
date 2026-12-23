@@ -170,7 +170,7 @@ export function productFromDraft(d, slug, sort) {
   };
 }
 
-/** "6" RM168 · 8" RM248". @param {Product} p */
+/** "8" RM248 · 9" RM320". @param {Product} p */
 const priceLine = (p) =>
   SIZE_IDS.filter((id) => p.prices[id] !== undefined)
     .map((id) => `${SIZES[id].label} ${rm(/** @type {number} */ (p.prices[id]))}`)

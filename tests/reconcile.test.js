@@ -91,7 +91,7 @@ async function placeOrder(email = "aisha@example.com") {
   const daysUrl = new URL(`${ORIGIN}/api/days`);
   const days = await (await orderApi(new Request(daysUrl), env, ctx, daysUrl))?.json();
   const body = {
-    lines: [{ slug: "black-forest", size: "6in", qty: 1 }],
+    lines: [{ slug: "black-forest", size: "9in", qty: 1 }],
     pickupDate: days.days.find((d) => d.status === "open").date,
     pickupSlot: "11-13",
     name: "Aisha Rahman",

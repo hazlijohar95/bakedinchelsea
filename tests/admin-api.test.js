@@ -98,8 +98,8 @@ function harness(fakes = {}) {
           {
             slug: "black-forest",
             name: "Black Forest",
-            size: "6in",
-            sizeLabel: '6"',
+            size: "9in",
+            sizeLabel: '9"',
             qty: 1,
             message,
             unitPriceSen: 25800,

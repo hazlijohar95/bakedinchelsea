@@ -33,7 +33,7 @@ const formOf = (p) => ({
   photo: p.images,
   cover: p.images[0] ?? "",
   coverWas: p.images[0] ?? "",
-  price_6in: p.prices["6in"] === undefined ? "" : String(p.prices["6in"] / 100),
+  price_9in: p.prices["9in"] === undefined ? "" : String(p.prices["9in"] / 100),
   price_8in: p.prices["8in"] === undefined ? "" : String(p.prices["8in"] / 100),
   active: p.active ? "on" : "",
 });
@@ -43,7 +43,7 @@ const cakeForm = (over = {}) => ({
   collection: "caramel",
   photo: "11_november17",
   cover: "11_november17",
-  price_6in: "120",
+  price_9in: "120",
   price_8in: "",
   active: "on",
   ...over,
@@ -95,7 +95,7 @@ const draft = (over = {}) => ({
   allergens: "",
   collection: "fruit",
   images: ["05_december01", "06_december01"],
-  prices: { "6in": "168.50", "8in": "" },
+  prices: { "9in": "168.50", "8in": "" },
   active: true,
   ...over,
 });
@@ -103,15 +103,15 @@ const draft = (over = {}) => ({
 test("a product draft becomes a product; an empty price means that size isn't sold", () => {
   const result = productFromDraft(draft(), "mango-sticky-rice", 5);
   assert.ok(result.ok);
-  assert.deepEqual(result.product.prices, { "6in": 16850 });
+  assert.deepEqual(result.product.prices, { "9in": 16850 });
   assert.deepEqual(result.product.images, ["05_december01", "06_december01"]);
-  assert.equal(productFromDraft(draft({ prices: { "6in": "abc", "8in": "" } }), "x", 1).ok, false);
+  assert.equal(productFromDraft(draft({ prices: { "9in": "abc", "8in": "" } }), "x", 1).ok, false);
   assert.equal(
-    productFromDraft(draft({ prices: { "6in": "", "8in": "" } }), "x", 1).ok,
+    productFromDraft(draft({ prices: { "9in": "", "8in": "" } }), "x", 1).ok,
     false,
     "shown cakes need a price",
   );
-  assert.equal(productFromDraft(draft({ prices: { "6in": "", "8in": "" }, active: false }), "x", 1).ok, true);
+  assert.equal(productFromDraft(draft({ prices: { "9in": "", "8in": "" }, active: false }), "x", 1).ok, true);
   assert.equal(productFromDraft(draft({ collection: "savoury" }), "x", 1).ok, false);
   assert.equal(productFromDraft(draft({ images: ["../../etc/passwd"] }), "x", 1).ok, false);
 });
@@ -128,7 +128,7 @@ test("adding a cake never overwrites an existing one", async () => {
     name: "Black Forest",
     collection: "chocolate",
     photo: "11_november17",
-    price_6in: "100",
+    price_9in: "100",
     price_8in: "",
     active: "on",
   };
@@ -136,10 +136,10 @@ test("adding a cake never overwrites an existing one", async () => {
   assert.ok("error" in clash);
   assert.match(clash.error, /already a cake called Black Forest/);
   assert.equal(clash.field, "name");
-  assert.equal((await getProduct(h.db, "black-forest")).prices["6in"], 27000);
+  assert.equal((await getProduct(h.db, "black-forest")).prices["9in"], 48000);
   const added = await addCake(h.ctx(), form({ ...fields, name: "Kaya Toast" }));
   assert.equal(to(added), "/admin/menu/kaya-toast?m=added");
-  assert.deepEqual((await getProduct(h.db, "kaya-toast")).prices, { "6in": 10000 });
+  assert.deepEqual((await getProduct(h.db, "kaya-toast")).prices, { "9in": 10000 });
 });
 
 test("the photo list matches site/assets/img, so a new photo can't be forgotten", async () => {
@@ -258,7 +258,7 @@ test("Duplicate starts a new hidden cake with the copy, prices and photos filled
   const v = await loadNewCake(h.ctx(), "black-forest");
   assert.equal(v.copiedFrom, "Black Forest");
   assert.equal(v.draft.name, "");
-  assert.equal(v.draft.prices["6in"], String(bf.prices["6in"] / 100));
+  assert.equal(v.draft.prices["9in"], String(bf.prices["9in"] / 100));
   assert.equal(v.draft.images[0], bf.images[0], "the same cover");
   assert.equal(v.draft.active, false);
   assert.deepEqual(await loadNewCake(h.ctx(), "nope"), await loadNewCake(h.ctx()), "an unknown source starts blank");
@@ -267,11 +267,12 @@ test("Duplicate starts a new hidden cake with the copy, prices and photos filled
 
 test("menu rows carry their cover photo and their prices", async () => {
   const h = adminHarness();
+  h.db.sqlite.exec("INSERT INTO product_prices (slug, size, price_sen) VALUES ('black-forest', '8in', 30000)");
   const { shown } = await loadMenu(h.ctx());
   assert.ok(shown.length > 0);
   const bf = shown.find((p) => p.slug === "black-forest");
   assert.equal(bf.cover, (await getProduct(h.db, "black-forest")).images[0]);
-  assert.match(bf.prices, /^6" RM\d+ · 8" RM\d+$/);
+  assert.equal(bf.prices, '8" RM300 · 9" RM480');
 });
 
 test("unticking the cover takes that photo off the cake, even one missing from disk", async () => {

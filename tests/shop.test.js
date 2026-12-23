@@ -44,11 +44,11 @@ import { forgetShopPages, matchRoute, shopRoutes } from "../worker/shop/routes.j
 /** @returns {import("../site/js/shop/box.js").BoxLine} */
 const line = (over = {}) => ({
   slug: "black-forest",
-  size: "6in",
+  size: "8in",
   qty: 1,
   message: "",
   name: "Black Forest",
-  sizeLabel: '6"',
+  sizeLabel: '8"',
   unitPriceSen: 17800,
   image: "08_november17",
   ...over,
@@ -97,10 +97,10 @@ test("the box's limits match what checkout accepts", () => {
     allergens: "",
     active: true,
     sort: 0,
-    prices: { "6in": 17800 },
+    prices: { "8in": 17800 },
   };
   const products = new Map([["black-forest", /** @type {catalog.Product} */ (product)]]);
-  const lines = (n) => Array.from({ length: n }, () => ({ slug: "black-forest", size: "6in", qty: 1 }));
+  const lines = (n) => Array.from({ length: n }, () => ({ slug: "black-forest", size: "8in", qty: 1 }));
   assert.equal(priceCart(lines(LINES_MAX), products, DEFAULT_SETTINGS).ok, true);
   assert.equal(priceCart(lines(LINES_MAX + 1), products, DEFAULT_SETTINGS).ok, false);
 });
@@ -131,13 +131,13 @@ test("a full box refuses a new line but still takes more of an existing one", ()
 });
 
 test("totals, quantity changes and the order payload", () => {
-  const lines = [line({ qty: 2 }), line({ size: "8in", unitPriceSen: 26800, message: "Hi" })];
+  const lines = [line({ qty: 2 }), line({ size: "9in", unitPriceSen: 26800, message: "Hi" })];
   assert.deepEqual(boxTotals(lines), { cakes: 3, subtotalSen: 2 * 17800 + 26800 });
-  assert.equal(setQty(lines, "black-forest|6in|", 99)[0].qty, QTY_MAX);
-  assert.equal(setQty(lines, "black-forest|6in|", 0)[0].qty, 1);
+  assert.equal(setQty(lines, "black-forest|8in|", 99)[0].qty, QTY_MAX);
+  assert.equal(setQty(lines, "black-forest|8in|", 0)[0].qty, 1);
   assert.deepEqual(toCartLines(lines), [
-    { slug: "black-forest", size: "6in", qty: 2, message: "" },
-    { slug: "black-forest", size: "8in", qty: 1, message: "Hi" },
+    { slug: "black-forest", size: "8in", qty: 2, message: "" },
+    { slug: "black-forest", size: "9in", qty: 1, message: "Hi" },
   ]);
 });
 
@@ -309,14 +309,15 @@ test("cards escape whatever Marina types into the menu", () => {
     allergens: "",
     active: true,
     sort: 0,
-    prices: { "6in": 16800, "8in": 24800 },
+    prices: { "8in": 16800, "9in": 24800 },
   });
   const out = cakeCard(product).value;
   assert.equal(out.includes("<img src=x"), false);
   assert.ok(out.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"));
   assert.ok(out.includes("Tom &amp; Jerry&#39;s"));
   assert.ok(out.includes("From</span> RM168"));
-  assert.ok(out.includes("Serves 8–18"));
+  assert.equal(out.includes("Serves"), false, "9 inch has no serving figure yet, so the card gives none");
+  assert.ok(cakeCard({ ...product, prices: { "8in": 24800 } }).value.includes("Serves 14–18"));
   assert.ok(
     out.includes("02_december01_studio_s.webp 520w, /assets/img/02_december01_studio.webp 1200w"),
     "studio shots are square",
@@ -483,9 +484,10 @@ test("checkout carries its collection days in the page, safe inside the script e
 
 test("a cake page shows sizes and prices, and hidden or missing cakes are 404", async () => {
   const { db, get } = setup();
+  db.sqlite.exec("INSERT INTO product_prices (slug, size, price_sen) VALUES ('black-forest', '8in', 30000)");
   const page = await get("/shop/black-forest");
   assert.equal(page.response?.status, 200);
-  assert.ok(page.text.includes('data-price="27000"'));
+  assert.ok(page.text.includes('data-price="48000"'));
   assert.ok(page.text.includes("Most popular"));
   assert.ok(page.text.includes(`maxlength="${catalog.MESSAGE_MAX}"`));
   assert.ok(page.text.includes("Order 3 days ahead"));
@@ -518,8 +520,8 @@ test("an order page needs its key, and shows the address only once paid", async 
         {
           slug: "black-forest",
           name: "Black Forest",
-          size: "6in",
-          sizeLabel: '6"',
+          size: "8in",
+          sizeLabel: '8"',
           qty: 1,
           message: "<b>Hi</b>",
           unitPriceSen: 18800,

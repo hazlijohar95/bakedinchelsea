@@ -165,7 +165,7 @@ function toLine(r) {
   return {
     slug: text(r.slug),
     name: text(r.name),
-    size: isSizeId(size) || size === "slice" ? size : "custom",
+    size: isSizeId(size) || size === "6in" || size === "slice" ? size : "custom",
     sizeLabel: text(r.size_label),
     qty: num(r.qty),
     message: text(r.message),

@@ -52,7 +52,7 @@ async function seed(db) {
         slug,
         name: p?.name ?? slug,
         size,
-        sizeLabel: size === "8in" ? '8"' : '6"',
+        sizeLabel: size === "8in" ? '8"' : '9"',
         qty,
         message,
         unitPriceSen: unit,
@@ -110,8 +110,8 @@ async function seed(db) {
     name: "Daniel Lim",
     phone: "+60198765432",
     lines: [
-      ["black-forest", "6in", 1],
-      ["chocolate-berries", "6in", 1, "Congrats Mei"],
+      ["black-forest", "9in", 1],
+      ["chocolate-berries", "9in", 1, "Congrats Mei"],
     ],
   });
   await order({
@@ -120,10 +120,10 @@ async function seed(db) {
     status: "paid",
     name: "Nurul Izzati binti Mohd Kamarulzaman",
     note: "Please put the candles in a separate bag.",
-    lines: [["triple-chocolate", "6in", 2]],
+    lines: [["triple-chocolate", "9in", 2]],
   });
   await order({ day: 2, status: "paid", name: "Priya Nair", lines: [["black-forest", "8in", 1, "Happy Deepavali"]] });
-  await order({ day: 2, slot: "14-16", status: "paid", name: "Tan Wei Jie", lines: [["triple-chocolate", "6in", 1]] });
+  await order({ day: 2, slot: "14-16", status: "paid", name: "Tan Wei Jie", lines: [["triple-chocolate", "9in", 1]] });
   await order({
     day: 2,
     slot: "16-18",
@@ -135,23 +135,23 @@ async function seed(db) {
     day: 3,
     status: "paid",
     name: "Farah Hassan",
-    lines: [["chocolate-meringue", "6in", 1, "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"]],
+    lines: [["chocolate-meringue", "9in", 1, "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"]],
   });
   await order({ day: 5, status: "paid", name: "Kevin Chong", lines: [["triple-chocolate", "8in", 3]] });
   await order({
     day: 6,
     status: "pending_payment",
     name: "Siti Aminah",
-    lines: [["black-forest", "6in", 1, "Selamat Hari Jadi"]],
+    lines: [["black-forest", "9in", 1, "Selamat Hari Jadi"]],
   });
-  await order({ day: -1, status: "ready", name: "Jason Teoh", lines: [["triple-chocolate", "6in", 1]] });
+  await order({ day: -1, status: "ready", name: "Jason Teoh", lines: [["triple-chocolate", "9in", 1]] });
   await order({
     day: -2,
     status: "collected",
     name: "Amelia Wong",
     lines: [["black-forest", "8in", 1, "Love you Mum"]],
   });
-  await order({ day: -3, status: "cancelled", name: "Ravi Kumar", lines: [["chocolate-berries", "6in", 1]] });
+  await order({ day: -3, status: "cancelled", name: "Ravi Kumar", lines: [["chocolate-berries", "9in", 1]] });
   await order({ day: -6, status: "expired", name: "Grace Lee", lines: [["triple-chocolate", "8in", 1]] });
 
   // The states "Needs you" exists for: money for a cancelled order, a confirmation that never sent, and two orders

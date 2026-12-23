@@ -11,7 +11,7 @@ import { cakeCard, paused } from "./menu.js";
 /** @typedef {import("../domain/catalog.js").Product} Product */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 
-export const POPULAR_SIZE = "6in";
+export const POPULAR_SIZE = "9in";
 
 /** One tap starts the message; the customer adds a name after it. */
 const PLAQUE_IDEAS = ["Happy birthday", "Happy anniversary", "Congratulations", "Thank you"];
@@ -26,6 +26,7 @@ export function cakePage({ product, related, settings }) {
   const sizes = sizesOf(product);
   const collection = COLLECTIONS[product.collection];
   const images = product.images.length ? product.images : [undefined];
+  const servings = servesRange(product);
   const plaque = rm(settings.plaquePriceSen);
   return html`<nav class="crumbs" aria-label="Breadcrumb">
   <ol>
@@ -61,7 +62,7 @@ ${settings.ordersOpen ? "" : paused()}
     <h1 class="pdp__name">${product.name}</h1>
     <p class="pdp__tagline">${product.tagline}</p>
     <ul class="stat-chips">
-      <li>${servesRange(product)}</li>
+      ${servings ? html`<li>${servings}</li>` : ""}
       <li>${sizes.map((s) => SIZES[s.id].label).join(" or ")}</li>
       <li>Order ${settings.leadDays} days ahead</li>
     </ul>
@@ -80,7 +81,7 @@ ${settings.ordersOpen ? "" : paused()}
               ${s.id === POPULAR_SIZE && sizes.length > 1 ? html`<span class="size__badge">Most popular</span>` : ""}
               <span class="size__check" aria-hidden="true">${raw(glyphs.check())}</span>
               <span class="size__label">${SIZES[s.id].label}</span>
-              <span class="size__serves">${serves(s.id)}</span>
+              ${serves([s.id]) ? html`<span class="size__serves">${serves([s.id])}</span>` : ""}
               <span class="size__price">${rm(s.priceSen)}</span>
             </span>
           </label>`,
