@@ -33,6 +33,19 @@ const ROUTES = [
   shopRoutes,
 ];
 
+/**
+ * A file from site/ or the admin's bundles. One that isn't there is never kept: while a release spreads, a page from the
+ * new one can ask for a file a moment before it is there, and `_headers` would have the browser keep that 404 for a year.
+ * @param {Request} request @param {GuardEnv} env
+ */
+async function staticFile(request, env) {
+  const file = await env.ASSETS.fetch(request);
+  if (file.status !== 404) return file;
+  const missing = new Response(file.body, file);
+  missing.headers.set("cache-control", "no-store");
+  return missing;
+}
+
 /** The guard turns a thrown error into a generic page and logs it; this tells Marina, once an hour per section. @param {Request} request @param {GuardEnv} env @param {ExecutionContext} ctx */
 async function route(request, env, ctx) {
   const url = new URL(request.url);
@@ -41,7 +54,7 @@ async function route(request, env, ctx) {
       const response = await routes(request, env, ctx, url);
       if (response) return response;
     }
-    return await env.ASSETS.fetch(request);
+    return await staticFile(request, env);
   } catch (error) {
     const section = `/${url.pathname.split("/")[1] ?? ""}`;
     ctx.waitUntil(notifyOps(env, { kind: "site_error", section }, new Date()));
