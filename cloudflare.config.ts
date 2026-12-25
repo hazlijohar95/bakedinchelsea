@@ -18,6 +18,8 @@ const WORKER_PATHS = [
   "/api/*",
   "/admin",
   "/admin/*",
+  // So a bundle that isn't there yet answers with a 404 no browser keeps (staticFile in worker/index.js).
+  "/admin-assets/*",
   "/shop",
   "/shop/*",
   "/checkout",

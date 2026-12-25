@@ -14,6 +14,7 @@ import { addDays, shortDate, todayInMalaysia } from "../worker/domain/dates.js";
 import { PAID_AFTER_CANCEL } from "../worker/domain/order.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { CSP, cspWithNonce, guard } from "../worker/guard.js";
+import worker from "../worker/index.js";
 import * as orders from "../worker/orders/commands.js";
 import { ADMIN, ORIGIN } from "./support/admin.js";
 
@@ -25,6 +26,8 @@ const site = new URL("../site/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, site), "utf8");
 /** The document every admin page is drawn in: its head lists the stylesheets, fonts and icons. */
 const documentRoute = readFileSync(new URL("../app/routes/__root.tsx", import.meta.url), "utf8");
+
+const config = readFileSync(new URL("../cloudflare.config.ts", import.meta.url), "utf8");
 
 /** @param {Partial<import("../worker/db/orders.js").Order>} over */
 const order = (over = {}) => ({
@@ -567,6 +570,31 @@ test("admin files are kept for a year and asked for by their content hash", () =
   // The shop's pages load the logo unversioned, so it may not be immutable.
   assert.ok(!immutablePaths().some((p) => p.startsWith("/assets/brand/")));
   assert.equal(lines[lines.indexOf("/assets/brand/*") + 1], "  Cache-Control: public, max-age=86400");
+});
+
+test("a bundle that isn't there yet is never kept, though the ones that are last a year", async () => {
+  const year = "public, max-age=31536000, immutable";
+  const env = {
+    SITE_URL: ORIGIN,
+    PREVIEW_LOCK: "",
+    ASSETS: {
+      fetch: async (/** @type {Request} */ request) =>
+        new Response("", {
+          status: request.url.endsWith("/here.js") ? 200 : 404,
+          headers: { "cache-control": year, "content-type": "text/javascript" },
+        }),
+    },
+  };
+  const get = (/** @type {string} */ name) =>
+    worker.fetch(new Request(`${ORIGIN}/admin-assets/${name}`), env, { waitUntil() {} });
+  assert.equal((await get("here.js")).headers.get("cache-control"), year);
+  const missing = await get("not-yet.js");
+  assert.deepEqual([missing.status, missing.headers.get("cache-control")], [404, "no-store"]);
+  assert.match(
+    config,
+    /WORKER_PATHS = \[[^\]]*"\/admin-assets\/\*"/,
+    "the Worker answers them once the site is open too",
+  );
 });
 
 test("the admin can't be installed as the shop app", () => {
