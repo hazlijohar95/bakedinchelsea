@@ -58,6 +58,8 @@ An invitation is a `priority_list` row with `popup_id` (it counts only at that p
 - The invitation link is `/popups/<id>?w=<signup>&k=<key>`. It fills in their name, email and phone and shows a welcome. It doesn't let them in by itself: checkout matches them by email or phone, as for the priority list, so a forwarded link doesn't help anyone else.
 - Invitations are hidden from **Pop-ups → Priority list** and its numbering.
 - Someone on both the hand-written list and invited uses the invitation first, keeping their hand-written place for a later pop-up.
+- An invitation belongs to the pop-up the waitlist is for. If that pop-up is cancelled and she chooses another, everyone counts as not invited to the new one, and inviting them again replaces the old invitation and sends a new email. While the pop-up is still on and people hold unused invitations to it, the settings refuse to change it.
+- "Not this time" skips anyone who has pre-ordered. Someone told it can still be invited from their own page, but isn't in the next wave.
 - Opening the invitation again after paying shows "You've pre-ordered" and a link to their pass, not an empty form.
 - Once pre-orders open to everyone, invitations no longer matter: anyone can buy.
 

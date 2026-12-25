@@ -7,7 +7,7 @@ import { html } from "../http.js";
 /** @typedef {import("../domain/order.js").Status} Status */
 /** @typedef {import("../domain/order.js").Standing} Standing */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
-/** @typedef {"today" | "orders" | "calendar" | "requests" | "popups" | "waitlist" | "priority" | "menu" | "settings" | "more"} Section */
+/** @typedef {"today" | "orders" | "calendar" | "requests" | "customers" | "popups" | "waitlist" | "priority" | "menu" | "settings" | "more"} Section */
 /** A rejected form: what to say, and the field to say it beside. @typedef {{ error: string, field?: string }} FormError */
 
 const MONTHS = [
@@ -46,6 +46,7 @@ export const NAV = [
   { id: "orders", href: "/admin/orders", label: "Orders", place: "main" },
   { id: "calendar", href: "/admin/calendar", label: "Calendar", place: "main" },
   { id: "requests", href: "/admin/requests", label: "Custom requests", place: "rare" },
+  { id: "customers", href: "/admin/customers", label: "Customers", place: "rare" },
   { id: "popups", href: "/admin/popups", label: "Pop-ups", place: "rare" },
   { id: "waitlist", href: "/admin/waitlist", label: "Waitlist", place: "rare" },
   { id: "priority", href: "/admin/priority", label: "Priority list", place: "rare" },
@@ -57,6 +58,7 @@ export const NAV = [
 /** What each of the rarer screens is for, in a line, on the phone's More screen. @type {Record<string, string>} */
 export const ABOUT = {
   requests: "Quote or decline one-off cakes",
+  customers: "Who they are, what they've bought, every list they're on",
   popups: "Plan a pop-up, take slice pre-orders, run the door",
   waitlist: "Who wants in, ranked: read answers, send invitations",
   priority: "People who pre-order first at the next pop-up",
@@ -80,8 +82,8 @@ export const FLASH = {
   stale: "That order had already changed. This is how it stands now.",
   quoted: "Quote sent. The customer has an email with the payment link.",
   declined: "Request declined.",
-  added: "Cake added to the menu.",
-  added_hidden: "Cake saved. It stays hidden until you turn on Show on the menu.",
+  added: "It's on the menu.",
+  added_hidden: "Cake saved. It stays hidden until you put it on the menu.",
   cake_deleted: "Cake deleted.",
   popup_created: "Pop-up saved as a draft.",
   published: "Published. The pop-up is on the website.",

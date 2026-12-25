@@ -6,7 +6,6 @@
 import { adminEmails } from "../env.js";
 import { CSP_NONCE_BYTES, cspWithNonce } from "../guard.js";
 import { field, isEmail, json, redirect, sameOrigin } from "../http.js";
-import { popupPreviewRoutes } from "../popups/admin.js";
 import { doorApiRoutes } from "../popups/door.js";
 import { newSecret } from "../security/secrets.js";
 import { waitlistRawRoutes } from "../waitlist/admin.js";
@@ -76,7 +75,7 @@ export const SERVER_FN_BASE = "/admin/_fn";
 /** @typedef {{ method: "GET" | "POST", path: RegExp, handle: (c: Ctx) => Promise<Response> }} Route */
 
 /** Endpoints that answer with JSON or a whole non-admin page, so they stay outside the React app. */
-const RAW = [...doorApiRoutes, ...popupPreviewRoutes, ...waitlistRawRoutes];
+const RAW = [...doorApiRoutes, ...waitlistRawRoutes];
 
 /** @param {Request} request */
 async function formOf(request) {

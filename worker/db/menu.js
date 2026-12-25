@@ -92,6 +92,30 @@ export async function saveProduct(db, p) {
   ]);
 }
 
+/**
+ * Save a hidden cake's words, photos and prices, unless it went on the menu or was deleted meanwhile: a save sent as
+ * she typed must not take it off again. Returns whether it was saved.
+ * @param {D1Database} db @param {Product} p
+ */
+export async function saveHiddenProduct(db, p) {
+  const hidden = "EXISTS (SELECT 1 FROM products WHERE slug = ?1 AND active = 0)";
+  const [saved] = await db.batch([
+    db
+      .prepare(
+        `UPDATE products SET name = ?2, tagline = ?3, description = ?4, collection = ?5, images = ?6, inside = ?7,
+           allergens = ?8 WHERE slug = ?1 AND active = 0`,
+      )
+      .bind(p.slug, p.name, p.tagline, p.description, p.collection, JSON.stringify(p.images), p.inside, p.allergens),
+    db.prepare(`DELETE FROM product_prices WHERE slug = ?1 AND ${hidden}`).bind(p.slug),
+    ...Object.entries(p.prices).map(([size, sen]) =>
+      db
+        .prepare(`INSERT INTO product_prices (slug, size, price_sen) SELECT ?1, ?2, ?3 WHERE ${hidden}`)
+        .bind(p.slug, size, sen),
+    ),
+  ]);
+  return saved.meta.changes === 1;
+}
+
 /** Menu order as listed: the first slug comes first. @param {D1Database} db @param {string[]} slugs */
 export async function setMenuOrder(db, slugs) {
   await db.batch(slugs.map((slug, i) => db.prepare("UPDATE products SET sort = ? WHERE slug = ?").bind(i + 1, slug)));

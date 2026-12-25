@@ -77,6 +77,23 @@ export async function currentWaitlist(db, now) {
 
 /** @typedef {{ title: string, opensAt: string, closesAt: string, popupId: string | null, flavours: string[] }} WaitlistFields */
 
+/**
+ * The waitlist whose invitations are for this pop-up, with how many are on it and how many are invited.
+ * @param {D1Database} db @param {string} popupId
+ */
+export async function waitlistForPopup(db, popupId) {
+  const row = await db
+    .prepare(
+      `SELECT w.id, w.title, (SELECT COUNT(*) FROM waitlist_entries e WHERE e.waitlist_id = w.id) AS total,
+         (SELECT COUNT(*) FROM priority_list i JOIN waitlist_entries e ON e.id = i.waitlist_entry_id
+          WHERE e.waitlist_id = w.id AND i.popup_id = ?1) AS invited
+       FROM waitlists w WHERE w.popup_id = ?1 ORDER BY julianday(w.opens_at) DESC LIMIT 1`,
+    )
+    .bind(popupId)
+    .first();
+  return row ? { id: text(row.id), title: text(row.title), total: num(row.total), invited: num(row.invited) } : null;
+}
+
 /** A new waitlist. Returns false if the id is taken. @param {D1Database} db @param {string} id @param {WaitlistFields} f @param {Date} now */
 export async function insertWaitlist(db, id, f, now) {
   const at = now.toISOString();
@@ -330,7 +347,8 @@ function toEntry(r) {
 
 /**
  * Signups with everything ranking needs. `?1` now, `?2` the pop-up whose passes count as bought (may be null).
- * A pass counts when it used their invitation, or carries their email or phone.
+ * A pass counts when it used their invitation, or carries their email or phone. An invitation to a pop-up the waitlist
+ * no longer invites to (cancelled, so she chose another) doesn't count: they can be invited again.
  */
 const ENTRY_SELECT = `SELECT e.*,
     EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id IS NULL
@@ -345,7 +363,7 @@ const ENTRY_SELECT = `SELECT e.*,
     EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id) AS invite_sent,
     EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_regret' AND n.ref = e.id) AS decline_sent
   FROM waitlist_entries e
-  LEFT JOIN priority_list i ON i.waitlist_entry_id = e.id
+  LEFT JOIN priority_list i ON i.waitlist_entry_id = e.id AND i.popup_id = ?2
   LEFT JOIN orders po ON po.id = (
     SELECT o.id FROM orders o
     WHERE o.kind = 'popup' AND o.popup_id = ?2 AND ${holding("o")}
@@ -383,10 +401,18 @@ export async function referredBy(db, id) {
   return results.map((r) => ({ id: text(r.id), name: text(r.name), confirmed: r.confirmed_at !== null }));
 }
 
-/** @param {D1Database} db @param {string} waitlistId @param {string} id @param {-1 | 0 | 1} pick @param {Date} now */
+/**
+ * Shortlist, set aside or clear a signup. Returns false when it's gone, or when it would set aside someone holding an
+ * invitation to the waitlist's pop-up: they could still buy, from the bottom of her list.
+ * @param {D1Database} db @param {string} waitlistId @param {string} id @param {-1 | 0 | 1} pick @param {Date} now
+ */
 export async function setPick(db, waitlistId, id, pick, now) {
   const { meta } = await db
-    .prepare("UPDATE waitlist_entries SET pick = ?3, updated_at = ?4 WHERE waitlist_id = ?1 AND id = ?2")
+    .prepare(
+      `UPDATE waitlist_entries SET pick = ?3, updated_at = ?4 WHERE waitlist_id = ?1 AND id = ?2
+         AND (?3 <> -1 OR NOT EXISTS (SELECT 1 FROM priority_list i JOIN waitlists w ON w.popup_id = i.popup_id
+           WHERE i.waitlist_entry_id = ?2 AND w.id = ?1))`,
+    )
     .bind(waitlistId, id, pick, now.toISOString())
     .run();
   return meta.changes === 1;
@@ -401,57 +427,108 @@ export async function setNote(db, waitlistId, id, note, now) {
   return meta.changes === 1;
 }
 
+/** The emails about an invitation. Forgotten with it, so a new invitation is a new email. */
+const INVITE_KINDS = "('waitlist_invite', 'waitlist_nudge')";
+
 /**
  * Invite signups to a pop-up: each gets a priority-list place that counts only at that pop-up. A signup already
- * invited is left as it is, so a double tap invites nobody twice. Returns how many were invited.
+ * invited to it is left as it is, so a double tap invites nobody twice; an invitation to an earlier pop-up is
+ * replaced, and a "not this time" that hasn't gone yet is dropped, or it would go once the waitlist moves to its next
+ * pop-up. Four statements however many people, since D1 caps the queries of one request. Returns how many were invited.
  * @param {D1Database} db @param {string} waitlistId @param {string[]} ids @param {string} popupId @param {Date} now
  */
 export async function inviteEntries(db, waitlistId, ids, popupId, now) {
   if (!ids.length) return 0;
-  const at = now.toISOString();
-  const results = await db.batch(
-    [...new Set(ids)].map((entryId) =>
-      db
-        .prepare(
-          `INSERT INTO priority_list (id, position, name, phone, email, email_key, note, created_at, popup_id, waitlist_entry_id)
-           SELECT ?1, 0, e.name, e.phone, e.email, e.email_key, '', ?2, ?3, e.id FROM waitlist_entries e
-           WHERE e.waitlist_id = ?4 AND e.id = ?5
-             AND NOT EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id = e.id)`,
-        )
-        .bind(crypto.randomUUID(), at, popupId, waitlistId, entryId),
-    ),
-  );
-  return results.reduce((n, r) => n + r.meta.changes, 0);
+  const rows = JSON.stringify([...new Set(ids)].map((entry) => ({ entry, id: crypto.randomUUID() })));
+  const chosen = `SELECT e.id FROM json_each(?1) j JOIN waitlist_entries e ON e.id = j.value ->> 'entry' WHERE e.waitlist_id = ?2`;
+  const [, , invited] = await db.batch([
+    db
+      .prepare(`DELETE FROM priority_list WHERE waitlist_entry_id IN (${chosen}) AND popup_id IS NOT ?3`)
+      .bind(rows, waitlistId, popupId),
+    db
+      .prepare(
+        `DELETE FROM notifications WHERE kind IN ${INVITE_KINDS} AND ref IN (${chosen})
+           AND NOT EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id = notifications.ref)`,
+      )
+      .bind(rows, waitlistId),
+    db
+      .prepare(
+        `INSERT INTO priority_list (id, position, name, phone, email, email_key, note, created_at, popup_id, waitlist_entry_id)
+         SELECT j.value ->> 'id', 0, e.name, e.phone, e.email, e.email_key, '', ?3, ?4, e.id
+         FROM json_each(?1) j JOIN waitlist_entries e ON e.id = j.value ->> 'entry'
+         WHERE e.waitlist_id = ?2 AND NOT EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id = e.id)`,
+      )
+      .bind(rows, waitlistId, now.toISOString(), popupId),
+    db
+      .prepare(
+        `UPDATE waitlist_entries SET declined_at = NULL WHERE declined_at IS NOT NULL AND id IN (${chosen})
+           AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_regret' AND n.ref = waitlist_entries.id)`,
+      )
+      .bind(rows, waitlistId),
+  ]);
+  return invited?.meta.changes ?? 0;
 }
 
 /**
- * Take an invitation back, unless a pass already used it (paid, or still being paid). Returns whether it was taken
- * back. An invitation email already sent stays sent.
+ * Take an invitation back, unless a pass already used it (paid, or still being paid). Returns whether they hold no
+ * invitation now, so taking one back twice is fine. An email already sent stays sent.
  * @param {D1Database} db @param {string} entryId @param {Date} now
  */
 export async function revokeInvite(db, entryId, now) {
-  const { meta } = await db
-    .prepare(
-      `DELETE FROM priority_list WHERE waitlist_entry_id = ?2
-         AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = priority_list.id AND (${holding("o")} OR o.paid_at IS NOT NULL))`,
-    )
-    .bind(now.toISOString(), entryId)
-    .run();
-  return meta.changes === 1;
+  const [, , left] = await db.batch([
+    db
+      .prepare(
+        `DELETE FROM priority_list WHERE waitlist_entry_id = ?2
+           AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = priority_list.id AND (${holding("o")} OR o.paid_at IS NOT NULL))`,
+      )
+      .bind(now.toISOString(), entryId),
+    db
+      .prepare(
+        `DELETE FROM notifications WHERE kind IN ${INVITE_KINDS} AND ref = ?1
+           AND NOT EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id = ?1)`,
+      )
+      .bind(entryId),
+    db.prepare("SELECT 1 AS held FROM priority_list WHERE waitlist_entry_id = ?1").bind(entryId),
+  ]);
+  return !left?.results.length;
 }
 
 /**
- * Mark everyone not invited, and not told yet, to hear "not this time". The cron sends the emails.
+ * How many people hold an invitation to a pop-up that they haven't used. @param {D1Database} db
+ * @param {string} waitlistId @param {string} popupId @param {Date} now
+ */
+export async function openInvitations(db, waitlistId, popupId, now) {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM priority_list i JOIN waitlist_entries e ON e.id = i.waitlist_entry_id
+       WHERE e.waitlist_id = ?2 AND i.popup_id = ?3
+         AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = i.id AND ${holding("o")})`,
+    )
+    .bind(now.toISOString(), waitlistId, popupId)
+    .first();
+  return num(row?.n);
+}
+
+/**
+ * Someone still to hear "not this time", with `e` the signup and `w` its waitlist: not invited to the waitlist's
+ * pop-up and holding no pass for it, since a place on the priority list may have got them in anyway. `?1` is now.
+ */
+const LEFT_OUT = `NOT EXISTS (SELECT 1 FROM priority_list i WHERE i.waitlist_entry_id = e.id AND i.popup_id = w.popup_id)
+  AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = w.popup_id AND ${holding("o")}
+    AND (o.email_key = e.email_key OR o.phone = e.phone))`;
+
+/**
+ * Mark everyone left out, and not told yet, to hear "not this time". The cron sends the emails.
  * @param {D1Database} db @param {string} waitlistId @param {Date} now
  */
 export async function declineUninvited(db, waitlistId, now) {
   const { meta } = await db
     .prepare(
-      `UPDATE waitlist_entries SET declined_at = ?2
-       WHERE waitlist_id = ?1 AND declined_at IS NULL
-         AND NOT EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id = waitlist_entries.id)`,
+      `UPDATE waitlist_entries SET declined_at = ?1 WHERE id IN (
+         SELECT e.id FROM waitlist_entries e JOIN waitlists w ON w.id = e.waitlist_id
+         WHERE e.waitlist_id = ?2 AND e.declined_at IS NULL AND ${LEFT_OUT})`,
     )
-    .bind(waitlistId, now.toISOString())
+    .bind(now.toISOString(), waitlistId)
     .run();
   return meta.changes;
 }
@@ -481,7 +558,7 @@ const toOutgoing = (r) => ({
 });
 
 /**
- * Invitations whose email hasn't gone, to pop-ups still taking early orders or not open yet, oldest first.
+ * Invitations whose email hasn't gone, to pop-ups whose pre-orders haven't closed, oldest first.
  * @param {D1Database} db @param {Date} now @param {number} limit
  */
 export async function invitesToSend(db, now, limit) {
@@ -490,7 +567,7 @@ export async function invitesToSend(db, now, limit) {
       `SELECT e.id, e.waitlist_id, e.access_key, e.code, e.name, e.email, i.popup_id
        FROM priority_list i JOIN waitlist_entries e ON e.id = i.waitlist_entry_id
        JOIN popups p ON p.id = i.popup_id
-       WHERE p.status = 'published' AND julianday(p.starts_at) > julianday(?1) AND e.email <> ''
+       WHERE p.status = 'published' AND julianday(COALESCE(p.cutoff_at, p.starts_at)) > julianday(?1) AND e.email <> ''
          AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id)
        ORDER BY i.created_at, e.id LIMIT ?2`,
     )
@@ -522,18 +599,17 @@ export async function nudgesToSend(db, popupId, now, minAgeMs, limit) {
   return results.map(toOutgoing);
 }
 
-/** "Not this time" emails Marina asked for that haven't gone. @param {D1Database} db @param {number} limit */
-export async function declinesToSend(db, limit) {
+/** "Not this time" emails Marina asked for that haven't gone. @param {D1Database} db @param {Date} now @param {number} limit */
+export async function declinesToSend(db, now, limit) {
   const { results } = await db
     .prepare(
       `SELECT e.id, e.waitlist_id, e.access_key, e.code, e.name, e.email, w.popup_id
        FROM waitlist_entries e JOIN waitlists w ON w.id = e.waitlist_id
-       WHERE e.declined_at IS NOT NULL AND e.email <> ''
-         AND NOT EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id = e.id)
+       WHERE e.declined_at IS NOT NULL AND e.email <> '' AND ${LEFT_OUT}
          AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_regret' AND n.ref = e.id)
-       ORDER BY e.declined_at, e.id LIMIT ?1`,
+       ORDER BY e.declined_at, e.id LIMIT ?2`,
     )
-    .bind(limit)
+    .bind(now.toISOString(), limit)
     .all();
   return results.map(toOutgoing);
 }
@@ -562,7 +638,8 @@ export async function waitlistCounts(db, waitlistId) {
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS total,
-         (SELECT COUNT(*) FROM priority_list p JOIN waitlist_entries x ON x.id = p.waitlist_entry_id WHERE x.waitlist_id = ?1) AS invited
+         (SELECT COUNT(*) FROM waitlist_entries e JOIN waitlists w ON w.id = e.waitlist_id
+           JOIN priority_list i ON i.waitlist_entry_id = e.id AND i.popup_id = w.popup_id WHERE e.waitlist_id = ?1) AS invited
        FROM waitlist_entries WHERE waitlist_id = ?1`,
     )
     .bind(waitlistId)
@@ -589,7 +666,7 @@ export async function waitlistDigest(db, now) {
          COALESCE(SUM(EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = ?3
            AND o.status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")})
            AND ((i.id IS NOT NULL AND o.priority_id = i.id) OR o.email_key = e.email_key OR o.phone = e.phone))), 0) AS bought
-       FROM waitlist_entries e LEFT JOIN priority_list i ON i.waitlist_entry_id = e.id
+       FROM waitlist_entries e LEFT JOIN priority_list i ON i.waitlist_entry_id = e.id AND i.popup_id = ?3
        WHERE e.waitlist_id = ?1`,
     )
     .bind(w.id, new Date(t - 24 * 60 * 60_000).toISOString(), w.popupId ?? "")

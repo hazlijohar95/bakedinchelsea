@@ -2,13 +2,24 @@
 // list, and the editor's own logic (app/lib/popup-form.js), against a real SQLite.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { foldRows, keptDraft, revealRow, summarise, valuesOfDraft, withRows } from "../app/lib/popup-form.js";
+import {
+  beforePublishing,
+  foldRows,
+  keptDraft,
+  movesTheDay,
+  revealRow,
+  sameDraft,
+  summarise,
+  valuesOfDraft,
+  withRows,
+} from "../app/lib/popup-form.js";
 import { loadToday } from "../worker/admin/today.js";
 import { getOrder } from "../worker/db/orders.js";
 import { insertPassIfRoom } from "../worker/db/passes.js";
 import { getPopup, insertPopup, setPopupStatus, updatePopup, usageOf } from "../worker/db/popups.js";
 import { emailKey } from "../worker/domain/popup.js";
 import {
+  autosavePopup,
   cancelPass,
   cancelPopup,
   createPopup as create,
@@ -305,9 +316,9 @@ test("editor: each field gets its own complaint, and the top message names the f
   const refused = editorRefusal(
     await savePopup(h.ctx(), form(editForm(popup, { title: "", flavourStock: ["6", "lots"] }))),
   );
-  assert.equal(refused.error, "Required. And 1 more below.");
+  assert.equal(refused.error, "Give it a title. And 1 more below.");
   assert.equal(refused.field, "title");
-  assert.equal(refused.errors.title, "Required.");
+  assert.equal(refused.errors.title, "Give it a title.");
   assert.match(refused.errors["flavour-1"], /^Mango & Cream: slices must be a whole number/);
 });
 
@@ -1055,9 +1066,139 @@ test("kept typing: a whole draft comes back, anything else starts afresh", async
     title: "Slice night",
     flavours: [{ slug: "", name: "Pandan", stock: "8" }, ...draft.flavours],
   };
-  assert.deepEqual(keptDraft(JSON.stringify(typed)), typed);
+  assert.deepEqual(keptDraft(JSON.parse(JSON.stringify(typed))), typed);
   assert.equal(keptDraft(null), null);
-  assert.equal(keptDraft("not json"), null);
-  assert.equal(keptDraft(JSON.stringify({ ...typed, title: 3 })), null);
-  assert.equal(keptDraft(JSON.stringify({ ...typed, notes: [{ icon: "slice" }] })), null);
+  assert.equal(keptDraft("not a draft"), null);
+  assert.equal(keptDraft({ ...typed, title: 3 }), null);
+  assert.equal(keptDraft({ ...typed, notes: [{ icon: "slice" }] }), null);
+});
+
+// ---- Saving as she types, and publishing what is on the screen ----
+
+test("autosave: a draft is stored as typed, and each save carries on from the last", async () => {
+  const popup = await createPopup("popup-02", {}, { publish: false });
+  const first = await autosavePopup(h.ctx(), form(editForm(popup, { title: "One", base: popup.updatedAt })));
+  assert.ok("saved" in first);
+  assert.equal((await popupOf("popup-02")).title, "One");
+  assert.equal(first.saved.updatedAt, (await popupOf("popup-02")).updatedAt, "the base for the next save");
+  const later = new Date(Date.now() + MIN);
+  const second = await autosavePopup(
+    h.ctx(later),
+    form(editForm(popup, { title: "Two", base: first.saved.updatedAt })),
+  );
+  assert.ok("saved" in second);
+  assert.equal((await popupOf("popup-02")).title, "Two");
+});
+
+test("autosave: a stale tab can't overwrite, and a save whose answer was lost isn't a conflict", async () => {
+  const popup = await createPopup("popup-02", {}, { publish: false });
+  const base = { base: popup.updatedAt, wasStartsAt: popup.startsAt, wasCutoffAt: popup.cutoffAt ?? "" };
+  const mine = editForm(popup, { ...base, editor: "editor-1" });
+  const later = (/** @type {number} */ n) => h.ctx(new Date(Date.now() + n * MIN));
+
+  // She moves the date a week, and the answer never comes. The editor still shows the old cut-off and version.
+  const date = new Date(Date.parse(`${mine.date}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+  const first = await autosavePopup(h.ctx(), form({ ...mine, title: "One", date }));
+  assert.ok("saved" in first);
+  const typedOn = await autosavePopup(later(1), form({ ...mine, title: "Two", date }));
+  assert.ok("saved" in typedOn, "typing on, then trying again, follows on from her own save");
+  assert.equal(typedOn.saved.cutoffAt, first.saved.cutoffAt, "the cut-off still follows the date");
+  assert.notEqual(typedOn.saved.cutoffAt, popup.cutoffAt);
+
+  for (const other of [mine, { ...mine, editor: "editor" }, { ...mine, editor: "editor-2" }, { ...mine, editor: "" }]) {
+    const old = { ...other, title: "Old tab" };
+    if (other === mine)
+      await autosavePopup(later(2), form(editForm(await popupOf("popup-02"), { editor: "editor-3" })));
+    assert.match(editorRefusal(await autosavePopup(later(3), form(old))).error, /changed somewhere else/);
+    editorRefusal(await savePopup(later(3), form(old)));
+  }
+  assert.equal((await popupOf("popup-02")).title, "Two");
+});
+
+test("kept typing is told from what's saved by what it says, not the order of its fields", async () => {
+  const { draft } = await loadNewPopup(h.ctx());
+  const kept = keptDraft(JSON.parse(JSON.stringify(withRows(draft))));
+  assert.ok(kept);
+  assert.equal(sameDraft(kept, withRows(draft)), true);
+  assert.equal(sameDraft({ ...kept, title: "Typed" }, withRows(draft)), false);
+});
+
+test("autosave: only a draft, only what can be stored, and the cut-off follows the date", async () => {
+  const live = await createPopup("popup-02");
+  assert.match(
+    editorRefusal(await autosavePopup(h.ctx(), form(editForm(live, { title: "X" })))).error,
+    /somewhere else/,
+  );
+  assert.equal((await popupOf("popup-02")).title, live.title);
+  assert.match(editorRefusal(await autosavePopup(h.ctx(), form({ id: "popup-99" }))).error, /deleted/);
+
+  const draft = await createPopup("popup-03", {}, { publish: false });
+  const empty = editorRefusal(await autosavePopup(h.ctx(), form(editForm(draft, { title: "" }))));
+  assert.deepEqual([empty.field, empty.error], ["title", "Give it a title."]);
+  const saved = await autosavePopup(h.ctx(), form(editForm(draft)));
+  assert.ok("saved" in saved);
+  assert.equal(saved.saved.cutoffAt, (await popupOf("popup-03")).cutoffAt);
+  assert.ok(saved.saved.cutoffAt?.includes("T20:00"), "8pm the evening before");
+});
+
+test("publish: what is on the screen is what goes up, or nothing is stored", async () => {
+  const popup = await createPopup("popup-02", {}, { publish: false });
+  const base = popup.updatedAt;
+  const passed = { cutoffDate: "2020-01-01", cutoffTime: "20:00" };
+  const refused = refusal(await publishPopup(h.ctx(), form(editForm(popup, { title: "Typed", base, ...passed }))));
+  assert.equal(refused.field, "cutoff");
+  assert.deepEqual(await popupOf("popup-02"), popup, "so her next autosave still carries on from it");
+  assert.equal(refusal(await publishPopup(h.ctx(), form(editForm(popup, { venue: "", base })))).field, "venue");
+
+  landed(await publishPopup(h.ctx(), form(editForm(popup, { title: "Typed", base }))));
+  const up = await popupOf("popup-02");
+  assert.deepEqual([up.status, up.title], ["published", "Typed"]);
+  const other = refusal(await publishPopup(h.ctx(), form(editForm(popup, { title: "Other tab", base }))));
+  assert.match(other.error, /somewhere else/);
+  assert.equal((await popupOf("popup-02")).title, "Typed");
+});
+
+test("before publishing: what must be done is told apart from what's worth a look", async () => {
+  const draft = withRows((await loadNewPopup(h.ctx())).draft);
+  const list = (/** @type {Partial<import("../app/lib/popup-form.js").PopupDraft>} */ over) => {
+    const d = { ...draft, ...over };
+    return beforePublishing(d, summarise(valuesOfDraft(d, { isNew: false, published: false, saved: null }), NOW));
+  };
+  const blank = list({});
+  assert.deepEqual(
+    blank.filter((t) => t.must).map((t) => t.field),
+    ["title", "venue", "area", "date"],
+  );
+  const whole = {
+    title: "T",
+    venue: "V",
+    area: "A",
+    date: "2027-01-09",
+    start: "15:00",
+    end: "18:00",
+    flavours: [{ slug: "", name: "Mango", stock: "8" }],
+  };
+  assert.deepEqual(
+    list(whole).map((t) => [t.field, t.must]),
+    [
+      ["cover", false],
+      ["opens", false],
+    ],
+  );
+  assert.deepEqual(
+    list({ ...whole, cutoffDate: "2020-01-01", cutoffTime: "12:00" })
+      .filter((t) => t.must)
+      .map((t) => t.field),
+    ["cutoff"],
+    "as publishing would refuse",
+  );
+  assert.equal(movesTheDay({ ...draft, ...whole }, { ...draft, ...whole, title: "New name" }), false);
+  assert.equal(movesTheDay({ ...draft, ...whole }, { ...draft, ...whole, venue: "Elsewhere" }), true);
+});
+
+test("a pop-up's page says which waitlist invites to it", async () => {
+  await createPopup("popup-02");
+  assert.equal((await page("popup-02")).waitlist, null);
+  sqlite().exec("UPDATE waitlists SET popup_id = 'popup-02'");
+  assert.deepEqual(Object.keys((await page("popup-02")).waitlist ?? {}), ["id", "title", "total", "invited"]);
 });

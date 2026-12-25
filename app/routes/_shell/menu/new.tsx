@@ -22,6 +22,7 @@ function NewCake() {
       draft={v.draft}
       title="Add a cake"
       action={addCake}
+      settings={v.settings}
       copiedFrom={v.copiedFrom}
     />
   );

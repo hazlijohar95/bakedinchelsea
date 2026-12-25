@@ -32,7 +32,10 @@ function EditAlert() {
 /** The full or closed day, brought into view: she pressed Save at the bottom of the form. */
 function DayWarning({ warning }: { warning: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => ref.current?.scrollIntoView({ block: "nearest" }), []);
+  // Braces: scrollIntoView may answer with a promise, which React would call as the clean-up.
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
     <div className="alert order-alert" role="alert" ref={ref}>
       <p>{warning}</p>

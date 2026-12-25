@@ -1,4 +1,5 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
+import { versionOf } from "../../../../../worker/admin/menu.js";
 import { ProductForm } from "../../../../components/menu";
 import { title } from "../../../../components/Page";
 import { getCake, saveCake } from "../../../../server/menu";
@@ -16,13 +17,14 @@ export const Route = createFileRoute("/_shell/menu/$slug/")({
 
 function EditCake() {
   const v = Route.useLoaderData();
-  // Drawn afresh from what was saved, so the photos show in their saved order.
+  // Drawn afresh from what was saved, so the photos show in their saved order, and for the next cake.
   return (
     <ProductForm
-      key={JSON.stringify(v.draft)}
+      key={`${v.slug}:${versionOf(v.draft)}`}
       draft={v.draft}
       title={v.name}
       action={saveCake}
+      settings={v.settings}
       slug={v.slug}
       removable={v.removable}
     />

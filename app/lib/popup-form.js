@@ -154,19 +154,10 @@ function rowsOf(value, keys) {
 }
 
 /**
- * The typing kept on this device for a new pop-up, if it is a whole draft. Anything else (nothing kept, an older
- * shape, a broken value) is null, and the editor starts from its defaults.
- * @param {string | null} raw @returns {PopupDraft | null}
+ * A draft kept on this device, or null when it isn't one: kept by an older version of the editor, say.
+ * @param {unknown} value @returns {PopupDraft | null}
  */
-export function keptDraft(raw) {
-  if (!raw) return null;
-  /** @type {unknown} */
-  let value;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    return null;
-  }
+export function keptDraft(value) {
   if (!isObject(value)) return null;
   const scalars = stringsOf(value, SCALARS);
   const flavours = rowsOf(value.flavours, /** @type {const} */ (["slug", "name", "stock"]));
@@ -175,6 +166,9 @@ export function keptDraft(raw) {
   if (!scalars || !flavours || !notes || !partners) return null;
   return { ...scalars, flavours, notes, partners };
 }
+
+/** Whether two drafts say the same, whatever order their fields are in. @param {PopupDraft} a @param {PopupDraft} b */
+export const sameDraft = (a, b) => JSON.stringify(keptDraft(a)) === JSON.stringify(keptDraft(b));
 
 // ---- What the editor says ----
 
@@ -211,6 +205,7 @@ export function keptDraft(raw) {
  * @property {{ text: string, warn: boolean }} slices
  * @property {{ label: string, text: string }[]} timeline  Ordering, from first to last; empty for walk-in only.
  * @property {string | null} order  Steps out of order that the save will refuse, said while she can still fix them.
+ * @property {string | null} late  Pre-orders that would already have closed, which publishing refuses.
  * @property {string | null} early  Why early access is off, when it's asked for but can't apply.
  * @property {string | null} windows  How many collection windows and passes, when there are windows.
  */
@@ -369,6 +364,10 @@ export function summarise(v, now) {
     slices,
     timeline,
     order,
+    late:
+      preorder > 0 && !passed && cutoff && Date.parse(cutoff) <= now.getTime()
+        ? `Pre-orders closed ${moment(cutoff)}, which has passed. Close them later.`
+        : null,
     early:
       earlyHours > 0 && !opensAt
         ? `Off for now. Set when pre-orders open, and early access starts ${earlyHours} ${earlyHours === 1 ? "hour" : "hours"} before that.`
@@ -378,3 +377,39 @@ export function summarise(v, now) {
       : null,
   };
 }
+
+/**
+ * What stands between a draft and publishing it, in page order, each naming the field to go to. `must` stops it from
+ * being published; the rest are worth a look, and fine to leave.
+ * @param {PopupDraft} d @param {Summary} sum @returns {{ text: string, field?: string, must: boolean }[]}
+ */
+export function beforePublishing(d, sum) {
+  /** @type {{ text: string, field?: string, must: boolean }[]} */
+  const todo = [];
+  const must = (/** @type {string} */ text, /** @type {string} */ field) => todo.push({ text, field, must: true });
+  const look = (/** @type {string} */ text, /** @type {string} */ field) => todo.push({ text, field, must: false });
+  if (!d.title.trim()) must("Give it a title.", "title");
+  if (!d.venue.trim()) must("Add the venue.", "venue");
+  if (!d.area.trim()) must("Add the area.", "area");
+  if (!sum.when) must("Choose the date and times.", d.date ? (d.start ? "end" : "start") : "date");
+  if (sum.passed) must(sum.passed, "date");
+  if (!d.cover) look("No cover photo. The page shows the date instead.", "cover");
+  if (sum.slices.warn) must(sum.slices.text, "walkinReserve");
+  else if (!sum.timeline.length)
+    look("No slices to pre-order, so it's walk-in only.", d.flavours.length ? "flavour-0" : "walkinReserve");
+  if (priceSen(d.price) === null) must("Set the price of a slice.", "price");
+  if (sum.order) must(sum.order, "opens");
+  else if (sum.late) must(sum.late, "cutoff");
+  else if (sum.timeline.length && !d.opensDate) look("Pre-orders open the moment you publish.", "opens");
+  return todo;
+}
+
+/**
+ * Whether the edit changes what pass holders were told, so saving it emails them: the same fields as scheduleChanged
+ * in worker/domain/popup.js.
+ * @param {PopupDraft} before @param {PopupDraft} after
+ */
+export const movesTheDay = (before, after) =>
+  /** @type {const} */ (["date", "start", "end", "venue", "area", "mapsQuery"]).some(
+    (key) => before[key].trim() !== after[key].trim(),
+  );

@@ -24,9 +24,20 @@ export function Pill({ status }: { status: Standing }) {
 
 /**
  * WhatsApp, call and email as three buttons, with the details written out below for reading aloud. Either can be
- * empty once the retention job has removed a customer's details.
+ * empty once the retention job has removed a customer's details. `person` is the id of the record they're on, for a
+ * link to everything else they've done.
  */
-export function Contact({ phone, email, text }: { phone: string; email: string; text?: string }) {
+export function Contact({
+  phone,
+  email,
+  text,
+  person,
+}: {
+  phone: string;
+  email: string;
+  text?: string;
+  person?: string;
+}) {
   if (!phone && !email) return <p className="muted">Contact details removed.</p>;
   return (
     <>
@@ -51,6 +62,13 @@ export function Contact({ phone, email, text }: { phone: string; email: string; 
         ) : null}
       </div>
       <p className="muted break">{[phone, email].filter(Boolean).join(" · ")}</p>
+      {person ? (
+        <p>
+          <A className="tap" href={`/admin/customers/${person}`}>
+            Everything they've ordered and joined
+          </A>
+        </p>
+      ) : null}
     </>
   );
 }
@@ -81,13 +99,14 @@ const SECTIONS_AFTER_MS = 1500;
 /**
  * In a moment, load each section in the nav in the background, so going to one shows it at once instead of after a
  * trip to the server. A section kept this way that has aged refetches as it opens, as one visited before does. Not
- * offline, and not at the door, which runs on whatever signal the venue has. Returns a cancel.
+ * offline, and not at the door, which runs on whatever signal the venue has. Customers waits until she shows she
+ * means to go there: it reads every order there has been. Returns a cancel.
  */
 export function preloadSections(router: Router): () => void {
   const timer = setTimeout(() => {
     const here = window.location.pathname.replace(/\/+$/, "");
     if (!navigator.onLine || here.endsWith("/door")) return;
-    for (const n of NAV) if (n.href !== here) preloadHref(router, n.href);
+    for (const n of NAV) if (n.href !== here && n.id !== "customers") preloadHref(router, n.href);
   }, SECTIONS_AFTER_MS);
   return () => clearTimeout(timer);
 }

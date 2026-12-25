@@ -350,6 +350,7 @@ function EntryRow({ e, v, back, onPicked }: { e: Row; v: Ready; back: string; on
           pick={e.pick}
           back={back}
           name={e.name}
+          invited={e.invited}
           onPicked={(now) => onPicked({ id: e.id, name: e.name, was: e.pick, now })}
         />
         {e.canInvite && !v.plan.problem ? <InviteOne id={e.id} waitlistId={v.waitlist.id} back={back} /> : null}
@@ -429,7 +430,7 @@ function Entries({ v, onPicked, onTick }: { v: Ready; onPicked: (p: Picked) => v
 }
 
 function Decline({ v }: { v: Ready }) {
-  const waiting = v.stats.joined - v.stats.invited - v.stats.declined;
+  const waiting = v.stats.undecided;
   if (v.phase !== "closed" || !v.stats.invited) return null;
   return (
     <section className="card stack" aria-labelledby="decline-h">
@@ -442,14 +443,14 @@ function Decline({ v }: { v: Ready }) {
       {waiting > 0 ? (
         <ActionForm action={declineRest} hidden={{ waitlistId: v.waitlist.id }}>
           <p className="hint">
-            Sends a kind “not this time” email to the {waiting} people not invited, saying when any slices left go on
-            sale to everyone. Send it once you've finished inviting.
+            Sends a kind “not this time” email to the {waiting === 1 ? "one person" : `${waiting} people`} not invited,
+            saying when any slices left go on sale to everyone. Send it once you've finished inviting.
           </p>
           <div>
             <button
               type="submit"
               className="btn"
-              data-confirm={`Email “not this time” to ${waiting} people? You can still invite any of them afterwards.`}
+              data-confirm={`Email “not this time” to ${waiting === 1 ? "one person" : `${waiting} people`}? You can still invite any of them afterwards.`}
             >
               Send “not this time”
             </button>

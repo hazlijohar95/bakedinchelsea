@@ -2418,9 +2418,9 @@ body:has(.door) .main {
   min-width: 0;
 }
 .setup-menu-row .setup-moves {
-  flex-direction: column;
+  gap: 0;
   margin: 0;
-  padding: 8px 12px 8px 0;
+  padding-right: 8px;
 }
 .setup-menu-row .setup-moves .btn {
   min-height: 44px;
@@ -2472,6 +2472,9 @@ body:has(.door) .main {
 }
 .row-text .muted {
   overflow-wrap: anywhere;
+}
+.row-text .warn {
+  color: var(--cherry);
 }
 
 /* ---- Waitlist: the totals, what people want, and the ranked list with one-tap picks. ---- */
@@ -2699,4 +2702,177 @@ body:has(.door) .main {
 }
 .lede + .wl-known {
   margin-bottom: 16px;
+}
+
+/* ---- An editor with its preview: beside the form on a wide screen, over it on a phone ---- */
+
+.preview {
+  display: none;
+}
+.preview iframe,
+.preview__wait {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: var(--paper);
+}
+.preview__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.preview__head p,
+.preview__missing {
+  margin: 0;
+}
+.preview__missing {
+  font-size: 0.875rem;
+}
+.preview.is-open {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+}
+.preview.is-open .preview__head {
+  padding: calc(8px + env(safe-area-inset-top)) var(--gutter) 8px;
+  border-bottom: 1px solid var(--line);
+}
+.preview.is-open .preview__missing {
+  padding: 8px var(--gutter);
+  background: var(--oat);
+}
+.preview.is-open :is(iframe, .preview__wait) {
+  flex: 1;
+  min-height: 0;
+}
+html.previewing {
+  overflow: hidden;
+}
+@media (min-width: 1180px) {
+  .main > .with-preview,
+  .main > .popup-edit {
+    max-width: none;
+  }
+  .with-preview {
+    display: grid;
+    grid-template-columns: minmax(0, 720px) 375px;
+    gap: 32px;
+    align-items: start;
+  }
+  .preview {
+    position: sticky;
+    top: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .preview iframe,
+  .preview__wait {
+    height: calc(100vh - 110px);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+  }
+  .preview__close,
+  .preview-open {
+    display: none;
+  }
+}
+
+/* Moving to a field with the keyboard stops short of the save bar, not behind it. */
+html:has(.save-bar) {
+  scroll-padding-bottom: 180px;
+}
+.wl-next[open] > summary {
+  margin-bottom: 12px;
+}
+
+/* Where the typing stands, in the save bar. */
+.save-bar .save-line {
+  flex: 1 1 12em;
+  font-size: 0.9375rem;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.save-line.is-refused strong,
+.save-line.is-offline {
+  color: var(--cherry);
+}
+.save-line.is-refused a {
+  color: inherit;
+}
+.save-bar:has(.save-line) .btn {
+  flex: none;
+}
+@media (max-width: 599px) {
+  .save-bar .save-line {
+    flex-basis: 100%;
+  }
+  .save-bar:has(.save-line) .btn {
+    flex: 1;
+  }
+}
+
+/* What a draft still needs, each line a way to its field. */
+.popup-todo {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.popup-todo li {
+  padding-left: 22px;
+  position: relative;
+}
+.popup-todo li::before {
+  content: "";
+  position: absolute;
+  top: 0.5em;
+  left: 2px;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--ink-2);
+  border-radius: 50%;
+}
+.popup-todo .is-must::before {
+  border-color: var(--cherry);
+  background: var(--cherry);
+}
+.popup-todo a {
+  display: inline-block;
+  padding-block: 6px;
+  color: inherit;
+}
+.popup-again {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.popup-waitlist {
+  margin: 0;
+}
+.flavour-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.flavour-chips legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 0.875rem;
+}
+.popup-more > summary {
+  min-height: 44px;
+  padding-block: 10px;
+  color: var(--ink-2);
+  cursor: pointer;
 }

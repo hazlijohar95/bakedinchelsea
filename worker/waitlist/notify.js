@@ -116,7 +116,7 @@ export async function runWaitlistSchedules(env, now) {
   }
 
   if (budget > 0) {
-    const due = await declinesToSend(env.DB, budget);
+    const due = await declinesToSend(env.DB, now, budget);
     await settle(
       "waitlist_regret",
       due.map(async (e) => {

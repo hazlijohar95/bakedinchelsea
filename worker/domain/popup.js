@@ -97,7 +97,7 @@ export const opensAt = (p) => p.opensAt ?? p.publishedAt;
  * @param {Pick<PopupFields, "startsAt" | "endsAt">} a @param {Pick<PopupFields, "startsAt" | "endsAt">} b */
 export const overlaps = (a, b) => ms(a.startsAt) < ms(b.endsAt) && ms(b.startsAt) < ms(a.endsAt);
 
-/** When pre-orders close: the cut-off, never later than the start. @param {Popup} p */
+/** When pre-orders close: the cut-off, never later than the start. @param {Pick<PopupFields, "cutoffAt" | "startsAt">} p */
 export const cutoffAt = (p) =>
   p.cutoffAt && ms(p.cutoffAt) < ms(p.startsAt) ? p.cutoffAt : new Date(ms(p.startsAt)).toISOString();
 
@@ -306,9 +306,9 @@ export const asMyt = (iso) => {
 export function parsePopupForm(read, readAll) {
   /** @type {Record<string, string>} */
   const errors = {};
-  const text = (/** @type {string} */ key, /** @type {number} */ max, required = true) => {
+  const text = (/** @type {string} */ key, /** @type {number} */ max, ifEmpty = "") => {
     const v = read(key).slice(0, max);
-    if (required && !v) errors[key] = "Required.";
+    if (ifEmpty && !v) errors[key] = ifEmpty;
     return v;
   };
   const whole = (/** @type {string} */ key, /** @type {number} */ min, /** @type {number} */ max) => {
@@ -320,10 +320,10 @@ export function parsePopupForm(read, readAll) {
     }
     return n;
   };
-  const title = text("title", 80);
-  const venue = text("venue", 120);
-  const area = text("area", 120);
-  const mapsQuery = text("mapsQuery", 200, false);
+  const title = text("title", 80, "Give it a title.");
+  const venue = text("venue", 120, "Add the venue.");
+  const area = text("area", 120, "Add the area.");
+  const mapsQuery = text("mapsQuery", 200);
   const { startsAt, endsAt } = eventTimes(read("date"), read("start"), read("end"));
   if (!startsAt) errors.start = "Choose a date and start time.";
   if (!endsAt) errors.end = "Choose an end time.";

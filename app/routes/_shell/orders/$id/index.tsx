@@ -215,7 +215,7 @@ function OrderPage() {
           ) : null}
         </section>
       ) : null}
-      <Contact phone={order.phone} email={order.email} text={v.whatsapp} />
+      <Contact phone={order.phone} email={order.email} text={v.whatsapp} person={order.id} />
       <section className="card">
         <h2>{cakes === 1 ? "The cake" : "The cakes"}</h2>
         <ItemList items={order.items} prices />

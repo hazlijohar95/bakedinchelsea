@@ -93,6 +93,10 @@ The pop-up page polls its counts and reloads when the phase changes, which happe
 
 Times are stored as ISO instants with the `+08:00` offset. An event that ends after midnight is just an end instant on the next day; windows, reminders and phases all work on instants, and the event's date is the Malaysia date it starts.
 
+### Making one
+
+A draft saves itself as Marina types, with the page's preview beside the form (docs/admin-app.md, "Saving as she types"). **Before you publish** lists what is missing, and what is only worth a look. **Publish** sends what is on the screen, so what goes up is what she sees; if it is refused, nothing is stored. A published pop-up saves only when she presses **Save to the website**, and the form says when saving will email its pass holders.
+
 ### Collection windows
 
 Optional, per pop-up: 15 or 20 minutes, each with the same capacity in passes. A pass stores its window as minutes after the start (`pickup_slot = '30'`), so moving the pop-up moves every window with it. Shortening the pop-up so a window with passes disappears is refused.

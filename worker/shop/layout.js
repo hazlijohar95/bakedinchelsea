@@ -82,6 +82,30 @@ ${script ? html`<script type="module" src="/js/shop/${script}"></script>` : ""}
 </html>`;
 }
 
+/**
+ * The shop's page with nothing running and nothing to press, for the admin's previews: the header, an empty main to
+ * draw in, and the shop's styles. `inert` keeps its links and buttons from doing anything.
+ * @param {string} [stylesheet]  An extra stylesheet at the site root, as a page of its own would have.
+ */
+export function stillShell(stylesheet) {
+  return html`<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview</title>
+<link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/shop.css">
+${stylesheet ? html`<link rel="stylesheet" href="/${stylesheet}">` : ""}
+</head>
+<body class="shop" inert>
+${header()}
+<main id="main" class="shop-main"></main>
+</body>
+</html>`;
+}
+
 const BOX_ICON = raw(glyphs.box().replace('class="glyph glyph--box"', 'class="glyph glyph--box box-btn__icon"'));
 
 function header() {

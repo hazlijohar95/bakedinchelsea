@@ -65,6 +65,7 @@ export function PickButtons({
   pick,
   back,
   name,
+  invited,
   onPicked,
 }: {
   id: string;
@@ -72,6 +73,8 @@ export function PickButtons({
   pick: Pick;
   back: string;
   name: string;
+  /** Someone holding an invitation can't be set aside: they could still buy. */
+  invited: boolean;
   onPicked?: (now: Pick) => void;
 }) {
   const act: Action = async (opts) => {
@@ -92,16 +95,18 @@ export function PickButtons({
       >
         {pick === 1 ? "★ Shortlisted" : "☆ Shortlist"}
       </button>
-      <button
-        type="submit"
-        name="pick"
-        value={pick === -1 ? "0" : "-1"}
-        className="btn small quiet"
-        aria-pressed={pick === -1}
-        aria-label={`${pick === -1 ? "Bring back" : "Not this time"}: ${name}`}
-      >
-        {pick === -1 ? "Bring back" : "Not this time"}
-      </button>
+      {invited && pick !== -1 ? null : (
+        <button
+          type="submit"
+          name="pick"
+          value={pick === -1 ? "0" : "-1"}
+          className="btn small quiet"
+          aria-pressed={pick === -1}
+          aria-label={`${pick === -1 ? "Bring back" : "Not this time"}: ${name}`}
+        >
+          {pick === -1 ? "Bring back" : "Not this time"}
+        </button>
+      )}
     </ActionForm>
   );
 }

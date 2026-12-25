@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import {
+  autosavePopup as autosave,
   cancelPopup as cancel,
   cancelPass as cancelOnePass,
   createPopup as create,
@@ -38,6 +39,10 @@ export const createPopup = createServerFn({ method: "POST" })
 export const savePopup = createServerFn({ method: "POST" })
   .validator(formInput)
   .handler(({ data, context }) => save(signedIn(context), data));
+
+export const autosavePopup = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => autosave(signedIn(context), data));
 
 export const publishPopup = createServerFn({ method: "POST" })
   .validator(formInput)

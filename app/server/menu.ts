@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import {
   addCake as add,
+  autosaveCake as autosave,
   loadCake,
   loadDeleteCake,
   loadMenu,
@@ -39,6 +40,11 @@ export const saveCake = createServerFn({ method: "POST" })
     const c = signedIn(context);
     return shopChanged(c, await save(c, data));
   });
+
+/** Only a hidden cake saves this way, so the shop's pages don't change. */
+export const autosaveCake = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => autosave(signedIn(context), data));
 
 export const moveCake = createServerFn({ method: "POST" })
   .validator(formInput)

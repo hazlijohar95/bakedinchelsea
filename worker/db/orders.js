@@ -317,11 +317,11 @@ export async function orderCounts(db, today, paidSince) {
 }
 
 /** Escape LIKE's wildcards so a search for "50%" means those characters. @param {string} s */
-const likeText = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 /**
  * Orders matching what Marina typed: an order number with or without "BIC-", part of a name or email, or phone digits.
  * A Malaysian number typed as 012… is matched against the +6012… it is stored as. Newest collection day first.
+ * `instr` rather than LIKE, whose patterns D1 caps at 50 bytes: shorter than some email addresses.
  * @param {D1Database} db @param {string} query @param {number} limit
  */
 export async function searchOrders(db, query, limit) {
@@ -329,16 +329,15 @@ export async function searchOrders(db, query, limit) {
   const id = q.toUpperCase().match(/^(?:BIC-?)?([A-Z0-9]{6})$/);
   const digits = q.replace(/[\s()+-]/g, "");
   const phone = /^\d{4,}$/.test(digits) ? digits.replace(/^0/, "") : "";
-  const like = `%${likeText(q.toLowerCase())}%`;
   return withItems(
     db,
     `SELECT * FROM orders WHERE kind <> 'popup' AND (
        id = ?1
-       OR (?2 <> '' AND lower(name) LIKE ?2 ESCAPE '\\')
-       OR (?2 <> '' AND lower(email) LIKE ?2 ESCAPE '\\')
+       OR (?2 <> '' AND instr(lower(name), ?2) > 0)
+       OR (?2 <> '' AND instr(lower(email), ?2) > 0)
        OR (?3 <> '' AND replace(replace(replace(phone, ' ', ''), '-', ''), '+', '') LIKE '%' || ?3 || '%')
      ) ORDER BY pickup_date DESC, created_at DESC LIMIT ?4`,
-    [id ? `BIC-${id[1]}` : "", q.length >= 2 ? like : "", phone, limit],
+    [id ? `BIC-${id[1]}` : "", q.length >= 2 ? q.toLowerCase() : "", phone, limit],
   );
 }
 

@@ -6,7 +6,7 @@ import { localD1 } from "../tools/d1-local.mjs";
 import { getOrder } from "../worker/db/orders.js";
 import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { insertPriorityEntry, listPriority } from "../worker/db/priority.js";
-import { waitlistDigest } from "../worker/db/waitlist.js";
+import { declinesToSend, waitlistDigest } from "../worker/db/waitlist.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { byRank, inviteSuggestion, parseSignup, scoreOf, waitlistPhase } from "../worker/domain/waitlist.js";
 import { morningDigest, morningDigestTelegram } from "../worker/emails/messages.js";
@@ -21,8 +21,10 @@ import {
   invite,
   loadWaitlist,
   loadWaitlistEntry,
+  loadWaitlistSettings,
   pickEntry,
   revoke,
+  saveEntryNote,
   saveWaitlist,
   waitlistCsv,
 } from "../worker/waitlist/admin.js";
@@ -776,4 +778,172 @@ test("the morning digest carries the waitlist while it's open and a week after, 
     .prepare("UPDATE waitlists SET closes_at = ?")
     .run(new Date(Date.now() - 8 * DAY).toISOString());
   assert.equal(await waitlistDigest(env.DB, new Date()), null, "a week after closing it drops out");
+});
+
+// ---- When plans change after inviting ----
+
+const invitationsTo = (/** @type {string} */ to) => mailsTo(to, /invit/i).length;
+
+test("someone invited again after their invitation was taken back is emailed again", async () => {
+  await earlyPopup();
+  openWaitlist({ popupId: "popup-02" });
+  await threeSignups();
+  const cara = entryOf("cara@example.com");
+  await run(invite, { waitlistId: "waitlist-01", ids: [cara.id] });
+  assert.equal(invitationsTo("cara@example.com"), 1);
+  await run(revoke, { id: cara.id });
+  await run(invite, { waitlistId: "waitlist-01", ids: [cara.id] });
+  assert.equal(invitationsTo("cara@example.com"), 2);
+});
+
+test("a replaced pop-up: people invited to the old one can be invited to the new one, and are emailed about it", async () => {
+  await earlyPopup("popup-02");
+  await earlyPopup("popup-03", { title: "Pop-up №3" });
+  openWaitlist({ popupId: "popup-02" });
+  await threeSignups();
+  const cara = entryOf("cara@example.com");
+  await run(invite, { waitlistId: "waitlist-01", ids: [cara.id] });
+  await setPopupStatus(env.DB, "popup-02", ["published"], "cancelled", new Date());
+  openWaitlist({ popupId: "popup-03" });
+
+  const v = await loadWaitlist(signedIn(), {});
+  assert.ok("rows" in v && v.rows);
+  const row = v.rows.find((r) => r.id === cara.id);
+  assert.equal(row?.invited, false, "her invitation was to the pop-up that's off");
+  assert.equal(row?.canInvite, true);
+  assert.equal(v.stats.invited, 0);
+
+  const again = await run(invite, { waitlistId: "waitlist-01", ids: [cara.id] });
+  assert.ok("to" in again, JSON.stringify(again));
+  assert.equal(invitationsTo("cara@example.com"), 2);
+  assert.match(mailsTo("cara@example.com", /invit/i)[1].text, /popup-03/);
+  const bought = await buy({ popupId: "popup-03", email: "cara@example.com", phone: "018 888 8888", name: "Cara" });
+  assert.equal(bought.status, 200, bought.body.error);
+});
+
+test("'not this time' never goes to someone who has already pre-ordered", async () => {
+  await earlyPopup();
+  openWaitlist({ popupId: "popup-02" });
+  await threeSignups();
+  await run(invite, { waitlistId: "waitlist-01", ids: [entryOf("cara@example.com").id] });
+  // Nadia isn't invited: her place on the priority list from the last pop-up lets her buy.
+  const bought = await buy({ email: "nadia@example.com", phone: "011-1111 1111", name: "Nadia Z" });
+  assert.equal(bought.status, 200, bought.body.error);
+  await pay(bought.body.orderId);
+  sql()
+    .prepare("UPDATE waitlists SET closes_at = ?")
+    .run(myt(Date.now() - MIN));
+  const before = await loadWaitlist(signedIn(), {});
+  assert.ok("rows" in before && before.rows);
+  assert.equal(before.stats.undecided, 1, "only First In is still to be told");
+  emails = [];
+  await run(declineRest, { waitlistId: "waitlist-01" });
+  assert.deepEqual(
+    emails.map((m) => m.to),
+    ["first@example.com"],
+  );
+});
+
+test("setting aside someone invited is refused, so an open invitation never hides at the bottom of the list", async () => {
+  await earlyPopup();
+  openWaitlist({ popupId: "popup-02" });
+  await threeSignups();
+  const cara = entryOf("cara@example.com");
+  await run(invite, { waitlistId: "waitlist-01", ids: [cara.id] });
+  const refused = await run(pickEntry, { waitlistId: "waitlist-01", id: cara.id, pick: "-1" });
+  assert.match(refused.error ?? "", /Take back/);
+  assert.equal(entryOf("cara@example.com").pick, 0);
+});
+
+test("an invitation email that goes late promises no head start, and none goes after pre-orders close", async () => {
+  await earlyPopup("popup-02", { opensAt: myt(hourFrom(Date.now() + HOUR)) });
+  openWaitlist({ popupId: "popup-02" });
+  for (let i = 0; i < 42; i++)
+    await join({ email: `q${i}@example.com`, phone: `011 3000 ${String(i).padStart(4, "0")}`, name: `Q ${i}` });
+  emails = [];
+  await run(invite, { waitlistId: "waitlist-01", count: "42" });
+  assert.equal(emails.length, 40);
+  emails = [];
+  await runWaitlistSchedules(env, new Date(Date.now() + 3 * HOUR));
+  assert.equal(emails.length, 2);
+  assert.match(emails[0].text, /Pre-orders are open to everyone now/);
+  assert.doesNotMatch(emails[0].text, /before anyone else|early access|go on sale to everyone/);
+
+  await join({ email: "late@example.com", phone: "011 3000 9999", name: "Late" });
+  await run(invite, { waitlistId: "waitlist-01", ids: [entryOf("late@example.com").id] });
+  sql().prepare("DELETE FROM notifications WHERE kind = 'waitlist_invite'").run();
+  sql()
+    .prepare("UPDATE popups SET cutoff_at = ?")
+    .run(myt(Date.now() + 2 * HOUR));
+  emails = [];
+  await runWaitlistSchedules(env, new Date(Date.now() + 3 * HOUR));
+  assert.equal(emails.filter((m) => /invit/i.test(m.subject)).length, 0);
+});
+
+test("the waitlist's pop-up can't be swapped while people hold invitations to it, and saving keeps one that's over", async () => {
+  await earlyPopup("popup-02");
+  await earlyPopup("popup-03", { title: "Pop-up №3" });
+  openWaitlist({ popupId: "popup-02" });
+  await threeSignups();
+  await run(invite, { waitlistId: "waitlist-01", count: "2" });
+  const settings = await loadWaitlistSettings(signedIn(), "waitlist-01");
+  assert.ok(settings.waitlist);
+  const { title, opens, closes, flavours } = settings.waitlist;
+  const fields = {
+    waitlistId: "waitlist-01",
+    title,
+    opensDate: opens.date,
+    opensTime: opens.time,
+    closesDate: closes.date,
+    closesTime: closes.time,
+    flavours,
+  };
+  for (const popupId of ["popup-03", ""]) {
+    const refused = await run(saveWaitlist, { ...fields, popupId });
+    assert.match(refused.error ?? "", /2 people hold invitations to Pop-up №2/);
+  }
+  await setPopupStatus(env.DB, "popup-02", ["published"], "cancelled", new Date());
+  const after = await loadWaitlistSettings(signedIn(), "waitlist-01");
+  assert.ok(
+    after.popups.some((p) => p.id === "popup-02"),
+    "still listed, so the form keeps it",
+  );
+  assert.ok("to" in (await run(saveWaitlist, { ...fields, title: "Renamed", popupId: "popup-02" })));
+  assert.ok("to" in (await run(saveWaitlist, { ...fields, popupId: "popup-03" })));
+});
+
+test("someone told 'not this time' is skipped by the next wave, and can still be invited by name", async () => {
+  await earlyPopup();
+  openWaitlist({ popupId: "popup-02" });
+  await threeSignups();
+  sql()
+    .prepare("UPDATE waitlists SET closes_at = ?")
+    .run(myt(Date.now() - MIN));
+  await run(declineRest, { waitlistId: "waitlist-01" });
+  assert.match((await run(invite, { waitlistId: "waitlist-01", count: "1" })).error ?? "", /Everyone is already/);
+  const cara = entryOf("cara@example.com");
+  assert.ok("to" in (await run(invite, { waitlistId: "waitlist-01", ids: [cara.id] })));
+  assert.equal(invitationsTo("cara@example.com"), 1);
+});
+
+test("someone invited before their 'not this time' went never gets it, even at the waitlist's next pop-up", async () => {
+  await earlyPopup();
+  openWaitlist({ popupId: "popup-02" });
+  await threeSignups();
+  const cara = entryOf("cara@example.com");
+  // Marked to hear it, still waiting for the cron.
+  sql().prepare("UPDATE waitlist_entries SET declined_at = ? WHERE id = ?").run(new Date().toISOString(), cara.id);
+  assert.ok("to" in (await run(invite, { waitlistId: "waitlist-01", ids: [cara.id] })));
+  sql().prepare("UPDATE waitlists SET popup_id = NULL").run();
+  assert.deepEqual(await declinesToSend(env.DB, new Date(), 40), []);
+});
+
+test("actions on a signup that's gone say so, and taking an invitation back twice is fine", async () => {
+  openWaitlist({ popupId: null });
+  await threeSignups();
+  const { id } = entryOf("cara@example.com");
+  assert.ok("to" in (await run(revoke, { id })));
+  sql().prepare("DELETE FROM waitlist_entries WHERE id = ?").run(id);
+  assert.match((await run(pickEntry, { waitlistId: "waitlist-01", id, pick: "1" })).error ?? "", /no longer/);
+  assert.match((await run(saveEntryNote, { waitlistId: "waitlist-01", id, note: "hi" })).error ?? "", /no longer/);
 });

@@ -381,7 +381,7 @@ async function seedWaitlist(db, now) {
 
 /** Empty every table the samples fill. The menu (seeded by a migration) and the migrations' own record stay. */
 function reset(sqlite) {
-  const keep = new Set(["products", "d1_migrations"]);
+  const keep = new Set(["products", "product_prices", "d1_migrations"]);
   const tables = sqlite
     .prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",

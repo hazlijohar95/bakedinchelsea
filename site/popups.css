@@ -266,10 +266,6 @@
   font-size: 14px;
   color: var(--ink-2);
 }
-.pop-preview {
-  margin: 16px auto 0;
-  max-width: 720px;
-}
 @media (max-width: 520px) {
   .pop-fields {
     grid-template-columns: 1fr;

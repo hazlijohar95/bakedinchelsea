@@ -255,14 +255,15 @@ export async function insertPopup(db, id, f, now) {
  * Save Marina's edit. `notify` bumps the revision, which sends pass holders a change notice. The checks of
  * `editProblem()` are repeated inside the statement against live counts, so a pass bought while she was editing can't
  * be edited away, renamed, or left in a collection window that no longer exists or is over capacity. Returns false if
- * the edit no longer fits.
- * @param {D1Database} db @param {string} id @param {PopupFields} f @param {{ notify: boolean }} options @param {Date} now
+ * the edit no longer fits. With `base`, the `updatedAt` she was editing, it also returns false when the pop-up has been
+ * saved since, so an old tab can't put back what another replaced. `editor` is kept with the save, for `savedBy`.
+ * @param {D1Database} db @param {string} id @param {PopupFields} f @param {{ notify: boolean, base?: string, editor?: string }} options @param {Date} now
  */
-export async function updatePopup(db, id, f, { notify }, now) {
+export async function updatePopup(db, id, f, { notify, base = "", editor = "" }, now) {
   const at = now.toISOString();
   const lines = JSON.stringify(f.flavours.map((fl) => ({ slug: fl.slug, name: fl.name, stock: fl.stock })));
   const stock = f.flavours.reduce((n, fl) => n + fl.stock, 0);
-  const token = crypto.randomUUID();
+  const token = `${editor}.${crypto.randomUUID()}`;
   const [updated] = await db.batch([
     db
       .prepare(
@@ -270,7 +271,7 @@ export async function updatePopup(db, id, f, { notify }, now) {
            updated_at = ?19, save_token = ?24,
            changed_at = CASE WHEN ?20 THEN ?19 ELSE changed_at END,
            revision = revision + ?20
-         WHERE id = ?21
+         WHERE id = ?21 AND (?25 = '' OR updated_at = ?25)
            AND ?22 - ?13 >= (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?21 AND ${holding("o")})
            AND NOT EXISTS (
              SELECT 1 FROM popup_flavours f
@@ -291,10 +292,24 @@ export async function updatePopup(db, id, f, { notify }, now) {
              )
            )`,
       )
-      .bind(at, ...fieldValues(f), at, notify ? 1 : 0, id, stock, lines, token),
+      .bind(at, ...fieldValues(f), at, notify ? 1 : 0, id, stock, lines, token, base),
     ...flavourStatements(db, id, f, token),
   ]);
   return updated.meta.changes === 1;
+}
+
+/**
+ * Whether the pop-up's last save came from this open editor, so its next one follows on even when the answer to that
+ * save was lost on the way.
+ * @param {D1Database} db @param {string} id @param {string} editor
+ */
+export async function savedBy(db, id, editor) {
+  if (!editor) return false;
+  const row = await db
+    .prepare("SELECT 1 AS yes FROM popups WHERE id = ?1 AND substr(save_token, 1, length(?2) + 1) = ?2 || '.'")
+    .bind(id, editor)
+    .first();
+  return row !== null;
 }
 
 /**

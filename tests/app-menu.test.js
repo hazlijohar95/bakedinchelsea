@@ -1,8 +1,10 @@
 // The menu's loaders and actions (worker/admin/menu.js), as the admin app calls them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { keptCake, makeCover, tickPhoto } from "../app/lib/cake-form.js";
 import {
   addCake,
+  autosaveCake,
   deleteCake,
   draftFromForm,
   loadCake,
@@ -13,8 +15,10 @@ import {
   productFromDraft,
   saveCake,
   slugify,
+  versionOf,
+  versionOnceStored,
 } from "../worker/admin/menu.js";
-import { getProduct, listProducts } from "../worker/db/menu.js";
+import { getProduct, listProducts, saveHiddenProduct } from "../worker/db/menu.js";
 import { insertOrderIfRoom } from "../worker/db/orders.js";
 import { addDays, todayInMalaysia } from "../worker/domain/dates.js";
 import { adminHarness, form, landed } from "./support/admin.js";
@@ -32,7 +36,6 @@ const formOf = (p) => ({
   collection: p.collection,
   photo: p.images,
   cover: p.images[0] ?? "",
-  coverWas: p.images[0] ?? "",
   price_9in: p.prices["9in"] === undefined ? "" : String(p.prices["9in"] / 100),
   price_8in: p.prices["8in"] === undefined ? "" : String(p.prices["8in"] / 100),
   active: p.active ? "on" : "",
@@ -168,10 +171,7 @@ test("the edit form shows the cake's photos and saving untouched keeps the photo
   assert.equal(to(saved), "/admin/menu/caramel-walnut?m=saved", "back on the cake, with Saved.");
   assert.deepEqual((await getProduct(h.db, "caramel-walnut")).images, before.images);
 
-  await saveCake(
-    h.ctx(),
-    form({ ...formOf(before), photo: [before.images[1]], cover: before.images[1], coverWas: before.images[1] }),
-  );
+  await saveCake(h.ctx(), form({ ...formOf(before), photo: [before.images[1]], cover: before.images[1] }));
   assert.deepEqual((await getProduct(h.db, "caramel-walnut")).images, [before.images[1]]);
 });
 
@@ -279,11 +279,11 @@ test("unticking the cover takes that photo off the cake, even one missing from d
   const h = adminHarness();
   const before = await getProduct(h.db, "caramel-walnut");
   const [cover, second] = before.images;
-  const base = { ...formOf(before), coverWas: cover };
-  await saveCake(h.ctx(), form({ ...base, photo: [second], cover }));
+  const base = formOf(before);
+  await saveCake(h.ctx(), form({ ...base, photo: [second], cover: tickPhoto(before.images, cover, false)[0] }));
   assert.deepEqual((await getProduct(h.db, "caramel-walnut")).images, [second], "the next photo becomes the cover");
 
-  await saveCake(h.ctx(), form({ ...base, coverWas: second, photo: [second], cover: "01_december01" }));
+  await saveCake(h.ctx(), form({ ...base, photo: [second], cover: "01_december01" }));
   assert.deepEqual(
     (await getProduct(h.db, "caramel-walnut")).images,
     ["01_december01", second],
@@ -296,18 +296,15 @@ test("unticking the cover takes that photo off the cake, even one missing from d
     .run();
   const stale = await getProduct(h.db, "caramel-walnut");
   assert.deepEqual((await loadCake(h.ctx(), "caramel-walnut")).draft.images, ["13_nowhere", second]);
-  const rejected = form({ ...formOf(stale), coverWas: "13_nowhere" });
+  const rejected = form(formOf(stale));
   const refused = await saveCake(h.ctx(), rejected);
   assert.equal("field" in refused && refused.field, "images");
   assert.equal(draftFromForm(rejected).images[0], "13_nowhere", "the page redraws the cover she sent");
-  const fixed = await saveCake(
-    h.ctx(),
-    form({ ...formOf(stale), photo: [second], cover: "13_nowhere", coverWas: "13_nowhere" }),
-  );
+  const fixed = await saveCake(h.ctx(), form({ ...formOf(stale), photo: [second], cover: second }));
   assert.equal(to(fixed), "/admin/menu/caramel-walnut?m=saved");
   assert.deepEqual((await getProduct(h.db, "caramel-walnut")).images, [second]);
 
-  await saveCake(h.ctx(), form({ ...formOf(stale), photo: [], cover: second, coverWas: second }));
+  await saveCake(h.ctx(), form({ ...formOf(stale), photo: [], cover: "" }));
   assert.deepEqual((await getProduct(h.db, "caramel-walnut")).images, [], "a hidden cake can have no photos");
 });
 
@@ -316,4 +313,81 @@ test("every seeded cake's photos are on file, so each can be saved as it is", as
   const h = adminHarness();
   for (const p of await listProducts(h.db, { includeHidden: true }))
     for (const stem of p.images) assert.ok(PHOTOS.includes(stem), stem);
+});
+
+test("a hidden cake saves as she types; one on the menu doesn't", async () => {
+  const h = adminHarness();
+  await h.db.prepare("UPDATE products SET active = 0 WHERE slug = 'caramel-walnut'").run();
+  const before = await getProduct(h.db, "caramel-walnut");
+  const { draft } = await loadCake(h.ctx(), "caramel-walnut");
+  const first = await autosaveCake(
+    h.ctx(),
+    form({ ...formOf(before), tagline: "New line", active: "on", base: versionOf(draft) }),
+  );
+  assert.ok("saved" in first);
+  assert.equal(first.saved.tagline, "New line");
+  assert.equal((await getProduct(h.db, "caramel-walnut")).active, false, "typing never puts it on the menu");
+
+  const again = await autosaveCake(h.ctx(), form({ ...formOf(before), tagline: "New line", base: versionOf(draft) }));
+  assert.ok("saved" in again, "a retry of a save that got through isn't a conflict");
+  const other = await autosaveCake(h.ctx(), form({ ...formOf(before), tagline: "Old tab", base: versionOf(draft) }));
+  assert.match(other.error, /changed somewhere else/);
+  assert.equal((await getProduct(h.db, "caramel-walnut")).tagline, "New line");
+
+  // Two saves whose answers never came: the cake is the first of them, and the editor knows only the version before.
+  const lost = form({ ...formOf(before), tagline: "Typed on", base: versionOf(draft) });
+  lost.append("base", versionOnceStored({ ...draft, tagline: "New line" }) ?? "");
+  lost.append("base", versionOnceStored({ ...draft, tagline: "Never arrived" }) ?? "");
+  assert.ok("saved" in (await autosaveCake(h.ctx(), lost)), "her own save isn't a conflict");
+  assert.equal((await getProduct(h.db, "caramel-walnut")).tagline, "Typed on");
+
+  const now = versionOf((await loadCake(h.ctx(), "caramel-walnut")).draft);
+  const bad = await autosaveCake(h.ctx(), form({ ...formOf(before), price_9in: "lots", base: now }));
+  assert.equal(bad.field, "price_9in");
+  const shown = await getProduct(h.db, "black-forest");
+  assert.match((await autosaveCake(h.ctx(), form(formOf(shown)))).error, /on the menu now/);
+  assert.match((await autosaveCake(h.ctx(), form({ ...formOf(shown), slug: "nope" }))).error, /deleted/);
+});
+
+test("a save sent as she types can't take a cake off the menu, or bring a deleted one back", async () => {
+  const h = adminHarness();
+  const shown = await getProduct(h.db, "black-forest");
+  assert.equal(await saveHiddenProduct(h.db, { ...shown, active: false, tagline: "Late", prices: {} }), false);
+  assert.deepEqual(await getProduct(h.db, "black-forest"), shown);
+  assert.equal(await saveHiddenProduct(h.db, { ...shown, slug: "deleted", active: false }), false);
+  assert.equal(await getProduct(h.db, "deleted"), null);
+});
+
+test("a cake saved in another tab isn't overwritten, and putting one on the menu says so", async () => {
+  const h = adminHarness();
+  const before = await getProduct(h.db, "black-forest");
+  const base = versionOf((await loadCake(h.ctx(), "black-forest")).draft);
+  await saveCake(h.ctx(), form({ ...formOf(before), tagline: "First tab", base }));
+  const second = await saveCake(h.ctx(), form({ ...formOf(before), price_9in: "1", base }));
+  assert.match(second.error, /changed somewhere else/);
+  assert.equal((await getProduct(h.db, "black-forest")).tagline, "First tab");
+
+  await h.db.prepare("UPDATE products SET active = 0 WHERE slug = 'black-forest'").run();
+  assert.equal(to(await saveCake(h.ctx(), form(formOf(before)))), "/admin/menu/black-forest?m=added");
+});
+
+test("a cake shown without a price is flagged, since the shop leaves it out", async () => {
+  const h = adminHarness();
+  await h.db.prepare("DELETE FROM product_prices WHERE slug = 'black-forest'").run();
+  const { shown } = await loadMenu(h.ctx());
+  assert.deepEqual(
+    shown.filter((p) => p.unsold).map((p) => p.slug),
+    ["black-forest"],
+  );
+});
+
+test("photos: the first is the cover, and typing kept on the device is checked before it's used", async () => {
+  assert.deepEqual(tickPhoto(["a", "b"], "c", true), ["a", "b", "c"]);
+  assert.deepEqual(tickPhoto(["a", "b"], "a", false), ["b"], "the next photo becomes the cover");
+  assert.deepEqual(makeCover(["a", "b"], "b"), ["b", "a"]);
+  assert.deepEqual(makeCover([], "b"), ["b"]);
+  const { draft } = await loadCake(adminHarness().ctx(), "black-forest");
+  assert.deepEqual(keptCake(JSON.parse(JSON.stringify(draft))), draft);
+  for (const bad of [null, "x", { ...draft, images: [1] }, { ...draft, prices: {} }, { ...draft, name: 3 }])
+    assert.equal(keptCake(bad), null);
 });

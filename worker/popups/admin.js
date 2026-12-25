@@ -1,7 +1,6 @@
 // @ts-check
-// Pop-ups in the admin: create, edit, preview, publish, unpublish, cancel, duplicate, and see what's sold, what's
-// owed back and how the day went. Loaders and actions for the admin app's pop-up screens (app/routes/_shell/popups),
-// plus the public page's preview, which the gate serves as a page of the shop.
+// Pop-ups in the admin: create, edit, publish, unpublish, cancel, duplicate, and see what's sold, what's
+// owed back and how the day went. Loaders and actions for the admin app's pop-up screens (app/routes/_shell/popups).
 
 import { CAKES } from "../../site/content.js";
 import { timeRange } from "../../site/js/schedule.js";
@@ -16,11 +15,13 @@ import {
   insertPopup,
   listPopups,
   popupsForList,
+  savedBy,
   setPopupStatus,
   tallyCounts,
   updatePopup,
   usageOf,
 } from "../db/popups.js";
+import { waitlistForPopup } from "../db/waitlist.js";
 import { dateTime } from "../domain/dates.js";
 import {
   asMyt,
@@ -43,16 +44,12 @@ import {
   windowsOf,
 } from "../domain/popup.js";
 import { whenText, windowText } from "../emails/popups.js";
-import { field, html, page } from "../http.js";
+import { field } from "../http.js";
 import { cancelUnpaid } from "../orders/commands.js";
 import { errorName, logEvent } from "../security/log.js";
-import { shell } from "../shop/layout.js";
-import { livePopup, publicView } from "./live.js";
+import { livePopup } from "./live.js";
 import { sendCancellations, sendPassCancelled } from "./notify.js";
-import { popupPage } from "./pages.js";
 
-/** @typedef {import("../admin/app.js").Route} Route */
-/** @typedef {import("../admin/app.js").Ctx} Ctx */
 /** @typedef {import("../admin/app.js").AdminCtx} AdminCtx */
 /** @typedef {import("../admin/app.js").ActionResult} ActionResult */
 /** @typedef {import("../admin/ui.js").FormError} FormError */
@@ -266,12 +263,21 @@ async function coverChoices(c) {
   return {
     covers: [...new Set([...CAKES.map((k) => k.image), ...products.flatMap((p) => p.images)])],
     flavourNames: products.map((p) => p.name),
+    /** Cakes on the menu now, to add with a tap. */
+    onMenu: products.filter((p) => p.active).map((p) => p.name),
   };
 }
 
-/** The new pop-up screen: an empty editor with its defaults. @param {AdminCtx} c */
+/** The new pop-up screen: an empty editor with its defaults, and the last pop-up to start from instead. @param {AdminCtx} c */
 export async function loadNewPopup(c) {
-  return { draft: NEW_DRAFT, now: c.now.toISOString(), ...(await coverChoices(c)) };
+  const [choices, { current, past }] = await Promise.all([coverChoices(c), popupsForList(c.env.DB, c.now, 1)]);
+  const last = current.at(-1)?.popup ?? past[0];
+  return {
+    draft: NEW_DRAFT,
+    now: c.now.toISOString(),
+    last: last ? { id: last.id, title: last.title, venue: last.venue } : null,
+    ...choices,
+  };
 }
 
 // ---- A pop-up's page ----
@@ -408,12 +414,13 @@ function clashesWith(c, popup, others) {
  */
 export async function loadPopup(c, id, { q = "", show = "" } = {}) {
   // Everything is read by the id she asked for, in one trip, rather than finding the pop-up first.
-  const [l, choices, passes, tally, others] = await Promise.all([
+  const [l, choices, passes, tally, others, waitlist] = await Promise.all([
     livePopup(c.env.DB, id, c.now),
     coverChoices(c),
     passesOf(c.env.DB, id, c.now),
     tallyCounts(c.env.DB, id),
     listPopups(c.env.DB, { statuses: ["draft", "published"], onAfterStartOf: id }),
+    waitlistForPopup(c.env.DB, id),
   ]);
   if (!l) return null;
   const { popup } = l;
@@ -425,13 +432,24 @@ export async function loadPopup(c, id, { q = "", show = "" } = {}) {
     now: c.now.toISOString(),
     clashes: clashes.map((o) => ({ id: o.id, title: o.title, draft: o.status === "draft", when: whenText(o) })),
     doorOpen: popup.status === "published" && Date.parse(popup.endsAt) + DOOR_GRACE_MS > c.now.getTime(),
+    waitlist,
     holding: holdingAny(passes),
     hasPasses: passes.length > 0,
     dayEnd: dayEndOf(l, passes, tally, c.now),
     sales: popup.status === "draft" ? null : salesOf(l, passes),
     refunds: refundsOf(popup, passes),
     passes: passListOf(popup, passes, { q, show }, c.now),
-    editor: popup.status === "cancelled" ? null : { draft: draftOf(popup), ...choices },
+    editor:
+      popup.status === "cancelled"
+        ? null
+        : {
+            draft: draftOf(popup),
+            ...choices,
+            /** What passes and the table hold, so the preview shows what buyers see left. */
+            usage: l.usage,
+            /** People emailed if its time or place changes. */
+            holders: passes.filter((x) => x.status === "paid").length,
+          },
   };
 }
 
@@ -479,17 +497,29 @@ export async function createPopup(c, form) {
   return editorError(draft, { id: "That address is taken." });
 }
 
+/** @param {string} error @returns {{ ok: false, refused: EditorError }} */
+const refusedAll = (error) => ({ ok: false, refused: { error, errors: {} } });
+const STALE =
+  "This pop-up was changed somewhere else since you opened it here. Reload the page to see it as it is now.";
+
 /**
- * Save the editor. Sold slices and passes can't be edited away, a default cut-off follows a new date, and pass
- * holders get a change notice when the time or place of a published pop-up changes.
- * @param {AdminCtx} c @param {FormData} form @returns {Promise<{ to: string } | EditorError>}
+ * Store what the editor sent. Sold slices and passes can't be edited away, a default cut-off follows a new date, and
+ * pass holders get a change notice when the time or place of a published pop-up changes. The form's `base` is the
+ * version she was editing: a save over a newer one is refused, unless that one came from this same open editor (`editor`)
+ * and its answer was lost. The editor then still shows the times it knew, `wasStartsAt` and `wasCutoffAt`. `check` can refuse the fields before anything is stored.
+ * @param {AdminCtx} c @param {Popup} popup @param {FormData} form @param {(f: PopupFields) => FormError | null} [check]
+ * @returns {Promise<{ ok: true, fields: PopupFields, updatedAt: string } | { ok: false, refused: EditorError }>}
  */
-export async function savePopup(c, form) {
-  const { id, popup } = await namedPopup(c, form);
-  if (!popup) return gone(id);
+async function store(c, popup, form, check) {
   const draft = postedOf(form);
-  if (popup.status === "cancelled") return { to: `/admin/popups/${popup.id}` };
-  const follows = cutoffFollowsDate(popup, {
+  const editor = one(draft, "editor").slice(0, 40);
+  const sent = one(draft, "base");
+  const behind = Boolean(sent) && sent !== popup.updatedAt;
+  if (behind && !(await savedBy(c.env.DB, popup.id, editor))) return refusedAll(STALE);
+  const base = sent && popup.updatedAt;
+  const known = { startsAt: one(draft, "wasStartsAt"), cutoffAt: one(draft, "wasCutoffAt") };
+  const before = behind && Date.parse(known.startsAt) && Date.parse(known.cutoffAt) ? known : popup;
+  const follows = cutoffFollowsDate(before, {
     date: one(draft, "date"),
     start: one(draft, "start"),
     cutoffDate: one(draft, "cutoffDate"),
@@ -499,47 +529,100 @@ export async function savePopup(c, form) {
   // new start, and is worked out again from it.
   const { read, readAll } = readers(follows ? { ...draft, cutoffDate: "", cutoffTime: "" } : draft);
   const parsed = parsePopupForm(read, readAll);
-  if (!parsed.ok) return editorError(draft, parsed.errors);
-  const [usage, passes] = await Promise.all([usageOf(c.env.DB, popup.id, c.now), passesOf(c.env.DB, popup.id, c.now)]);
+  if (!parsed.ok) return { ok: false, refused: editorError(draft, parsed.errors) };
   // A draft treats an empty cut-off as a new pop-up does, so fixing a past date still gets the evening before.
   const unset = popup.status === "draft" && !one(draft, "cutoffDate") && !one(draft, "cutoffTime");
   const fields = follows || unset ? { ...parsed.value, cutoffAt: defaultCutoff(parsed.value, c.now) } : parsed.value;
+  const [usage, passes] = await Promise.all([usageOf(c.env.DB, popup.id, c.now), passesOf(c.env.DB, popup.id, c.now)]);
   const problem = editProblem(popup, fields, usage);
-  if (problem) return editorError(draft, problemErrors(draft, problem));
+  if (problem) return { ok: false, refused: editorError(draft, problemErrors(draft, problem)) };
+  const no = check?.(fields);
+  if (no) return { ok: false, refused: { ...no, errors: no.field ? { [no.field]: no.error } : {} } };
   const notify =
     popup.status === "published" &&
     Date.parse(popup.endsAt) > c.now.getTime() &&
     scheduleChanged(popup, fields) &&
     passes.some((x) => x.status === "paid");
-  if (!(await updatePopup(c.env.DB, popup.id, fields, { notify }, c.now))) {
+  if (!(await updatePopup(c.env.DB, popup.id, fields, { notify, base, editor }, c.now))) {
+    const [current, held] = await Promise.all([getPopup(c.env.DB, popup.id), usageOf(c.env.DB, popup.id, c.now)]);
+    if (base && current?.updatedAt !== base) return refusedAll(STALE);
     // Passes were bought while she edited. Ask again with today's counts, so the message sits by what no longer fits.
-    const late = editProblem(popup, fields, await usageOf(c.env.DB, popup.id, c.now));
-    return editorError(
-      draft,
-      late
-        ? problemErrors(draft, { ...late, error: `Passes were bought while you were editing. ${late.error}` })
-        : { title: "Passes were bought while you were editing, so this no longer fits. Check it and save again." },
-    );
+    const late = editProblem(popup, fields, held);
+    return {
+      ok: false,
+      refused: editorError(
+        draft,
+        late
+          ? problemErrors(draft, { ...late, error: `Passes were bought while you were editing. ${late.error}` })
+          : { title: "Passes were bought while you were editing, so this no longer fits. Check it and save again." },
+      ),
+    };
   }
-  return { to: withFlash(`/admin/popups/${popup.id}`, "saved") };
+  return { ok: true, fields, updatedAt: c.now.toISOString() };
+}
+
+/** Save the editor. See `store`. @param {AdminCtx} c @param {FormData} form @returns {Promise<{ to: string } | EditorError>} */
+export async function savePopup(c, form) {
+  const { id, popup } = await namedPopup(c, form);
+  if (!popup) return gone(id);
+  if (popup.status === "cancelled") return { to: `/admin/popups/${popup.id}` };
+  const saved = await store(c, popup, form);
+  return saved.ok ? { to: withFlash(`/admin/popups/${popup.id}`, "saved") } : saved.refused;
 }
 
 /**
- * Put a draft on the website, unless its time or its cut-off has passed: the complaint names the editor's field to
- * change.
+ * What an autosave stored, for the editor to carry on from: the version its next save is based on, and the cut-off,
+ * which moves with the date.
+ * @typedef {{ saved: { updatedAt: string, title: string, startsAt: string, cutoffAt: string | null } }} Autosaved
+ */
+
+/**
+ * Save a draft as she types. Only a draft: a published pop-up is on the website and its pass holders hear about
+ * changes, so that one waits for her to press Save.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<Autosaved | EditorError>}
+ */
+export async function autosavePopup(c, form) {
+  const { popup } = await namedPopup(c, form);
+  if (!popup) return { error: "This draft has been deleted.", errors: {} };
+  if (popup.status !== "draft") return { error: STALE, errors: {} };
+  const saved = await store(c, popup, form);
+  if (!saved.ok) return saved.refused;
+  const { title, startsAt, cutoffAt } = saved.fields;
+  return { saved: { updatedAt: saved.updatedAt, title, startsAt, cutoffAt } };
+}
+
+/** Why these fields can't go on the website, naming the editor's field to change. @param {AdminCtx} c @param {PopupFields} f */
+function publishProblem(c, f) {
+  if (Date.parse(f.endsAt) <= c.now.getTime())
+    return { error: "That pop-up's time has passed. Change the date, then publish.", field: "date" };
+  if (offersPreorders(f) && Date.parse(cutoffAt(f)) <= c.now.getTime())
+    return {
+      error: `The cut-off, ${dateTime(cutoffAt(f))}, has passed, so pre-orders would open already closed. Move it later or clear it, then publish.`,
+      field: "cutoff",
+    };
+  return null;
+}
+
+/**
+ * Put a draft on the website, unless its time or its cut-off has passed. The editor sends what is on her screen with
+ * it, which is saved first, so what goes up is what she sees.
  * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
  */
 export async function publishPopup(c, form) {
   const { id, popup } = await namedPopup(c, form);
   if (!popup) return gone(id);
-  if (Date.parse(popup.endsAt) <= c.now.getTime())
-    return { error: "That pop-up's time has passed. Change the date first, save, then publish.", field: "date" };
-  if (offersPreorders(popup) && Date.parse(cutoffAt(popup)) <= c.now.getTime())
-    return {
-      error: `The cut-off, ${dateTime(cutoffAt(popup))}, has passed, so pre-orders would open already closed. Move it later or clear it, save, then publish.`,
-      field: "cutoff",
-    };
-  await setPopupStatus(c.env.DB, popup.id, ["draft"], "published", c.now);
+  if (form.has("title")) {
+    // Published or cancelled in another tab: what she typed here isn't what would be up.
+    if (popup.status !== "draft") return { error: STALE };
+    const saved = await store(c, popup, form, (fields) => publishProblem(c, fields));
+    if (!saved.ok) return saved.refused;
+  } else {
+    const problem = publishProblem(c, popup);
+    if (problem) return problem;
+  }
+  // Already published in another tab is what she asked for; cancelled there isn't.
+  if (!(await setPopupStatus(c.env.DB, popup.id, ["draft"], "published", c.now)) && popup.status === "cancelled")
+    return { error: "This pop-up is cancelled, so it can't be published. Duplicate it instead." };
   return { to: withFlash(`/admin/popups/${popup.id}`, "published") };
 }
 
@@ -748,28 +831,3 @@ export async function loadPrep(c, id) {
     passes: passes.map(prepRow),
   };
 }
-
-// ---- The preview ----
-
-/** The public page as it will look, with the form switched off. @param {Ctx} c */
-async function preview(c) {
-  const live = await livePopup(c.env.DB, c.params[0], c.now);
-  if (!live) return new Response("Not found", { status: 404 });
-  const { popup } = live;
-  const view = { ...publicView(live), selling: false };
-  return page(
-    shell({
-      title: `Preview: ${popup.title}`,
-      description: "Preview",
-      body: html`<p class="notice notice--action pop-preview">Preview only. ${popup.status === "draft" ? "This draft isn't on the website yet." : "This is how the page looks now."} <a href="/admin/popups/${popup.id}">Back to the admin</a></p>${popupPage(view, { turnstileSiteKey: "", cancelled: popup.status === "cancelled" })}`,
-      url: c.url,
-      stylesheet: "popups.css",
-      noindex: true,
-    }),
-  );
-}
-
-/** The public page's preview, a whole page of the shop rather than an admin screen. @type {Route[]} */
-export const popupPreviewRoutes = [
-  { method: "GET", path: /^\/admin\/popups\/([a-z0-9][a-z0-9-]{1,39})\/preview$/, handle: preview },
-];
