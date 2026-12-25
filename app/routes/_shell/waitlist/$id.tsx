@@ -69,7 +69,14 @@ function WaitlistEntry() {
           ) : null}
         </dl>
         <div className="row">
-          <PickButtons id={e.id} waitlistId={v.waitlist.id} pick={e.pick} back={back} name={e.name} />
+          <PickButtons
+            id={e.id}
+            waitlistId={v.waitlist.id}
+            pick={e.pick}
+            back={back}
+            name={e.name}
+            invited={known.invited}
+          />
         </div>
       </section>
 
@@ -158,26 +165,30 @@ function WaitlistEntry() {
             )}
           </>
         ) : e.canInvite ? (
-          v.inviteProblem ? (
-            <p className="alert" role="note">
-              {v.inviteProblem}
-            </p>
-          ) : (
-            <InviteOne id={e.id} waitlistId={v.waitlist.id} back={back} />
-          )
-        ) : e.declinedAt ? (
-          <p className="muted">
-            Told “not this time” {e.declineSent ? "by email" : "(the email goes out soon)"}. You can still invite them
-            from the list.
-          </p>
-        ) : (
+          <>
+            {e.declinedAt ? (
+              <p className="muted">
+                {e.declineSent
+                  ? "Told “not this time” by email. You can still invite them."
+                  : "The “not this time” email goes out soon. Invite them now and it won't."}
+              </p>
+            ) : null}
+            {v.inviteProblem ? (
+              <p className="alert" role="note">
+                {v.inviteProblem}
+              </p>
+            ) : (
+              <InviteOne id={e.id} waitlistId={v.waitlist.id} back={back} />
+            )}
+          </>
+        ) : e.pick === -1 ? (
           <p className="muted">Set aside. Bring them back to invite them.</p>
-        )}
+        ) : null}
       </section>
 
       <section className="card stack" aria-labelledby="contact-h">
         <h2 id="contact-h">Contact</h2>
-        <Contact phone={e.phone} email={e.email} />
+        <Contact phone={e.phone} email={e.email} person={e.id} />
         <p className="muted">
           {e.confirmedAt ? `Confirmed their email ${dateTime(e.confirmedAt)}.` : "Hasn't confirmed their email yet."}
         </p>

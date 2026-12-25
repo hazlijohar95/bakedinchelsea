@@ -1,27 +1,44 @@
 // The pop-up screens' shared pieces: phase and pass pills, and the editor with its live summaries, folding rows, cover
-// picker, kept typing and unsaved-changes guard. The editor's logic without React is in app/lib/popup-form.js.
+// picker, preview, saving as she types and unsaved-changes guard. The editor's logic without React is in
+// app/lib/popup-form.js.
 
-import { useBlocker } from "@tanstack/react-router";
-import { type InputHTMLAttributes, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useBlocker, useRouter } from "@tanstack/react-router";
+import {
+  type InputHTMLAttributes,
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import type { FormError } from "../../worker/admin/app.js";
 import { photoLabel } from "../../worker/admin/ui.js";
 import type { Status } from "../../worker/domain/order.js";
-import { ICONS, type Icon, type Phase } from "../../worker/domain/popup.js";
+import { ICONS, type Icon, mytParts, type Phase, type Usage } from "../../worker/domain/popup.js";
+import { forget, keep, readKept } from "../lib/kept.js";
 import {
+  beforePublishing,
   type FlavourRow,
   foldRows,
+  isEmptyRow,
   keptDraft,
+  movesTheDay,
   type NoteRow,
   type PartnerRow,
   type PopupDraft,
   revealRow,
   type Scalar,
+  sameDraft,
   summarise,
   valuesOfDraft,
   withRows,
 } from "../lib/popup-form.js";
+import { autosavePopup } from "../server/popups";
+import { SaveLine, useAutosave } from "./autosave";
 import { type Action, ActionForm, type ControlProps } from "./forms";
+import { WithPreview } from "./preview";
 
 // ---- Pills ----
 
@@ -77,6 +94,9 @@ const GO_ON = "Your changes to the details aren't saved. Go on without them?";
  *
  * Her "go on" only lets go of the typing once the form is really sent: an app form asks its own question after this
  * one, so its action is wrapped with `sent`, and a refusal hands the typing back with `stayed`.
+ *
+ * A draft saves as she types, so there is usually nothing to ask: the editor puts its save in `flush`, and leaving or
+ * pressing another button saves first. Only typing that can't be saved yet is asked about.
  * @param loaded  The page's loader data: a new value means an action went through.
  * @param onSubmit  Called as any form on the page is sent.
  */
@@ -87,13 +107,23 @@ export function useEditorGuard(loaded: unknown, onSubmit?: () => void) {
   const asked = useRef(false);
   /** Her changes are let go: the editor starts again with the next data. */
   const discard = useRef(false);
+  /** A draft's save, run before leaving; null for an editor that saves only when she says. */
+  const flush = useRef<(() => Promise<boolean>) | null>(null);
+  /** Set by the editor: forgets the typing kept on this device, once she has said to let it go. */
+  const letGo = useRef<(() => void) | null>(null);
   const submitted = useRef(onSubmit);
   submitted.current = onSubmit;
   const [unsaved, setUnsaved] = useState(false);
   const [generation, setGeneration] = useState(0);
 
   useBlocker({
-    shouldBlockFn: () => dirty.current && !sending.current && !window.confirm(LEAVE),
+    shouldBlockFn: async () => {
+      if (!dirty.current || sending.current) return false;
+      if (await flush.current?.()) return false;
+      if (!window.confirm(LEAVE)) return true;
+      letGo.current?.();
+      return false;
+    },
     enableBeforeUnload: () => dirty.current && !sending.current,
     disabled: !unsaved,
   });
@@ -119,6 +149,7 @@ export function useEditorGuard(loaded: unknown, onSubmit?: () => void) {
     }
     if (discard.current) {
       discard.current = false;
+      letGo.current?.();
       setGeneration((g) => g + 1);
     }
   }, [loaded]);
@@ -130,8 +161,7 @@ export function useEditorGuard(loaded: unknown, onSubmit?: () => void) {
       const form = event.target;
       if (!(form instanceof HTMLFormElement)) return;
       asked.current = false;
-      if (form.classList.contains("popup-editor")) sending.current = true;
-      else if (dirty.current) {
+      if (!form.classList.contains("popup-editor") && dirty.current && !flush.current) {
         if (!window.confirm(GO_ON)) {
           event.preventDefault();
           event.stopPropagation();
@@ -142,7 +172,9 @@ export function useEditorGuard(loaded: unknown, onSubmit?: () => void) {
       submitted.current?.();
     };
     const native = (event: SubmitEvent) => {
-      if (!event.defaultPrevented) going();
+      if (event.defaultPrevented) return;
+      if (asked.current) letGo.current?.();
+      going();
     };
     document.addEventListener("submit", ask, true);
     window.addEventListener("submit", native);
@@ -155,6 +187,10 @@ export function useEditorGuard(loaded: unknown, onSubmit?: () => void) {
   const typed = useCallback(() => {
     if (!dirty.current) settle(true);
   }, [settle]);
+  /** The editor's own save is on its way: leaving with it doesn't ask. */
+  const saving = useCallback(() => {
+    sending.current = true;
+  }, []);
   /** The editor's save was refused: still unsaved. */
   const refused = useCallback(() => {
     sending.current = false;
@@ -170,14 +206,22 @@ export function useEditorGuard(loaded: unknown, onSubmit?: () => void) {
   /** An action that lets go of her changes once it is really sent. */
   const sent = useCallback(
     (action: Action): Action =>
-      (opts) => {
+      async (opts) => {
+        if (dirty.current && flush.current && !(await flush.current())) {
+          if (!window.confirm(GO_ON))
+            return { error: "Your changes to the details aren't saved yet. Check them below." };
+          asked.current = true;
+        }
         going();
-        return action(opts);
+        const result = await action(opts);
+        // It may have led to another page, such as the list once a draft is deleted.
+        if ("to" in result && discard.current) letGo.current?.();
+        return result;
       },
     [going],
   );
   /** `generation` changes when the editor should start again from the saved pop-up. */
-  return { generation, typed, refused, stayed, clean, sent, going };
+  return { generation, typed, saving, refused, stayed, clean, sent, going, flush, letGo };
 }
 
 // ---- The editor ----
@@ -198,17 +242,17 @@ const WINDOW_CHOICES = [
   ["20", "Every 20 minutes"],
 ] as const;
 
-// A new pop-up's typing is kept in this tab until it's created, so a refresh or a lost connection doesn't cost her the
-// whole form. `SENT` marks a create on its way: if the editor goes away after it, the pop-up was made.
-const KEPT = "popup-editor:new";
-const SENT = "popup-editor:new:sent";
-
-function forget() {
-  sessionStorage.removeItem(KEPT);
-  sessionStorage.removeItem(SENT);
-}
+const keptAt = (id: string | undefined) => `popup-editor:${id ?? "new"}`;
 
 type Errors = Record<string, string>;
+/** Fields whose complaint goes by another name. */
+const ABOUT: Partial<Record<Scalar, string>> = {
+  date: "start",
+  opensDate: "opens",
+  opensTime: "opens",
+  cutoffDate: "cutoff",
+  cutoffTime: "cutoff",
+};
 type Group = "flavours" | "notes" | "partners";
 type Shown = Record<Group, { shown: boolean[]; full: boolean }>;
 
@@ -358,88 +402,226 @@ function Thumb({ stem }: { stem: string }) {
   );
 }
 
+/** The pop-up an editor works on, as stored. */
+export type Stored = { id: string; updatedAt: string; startsAt: string; cutoffAt: string | null };
+
 export type EditorProps = {
+  /** Creates a new pop-up, publishes a draft, or saves a published one. */
   action: Action;
   draft: PopupDraft;
   covers: string[];
   flavourNames: string[];
+  onMenu: string[];
   /** The pop-up as stored; null for a new one. */
-  saved: { id: string; published: boolean; startsAt: string; cutoffAt: string | null } | null;
+  saved: (Stored & { published: boolean; publishedAt: string | null; title: string }) | null;
+  /** What passes and the table hold, for what the preview shows left. */
+  usage?: Usage;
+  /** People with a paid pass, who are emailed when the time or place changes. */
+  holders?: number;
   /** The loader's clock, so the first summaries are the same on the server and in the browser. */
   now: string;
-  /** A complaint from another form (Publish) about one of the editor's fields. */
+  /** A complaint from another form about one of the editor's fields. */
   outside?: FormError;
   /** From useEditorGuard. */
   guard: ReturnType<typeof useEditorGuard>;
   /** Called with a refused save, after the editor shows it. */
   onError?: () => void;
+  /** Called as a draft is stored, with its new version and title. */
+  onStored?: (updatedAt: string, title: string) => void;
+  /** Called when typing from before is put back, so it can be shown. */
+  onRestored?: () => void;
 };
 
+/** What a save is over: the version she edited, its times as the editor knows them, and which open editor this is. */
+function setBase(form: FormData, stored: Stored, editor: string) {
+  form.set("base", stored.updatedAt);
+  form.set("wasStartsAt", stored.startsAt);
+  form.set("wasCutoffAt", stored.cutoffAt ?? "");
+  form.set("editor", editor);
+}
+
+/** A draft pop-up's editor as the server takes it. */
+function formOf(d: PopupDraft, stored: Stored, editor: string): FormData {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(d)) if (typeof value === "string") form.set(key, value);
+  form.set("id", stored.id);
+  setBase(form, stored, editor);
+  for (const f of d.flavours) {
+    form.append("flavourSlug", f.slug);
+    form.append("flavourName", f.name);
+    form.append("flavourStock", f.stock);
+  }
+  for (const n of d.notes) {
+    form.append("noteIcon", n.icon);
+    form.append("noteText", n.text);
+  }
+  for (const p of d.partners) {
+    form.append("partnerIcon", p.icon);
+    form.append("partnerLabel", p.label);
+    form.append("partnerHandle", p.handle);
+    form.append("partnerUrl", p.url);
+  }
+  return form;
+}
+
 /**
- * The pop-up editor. What she types is the editor's state; the summaries under each section follow it, the empty
- * repeating rows fold away behind Add, the cover thumbnail follows her pick, and "Passes per window" shows only with
- * windows. A new pop-up's typing is kept in this tab until it's created.
+ * The pop-up editor, with its page's preview beside it. What she types is the editor's state; the summaries under each
+ * section follow it, the empty repeating rows fold away behind Add, the cover thumbnail follows her pick, and "Passes
+ * per window" shows only with windows.
+ *
+ * A draft saves as she types and its button publishes it. A published pop-up is on the website and its pass holders
+ * hear about changes, so that saves only when she says. Either way, and for a new one, typing not stored yet is kept
+ * on this device.
  */
 export function PopupEditor(props: EditorProps) {
   const { saved } = props;
   const isNew = !saved;
   const published = saved?.published ?? false;
+  const isDraft = Boolean(saved) && !published;
   const [d, setD] = useState(() => withRows(props.draft));
   const [shown, setShown] = useState<Shown>(() => folded(withRows(props.draft)));
   const [clock, setClock] = useState(() => new Date(props.now));
   const [own, setOwn] = useState<Errors>({});
-  const [restored, setRestored] = useState(false);
+  /** Typing from before was put back; "behind" when the pop-up has been saved somewhere else since. */
+  const [restored, setRestored] = useState<false | "current" | "behind">(false);
   const [coverOpen, setCoverOpen] = useState(false);
-  const touched = useRef(false);
+  /** The version her typing is over: the loader's, then each one an autosave stores. */
+  const [stored, setStored] = useState<Stored | null>(saved);
   const coverSummary = useRef<HTMLElement>(null);
   const errors: Errors = { ...(props.outside ? errorsOf(props.outside) : {}), ...own };
-  const { typed } = props.guard;
+  const { typed, clean, flush, letGo } = props.guard;
+  const router = useRouter();
+  const latest = useRef({ d, stored });
+  latest.current = { d, stored };
+  const key = keptAt(saved?.id);
+  const editor = useRef(crypto.randomUUID());
 
-  // A new pop-up: the typing kept from before is put back once the page is in the browser, and a create sent from
-  // here marks itself, so that if the editor then goes away the pop-up was made and its typing goes too.
+  // Pages kept from before the last save would show the draft as it was.
+  const forgetPages = useCallback(
+    () => router.clearCache({ filter: (m) => m.routeId.startsWith("/_shell/popups") }),
+    [router],
+  );
+  const auto = useAutosave(
+    isDraft,
+    async () => {
+      const { d, stored } = latest.current;
+      if (!stored) throw new Error("Only a draft that exists saves as she types.");
+      return autosavePopup({ data: formOf(d, stored, editor.current) });
+    },
+    (now: { updatedAt: string; title: string; startsAt: string; cutoffAt: string | null }) => {
+      const before = latest.current.stored;
+      if (!before) return;
+      const next = { ...before, updatedAt: now.updatedAt, startsAt: now.startsAt, cutoffAt: now.cutoffAt };
+      latest.current.stored = next;
+      setStored(next);
+      // The server moves a default cut-off with the date. The boxes follow, unless she has typed in them since.
+      const was = before.cutoffAt ? mytParts(before.cutoffAt) : null;
+      const is = now.cutoffAt ? mytParts(now.cutoffAt) : { date: "", time: "" };
+      // Into `latest` at once, since Publish may be waiting for this save to send what the boxes say.
+      const { d } = latest.current;
+      if (was && d.cutoffDate === was.date && d.cutoffTime === was.time && now.cutoffAt !== before.cutoffAt) {
+        latest.current.d = { ...d, cutoffDate: is.date, cutoffTime: is.time };
+        setD(latest.current.d);
+      }
+      forgetPages();
+      props.onStored?.(now.updatedAt, now.title);
+    },
+  );
+  const { state, touch, settle, resume } = auto;
+
+  // Stored, with nothing typed since: nothing to keep, and nothing to ask about when she leaves.
   useEffect(() => {
-    if (!isNew) return;
-    sessionStorage.removeItem(SENT);
-    const kept = keptDraft(sessionStorage.getItem(KEPT));
-    if (kept) {
-      const rows = withRows(kept);
-      setD(rows);
-      setShown(folded(rows));
-      setRestored(true);
-      typed();
-    }
-    const sent = (event: SubmitEvent) => {
-      if (event.target instanceof HTMLFormElement && event.target.classList.contains("popup-editor"))
-        sessionStorage.setItem(SENT, "1");
-    };
-    document.addEventListener("submit", sent);
+    if (state.is !== "saved") return;
+    forget(key);
+    setRestored(false);
+    clean();
+  }, [state, key, clean]);
+
+  useEffect(() => {
+    if (!isDraft) return;
+    flush.current = auto.flush;
     return () => {
-      document.removeEventListener("submit", sent);
-      if (sessionStorage.getItem(SENT)) forget();
+      flush.current = null;
+      forgetPages();
     };
-  }, [isNew, typed]);
+  }, [isDraft, flush, auto.flush, forgetPages]);
 
   useEffect(() => {
-    if (isNew && touched.current) sessionStorage.setItem(KEPT, JSON.stringify(d));
-  }, [isNew, d]);
+    letGo.current = () => forget(key);
+    return () => {
+      letGo.current = null;
+    };
+  }, [letGo, key]);
+
+  // Typing from before that never got stored is put back once the page is in the browser. A draft stores it straight
+  // away, unless the pop-up has been saved since: then it waits for her to look.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, for the pop-up the editor opened with.
+  useEffect(() => {
+    const kept = readKept(key, keptDraft);
+    if (!kept) return;
+    const rows = withRows(kept.draft);
+    if (sameDraft(rows, d)) return forget(key);
+    setD(rows);
+    setShown(folded(rows));
+    latest.current.d = rows;
+    const current = isNew || kept.base === saved?.updatedAt;
+    setRestored(current ? "current" : "behind");
+    if (isNew) return;
+    props.onRestored?.();
+    typed();
+    if (current) touch();
+  }, []);
 
   const sum = summarise(
     valuesOfDraft(d, {
       isNew,
       published,
-      saved: saved && { startsAt: saved.startsAt, cutoffAt: saved.cutoffAt },
+      saved: stored && { startsAt: stored.startsAt, cutoffAt: stored.cutoffAt },
     }),
     clock,
   );
 
   function change(next: PopupDraft) {
-    touched.current = true;
+    latest.current.d = next;
     setD(next);
     setClock(new Date());
-    typed();
+    keep(key, stored?.updatedAt ?? "", next);
+    // A new pop-up is kept on this device until it's created, so there's nothing to lose by leaving.
+    if (!isNew) typed();
+    touch();
   }
-  const set = (key: Scalar) => (value: string) => change({ ...d, [key]: value });
+  function startAgain() {
+    forget(key);
+    const fresh = withRows(props.draft);
+    setD(fresh);
+    setShown(folded(fresh));
+    setRestored(false);
+    setOwn({});
+    clean();
+  }
+  /** A tap on a cake from the menu fills the first empty row, and puts her in its slices. */
+  function addFromMenu(name: string) {
+    const i = d.flavours.findIndex((f) => isEmptyRow(f));
+    const rows = i === -1 ? [...d.flavours, { slug: "", name, stock: "" }] : d.flavours;
+    const at = i === -1 ? rows.length - 1 : i;
+    const next = withRows({ ...d, flavours: rows.map((f, j) => (j === at ? { ...f, name } : f)) });
+    flushSync(() => {
+      change(next);
+      setShown((s) => ({
+        ...s,
+        flavours: { shown: next.flavours.map((_, j) => j <= at || (s.flavours.shown[j] ?? false)), full: false },
+      }));
+    });
+    document.getElementById(`f-flavour-${at}-stock`)?.focus();
+  }
+  /** A complaint goes as soon as she changes what it is about. */
+  const answered = (about: string) => setOwn(({ [about]: _, ...rest }) => rest);
+  const set = (field: Scalar) => (value: string) => {
+    answered(ABOUT[field] ?? field);
+    change({ ...d, [field]: value });
+  };
   function setRow(group: Group, i: number, patch: Partial<FlavourRow & NoteRow & PartnerRow>) {
+    answered(group === "flavours" ? `flavour-${i}` : group);
     const at = <T,>(rows: T[]) => rows.map((row, j) => (j === i ? { ...row, ...patch } : row));
     if (group === "flavours") change({ ...d, flavours: at(d.flavours) });
     if (group === "notes") change({ ...d, notes: at(d.notes) });
@@ -518,65 +700,104 @@ export function PopupEditor(props: EditorProps) {
     errors[key] ? { "aria-describedby": `e-${key}`, "aria-invalid": true as const } : {};
   const noWindows = d.windowMinutes === "0";
 
-  return (
+  const listed = new Set(d.flavours.map((f) => f.name.trim().toLowerCase()));
+  const toAdd = props.onMenu.filter((name) => !listed.has(name.toLowerCase()));
+  const todo = isDraft ? beforePublishing(d, sum) : [];
+  const blocked = todo.find((t) => t.must);
+  const tells = published && props.holders && saved ? movesTheDay(props.draft, d) : false;
+
+  const send: Action = async (opts) => {
+    props.guard.saving();
+    await settle();
+    // The save that just landed may have moved the cut-off, so a draft sends the boxes as they are now.
+    const { d, stored } = latest.current;
+    const data = isDraft && stored ? formOf(d, stored, editor.current) : opts.data;
+    if (stored) setBase(data, stored, editor.current);
+    let went = false;
+    try {
+      const result = await props.action({ data });
+      went = "to" in result;
+      if (went) forget(key);
+      return result;
+    } finally {
+      if (!went) resume();
+    }
+  };
+  /** Enter in a box is a habit, not a decision to publish. */
+  function onKeyDown(event: KeyboardEvent) {
+    if (isDraft && event.key === "Enter" && event.target instanceof HTMLInputElement) {
+      event.preventDefault();
+      void auto.flush();
+    }
+  }
+
+  const form = (open: ReactNode) => (
     <ActionForm
-      action={props.action}
+      action={send}
       hidden={saved ? { id: saved.id } : undefined}
       className="stack popup-editor"
+      noValidate
+      onKeyDown={onKeyDown}
       onError={(e) => {
         setOwn(errorsOf(e));
         props.guard.refused();
-        if (isNew) sessionStorage.removeItem(SENT);
         props.onError?.();
       }}
     >
       {restored ? (
         <p className="notice popup-kept" role="status">
-          This is what you typed before, kept on this device.{" "}
-          <button
-            type="button"
-            className="btn quiet small"
-            onClick={() => {
-              forget();
-              touched.current = false;
-              const fresh = withRows(props.draft);
-              setD(fresh);
-              setShown(folded(fresh));
-              setRestored(false);
-              props.guard.clean();
-            }}
-          >
-            Start again
+          {restored === "behind"
+            ? "This is what you typed before, kept on this device. The pop-up has been saved somewhere else since, so check it first."
+            : "This is what you typed before, kept on this device."}{" "}
+          {isDraft && restored === "behind" ? (
+            <button
+              type="button"
+              className="btn small"
+              onClick={() => {
+                setRestored("current");
+                touch();
+              }}
+            >
+              Use this
+            </button>
+          ) : null}{" "}
+          <button type="button" className="btn quiet small" onClick={startAgain}>
+            {isNew ? "Start again" : "Go back to what's saved"}
           </button>
         </p>
       ) : null}
       <fieldset className="card stack">
         <legend className="popup-legend">Name and place</legend>
         {text("title", "Title", { required: true, maxLength: 80, placeholder: "Pop-up №2" })}
-        {isNew ? (
-          <>
-            {text(
-              "id",
-              "Web address",
-              {
-                pattern: "[a-z0-9][a-z0-9-]{1,39}",
-                autoCapitalize: "off",
-                spellCheck: false,
-                placeholder: "made from the title",
-              },
-              "It can't change later. Leave it empty to make one from the title.",
-            )}
-            <Live out="address" text={sum.address} className="popup-live--note" />
-          </>
-        ) : null}
         {text("venue", "Venue", { required: true, maxLength: 120, placeholder: "Paolo Paolo @ The Five" })}
         {text("area", "Area", { required: true, maxLength: 120, placeholder: "Bangsar, Kuala Lumpur" })}
-        {text(
-          "mapsQuery",
-          "What to search on Google Maps",
-          { maxLength: 200 },
-          "Leave it empty to search for the venue and area.",
-        )}
+        <details className="popup-more" open={Boolean(errors.id || errors.mapsQuery) || undefined}>
+          <summary>{isNew ? "Web address and map search" : "Map search"}</summary>
+          <div className="stack">
+            {isNew ? (
+              <>
+                {text(
+                  "id",
+                  "Web address",
+                  {
+                    pattern: "[a-z0-9][a-z0-9-]{1,39}",
+                    autoCapitalize: "off",
+                    spellCheck: false,
+                    placeholder: "made from the title",
+                  },
+                  "It can't change later. Leave it empty to make one from the title.",
+                )}
+                <Live out="address" text={sum.address} className="popup-live--note" />
+              </>
+            ) : null}
+            {text(
+              "mapsQuery",
+              "What to search on Google Maps",
+              { maxLength: 200 },
+              "Leave it empty to search for the venue and area.",
+            )}
+          </div>
+        </details>
       </fieldset>
 
       <fieldset className="card stack">
@@ -787,7 +1008,8 @@ export function PopupEditor(props: EditorProps) {
                     inputMode="numeric"
                     value={f.stock}
                     onChange={(e) => setRow("flavours", i, { stock: e.currentTarget.value })}
-                    aria-label={`Slices of flavour ${i + 1}`}
+                    id={`f-${key}-stock`}
+                    aria-label={`Slices of ${f.name.trim() || `flavour ${i + 1}`}`}
                     placeholder={i === 0 ? "12" : undefined}
                     {...invalid(key)}
                   />
@@ -801,6 +1023,16 @@ export function PopupEditor(props: EditorProps) {
             })}
           </Rows>
         </div>
+        {toAdd.length ? (
+          <fieldset className="flavour-chips">
+            <legend className="muted">Add from the menu</legend>
+            {toAdd.map((name) => (
+              <button type="button" className="btn small" key={name} onClick={() => addFromMenu(name)}>
+                + {name}
+              </button>
+            ))}
+          </fieldset>
+        ) : null}
         <datalist id="flavour-names">
           {props.flavourNames.map((n) => (
             <option key={n} value={n} />
@@ -896,11 +1128,81 @@ export function PopupEditor(props: EditorProps) {
         </dl>
         <Live out="order" text={sum.order} className="popup-live--warn" />
       </fieldset>
+      {isDraft ? (
+        <section className="card stack" aria-labelledby="ready-h">
+          <h2 id="ready-h">Before you publish</h2>
+          {todo.length ? (
+            <ul className="popup-todo">
+              {todo.map((t) => (
+                <li key={t.text} className={t.must ? "is-must" : undefined}>
+                  {t.field ? <a href={`#f-${t.field}`}>{t.text}</a> : t.text}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>Everything is filled in. Check the preview, then publish.</p>
+          )}
+        </section>
+      ) : null}
+      {tells ? (
+        <p className="notice" role="status">
+          Saving emails {props.holders === 1 ? "the 1 person" : `all ${props.holders} people`} with a pass about the new
+          time or place.
+        </p>
+      ) : null}
       <div className="save-bar">
-        <button type="submit" className="btn primary big">
-          {isNew ? "Create draft" : "Save"}
-        </button>
+        {isDraft ? (
+          <SaveLine state={state} clean="Saves as you type" />
+        ) : (
+          <p className="save-line">
+            {isNew
+              ? "Kept on this device until you create it"
+              : JSON.stringify(d) === JSON.stringify(withRows(props.draft))
+                ? "On the website now"
+                : "Not on the website until you save"}
+          </p>
+        )}
+        {open}
+        {blocked ? (
+          // Not ready: the button takes her to the first thing that's missing.
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => document.getElementById(`f-${blocked.field}`)?.focus()}
+          >
+            Publish
+          </button>
+        ) : (
+          <button type="submit" className="btn primary" data-confirm={isDraft ? publishQuestion(d, sum) : undefined}>
+            {isNew ? "Create draft" : isDraft ? "Publish" : "Save to the website"}
+          </button>
+        )}
       </div>
     </ActionForm>
   );
+
+  return (
+    <WithPreview
+      of={d}
+      stylesheet="popups.css"
+      note={published ? "with your changes" : "as it will be once published"}
+      draw={(lib, d) =>
+        lib.popupPreview(d, { usage: props.usage ?? null, publishedAt: saved?.publishedAt ?? null, now: clock })
+      }
+    >
+      {form}
+    </WithPreview>
+  );
+}
+
+/** What publishing will do, asked once before it does. */
+function publishQuestion(d: PopupDraft, sum: ReturnType<typeof summarise>) {
+  const opens = sum.timeline.find((t) => t.label === "Pre-orders open");
+  return [
+    `Publish ${d.title.trim() || "this pop-up"}? It goes on the website straight away.`,
+    sum.when ?? "",
+    opens ? `Pre-orders open ${opens.text}.` : "Walk-in only: it takes no pre-orders.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }

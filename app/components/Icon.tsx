@@ -21,6 +21,13 @@ const PATHS = {
     </>
   ),
   requests: <path d="M4 5h16v11H8l-4 4z" />,
+  customers: (
+    <>
+      <circle cx="9" cy="8" r="3.2" />
+      <path d="M3.5 19a5.5 5.5 0 0 1 11 0" />
+      <path d="M15.5 5.2a3.2 3.2 0 0 1 0 5.6M17.5 14a5.5 5.5 0 0 1 3 5" />
+    </>
+  ),
   popups: (
     <>
       <path d="M3 10 5 4h14l2 6" />

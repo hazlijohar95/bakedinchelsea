@@ -24,7 +24,11 @@ function Rows({ rows }: { rows: MenuRow[] }) {
             {p.cover ? <Thumb stem={p.cover} /> : <span className="thumb-empty" />}
             <span className="row-text">
               <strong>{p.name}</strong>
-              <span className="muted">{p.prices}</span>
+              {p.unsold ? (
+                <span className="warn">Not in the shop: it needs a price</span>
+              ) : (
+                <span className="muted">{p.prices}</span>
+              )}
             </span>
             <Icon name="chevron" />
           </Link>

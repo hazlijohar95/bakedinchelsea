@@ -5,6 +5,7 @@ import { isRedirect, useBlocker, useRouter } from "@tanstack/react-router";
 import {
   createContext,
   type FormEvent,
+  type KeyboardEvent,
   type ReactNode,
   useCallback,
   useContext,
@@ -25,11 +26,14 @@ const FAILED: FormError = {
 
 const ErrorContext = createContext<FormError | undefined>(undefined);
 
+type Flush = () => Promise<boolean>;
+
 /**
- * The guarded forms on the page that hold unsaved changes, each with a way to forget them. Any action asks before it
- * runs while one of them has changes, since landing where the action says would lose them; then nothing asks again.
+ * The guarded forms on the page that hold unsaved changes, each with a way to forget them, and to save them when it
+ * saves by itself. Any action saves them first, or asks before it runs, since landing where the action says would lose
+ * them; then nothing asks again.
  */
-const unsavedForms = new Map<symbol, () => void>();
+const unsavedForms = new Map<symbol, { forget: () => void; flush?: Flush }>();
 
 const pathOf = (url: URL) => url.pathname.replace(/\/+$/, "");
 
@@ -67,10 +71,19 @@ type ActionFormProps = {
   confirm?: string;
   /** A long form: leaving with unsaved changes asks first. */
   guard?: boolean;
+  /** For a guarded form that saves as she types: saves what is left, and says whether it could. */
+  flush?: Flush;
+  /** For the same: whether everything typed is saved now. */
+  stored?: boolean;
+  /** Called when she leaves, or another action runs, without what she typed being saved. */
+  onLetGo?: () => void;
+  /** Called with the form as she changes it. */
+  onEdit?: (form: HTMLFormElement) => void;
   /** Whether to show the complaint at the top of the form, or leave it to the fields. */
   alert?: boolean;
   /** Called with the complaint as well as showing it, for forms that react to it. */
   onError?: (error: FormError) => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLFormElement>) => void;
   /** Leave checking to the server, which lists every problem at once. */
   noValidate?: boolean;
   className?: string;
@@ -87,8 +100,13 @@ export function ActionForm({
   hidden,
   confirm,
   guard = false,
+  flush,
+  stored = false,
+  onLetGo,
+  onEdit,
   alert = true,
   onError,
+  onKeyDown,
   noValidate,
   className,
   id,
@@ -108,6 +126,9 @@ export function ActionForm({
     unsavedForms.delete(self.current);
   }, []);
   useEffect(() => forget, [forget]);
+  useEffect(() => {
+    if (stored) forget();
+  }, [stored, forget]);
 
   // A rejected form puts focus on the field it names, as the server-drawn page did with autofocus.
   useEffect(() => {
@@ -117,7 +138,12 @@ export function ActionForm({
   }, [error]);
 
   useBlocker({
-    shouldBlockFn: () => dirty.current && !window.confirm(LEAVE),
+    shouldBlockFn: async () => {
+      if (!dirty.current || (await flush?.())) return false;
+      if (!window.confirm(LEAVE)) return true;
+      onLetGo?.();
+      return false;
+    },
     enableBeforeUnload: () => dirty.current,
     disabled: !guard || !unsaved,
   });
@@ -126,8 +152,18 @@ export function ActionForm({
     if (!guard || dirty.current) return;
     dirty.current = true;
     setUnsaved(true);
-    unsavedForms.set(self.current, forget);
-  }, [guard, forget]);
+    unsavedForms.set(self.current, {
+      forget: () => {
+        forget();
+        onLetGo?.();
+      },
+      flush,
+    });
+  }, [guard, forget, flush, onLetGo]);
+  function edited(event: FormEvent<HTMLFormElement>) {
+    markDirty();
+    onEdit?.(event.currentTarget);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -137,16 +173,16 @@ export function ActionForm({
       native instanceof SubmitEvent && native.submitter instanceof HTMLElement ? native.submitter : null;
     const question = submitter?.dataset.confirm ?? confirm;
     if (question && !window.confirm(question)) return;
-    const others = [...unsavedForms].filter(([key]) => key !== self.current);
-    if (others.length && !window.confirm(LEAVE)) return;
     const data = new FormData(event.currentTarget, submitter);
+    const others = [...unsavedForms].filter(([key]) => key !== self.current).map(([, form]) => form);
+    for (const other of others) if (!(await other.flush?.()) && !window.confirm(LEAVE)) return;
     for (const [name, value] of Object.entries(hidden ?? {})) data.set(name, value);
     setBusy(true);
     try {
       const result = await action({ data });
       if ("to" in result) {
         forget();
-        for (const [, forgetOther] of others) forgetOther();
+        for (const other of others) other.forget();
         setError(undefined);
         await land(router, result.to);
       } else {
@@ -176,7 +212,8 @@ export function ActionForm({
         id={id}
         aria-busy={busy || undefined}
         onSubmit={submit}
-        onInput={markDirty}
+        onKeyDown={onKeyDown}
+        onInput={edited}
         onChange={markDirty}
       >
         {alert && error ? <FormAlert error={error} /> : null}
@@ -189,7 +226,11 @@ export function ActionForm({
 /** The complaint at the top, linking to the field it is about. */
 export function FormAlert({ error }: { error: FormError }) {
   const ref = useRef<HTMLParagraphElement>(null);
-  useEffect(() => ref.current?.scrollIntoView({ block: "nearest" }), []);
+  // Braces, so the effect returns nothing: scrollIntoView answers with a promise in newer browsers, which React would
+  // call as the clean-up and take the page down.
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
     <p className="flash error" role="alert" ref={ref}>
       {error.field ? <a href={`#f-${error.field}`}>{error.error}</a> : error.error}

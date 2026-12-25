@@ -85,18 +85,22 @@ export function earlyWindowText(p, now) {
  */
 export function invitation(e, p, counts, siteUrl, now) {
   const until = opensAt(p);
-  const window = earlyWindowText(p, now);
+  // The email can go late: a big wave leaves in batches, and she may move the opening. Then it promises no head start.
+  const early = !until || now.getTime() < Date.parse(until);
+  const window = early ? earlyWindowText(p, now) : "Pre-orders are open to everyone now, so choose your slices soon.";
   return renderEmail({
     siteUrl,
     subject: `${firstName(e.name)}, you're invited to ${p.title}`,
-    preheader: until
-      ? `Choose your slices before pre-orders open to everyone on ${longMoment(until)}.`
-      : "Choose your slices before pre-orders open to everyone.",
+    preheader: !early
+      ? "Pre-orders are open now. Choose your slices."
+      : until
+        ? `Choose your slices before pre-orders open to everyone on ${longMoment(until)}.`
+        : "Choose your slices before pre-orders open to everyone.",
     heading: `You're invited, ${firstName(e.name)}.`,
     blocks: [
       {
         kind: "text",
-        text: `We read every answer on the waitlist, and we'd love to see you at ${p.title}. Your invitation lets you pre-order your slices before anyone else.`,
+        text: `We read every answer on the waitlist, and we'd love to see you at ${p.title}.${early ? " Your invitation lets you pre-order your slices before anyone else." : ""}`,
       },
       ...(counts.total > counts.invited && counts.invited > 0
         ? [
@@ -113,7 +117,7 @@ export function invitation(e, p, counts, siteUrl, now) {
         kind: "text",
         text: "Slices are cut by hand, so there are only so many, and they go in the order people pay. Your invitation is for one pre-order, with the email or phone number you joined with.",
       },
-      ...(until
+      ...(until && early
         ? [
             {
               kind: /** @type {const} */ ("text"),

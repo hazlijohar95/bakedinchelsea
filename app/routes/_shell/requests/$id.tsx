@@ -126,7 +126,7 @@ function RequestPage() {
           </>
         ) : null}
       </p>
-      <Contact phone={r.phone} email={r.email} />
+      <Contact phone={r.phone} email={r.email} person={r.id} />
       <section className="card">
         <h2>What they asked for</h2>
         <p className="prewrap">{r.design || "No design notes."}</p>

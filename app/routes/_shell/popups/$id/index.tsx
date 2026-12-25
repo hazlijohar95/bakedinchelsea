@@ -1,5 +1,5 @@
 import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import type { FormError } from "../../../../../worker/admin/app.js";
 import { dateTime } from "../../../../../worker/domain/dates.js";
 import { rm } from "../../../../../worker/domain/money.js";
@@ -78,26 +78,11 @@ function Actions({ v, onError, guard }: { v: View; onError: OnError; guard: Guar
   return (
     <>
       <div className="row popup-actions">
-        {p.status === "draft" ? (
-          <Button
-            action={publishPopup}
-            id={p.id}
-            label="Publish"
-            className="primary"
-            confirm={`Publish ${p.title}? It goes on the website straight away.`}
-            onError={onError}
-            guard={guard}
-          />
-        ) : null}
         {v.doorOpen ? (
           <A className="btn primary" href={`/admin/popups/${p.id}/door`}>
             Door mode
           </A>
         ) : null}
-        {/* The preview is a page of the shop, not of the app. */}
-        <a className="btn quiet" href={`/admin/popups/${p.id}/preview`}>
-          Preview
-        </a>
         {p.status !== "draft" ? (
           <a className="btn quiet" href={`/popups/${p.id}`} target="_blank" rel="noopener">
             View on site <span aria-hidden="true">↗</span>
@@ -175,10 +160,7 @@ function Sales({ v }: { v: View }) {
   if (!s) return null;
   return (
     <section className="card stack">
-      <div className="row spread">
-        <h2>Sales</h2>
-        <PhasePill phase={v.phase} />
-      </div>
+      <h2>Sales</h2>
       <dl className="facts">
         <div>
           <dt>Passes paid</dt>
@@ -573,18 +555,39 @@ function PopupPage() {
     setProblem(error);
     if (error.field) setEditing(true);
   };
+  // The editor starts again when the pop-up changes under it, but not for the versions its own autosave stored.
+  const versions = useRef({ mine: new Set<string>(), key: p.updatedAt });
+  if (versions.current.key !== p.updatedAt && !versions.current.mine.has(p.updatedAt))
+    versions.current.key = p.updatedAt;
+  const [heading, setHeading] = useState({ of: v, title: p.title });
   const editor = v.editor ? (
     <PopupEditor
-      key={`${p.updatedAt}:${guard.generation}`}
-      action={savePopup}
+      key={`${versions.current.key}:${p.status}:${guard.generation}`}
+      action={p.status === "draft" ? publishPopup : savePopup}
       draft={v.editor.draft}
       covers={v.editor.covers}
       flavourNames={v.editor.flavourNames}
-      saved={{ id: p.id, published: p.status === "published", startsAt: p.startsAt, cutoffAt: p.cutoffAt }}
+      onMenu={v.editor.onMenu}
+      saved={{
+        id: p.id,
+        title: p.title,
+        updatedAt: p.updatedAt,
+        published: p.status === "published",
+        publishedAt: p.publishedAt,
+        startsAt: p.startsAt,
+        cutoffAt: p.cutoffAt,
+      }}
+      usage={v.editor.usage}
+      holders={v.editor.holders}
       now={v.now}
       outside={problem?.field ? problem : undefined}
       guard={guard}
       onError={() => setEditing(true)}
+      onRestored={() => setEditing(true)}
+      onStored={(updatedAt, title) => {
+        versions.current.mine.add(updatedAt);
+        setHeading({ of: v, title });
+      }}
     />
   ) : null;
   return (
@@ -594,7 +597,8 @@ function PopupPage() {
         <Link to="/popups">Pop-ups</Link>
       </p>
       <header className="page-head">
-        <h1>{p.title}</h1>
+        <h1>{heading.of === v ? heading.title : p.title}</h1>
+        <PhasePill phase={v.phase} />
       </header>
       {v.clashes.map((o) => (
         <p className="notice" role="note" key={o.id}>
@@ -603,6 +607,16 @@ function PopupPage() {
         </p>
       ))}
       <Actions v={v} onError={refused} guard={guard} />
+      {v.waitlist && p.status !== "cancelled" ? (
+        <p className="popup-waitlist">
+          <A className="tap" href={`/admin/waitlist?w=${v.waitlist.id}`}>
+            {v.waitlist.title} waitlist
+          </A>{" "}
+          <span className="muted">
+            {v.waitlist.total} on it, {v.waitlist.invited} invited to this pop-up
+          </span>
+        </p>
+      ) : null}
       {v.dayEnd ? <DayEnd id={p.id} day={v.dayEnd} /> : null}
       <Sales v={v} />
       <Refunds v={v} onError={refused} guard={guard} />

@@ -7,10 +7,12 @@ import {
   getProduct,
   listProducts,
   productOrdered,
+  saveHiddenProduct,
   saveProduct,
   setMenuOrder,
 } from "../db/menu.js";
-import { isCollectionId, SIZES } from "../domain/catalog.js";
+import { getSettings } from "../db/settings.js";
+import { isCollectionId, SIZES, sizesOf } from "../domain/catalog.js";
 import { parseRm, rm } from "../domain/money.js";
 import { field } from "../http.js";
 import { PHOTOS } from "./photos.js";
@@ -91,8 +93,7 @@ export const draftOf = (p) => ({
 });
 
 /**
- * The cover is a radio and the rest are ticks, so picking a cover also uses that photo. A radio can't be cleared, so
- * the form also carries the cover it was shown with: that cover with its tick removed is a photo taken off the cake.
+ * The cover is a radio and the rest are ticks, so picking a cover also uses that photo.
  * @param {FormData} form @returns {ProductDraft}
  */
 export function draftFromForm(form) {
@@ -104,8 +105,7 @@ export function draftFromForm(form) {
         .map((v) => v.slice(0, 80)),
     ),
   ];
-  const chosen = field(form, "cover", 80);
-  const cover = chosen && !picked.includes(chosen) && chosen === field(form, "coverWas", 80) ? "" : chosen;
+  const cover = field(form, "cover", 80);
   return {
     name: field(form, "name", 80),
     tagline: field(form, "tagline", 160),
@@ -176,10 +176,20 @@ const priceLine = (p) =>
     .map((id) => `${SIZES[id].label} ${rm(/** @type {number} */ (p.prices[id]))}`)
     .join(" · ") || "No prices yet";
 
-/** A row of the menu list. `cover` is a photo stem, or "" for a cake without photos. @typedef {{ slug: string, name: string, cover: string, prices: string }} MenuRow */
+/**
+ * A row of the menu list. `cover` is a photo stem, or "" for a cake without photos. `unsold` is a cake that is shown
+ * but has no price, which the shop leaves out.
+ * @typedef {{ slug: string, name: string, cover: string, prices: string, unsold: boolean }} MenuRow
+ */
 
 /** @param {Product} p @returns {MenuRow} */
-const rowOf = (p) => ({ slug: p.slug, name: p.name, cover: p.images[0] ?? "", prices: priceLine(p) });
+const rowOf = (p) => ({
+  slug: p.slug,
+  name: p.name,
+  cover: p.images[0] ?? "",
+  prices: priceLine(p),
+  unsold: p.active && sizesOf(p).length === 0,
+});
 
 /**
  * The menu list: shown cakes in the order customers see them, then the hidden ones.
@@ -209,13 +219,15 @@ const blankDraft = () => ({
 /**
  * The add-a-cake form. With `from`, Duplicate's copy of that cake: its copy, prices and photos, no name, hidden.
  * @param {AdminCtx} c @param {string} [from]
- * @returns {Promise<{ draft: ProductDraft, copiedFrom: string | null }>}
  */
 export async function loadNewCake(c, from) {
-  const source = from ? await getProduct(c.env.DB, from) : null;
-  return source
-    ? { draft: { ...draftOf(source), name: "", active: false }, copiedFrom: source.name }
-    : { draft: blankDraft(), copiedFrom: null };
+  const [source, settings] = await Promise.all([from ? getProduct(c.env.DB, from) : null, getSettings(c.env.DB)]);
+  return {
+    draft: source ? { ...draftOf(source), name: "", active: false } : blankDraft(),
+    copiedFrom: source?.name ?? null,
+    /** The shop's settings, for the preview of its page. */
+    settings,
+  };
 }
 
 /**
@@ -236,12 +248,17 @@ async function removableOf(c, product) {
 /**
  * A cake's edit form, or null if there's no such cake.
  * @param {AdminCtx} c @param {string} slug
- * @returns {Promise<{ slug: string, name: string, draft: ProductDraft, removable: Removable } | null>}
  */
 export async function loadCake(c, slug) {
-  const product = await getProduct(c.env.DB, slug);
+  const [product, settings] = await Promise.all([getProduct(c.env.DB, slug), getSettings(c.env.DB)]);
   if (!product) return null;
-  return { slug: product.slug, name: product.name, draft: draftOf(product), removable: await removableOf(c, product) };
+  return {
+    slug: product.slug,
+    name: product.name,
+    draft: draftOf(product),
+    removable: await removableOf(c, product),
+    settings,
+  };
 }
 
 /**
@@ -282,23 +299,68 @@ export async function addCake(c, form) {
   return { to: withFlash(`/admin/menu/${slug}`, parsed.product.active ? "added" : "added_hidden") };
 }
 
+/** A cake as its form holds it, to tell whether it was saved elsewhere since the form opened. @param {ProductDraft} d */
+export const versionOf = (d) => JSON.stringify(d);
+
+const SHOWN = "This cake is on the menu now. Reload the page to edit it there.";
+const STALE = "This cake was changed somewhere else since you opened it here. Reload the page to see it as it is now.";
+
+/** The version a draft becomes once it is stored, or null when it would be refused. @param {ProductDraft} draft */
+export function versionOnceStored(draft) {
+  const parsed = productFromDraft(draft, "", 0);
+  return parsed.ok ? versionOf(draftOf(parsed.product)) : null;
+}
+
 /**
- * Save a cake's edit form. It keeps its address and its place on the menu.
- * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
+ * Store a cake's form over the cake. It keeps its address and its place on the menu. The form's `base` is the version
+ * she was editing, and any she sent whose answer never came: a save over another one is refused, unless it says the
+ * same. `typing` is a save made as she types, which only a hidden cake takes.
+ * @param {AdminCtx} c @param {Product} product @param {FormData} form @param {ProductDraft} draft @param {boolean} [typing]
+ * @returns {Promise<{ ok: true, product: Product } | { ok: false, refused: FormError }>}
  */
-export async function saveCake(c, form) {
-  const slug = slugOf(form);
-  const product = slug ? await getProduct(c.env.DB, slug) : null;
-  // Gone since the form was opened: its address now says so.
-  if (!product) return { to: slug ? `/admin/menu/${slug}` : "/admin/menu" };
-  const draft = draftFromForm(form);
+async function store(c, product, form, draft, typing = false) {
   const products = await listProducts(c.env.DB, { includeHidden: true });
   const twin = products.find((p) => p.slug !== product.slug && sameName(p.name) === sameName(draft.name));
-  if (draft.name && twin) return twinError(twin.name);
+  if (draft.name && twin) return { ok: false, refused: twinError(twin.name) };
   const parsed = productFromDraft(draft, product.slug, product.sort);
-  if (!parsed.ok) return { error: parsed.error, field: parsed.field };
-  await saveProduct(c.env.DB, parsed.product);
-  return { to: withFlash(`/admin/menu/${product.slug}`, "saved") };
+  if (!parsed.ok) return { ok: false, refused: { error: parsed.error, field: parsed.field } };
+  const bases = form.getAll("base").filter((b) => b !== "");
+  const now = versionOf(draftOf(product));
+  if (now === versionOf(draftOf(parsed.product))) return { ok: true, product };
+  if (bases.length && !bases.includes(now)) return { ok: false, refused: { error: STALE } };
+  if (!typing) await saveProduct(c.env.DB, parsed.product);
+  else if (!(await saveHiddenProduct(c.env.DB, parsed.product))) return { ok: false, refused: { error: SHOWN } };
+  return { ok: true, product: parsed.product };
+}
+
+/** The cake a form acts on. @param {AdminCtx} c @param {FormData} form */
+async function namedCake(c, form) {
+  const slug = slugOf(form);
+  return { slug, product: slug ? await getProduct(c.env.DB, slug) : null };
+}
+
+/** Save a cake's edit form. See `store`. @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>} */
+export async function saveCake(c, form) {
+  const { slug, product } = await namedCake(c, form);
+  // Gone since the form was opened: its address now says so.
+  if (!product) return { to: slug ? `/admin/menu/${slug}` : "/admin/menu" };
+  const stored = await store(c, product, form, draftFromForm(form));
+  if (!stored.ok) return stored.refused;
+  const shown = stored.product.active && !product.active;
+  return { to: withFlash(`/admin/menu/${product.slug}`, shown ? "added" : "saved") };
+}
+
+/**
+ * Save a hidden cake as she types. One on the menu is saved only when she says, since customers see it.
+ * @param {AdminCtx} c @param {FormData} form
+ * @returns {Promise<{ saved: ProductDraft } | FormError>}
+ */
+export async function autosaveCake(c, form) {
+  const { product } = await namedCake(c, form);
+  if (!product) return { error: "This cake was deleted somewhere else, so it can't be saved." };
+  if (product.active) return { error: SHOWN };
+  const stored = await store(c, product, form, { ...draftFromForm(form), active: false }, true);
+  return stored.ok ? { saved: draftOf(stored.product) } : stored.refused;
 }
 
 /**

@@ -21,11 +21,13 @@ npm run deploy
 
 ### Add a pop-up
 
-Pop-ups are managed in the admin under **Pop-ups**: create a draft, preview it, then publish. A published pop-up shows on the home page and gets its own page at `/popups/<id>`, where people pre-order slices and get a pass. On the day, open **Door** on the pop-up to scan passes and count walk-ins. How it all works, and the rules behind it, are in [docs/popups.md](docs/popups.md).
+Pop-ups are managed in the admin under **Pop-ups**: create a draft, which saves as you type with a live preview beside it, then publish. A published pop-up shows on the home page and gets its own page at `/popups/<id>`, where people pre-order slices and get a pass. On the day, open **Door** on the pop-up to scan passes and count walk-ins. How it all works, and the rules behind it, are in [docs/popups.md](docs/popups.md).
 
 ### Run a waitlist
 
 The waitlist for the next drop is at `/waitlist`, managed in the admin under **Waitlist**: set when it opens and closes and which pop-up it invites to in **Settings**, read who joined, ranked, shortlist people, and invite them. An invitation is early access to that pop-up, bought through its ordinary checkout. How it works is in [docs/waitlist.md](docs/waitlist.md).
+
+Everyone who has ordered, asked for a quote or joined a list is under **Customers** in the admin, one page a person.
 
 ### Add a cake photo
 

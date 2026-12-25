@@ -58,7 +58,7 @@ function PriorityList() {
   const v = Route.useLoaderData();
   return (
     <Page>
-      <h1>Priority list{v.entries.length ? <span className="count">{v.entries.length}</span> : null}</h1>
+      <h1>Priority list {v.entries.length ? <span className="count">{v.entries.length}</span> : null}</h1>
       <p className="lede">
         People who asked to be served first. Each can pre-order once in the next pop-up's early access, with the phone
         number or email here, before pre-orders open to everyone.

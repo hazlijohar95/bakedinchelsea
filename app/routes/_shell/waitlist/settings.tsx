@@ -99,6 +99,11 @@ function WaitlistSettings() {
     popupId: "",
     flavours: "",
   };
+  const create = (
+    <ActionForm action={createWaitlist} className="card stack" noValidate>
+      <WaitlistFields v={v} values={blank} submit="Save the new waitlist" />
+    </ActionForm>
+  );
   return (
     <Page>
       <p className="crumb">
@@ -112,13 +117,18 @@ function WaitlistSettings() {
           <WaitlistFields v={v} values={w} submit="Save" />
         </ActionForm>
       ) : null}
-      <h2 className="section-head">{w ? "Start the next waitlist" : "New waitlist"}</h2>
-      <p className="muted">
-        For the drop after this one. The page keeps showing the current waitlist until the new one opens.
-      </p>
-      <ActionForm action={createWaitlist} className="card stack" noValidate>
-        <WaitlistFields v={v} values={blank} submit="Save the new waitlist" />
-      </ActionForm>
+      {w ? (
+        // Folded away: she is here to change this one, and two of the same form in a row are easy to mix up.
+        <details className="wl-next">
+          <summary className="btn soft">Start the next waitlist</summary>
+          <p className="muted">
+            For the drop after this one. The page keeps showing the current waitlist until the new one opens.
+          </p>
+          {create}
+        </details>
+      ) : (
+        create
+      )}
       {v.waitlists.length > 1 ? (
         <>
           <h2 className="section-head">All waitlists</h2>
