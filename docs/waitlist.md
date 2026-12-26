@@ -45,7 +45,7 @@ Why it's built this way:
 - **The right address.** The invitation is only as good as the email, so a likely typo (gmial.com) is asked about once before going on, and the thank-you names the address with **Change it** beside it. Changing it makes a new signup; the first stays, unconfirmed, and the admin shows the two share a phone.
 - **Coming back.** The browser remembers that someone joined, so returning to the page shows their thank-you and share link, with **Join with other details** for a second person on the same phone. Opening the confirmation link on the same browser changes it to "You're confirmed". The privacy page says so.
 - **Without JavaScript** every question shows below the poster, the form posts as one page and works the same; refused answers come back with the values kept.
-- **Bots** fill a hidden box and get the same thank-you with nothing stored. Turnstile runs too once `TURNSTILE_SITE_KEY` is set, and `WAITLIST_LIMITER` allows 10 joins a minute per network.
+- **Bots** fill a hidden box and get the same thank-you with nothing stored. Turnstile runs too, so joining needs JavaScript, and `WAITLIST_LIMITER` allows 10 joins a minute per network.
 
 ## Ranking
 

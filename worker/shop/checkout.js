@@ -6,6 +6,7 @@
 import { icon } from "../../site/js/icons.js";
 import { INSTAGRAM } from "../emails/layout.js";
 import { html, raw } from "../http.js";
+import { botCheckWidget } from "./layout.js";
 
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {ReturnType<typeof import("../orders/availability.js").checkoutDays>} Days */
@@ -32,8 +33,8 @@ const soonDialog = (waitlist) => html`<dialog class="soon" id="soon" aria-labell
     <form method="dialog"><button class="link-btn">Back to my order</button></form>
   </dialog>`;
 
-/** @param {Settings} settings @param {Days} days @param {{ title: string } | null} waitlist */
-export function checkoutPage(settings, days, waitlist) {
+/** @param {Settings} settings @param {Days} days @param {{ title: string } | null} waitlist @param {string} [turnstileSiteKey] */
+export function checkoutPage(settings, days, waitlist, turnstileSiteKey = "") {
   return html`<div class="checkout" id="checkout">
   <header class="checkout__head">
     <a class="icon-btn" href="/shop">${raw(icon("back"))}<span class="visually-hidden">Back to the cakes</span></a>
@@ -129,6 +130,7 @@ export function checkoutPage(settings, days, waitlist) {
       </dl>
       <p class="total"><span>Total</span><span id="summary-total"></span></p>
       <p class="summary__fine">You’ll pay on CHIP’s secure page by FPX, card or e-wallet. We hold your collection day for ${settings.holdMinutes} minutes while you pay.</p>
+      ${botCheckWidget(turnstileSiteKey, { quiet: true })}
       <div class="bar pay-bar">
         <p class="step__error" id="pay-error" role="alert"></p>
         <p class="notice" id="pay-offline" role="status" hidden>We can’t reach the shop right now, so Pay is off until we’ve checked the collection days again. <button class="link-btn" type="button" id="recheck">Check again</button></p>

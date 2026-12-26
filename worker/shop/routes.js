@@ -127,7 +127,7 @@ export async function shopRoutes(request, env, ctx, url) {
         shell({
           title: "Checkout · Baked in Chelsea",
           description: "Choose your collection day and pay.",
-          body: checkoutPage(days.settings, checkoutDays(days), joinable),
+          body: checkoutPage(days.settings, checkoutDays(days), joinable, env.TURNSTILE_SITE_KEY),
           url,
           script: "checkout.js",
           noindex: true,

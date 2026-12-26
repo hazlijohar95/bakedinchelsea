@@ -18,7 +18,7 @@ import { BUILDS, notesOf, ROOMS } from "../domain/rooms.js";
 import { BEEN, FLAVOURS_MAX, SHOW_COUNT_FROM, SLICES, SOURCES, WHY_MAX } from "../domain/waitlist.js";
 import { shareOnWhatsApp } from "../emails/waitlist.js";
 import { html, raw } from "../http.js";
-import { logo } from "../shop/layout.js";
+import { botCheckWidget, logo } from "../shop/layout.js";
 import { cakeArt, room, scene } from "../shop/scene.js";
 
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
@@ -156,7 +156,7 @@ function questions(v) {
   <p class="wlq-help" id="phone-help">The one you’d pre-order with.</p>
   <label class="check wlq-updates"><input type="checkbox" name="updates" value="1" ${checked(one("updates") === "1")}><span>Email me about future pop-ups too</span></label>
   <p class="wlq-fine">We delete your details within a year of the waitlist closing. <a href="/privacy/" target="_blank">Privacy</a></p>
-  ${v.turnstileSiteKey ? html`<div class="cf-turnstile" data-sitekey="${v.turnstileSiteKey}" data-theme="light"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>` : ""}
+  ${botCheckWidget(v.turnstileSiteKey, { quiet: true })}
   <p class="wlq-help wlq-help--error" id="wl-error" role="alert" ${v.refused && !v.refused.field ? "" : raw("hidden")}>${v.refused && !v.refused.field ? v.refused.error : ""}</p>`,
     },
   ];

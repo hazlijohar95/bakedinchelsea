@@ -1,6 +1,7 @@
 {
   "name": "bakedinchelsea",
   "private": true,
+  "license": "SEE LICENSE IN LICENSING.md",
   "type": "module",
   "scripts": {
     "dev": "node tools/dev.mjs",

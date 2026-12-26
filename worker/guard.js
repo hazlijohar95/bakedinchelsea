@@ -369,7 +369,11 @@ async function screen(request, env, ctx, next) {
     if (verdict === "unavailable") logEvent("turnstile_unavailable", { path });
     if (verdict === "fail") {
       logEvent("turnstile_rejected", { path });
-      return refuse(url, 403, "We couldn't confirm you're not a robot. Please tick the check and try again.");
+      return refuse(
+        url,
+        403,
+        "We couldn't confirm you're not a robot. If there's a box to tick, tick it, then try again.",
+      );
     }
   }
 

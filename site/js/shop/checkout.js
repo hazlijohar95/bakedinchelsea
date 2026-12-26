@@ -4,6 +4,7 @@
 
 import { orderLink, saveOrder, summarise } from "../app/orders.js";
 import { icon } from "../icons.js";
+import { botCheck, newBotCheck } from "./bot-check.js";
 import { boxTotals, browserStorage, markPlaced, rm, toCartLines } from "./box.js";
 import { addMonths, longDate, monthGrid, monthLabel, monthsOf } from "./calendar.js";
 import { loadDraft, saveDraft, sessionStore } from "./details.js";
@@ -379,6 +380,7 @@ form.addEventListener("submit", async (event) => {
         pickupSlot: state.slot,
         ...details.values(),
         note: note.value.trim(),
+        ...(await botCheck(form)),
       }),
     });
     const data = /** @type {{ url?: string, orderId?: string, orderUrl?: string, error?: string, soon?: boolean }} */ (
@@ -401,6 +403,7 @@ form.addEventListener("submit", async (event) => {
       location.href = data.url;
       return;
     }
+    newBotCheck();
     if (data.soon) {
       // Not open for payment yet. What they typed is kept as after an order, so opening day is one tap from here.
       details.remember();
@@ -422,6 +425,7 @@ form.addEventListener("submit", async (event) => {
       return;
     }
   } catch {
+    newBotCheck();
     $("pay-error").textContent = "We couldn’t reach the shop. Check your connection and try again.";
   }
   state.submitting = false;

@@ -225,6 +225,16 @@ function drawer() {
 </dialog>`;
 }
 
+/**
+ * Cloudflare Turnstile's check that a person is sending the form; guard.js verifies its answer. Nothing without a site
+ * key. `quiet` shows it only when a box has to be ticked, for forms whose script waits for the answer
+ * (site/js/shop/bot-check.js). A form the browser sends itself can't wait, so there it stays in view.
+ * @param {string} siteKey @param {{ quiet?: boolean }} [options]
+ */
+export const botCheckWidget = (siteKey, { quiet = false } = {}) =>
+  siteKey &&
+  html`<div class="cf-turnstile" data-sitekey="${siteKey}" data-theme="light"${quiet ? raw(' data-appearance="interaction-only"') : ""}></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>`;
+
 export const SHOP_SHARE_IMAGE = "/assets/og/shop.jpg";
 
 /**
