@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { botCheck, newBotCheck } from "../site/js/shop/bot-check.js";
-import { botCheckWidget } from "../worker/shop/layout.js";
+import { html } from "../worker/http.js";
+import { botCheckWidget, shell } from "../worker/shop/layout.js";
 
 /** A form whose check answers `token()`. @param {(() => string) | null} token @param {object} [box] */
 const form = (token, box = { offsetHeight: 0 }) => ({
@@ -59,8 +60,13 @@ test("the check is on the page only when it has a site key", () => {
   assert.doesNotMatch(String(botCheckWidget("key")), /data-appearance/);
 });
 
-test("the check starts after the page's own script, which may move the form", () => {
-  const widget = String(botCheckWidget("key"));
-  assert.match(widget, /<script src="[^"]+" defer>/);
-  assert.doesNotMatch(widget, /async/);
+test("Cloudflare's script comes after the page's own, which may move the form, and only where there's a check", () => {
+  const url = new URL("https://bakedinchelsea.com/waitlist");
+  const page = (/** @type {string} */ key) =>
+    shell({ title: "T", description: "D", url, script: "waitlist.js", body: html`<form>${botCheckWidget(key)}</form>` })
+      .value;
+  const scripts = [...page("key").matchAll(/<script[^>]*src="([^"]+)"[^>]*>/g)];
+  assert.match(scripts.at(-1)?.[0] ?? "", /turnstile.* defer>/);
+  assert.equal(scripts.at(-2)?.[1], "/js/shop/waitlist.js");
+  assert.doesNotMatch(page(""), /turnstile/);
 });
