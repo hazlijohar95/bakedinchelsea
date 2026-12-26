@@ -158,7 +158,7 @@ function PriorityList() {
         {v.toCheck ? `, ${v.toCheck} with a note to check` : ""}
         {v.entries.length ? "." : ""}
       </p>
-      <section id="add" aria-label="Add someone" hidden={!adding}>
+      <section id="add" className="add-panel" aria-label="Add someone" hidden={!adding}>
         {/* A new form after each one added, so the boxes are empty for the next person. */}
         <ActionForm action={addPriority} className="card stack" key={v.entries.map((e) => e.id).join()}>
           <EntryFields entry={{ name: "", phone: "", email: "", note: "" }} submit="Add to the list" />

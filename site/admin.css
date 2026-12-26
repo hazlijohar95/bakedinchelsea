@@ -847,7 +847,7 @@ h1 .count {
 .table .cell-extra {
   order: 2;
 }
-@media (min-width: 900px) {
+@media (min-width: 1100px) {
   /* A row's tint on hover reaches past the text, which stays on the page's left edge. */
   .rows .row-link {
     margin-inline: -12px;
@@ -912,7 +912,7 @@ h1 .count {
 .table .cell-note {
   color: var(--color-foreground);
 }
-@media (max-width: 899px) {
+@media (max-width: 1099px) {
   .table .cell-extra:empty,
   .table .cell-status:empty {
     display: none;
@@ -930,7 +930,7 @@ h1 .count {
   font-weight: 500;
   line-height: var(--leading-caption);
 }
-@media (max-width: 899px) {
+@media (max-width: 1099px) {
   .table-head {
     display: none;
   }
@@ -1445,7 +1445,7 @@ form.stack {
   margin-bottom: 20px;
 }
 /* After each person added the page comes back here; the message above it has to stay in view. */
-#add {
+.add-panel {
   scroll-margin-top: 400px;
 }
 .field {
