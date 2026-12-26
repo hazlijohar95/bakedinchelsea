@@ -32,6 +32,29 @@ Everything is written to `site/assets/brand/` unless a path says otherwise.
 | `site/assets/apple-touch-icon.png`           | 180px home-screen icon                                              |
 | `site/assets/og.jpg`, `site/assets/og/*.jpg` | Share cards for the site, the shop, and each studio cover           |
 
+## The brand kit at /brands
+
+[bakedinchelsea.com/brands](https://bakedinchelsea.com/brands/) offers every file for download. The pictures are drawn on the page "Brand kit · bakedinchelsea.com/brands" of the Paper file, and nothing in `site/assets/brand-kit/` or `site/brands/index.html` is edited by hand.
+
+| File              | What it does                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `build.py`        | Also writes the kit's logos, symbols, watermarks and app icons                                             |
+| `kit-files.mjs`   | The list of pictures: name, size, format, alternative text and the platform's upload limit                 |
+| `kit.mjs`         | Turns a folder of Paper exports into those pictures and their previews, in sRGB with no camera data        |
+| `brands-page.mjs` | Writes the page and the colour files. Holds the safe areas, the sizes table and the partner logo positions |
+| `site/js/brands/` | The page's scripts: copying, the zip made in the browser, and the partner picture maker                    |
+
+To change a picture, edit it in Paper, export the artboards into one folder and run:
+
+```sh
+node tools/brand/kit.mjs <folder of exports>
+node tools/brand/brands-page.mjs
+```
+
+`kit.mjs` needs every export the list names, and `magick`, `cwebp` and `rsvg-convert` on the path. `tests/brand-kit.test.js` fails if a picture is the wrong size or over its limit, if the page is out of date, or if a file isn't offered on it.
+
+If you move the blank card on a partner picture, update its position in `SLOTS` in `brands-page.mjs`, or logos will land beside it.
+
 ## Rules
 
 - **Do not** recolour, tilt or stretch the logo, add a shadow, or retype the name in a font.

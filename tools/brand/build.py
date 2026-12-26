@@ -31,6 +31,8 @@ FONT_COMMIT = "d50d12f162efc7bde4ce60f64b03949c56c9f317"
 FONT_SHA = "8d509802186f1b51572531ecf313e8098f9a5bfdfaca93f0c9b34467f9982d15"
 
 LABEL, ICING, BLACKBERRY, WHITE = "#1a1622", "#fffaed", "#231b38", "#ffffff"
+RASPBERRY, BLACK = "#ee6a8c", "#000000"
+KIT = ROOT / "site/assets/brand-kit"
 
 
 def font() -> Path:
@@ -187,6 +189,79 @@ def favicon() -> str:
     )
 
 
+def faded(art: Art, opacity: float) -> Art:
+    """The whole drawing at one opacity, so a letter's fill and stroke don't show through each other."""
+    return Art(art.box, f'<g opacity="{fmt(opacity)}">{art.body}</g>')
+
+
+def repeat(word: Art, width: float = 1000) -> Art:
+    """The lettering in a level brick pattern. Its edges meet, so it tiles in any direction."""
+    scale = 0.36 * width / word.box.w
+    row = width / 6
+    defs = f'<defs><g id="w" transform="scale({fmt(scale)}) translate({fmt(-word.box.x0)} {fmt(-word.box.y0)})">{word.body}</g></defs>'
+    top = (row - word.box.h * scale) / 2
+    uses = []
+    for r in range(6):
+        for c in range(-1, 2):
+            x = width / 2 * (c + (0.5 if r % 2 else 0)) + 0.07 * width
+            uses.append(f'<use href="#w" x="{fmt(x)}" y="{fmt(r * row + top)}"/>')
+    return Art(Box(0, 0, width, width), defs + "".join(uses))
+
+
+def symbol(ground: str | None) -> Art:
+    """The disc people download. The B sits further in than on the site's own mark, whose curve crosses the edge of the
+    disc: too small to see in a header, plain at the size of a sign. With no ground the B is a hole, for one colour."""
+    letter = f'<g transform="translate(7 7) scale(.86)">{monogram()}</g>'
+    if ground:
+        return Art(DISC, f'<circle cx="50" cy="50" r="50" fill="{ground}"/>{letter}')
+    hole = letter.replace("{fg}", "#000")
+    return Art(
+        DISC,
+        f'<mask id="m"><rect width="100" height="100" fill="#fff"/>{hole}</mask>'
+        '<circle cx="50" cy="50" r="50" fill="{fg}" mask="url(#m)"/>',
+    )
+
+
+def convert(svg_text: str, out: Path, *args: str) -> None:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["rsvg-convert", *args, "-o", str(out), "/dev/stdin"], input=svg_text.encode(), check=True)
+    print(out.relative_to(ROOT))
+
+
+def kit(logo: Art, word: Art) -> None:
+    """The logo files people download from /brands: each one as SVG, PDF and a large PNG."""
+    logos = {
+        "logo-label": (svg(logo), 2400),
+        "logo-lettering-blackberry": (svg(word, BLACKBERRY), 2400),
+        "logo-lettering-icing": (svg(word, ICING), 2400),
+        "logo-lettering-black": (svg(word, BLACK), 2400),
+        "logo-lettering-white": (svg(word, WHITE), 2400),
+        "symbol-raspberry": (svg(symbol(RASPBERRY), BLACKBERRY), 1024),
+        "symbol-black": (svg(symbol(LABEL)), 1024),
+        "symbol-icing": (svg(symbol(ICING), BLACKBERRY), 1024),
+        "symbol-one-colour-black": (svg(symbol(None), BLACK), 1024),
+        "symbol-one-colour-white": (svg(symbol(None), WHITE), 1024),
+        "watermark-light": (svg(faded(word, 0.75), ICING), 1600),
+        "watermark-dark": (svg(faded(word, 0.6), BLACKBERRY), 1600),
+        "watermark-label": (svg(faded(logo, 0.7)), 1600),
+        "watermark-repeat-light": (svg(faded(repeat(word), 0.28), ICING), 2000),
+        "watermark-repeat-dark": (svg(faded(repeat(word), 0.16), BLACKBERRY), 2000),
+    }
+    for name, (text, width) in logos.items():
+        path = KIT / "logo" / f"baked-in-chelsea-{name}"
+        write(path.with_suffix(".svg"), text)
+        convert(text, path.with_suffix(".png"), "-w", str(width))
+        if not name.startswith("watermark"):
+            convert(text, path.with_suffix(".pdf"), "-f", "pdf")
+
+    convert(svg(logo), KIT / "extra/baked-in-chelsea-email-signature.png", "-w", "600")
+    small, large = svg(mark(LABEL, small=True)), svg(mark(LABEL))
+    convert(small, KIT / "icon/icon-96.png", "-w", "96")
+    convert(large, KIT / "icon/icon-192.png", "-w", "192")
+    convert(large, KIT / "icon/icon-512.png", "-w", "512")
+    convert(svg(tile(0.8)), KIT / "icon/icon-maskable-512.png", "-w", "512")
+
+
 EMAIL_LOGO_WIDTH = 164  # CSS pixels, mirrored by LOGO in worker/emails/layout.js; the PNG is three times that
 
 
@@ -214,6 +289,8 @@ def main() -> None:
             sizes.append(str(out))
         subprocess.run(["magick", *sizes, str(ROOT / "site/favicon.ico")], check=True)
     print("site/favicon.ico")
+
+    kit(logo, word)
 
     for name, art in {"logo": logo, "wordmark": word}.items():
         print(f"  {name}: {fmt(art.box.w)} x {fmt(art.box.h)}  ratio {art.box.w / art.box.h:.4f}")

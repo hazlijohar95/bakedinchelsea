@@ -28,6 +28,10 @@
 /assets/brand/*
   Cache-Control: public, max-age=86400
 
+# The files people download from /brands, kept a day for the same reason.
+/assets/brand-kit/*
+  Cache-Control: public, max-age=86400
+
 # The drawings (tools/art/build.mjs), kept a day for the same reason.
 /assets/art/*
   Cache-Control: public, max-age=86400

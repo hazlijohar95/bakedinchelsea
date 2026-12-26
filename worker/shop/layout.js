@@ -151,6 +151,7 @@ const FOOT_LINKS = [
   [
     ["/#popups", "Pop-ups"],
     ["/#story", "Story"],
+    ["/brands/", "Brand kit"],
   ],
   [
     ["/faq/", "Questions"],
