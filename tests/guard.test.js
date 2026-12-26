@@ -397,6 +397,19 @@ test("the preview lock asks every page for the password, except CHIP's callback 
   assert.equal(moved.status, 301);
 });
 
+test("while the database is closed, only the health check gets through", async () => {
+  env.DATABASE_CLOSED = "1";
+  for (const path of ["/shop", "/admin", "/waitlist/confirm?id=x"]) {
+    const refused = await call(path);
+    assert.equal(refused.status, 503, path);
+    assert.equal(refused.headers.get("retry-after"), "120");
+    assert.match(await refused.text(), /try again in a few minutes/);
+  }
+  assert.equal((await call("/api/chip/callback", json({ id: "p1" }))).status, 503, "CHIP sends it again");
+  assert.equal(seen.length, 0);
+  assert.equal((await call("/api/health")).status, 200);
+});
+
 test("with no preview lock, pages need no password", async () => {
   env.PREVIEW_LOCK = "";
   assert.equal((await call("/")).status, 200);

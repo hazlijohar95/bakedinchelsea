@@ -417,3 +417,12 @@ test("a failed scheduled job names the job and where it failed", async () => {
   assert.ok(jobs.includes("payment check") && jobs.includes("hold expiry"), jobs.join(", "));
   assert.ok(failed.every((e) => e.where.startsWith("at ")));
 });
+
+test("the timed jobs don't touch a closed database", async () => {
+  const waiting = [];
+  const closed = { ...env, DB: undefined, DATABASE_URL: "", DATABASE_CLOSED: "1" };
+  await worker.scheduled({ scheduledTime: Date.now(), cron: "*/10 * * * *" }, closed, {
+    waitUntil: (p) => waiting.push(p),
+  });
+  assert.equal(waiting.length, 0);
+});

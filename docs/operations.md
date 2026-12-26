@@ -207,12 +207,11 @@ A restore overwrites the whole database in place. Every order, payment and chang
 
 To restore production:
 
-1. Pause ordering in `/admin` settings, so nothing new is written during the restore.
+1. Set `DATABASE_CLOSED` to `true` in `cloudflare.config.ts` and deploy, so nothing is written during the restore. Pages that use the database ask people to come back in a few minutes, CHIP sends payment results again later, and `/api/health` still answers.
 2. Save the orders made after the restore point, so they can be re-entered afterwards. In Neon's SQL editor, run `SELECT * FROM orders WHERE updated_at >= '<restore point, ISO time>'` and export the result. Do the same for `order_items`, `custom_requests` and `waitlist_entries`. These files contain customer details, so keep them off shared drives and delete them when done.
 3. In Neon, open the `production` branch, then **Backup & Restore**, and restore from history to the moment before the damage. Neon keeps the state from just before the restore as a backup branch, which is the way back if the restore makes things worse.
-4. Check `/api/health`, then open recent orders in the admin.
+4. Check `/api/health`, set `DATABASE_CLOSED` back to `false` and deploy, then open recent orders in the admin.
 5. Re-enter the saved orders. Compare paid purchases in the CHIP dashboard from the restore point onwards with the admin. The payment check can't confirm an order the restore removed.
-6. Turn ordering back on.
 
 The history reaches back days, and the privacy notice keeps paid orders for seven years. For a copy that doesn't depend on Neon, dump the database with `pg_dump` before anything risky, such as the handover.
 

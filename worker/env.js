@@ -28,6 +28,7 @@
  * @property {string} [TURNSTILE_SITE_KEY]  Empty turns Turnstile off on the custom request form.
  * @property {{ id: string, tag: string, timestamp: string }} [CF_VERSION_METADATA]
  * @property {string} [PREVIEW_LOCK]  "username:password" every page asks for while the site is tested; "" opens the site.
+ * @property {string} [DATABASE_CLOSED]  "1" while the database is moved or restored: nothing may read or write it.
  * @property {string} DEV  "1" under `cf dev`: emails and Telegram alerts are logged, and CHIP is faked when it has no key.
  */
 

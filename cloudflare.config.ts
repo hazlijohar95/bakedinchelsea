@@ -10,6 +10,10 @@ const SENDER = "orders@bakedinchelsea.com";
 // every page then asks for it first. Not a real secret: it only keeps visitors out.
 const PREVIEW_LOCK: string = "";
 
+// true closes everything that uses the database, while it is moved or restored: those pages say to come back in a few
+// minutes, CHIP is told to try again, and the timed jobs wait. The home page stays up.
+const DATABASE_CLOSED: boolean = false;
+
 // Paths the Worker answers before the static assets. While PREVIEW_LOCK is set, it answers every path instead.
 const WORKER_PATHS = [
   "/api/*",
@@ -64,6 +68,7 @@ export default defineConfig(({ mode }) => {
         MAIL_FROM: bindings.text(SENDER),
         DEV: bindings.text(development ? "1" : "0"),
         PREVIEW_LOCK: bindings.text(development ? "" : PREVIEW_LOCK),
+        DATABASE_CLOSED: bindings.text(DATABASE_CLOSED && !development ? "1" : ""),
         // Neon's connection string for the bakedinchelsea project. Under `npm run dev`, .dev.vars points it at the local one.
         DATABASE_URL: bindings.secret(),
         ADMIN_EMAILS: bindings.secret(),

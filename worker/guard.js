@@ -162,6 +162,19 @@ function previewLock(request, path, env) {
   });
 }
 
+/**
+ * While the database is closed, everything but the health check waits, reads included: some of them write, such as
+ * confirming a waitlist email. 503 has CHIP send a payment's result again.
+ * @param {URL} url @param {string} path @param {GuardEnv} env
+ */
+function databaseClosed(url, path, env) {
+  if (!env.DATABASE_CLOSED || path === "/api/health") return null;
+  return refuse(url, 503, "We're doing a quick bit of upkeep. Please try again in a few minutes.", {
+    "retry-after": "120",
+    "cache-control": "no-store",
+  });
+}
+
 /** @param {Request} request */
 const clientIp = (request) => request.headers.get("cf-connecting-ip") ?? "unknown";
 
@@ -322,6 +335,8 @@ async function screen(request, env, ctx, next) {
   const path = normalisePath(url.pathname);
   const locked = previewLock(request, path, env);
   if (locked) return locked;
+  const closed = databaseClosed(url, path, env);
+  if (closed) return closed;
 
   const policy = POLICIES[path] ?? DEFAULT;
   if (!policy.methods.includes(method)) {

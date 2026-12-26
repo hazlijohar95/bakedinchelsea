@@ -74,6 +74,7 @@ export default {
 
   /** Every 10 minutes. @param {ScheduledController} controller @param {Env} given @param {ExecutionContext} ctx */
   async scheduled(controller, given, ctx) {
+    if (given.DATABASE_CLOSED) return;
     const env = withDatabase(given);
     const now = new Date(controller.scheduledTime);
     /** @param {string} job */
