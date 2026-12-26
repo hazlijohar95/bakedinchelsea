@@ -58,3 +58,9 @@ test("the check is on the page only when it has a site key", () => {
   );
   assert.doesNotMatch(String(botCheckWidget("key")), /data-appearance/);
 });
+
+test("the check starts after the page's own script, which may move the form", () => {
+  const widget = String(botCheckWidget("key"));
+  assert.match(widget, /<script src="[^"]+" defer>/);
+  assert.doesNotMatch(widget, /async/);
+});
