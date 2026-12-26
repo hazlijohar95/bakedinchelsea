@@ -4,9 +4,6 @@ import * as entrypoint from "./worker/index.js" with { type: "cf-worker" };
 // The Cloudflare account that owns bakedinchelsea.com. After the handover, replace it with Marina's account ID.
 const ACCOUNT_ID = "9c006d850453ab5c068f5688d138521b";
 
-// After the handover, create the database in Marina's account and put its id here.
-const DATABASE = { name: "bakedinchelsea", id: "5eb4e06c-f6c5-4529-903a-a286a89d0e07" };
-
 const SENDER = "orders@bakedinchelsea.com";
 
 // "" means the site is open to the public. To close it for testing in production, set "username:password" and deploy:
@@ -62,12 +59,13 @@ export default defineConfig(({ mode }) => {
       triggers: [triggers.scheduled({ schedule: "*/10 * * * *" })],
       env: {
         ASSETS: bindings.assets(),
-        DB: bindings.d1(DATABASE),
         EMAIL: bindings.sendEmail({ allowedSenderAddresses: [SENDER] }),
         SITE_URL: bindings.text(development ? "http://localhost:4173" : "https://bakedinchelsea.com"),
         MAIL_FROM: bindings.text(SENDER),
         DEV: bindings.text(development ? "1" : "0"),
         PREVIEW_LOCK: bindings.text(development ? "" : PREVIEW_LOCK),
+        // Neon's connection string for the bakedinchelsea project. Under `npm run dev`, .dev.vars points it at the local one.
+        DATABASE_URL: bindings.secret(),
         ADMIN_EMAILS: bindings.secret(),
         REPLY_TO: bindings.secret(),
         CHIP_BRAND_ID: bindings.secret(),

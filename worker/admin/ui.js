@@ -4,6 +4,7 @@
 import { countNewRequests } from "../db/requests.js";
 import { html } from "../http.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/order.js").Status} Status */
 /** @typedef {import("../domain/order.js").Standing} Standing */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
@@ -75,7 +76,7 @@ export const RARE = NAV.filter((n) => n.place === "rare");
 
 /** Counts beside nav items, such as requests waiting for a quote. @typedef {Partial<Record<Section, number>>} Badges */
 
-/** What needs her in each section, shown beside the nav. One COUNT. @param {D1Database} db @returns {Promise<Badges>} */
+/** What needs her in each section, shown beside the nav. One COUNT. @param {Database} db @returns {Promise<Badges>} */
 export const navBadges = async (db) => ({ requests: await countNewRequests(db) });
 
 /** Messages a redirect can ask for with `?m=`. A fixed set, so a link can't make the admin say anything else. */

@@ -1,5 +1,5 @@
 // @ts-check
-// GET /api/health: proves the Worker runs, D1 answers, and says which deployed version is serving.
+// GET /api/health: proves the Worker runs, the database answers, and says which deployed version is serving.
 
 import { ping } from "../db/settings.js";
 import { json } from "../http.js";

@@ -3,8 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "npm run db:local && cf dev -- --port 4173 --strictPort",
-    "db:local": "cf d1 migrations apply 5eb4e06c-f6c5-4529-903a-a286a89d0e07 --local",
+    "dev": "node tools/dev.mjs",
     "types": "cf workers types",
     "build": "cf build",
     "test": "node --test tests/",
@@ -17,6 +16,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
     "@cloudflare/vite-plugin": "^2.0.0-rc.9",
+    "@electric-sql/pglite": "^0.6.4",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
@@ -28,6 +28,7 @@
     "node": "^22.23.0 || ^24.22.0 || ^26.12.0"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "@tanstack/react-router": "^1.171.0",
     "@tanstack/react-start": "^1.170.1",
     "react": "^19.3.1",

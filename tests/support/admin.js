@@ -1,7 +1,7 @@
 // The admin's loaders and actions without HTTP or React: a seeded database, a signed-in admin, and the emails and
 // order moves the actions cause. Each section's loaders and actions take `h.ctx()` and, for actions, `form({...})`.
 
-import { localD1 } from "../../tools/d1-local.mjs";
+import { localDb } from "../../tools/local-db.mjs";
 import * as orders from "../../worker/orders/commands.js";
 
 export const ORIGIN = "http://localhost:8787";
@@ -32,7 +32,7 @@ export function landed(result) {
  *   as `move` or `quote`, and extra env values.
  */
 export function adminHarness(over = {}) {
-  const db = localD1();
+  const db = localDb();
   // Only what the admin reads; tests aren't type-checked against the full Env.
   const env = { DB: db, ADMIN_EMAILS: `${ADMIN}, other@example.com`, SITE_URL: ORIGIN, DEV: "1", ...over.env };
   /** @type {{ to: string, subject: string, text: string, html?: string }[]} */

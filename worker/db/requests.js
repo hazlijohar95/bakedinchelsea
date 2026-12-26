@@ -3,6 +3,7 @@
 
 import { nullable, num, text } from "./rows.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/order.js").Status} Status */
 
 /**
@@ -66,7 +67,7 @@ function toRequest(r) {
   };
 }
 
-/** @param {D1Database} db @param {Omit<CustomRequest, "status" | "orderId">} r */
+/** @param {Database} db @param {Omit<CustomRequest, "status" | "orderId">} r */
 export async function insertRequest(db, r) {
   await db
     .prepare(
@@ -85,13 +86,13 @@ const REQUEST_SELECT = `SELECT r.*, q.id AS order_id, q.status AS order_status, 
   FROM custom_requests r
   LEFT JOIN orders q ON q.id = (SELECT o.id FROM orders o WHERE o.request_id = r.id ORDER BY o.created_at DESC LIMIT 1)`;
 
-/** @param {D1Database} db */
+/** @param {Database} db */
 export async function listRequests(db) {
   const { results } = await db.prepare(`${REQUEST_SELECT} ORDER BY r.created_at DESC LIMIT 200`).all();
   return results.map(toRequest);
 }
 
-/** The newest requests in one state. @param {D1Database} db @param {"new" | "quoted" | "declined"} status @param {number} limit */
+/** The newest requests in one state. @param {Database} db @param {"new" | "quoted" | "declined"} status @param {number} limit */
 export async function latestRequests(db, status, limit) {
   const { results } = await db
     .prepare(`${REQUEST_SELECT} WHERE r.status = ? ORDER BY r.created_at DESC LIMIT ?`)
@@ -100,13 +101,13 @@ export async function latestRequests(db, status, limit) {
   return results.map(toRequest);
 }
 
-/** Requests still waiting for a quote. @param {D1Database} db @returns {Promise<number>} */
+/** Requests still waiting for a quote. @param {Database} db @returns {Promise<number>} */
 export async function countNewRequests(db) {
   const n = await db.prepare("SELECT COUNT(*) AS n FROM custom_requests WHERE status = 'new'").first("n");
   return Number(n ?? 0);
 }
 
-/** @param {D1Database} db @param {string} id */
+/** @param {Database} db @param {string} id */
 export async function getRequest(db, id) {
   const row = await db.prepare(`${REQUEST_SELECT} WHERE r.id = ?`).bind(id).first();
   return row ? toRequest(row) : null;
@@ -117,7 +118,7 @@ export async function getRequest(db, id) {
  * Returns false while a quote is paid or still payable, so a double-submitted quote stops here. A quoted request
  * with no order yet is mid-quote, so it is refused too. The new quote's own order, already inserted, is left out
  * of both checks: any other live order means another quote won.
- * @param {D1Database} db @param {string} id @param {string} orderId @param {Date} [now]
+ * @param {Database} db @param {string} id @param {string} orderId @param {Date} [now]
  */
 export async function claimRequest(db, id, orderId, now = new Date()) {
   const { meta } = await db
@@ -135,7 +136,7 @@ export async function claimRequest(db, id, orderId, now = new Date()) {
 /**
  * Remove a quote's order that lost the claim, before any payment link or email existed, so it never reads as the
  * request's latest quote. Only an unpaid order with no CHIP purchase can go.
- * @param {D1Database} db @param {string} id
+ * @param {Database} db @param {string} id
  */
 export async function discardUnsentOrder(db, id) {
   const unsent = "SELECT id FROM orders WHERE id = ?1 AND status = 'pending_payment' AND payment_id IS NULL";
@@ -146,7 +147,7 @@ export async function discardUnsentOrder(db, id) {
   ]);
 }
 
-/** @param {D1Database} db @param {string} id @param {"new" | "quoted" | "declined"} status */
+/** @param {Database} db @param {string} id @param {"new" | "quoted" | "declined"} status */
 export async function setRequestStatus(db, id, status) {
   await db.prepare("UPDATE custom_requests SET status = ? WHERE id = ?").bind(status, id).run();
 }

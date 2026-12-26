@@ -1,3 +1,4 @@
+DATABASE_URL=postgres://local:local@localhost:4175/dev
 ADMIN_EMAILS=hazli@example.com,marina@example.com
 REPLY_TO=hello@bakedinchelsea.com
 CHIP_BRAND_ID=

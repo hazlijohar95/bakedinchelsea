@@ -123,6 +123,6 @@ test("the list says when early access starts at the next pop-up, and skips a can
   const { next } = await loadPriorityList(h.ctx());
   assert.equal(next?.opensAt, opens);
   assert.equal(next?.earlyFrom && Date.parse(opens) - Date.parse(next.earlyFrom), 24 * HOUR);
-  h.db.sqlite.prepare("UPDATE popups SET status = 'cancelled' WHERE id = 'popup-02'").run();
+  await h.db.prepare("UPDATE popups SET status = 'cancelled' WHERE id = 'popup-02'").run();
   assert.equal((await loadPriorityList(h.ctx())).next, null);
 });

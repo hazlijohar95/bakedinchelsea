@@ -1,11 +1,14 @@
 // @ts-check
 
+/** @typedef {import("./database.js").Database} Database */
+
 /** @typedef {{ limit(options: { key: string }): Promise<{ success: boolean }> }} RateLimiter */
 
 /**
  * Bindings and settings the Worker runs with. Secrets are marked; everything else is a plain var in cloudflare.config.ts.
  * @typedef {object} Env
- * @property {D1Database} DB
+ * @property {string} DATABASE_URL  Secret. The Neon connection string.
+ * @property {Database} DB  Opened from DATABASE_URL by index.js.
  * @property {Fetcher} ASSETS
  * @property {SendEmail} EMAIL
  * @property {string} SITE_URL  "https://bakedinchelsea.com", no trailing slash. Links in emails and CHIP redirects use it.

@@ -4,6 +4,8 @@
 
 import { PAID_AFTER_CANCEL } from "../domain/order.js";
 
+/** @typedef {import("../database.js").Database} Database */
+
 /**
  * ISO cutoffs: records from before each are due.
  * @typedef {{ unpaid: string, request: string, priority: string, waitlist: string, paid: string }} Cutoffs
@@ -18,7 +20,7 @@ const DUE_ORDERS = `
   SELECT o.id FROM orders o
   WHERE o.redacted_at IS NULL AND (
     (${LAPSED} AND o.created_at < ?2)
-    OR (${MONEY_AT} IS NOT NULL AND MAX(${MONEY_AT}, o.pickup_date) < ?3)
+    OR (${MONEY_AT} IS NOT NULL AND GREATEST(${MONEY_AT}, o.pickup_date) < ?3)
   )
   ORDER BY o.id LIMIT ?4`;
 
@@ -33,7 +35,7 @@ const DUE_REQUESTS = `
  * blanked by a decision made before it. Ledger rows go with their record: they hold the customer's address.
  * Priority-list entries and waitlist signups are deleted outright: nothing counts them once they're gone. A signup's
  * emails in the ledger go first, in the same batch, since they hold its address.
- * @param {D1Database} db @param {Cutoffs} cut @param {number} batch @param {Date} now
+ * @param {Database} db @param {Cutoffs} cut @param {number} batch @param {Date} now
  * @returns {Promise<{ orders: number, requests: number, priority: number, waitlist: number }>}
  */
 export async function redactDue(db, cut, batch, now) {
@@ -84,7 +86,7 @@ export async function redactDue(db, cut, batch, now) {
     .bind(cut.priority, batch)
     .run();
   const due = `SELECT e.id FROM waitlist_entries e JOIN waitlists w ON w.id = e.waitlist_id
-    WHERE julianday(w.closes_at) < julianday(?1) ORDER BY e.id LIMIT ?2`;
+    WHERE instant(w.closes_at) < instant(?1) ORDER BY e.id LIMIT ?2`;
   const [, waitlist] = await db.batch([
     db.prepare(`DELETE FROM notifications WHERE kind LIKE 'waitlist_%' AND ref IN (${due})`).bind(cut.waitlist, batch),
     db.prepare(`DELETE FROM waitlist_entries WHERE id IN (${due})`).bind(cut.waitlist, batch),

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
-import { localD1 } from "../tools/d1-local.mjs";
+import { localDb } from "../tools/local-db.mjs";
 import { guard, limitKey, readCapped, SECURITY_HEADERS, verifyTurnstile } from "../worker/guard.js";
 import { healthRoute } from "../worker/security/health.js";
 
@@ -341,7 +341,7 @@ test("IPv6 clients are limited per /64, so rotating addresses doesn't help", asy
 
 test("GET /api/health checks D1 and reports the deployed version", async () => {
   const healthEnv = {
-    DB: localD1(),
+    DB: localDb(),
     CF_VERSION_METADATA: { id: "v-1", tag: "abc123", timestamp: "2026-12-05T00:00:00Z" },
   };
   const url = new URL(`${ORIGIN}/api/health`);

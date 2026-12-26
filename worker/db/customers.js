@@ -8,6 +8,7 @@ import { CONFIRMED, isStanding, PAID_AFTER_CANCEL, standingOf } from "../domain/
 import { emailKey } from "../domain/popup.js";
 import { nullable, num, rowsOf, text } from "./rows.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/order.js").Standing} Standing */
 /** @typedef {import("../domain/order.js").Status} Status */
 
@@ -16,11 +17,9 @@ const KEPT = `(o.status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")}) OR o.c
 
 /** emailKey() in SQL, for the tables that store only the address. @param {string} email  A column. */
 export function emailKeySql(email) {
-  const at = `instr(lower(trim(${email})), '@')`;
-  const local = `substr(lower(trim(${email})), 1, ${at} - 1)`;
-  const base = `CASE WHEN instr(${local}, '+') > 0 THEN substr(${local}, 1, instr(${local}, '+') - 1) ELSE ${local} END`;
-  const domain = `substr(lower(trim(${email})), ${at} + 1)`;
-  return `CASE WHEN ${domain} IN ('gmail.com', 'googlemail.com') THEN replace(${base}, '.', '') || '@gmail.com' ELSE ${base} || '@' || ${domain} END`;
+  const part = (/** @type {number} */ n) => `split_part(lower(trim(${email})), '@', ${n})`;
+  const base = `split_part(${part(1)}, '+', 1)`;
+  return `CASE WHEN ${part(2)} IN ('gmail.com', 'googlemail.com') THEN replace(${base}, '.', '') || '@gmail.com' ELSE ${base} || '@' || ${part(2)} END`;
 }
 
 /** Every record that names someone, one row each, by their key: the email's, or the phone for an entry without one. */
@@ -44,12 +43,12 @@ const SEEN = `
 
 /**
  * Who last ordered with each phone on the priority list, read in one pass over the orders: looked up entry by entry,
- * it would read them all again for each. SQLite takes `email` from the row MAX() picks.
+ * it would read them all again for each.
  */
 const BUYERS = `buyers AS MATERIALIZED (
-  SELECT phone, ${emailKeySql("email")} AS k FROM (
-    SELECT o.phone, o.email, MAX(o.created_at) FROM orders o
-    WHERE o.email <> '' AND o.phone IN (SELECT phone FROM priority_list WHERE email = '') GROUP BY o.phone))`;
+  SELECT DISTINCT ON (o.phone) o.phone, ${emailKeySql("o.email")} AS k FROM orders o
+  WHERE o.email <> '' AND o.phone IN (SELECT phone FROM priority_list WHERE email = '')
+  ORDER BY o.phone, o.created_at DESC)`;
 
 /**
  * One person in the list. `id` is their latest record's, which is also their page's address, so no email or phone
@@ -68,20 +67,23 @@ const BUYERS = `buyers AS MATERIALIZED (
  * @property {boolean} priority
  */
 
+/** A person's details as their latest record has them, where SEEN is grouped by person. @param {string} column */
+const latest = (column) => `(array_agg(${column} ORDER BY at DESC))[1] AS ${column}`;
+
 /** @typedef {"all" | "regulars" | "waitlist"} CustomerFilter */
 
 /** @type {Record<CustomerFilter, string>} */
 const HAVING = {
-  all: "1",
+  all: "true",
   regulars: "SUM(cakes) + SUM(passes) >= 2",
   waitlist: "SUM(waitlist) > 0",
 };
 
 /**
  * People, the most recently heard from first. A search matches any name, email or phone they have used, and a
- * Malaysian number typed as 012… finds the +6012… it is stored as. `instr` rather than LIKE, whose patterns D1 caps
- * at 50 bytes: shorter than some email addresses.
- * @param {D1Database} db @param {{ filter: CustomerFilter, query: string, limit: number, offset: number }} p
+ * Malaysian number typed as 012… finds the +6012… it is stored as. `strpos` rather than LIKE,
+ * so a search for "50%" means those characters.
+ * @param {Database} db @param {{ filter: CustomerFilter, query: string, limit: number, offset: number }} p
  * @returns {Promise<{ customers: Customer[], total: number }>}
  */
 export async function listCustomers(db, { filter, query, limit, offset }) {
@@ -90,11 +92,11 @@ export async function listCustomers(db, { filter, query, limit, offset }) {
   const phone = /^\d{4,}$/.test(digits) ? digits.replace(/^0/, "") : "";
   const people = `WITH ${BUYERS}, seen AS (${SEEN}),
     people AS (
-      SELECT k, id, MAX(at) AS last_at, name, email, phone, SUM(cakes) AS cakes, SUM(passes) AS passes,
+      SELECT k, ${latest("id")}, MAX(at) AS last_at, ${latest("name")}, ${latest("email")}, ${latest("phone")}, SUM(cakes) AS cakes, SUM(passes) AS passes,
         SUM(spent) AS spent, SUM(requests) AS requests, SUM(waitlist) AS waitlist, SUM(priority) AS priority
       FROM seen
-      WHERE ?1 = '' OR k IN (SELECT k FROM seen WHERE instr(lower(name), ?1) > 0 OR instr(lower(email), ?1) > 0
-        OR (?2 <> '' AND instr(phone, ?2) > 0))
+      WHERE ?1 = '' OR k IN (SELECT k FROM seen WHERE strpos(lower(name), ?1) > 0 OR strpos(lower(email), ?1) > 0
+        OR (?2 <> '' AND strpos(phone, ?2) > 0))
       GROUP BY k HAVING ${HAVING[filter]})`;
   const [page, count] = await db.batch([
     db
@@ -123,7 +125,7 @@ export async function listCustomers(db, { filter, query, limit, offset }) {
 /**
  * Whose record this is: the name and contact details on the order, pass, request, signup or priority-list entry with
  * this id. Null when there is none, or its details have been removed.
- * @param {D1Database} db @param {string} id
+ * @param {Database} db @param {string} id
  * @returns {Promise<{ name: string, email: string, phone: string } | null>}
  */
 export async function contactOf(db, id) {
@@ -156,7 +158,7 @@ export async function contactOf(db, id) {
 
 /**
  * Everything one person has done, newest first, and other people who gave the same phone.
- * @param {D1Database} db @param {{ email: string, phone: string }} who @returns {Promise<CustomerRecords>}
+ * @param {Database} db @param {{ email: string, phone: string }} who @returns {Promise<CustomerRecords>}
  */
 export async function recordsOf(db, who) {
   // Someone known only by phone is whoever last used it, as in the list.
@@ -168,7 +170,7 @@ export async function recordsOf(db, who) {
       .prepare(
         `SELECT o.*, p.title AS popup_title, ${KEPT} AS kept,
            (o.paid_at IS NOT NULL OR EXISTS (SELECT 1 FROM order_events v WHERE v.order_id = o.id AND v.actor = ?2)) AS got_money,
-           (SELECT group_concat(i.qty || ' × ' || i.name, ', ') FROM order_items i WHERE i.order_id = o.id) AS what
+           (SELECT string_agg(i.qty || ' × ' || i.name, ', ' ORDER BY i.line) FROM order_items i WHERE i.order_id = o.id) AS what
          FROM orders o LEFT JOIN popups p ON p.id = o.popup_id WHERE ${mine("o.email")} ORDER BY o.created_at DESC`,
       )
       .bind(key, PAID_AFTER_CANCEL),
@@ -191,13 +193,14 @@ export async function recordsOf(db, who) {
     db
       .prepare(
         `SELECT * FROM priority_list WHERE waitlist_entry_id IS NULL AND ((?1 <> '' AND email_key = ?1)
-           OR (email = '' AND phone IN (SELECT value FROM json_each(?2)))) ORDER BY created_at DESC`,
+           OR (email = '' AND phone IN (SELECT jsonb_array_elements_text(?2::jsonb)))) ORDER BY created_at DESC`,
       )
       .bind(key, phones),
     db
       .prepare(
-        `WITH ${BUYERS}, seen AS (${SEEN}) SELECT id, name, MAX(at) FROM seen
-         WHERE phone IN (SELECT value FROM json_each(?2)) AND ?1 <> '' AND k <> ?1 AND k NOT IN (SELECT value FROM json_each(?2))
+        `WITH ${BUYERS}, seen AS (${SEEN}) SELECT ${latest("id")}, ${latest("name")} FROM seen
+         WHERE phone IN (SELECT jsonb_array_elements_text(?2::jsonb)) AND ?1 <> '' AND k <> ?1
+           AND k NOT IN (SELECT jsonb_array_elements_text(?2::jsonb))
          GROUP BY k ORDER BY MAX(at) DESC LIMIT 10`,
       )
       .bind(key, phones),
@@ -256,7 +259,7 @@ export async function recordsOf(db, who) {
   };
 }
 
-/** The email last used with a phone, "" if none. The waitlist comes first, as in the list. @param {D1Database} db @param {string} phone */
+/** The email last used with a phone, "" if none. The waitlist comes first, as in the list. @param {Database} db @param {string} phone */
 async function emailOfPhone(db, phone) {
   if (!phone) return "";
   const email = await db

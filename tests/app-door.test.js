@@ -419,7 +419,7 @@ test("door: a long offline queue is applied in parts that fit D1's per-request l
     rounds++;
   }
   assert.equal(queue.length, 0);
-  const left = h.db.sqlite.prepare("SELECT COUNT(*) AS n FROM popup_tally WHERE popup_id = 'popup-02'").get();
+  const left = await h.db.prepare("SELECT COUNT(*) AS n FROM popup_tally WHERE popup_id = 'popup-02'").first();
   assert.equal(left.n, 40);
 });
 

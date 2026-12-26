@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { immutablePaths, stamped } from "../tools/asset-version.mjs";
-import { localD1 } from "../tools/d1-local.mjs";
+import { localDb } from "../tools/local-db.mjs";
 import { createAdminRoutes, SERVER_FN_BASE } from "../worker/admin/app.js";
 import { forgetSessions, SESSION_TTL_MS } from "../worker/admin/auth.js";
 import { needsYou } from "../worker/admin/inbox.js";
@@ -69,7 +69,7 @@ const order = (over = {}) => ({
  * Worker, so the headers a response leaves with are the real ones.
  */
 function harness() {
-  const db = localD1();
+  const db = localDb();
   const env = { DB: db, ADMIN_EMAILS: ` ${ADMIN.toUpperCase()} ,other@example.com`, SITE_URL: ORIGIN, DEV: "1" };
   const mails = [];
   /** @type {{ url: string, admin: string | null, nonce: string, body: string, ahead?: import("../worker/admin/app.js").Ahead }[]} */
@@ -399,7 +399,7 @@ test("redirect targets stay inside the admin", () => {
 });
 
 test("the nav counts the requests waiting for a quote", async () => {
-  const db = localD1();
+  const db = localDb();
   assert.deepEqual(await navBadges(db), { requests: 0 });
   await insertRequest(db, {
     id: "REQ-WAIT01",
@@ -515,7 +515,7 @@ test("To sort out folds a pop-up's refunds into one row that leads to its refund
 });
 
 test("Today finds its problems in the database, and each one clears when the order moves on", async () => {
-  const db = localD1();
+  const db = localDb();
   const now = new Date();
   const today = todayInMalaysia(now);
   const place = async (id, name, day) => {

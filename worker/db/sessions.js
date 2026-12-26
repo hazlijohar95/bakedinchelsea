@@ -2,10 +2,12 @@
 // Admin sign-in links and sessions. Only hashes of the secrets are stored; admin/auth.js makes the secrets and sets
 // how long each lasts.
 
+/** @typedef {import("../database.js").Database} Database */
+
 /**
  * Store a sign-in token unless the address already has one that expires after `unlessExpiringAfter`, that is, one
  * issued too recently. Returns whether it was stored.
- * @param {D1Database} db @param {{ tokenHash: string, email: string, expiresAt: string, unlessExpiringAfter: string }} t
+ * @param {Database} db @param {{ tokenHash: string, email: string, expiresAt: string, unlessExpiringAfter: string }} t
  */
 export async function insertLoginToken(db, { tokenHash, email, expiresAt, unlessExpiringAfter }) {
   const { meta } = await db
@@ -20,7 +22,7 @@ export async function insertLoginToken(db, { tokenHash, email, expiresAt, unless
 
 /**
  * Mark an unused, unexpired token used and return its email. One statement, so a double tap can't redeem it twice.
- * @param {D1Database} db @param {string} tokenHash @param {string} at
+ * @param {Database} db @param {string} tokenHash @param {string} at
  * @returns {Promise<string | null>}
  */
 export async function useLoginToken(db, tokenHash, at) {
@@ -33,7 +35,7 @@ export async function useLoginToken(db, tokenHash, at) {
   return typeof email === "string" ? email : null;
 }
 
-/** @param {D1Database} db @param {string} idHash @param {string} email @param {string} expiresAt */
+/** @param {Database} db @param {string} idHash @param {string} email @param {string} expiresAt */
 export async function insertSession(db, idHash, email, expiresAt) {
   await db
     .prepare("INSERT INTO sessions (id_hash, email, expires_at) VALUES (?, ?, ?)")
@@ -43,7 +45,7 @@ export async function insertSession(db, idHash, email, expiresAt) {
 
 /**
  * A session still live at `at`.
- * @param {D1Database} db @param {string} idHash @param {string} at
+ * @param {Database} db @param {string} idHash @param {string} at
  * @returns {Promise<{ email: string, expiresAt: string } | null>}
  */
 export async function findSession(db, idHash, at) {
@@ -55,17 +57,17 @@ export async function findSession(db, idHash, at) {
   return { email: row.email, expiresAt: row.expires_at };
 }
 
-/** @param {D1Database} db @param {string} idHash @param {string} expiresAt */
+/** @param {Database} db @param {string} idHash @param {string} expiresAt */
 export async function extendSession(db, idHash, expiresAt) {
   await db.prepare("UPDATE sessions SET expires_at = ? WHERE id_hash = ?").bind(expiresAt, idHash).run();
 }
 
-/** @param {D1Database} db @param {string} idHash */
+/** @param {Database} db @param {string} idHash */
 export async function deleteSession(db, idHash) {
   await db.prepare("DELETE FROM sessions WHERE id_hash = ?").bind(idHash).run();
 }
 
-/** @param {D1Database} db @param {string} at */
+/** @param {Database} db @param {string} at */
 export async function purgeExpired(db, at) {
   await db.batch([
     db.prepare("DELETE FROM login_tokens WHERE expires_at <= ?").bind(at),

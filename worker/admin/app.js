@@ -24,6 +24,7 @@ import {
 import { loadToday } from "./today.js";
 import { navBadges, signinEmail } from "./ui.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../env.js").Env} Env */
 
 /**
@@ -112,7 +113,7 @@ function sameOriginPage(request, url) {
   return from?.origin === url.origin ? from : null;
 }
 
-/** @param {D1Database} db @param {string} path @param {Date} now @returns {Ahead} */
+/** @param {Database} db @param {string} path @param {Date} now @returns {Ahead} */
 function readAhead(db, path, now) {
   const ahead = { badges: navBadges(db), today: path === "/admin" ? loadToday(db, now) : undefined };
   // Whoever awaits one still gets its error; this only covers the ones nobody comes to read.

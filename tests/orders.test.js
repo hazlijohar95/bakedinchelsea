@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { localD1 } from "../tools/d1-local.mjs";
+import { localDb } from "../tools/local-db.mjs";
 import { getOrder } from "../worker/db/orders.js";
 import { getRequest, insertRequest, setRequestStatus } from "../worker/db/requests.js";
 import { saveSettings } from "../worker/db/settings.js";
@@ -15,7 +15,7 @@ const ORIGIN = "http://localhost:4173";
 let logs = [];
 console.log = (...args) => logs.push(args.join(" "));
 
-/** @type {ReturnType<typeof localD1>} */
+/** @type {ReturnType<typeof localDb>} */
 let d1;
 let env;
 /** @type {Promise<unknown>[]} */
@@ -23,7 +23,7 @@ let pending = [];
 const ctx = { waitUntil: (/** @type {Promise<unknown>} */ p) => pending.push(p), passThroughOnException() {} };
 
 beforeEach(async () => {
-  d1 = localD1();
+  d1 = localDb();
   await saveSettings(d1, { ...DEFAULT_SETTINGS, cakeOrders: "open" });
   env = {
     DB: d1,
@@ -153,7 +153,7 @@ test("an unpaid checkout expires, frees its cakes, and a late payment is still a
   const { orderId } = await (
     await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "9in", qty: 5 }] })
   ).json();
-  d1.sqlite.prepare("UPDATE orders SET hold_until = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(orderId);
+  await d1.prepare("UPDATE orders SET hold_until = '2000-01-01T00:00:00.000Z' WHERE id = ?").bind(orderId).run();
   await expireHolds(env);
   assert.equal((await getOrder(d1, orderId)).status, "expired");
   assert.equal((await order({ pickupDate: date, lines: [{ slug: "mango-cream", size: "9in", qty: 5 }] })).status, 200);
@@ -251,7 +251,7 @@ test("a quote can only be sent once per request", async () => {
     quoteNow(env, "REQ-DUP234", quote, "marina@example.com"),
   ]);
   assert.equal([a, b].filter((r) => r.ok).length, 1);
-  const orders = d1.sqlite.prepare("SELECT COUNT(*) AS n FROM orders WHERE request_id = 'REQ-DUP234'").get();
+  const orders = await d1.prepare("SELECT COUNT(*) AS n FROM orders WHERE request_id = 'REQ-DUP234'").first();
   assert.equal(orders?.n, 1);
 });
 
@@ -296,7 +296,7 @@ test("while cake orders open soon, everything works up to paying, and paying say
     error: "Cake orders open soon. We can't take payment just yet.",
     soon: true,
   });
-  assert.equal(d1.sqlite.prepare("SELECT COUNT(*) AS n FROM orders").get().n, 0, "no order, no hold on the day");
+  assert.equal((await d1.prepare("SELECT COUNT(*) AS n FROM orders").first()).n, 0, "no order, no hold on the day");
 
   await saveSettings(d1, { ...DEFAULT_SETTINGS, cakeOrders: "soon", ordersOpen: false });
   assert.equal((await (await order()).json()).soon, undefined, "a pause wins over opening soon");

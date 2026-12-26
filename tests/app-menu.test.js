@@ -267,7 +267,7 @@ test("Duplicate starts a new hidden cake with the copy, prices and photos filled
 
 test("menu rows carry their cover photo and their prices", async () => {
   const h = adminHarness();
-  h.db.sqlite.exec("INSERT INTO product_prices (slug, size, price_sen) VALUES ('black-forest', '8in', 30000)");
+  await h.db.prepare("INSERT INTO product_prices (slug, size, price_sen) VALUES ('black-forest', '8in', 30000)").run();
   const { shown } = await loadMenu(h.ctx());
   assert.ok(shown.length > 0);
   const bf = shown.find((p) => p.slug === "black-forest");

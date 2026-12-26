@@ -106,7 +106,6 @@ afterEach(() => {
 
 const myt = (/** @type {number} */ t) => `${new Date(t + 8 * HOUR).toISOString().slice(0, 16)}:00+08:00`;
 const hourFrom = (/** @type {number} */ t) => Math.ceil(t / HOUR) * HOUR;
-const sqlite = () => h.db.sqlite;
 
 /** @param {Partial<import("../worker/domain/popup.js").PopupFields>} [over] */
 function fields(over = {}) {
@@ -190,9 +189,10 @@ async function pass(popupId, o = {}) {
   );
   assert.ok(ok, "pass inserted");
   const status = o.status ?? "paid";
-  sqlite()
+  await h.db
     .prepare("UPDATE orders SET status = ?, paid_at = ?, payment_id = ? WHERE id = ?")
-    .run(status, status === "pending_payment" ? null : now.toISOString(), `pay-${n}`, id);
+    .bind(status, status === "pending_payment" ? null : now.toISOString(), `pay-${n}`, id)
+    .run();
   return id;
 }
 
@@ -235,17 +235,19 @@ async function pastPopup(id, daysAgo, over = {}) {
       new Date(start - 5 * DAY),
     ),
   );
-  sqlite()
+  await h.db
     .prepare("UPDATE popups SET status = 'published', published_at = ? WHERE id = ?")
-    .run(myt(start - 5 * DAY), id);
+    .bind(myt(start - 5 * DAY), id)
+    .run();
 }
 
 let uids = 0;
 /** @param {string} popupId @param {string} slug @param {"walkin" | "replacement"} kind */
-const tallyRow = (popupId, slug, kind = "walkin") =>
-  sqlite()
+const tallyRow = async (popupId, slug, kind = "walkin") =>
+  await h.db
     .prepare("INSERT INTO popup_tally (id, popup_id, slug, kind, order_id, at, actor) VALUES (?, ?, ?, ?, NULL, ?, ?)")
-    .run(`tap-${String(++uids).padStart(8, "0")}`, popupId, slug, kind, new Date().toISOString(), ADMIN);
+    .bind(`tap-${String(++uids).padStart(8, "0")}`, popupId, slug, kind, new Date().toISOString(), ADMIN)
+    .run();
 
 /** An action, then the emails and other work it leaves running. @template T @param {Promise<T>} result */
 async function settled(result) {
@@ -438,7 +440,7 @@ test("editor: a draft whose cut-off has passed can't be published into a closed 
   assert.equal((await getPopup(h.db, "late-1"))?.status, "draft");
 
   await pastPopup("gone-1", 2);
-  sqlite().prepare("UPDATE popups SET status = 'draft' WHERE id = 'gone-1'").run();
+  await h.db.prepare("UPDATE popups SET status = 'draft' WHERE id = 'gone-1'").run();
   assert.equal(refusal(await publishPopup(h.ctx(), form({ id: "gone-1" }))).field, "date");
 
   await createPopup("ready-1", {}, { publish: false });
@@ -468,9 +470,10 @@ test("editor: delete is offered for a draft without passes, unpublish for one wi
 test("editor: a published pop-up has the editor and its sales; a cancelled one only its details", async () => {
   const popup = await createPopup("popup-02");
   await createPopup("gone-1");
-  sqlite()
+  await h.db
     .prepare("UPDATE popups SET status = 'cancelled', cancelled_at = ? WHERE id = 'gone-1'")
-    .run(new Date().toISOString());
+    .bind(new Date().toISOString())
+    .run();
   const published = await page("popup-02");
   assert.ok(published.editor && published.sales);
   editorRefusal(await savePopup(h.ctx(), form(editForm(popup, { title: "" }))));
@@ -522,9 +525,10 @@ test("editor: a pop-up at the same time as another says so on both pages, and li
   );
   await createPopup("after-1", { title: "After", startsAt: myt(start + 4 * HOUR), endsAt: myt(start + 6 * HOUR) });
   await createPopup("gone-1", { title: "Gone", startsAt: myt(start), endsAt: myt(start + 3 * HOUR) });
-  sqlite()
+  await h.db
     .prepare("UPDATE popups SET status = 'cancelled', cancelled_at = ? WHERE id = 'gone-1'")
-    .run(new Date().toISOString());
+    .bind(new Date().toISOString())
+    .run();
   const first = await page("first-1");
   assert.deepEqual(
     first.clashes.map((x) => [x.id, x.title, x.draft]),
@@ -587,11 +591,11 @@ test("refunds: each can be marked done, and done ones fold away from what's stil
   await createPopup("popup-02");
   const first = await pass("popup-02", { name: "Owed One" });
   const second = await pass("popup-02", { name: "Owed Two" });
-  sqlite().prepare("UPDATE orders SET status = 'cancelled' WHERE popup_id = 'popup-02'").run();
+  await h.db.prepare("UPDATE orders SET status = 'cancelled' WHERE popup_id = 'popup-02'").run();
   assert.equal((await page("popup-02")).refunds?.owedSen, 6000);
   const done = landed(await markPassRefunded(h.ctx(), form({ id: "popup-02", order: first })));
   assert.equal(`${done.pathname}${done.search}`, "/admin/popups/popup-02?m=refunded");
-  assert.ok(sqlite().prepare("SELECT refunded_at FROM orders WHERE id = ?").get(first).refunded_at);
+  assert.ok((await h.db.prepare("SELECT refunded_at FROM orders WHERE id = ?").bind(first).first()).refunded_at);
   const refunds = (await page("popup-02")).refunds;
   assert.equal(refunds?.owedSen, 3000);
   assert.deepEqual(
@@ -608,10 +612,10 @@ test("end of day: collected, no-shows, walk-ins at the slice price, swaps and ta
   await pastPopup("last-week", 7);
   await pass("last-week", { status: "collected", lines: [{ slug: "black-forest", name: "Black Forest", qty: 2 }] });
   await pass("last-week", { status: "paid" });
-  tallyRow("last-week", "mango");
-  tallyRow("last-week", "mango");
-  tallyRow("last-week", "black-forest");
-  tallyRow("last-week", "mango", "replacement");
+  await tallyRow("last-week", "mango");
+  await tallyRow("last-week", "mango");
+  await tallyRow("last-week", "black-forest");
+  await tallyRow("last-week", "mango", "replacement");
   const day = (await page("last-week")).dayEnd;
   assert.ok(day);
   assert.equal(day.over, true, "How the day went");
@@ -649,7 +653,7 @@ test("duplicate: a new draft with the same details and stock, weeks later on the
   assert.equal(shift % (7 * DAY), 0, "whole weeks");
   assert.ok(Date.parse(copy.startsAt) > Date.now(), "in the future");
   assert.equal(Date.parse(copy.endsAt) - Date.parse(copy.startsAt), 3 * HOUR);
-  assert.equal(sqlite().prepare("SELECT COUNT(*) AS n FROM orders WHERE popup_id = ?").get(id).n, 0);
+  assert.equal((await h.db.prepare("SELECT COUNT(*) AS n FROM orders WHERE popup_id = ?").bind(id).first()).n, 0);
 });
 
 test("prep list: slices to set aside per flavour, and each window's passes", async () => {
@@ -696,9 +700,12 @@ test("list: only the last ten past pop-ups, with a count of the rest", async () 
   assert.equal(list.past.length, 10);
   assert.equal(list.past[0].title, "Past 1");
   assert.ok(!list.past.some((p) => p.title === "Past 12"));
-  const total = sqlite()
-    .prepare("SELECT COUNT(*) AS n FROM popups WHERE status = 'published' AND ends_at < ?")
-    .get(myt(Date.now())).n;
+  const total = (
+    await h.db
+      .prepare("SELECT COUNT(*) AS n FROM popups WHERE status = 'published' AND ends_at < ?")
+      .bind(myt(Date.now()))
+      .first()
+  ).n;
   assert.ok(total >= 12, "the migrations may bring past pop-ups of their own");
   assert.equal(list.pastTotal, total, "Show all says how many");
   assert.ok((await loadPopupList(h.ctx(), { all: true })).past.some((p) => p.title === "Past 12"));
@@ -707,8 +714,8 @@ test("list: only the last ten past pop-ups, with a count of the rest", async () 
 test("change notice: a pass paid in the same millisecond as the change is told", async () => {
   await createPopup("popup-02");
   const id = await pass("popup-02");
-  const paidAt = sqlite().prepare("SELECT paid_at FROM orders WHERE id = ?").get(id).paid_at;
-  sqlite().prepare("UPDATE popups SET changed_at = ?, revision = 1 WHERE id = 'popup-02'").run(paidAt);
+  const paidAt = (await h.db.prepare("SELECT paid_at FROM orders WHERE id = ?").bind(id).first()).paid_at;
+  await h.db.prepare("UPDATE popups SET changed_at = ?, revision = 1 WHERE id = 'popup-02'").bind(paidAt).run();
   emails = [];
   await runPopupSchedules(env, new Date(Date.parse(paidAt) + 11 * MIN));
   assert.equal(emails.filter((m) => /is now/.test(m.subject)).length, 1);
@@ -807,9 +814,10 @@ test("a pop-up that has ended can't be cancelled, so its no-shows aren't refunde
   await createPopup("popup-02");
   const id = await pass("popup-02");
   const startedAt = Date.now() - 5 * HOUR;
-  sqlite()
+  await h.db
     .prepare("UPDATE popups SET starts_at = ?, ends_at = ? WHERE id = 'popup-02'")
-    .run(myt(startedAt), myt(startedAt + 2 * HOUR));
+    .bind(myt(startedAt), myt(startedAt + 2 * HOUR))
+    .run();
   emails = [];
   assert.match(
     refusal(await settled(cancelPopup(h.ctx(), form({ id: "popup-02" })))).error,
@@ -846,7 +854,7 @@ test("one pass can be cancelled: its slices go back on sale and its holder is to
     [[aisha, 6000]],
   );
 
-  sqlite().prepare("UPDATE orders SET status = 'collected' WHERE id = ?").run(bea);
+  await h.db.prepare("UPDATE orders SET status = 'collected' WHERE id = ?").bind(bea).run();
   assert.match(
     refusal(await cancelPass(h.ctx(), form({ id: "popup-02", order: bea }))).error,
     /has been collected, so it can't be cancelled/,
@@ -861,9 +869,10 @@ test("one pass can be cancelled: its slices go back on sale and its holder is to
 test("a pass can't be cancelled once the pop-up has ended, and the page stops offering it", async () => {
   await createPopup("popup-02");
   const aisha = await pass("popup-02");
-  sqlite()
+  await h.db
     .prepare("UPDATE popups SET ends_at = ? WHERE id = 'popup-02'")
-    .run(myt(Date.now() - MIN));
+    .bind(myt(Date.now() - MIN))
+    .run();
   assert.match(
     refusal(await cancelPass(h.ctx(), form({ id: "popup-02", order: aisha }))).error,
     /has ended, so .* can't be cancelled/,
@@ -1198,6 +1207,6 @@ test("before publishing: what must be done is told apart from what's worth a loo
 test("a pop-up's page says which waitlist invites to it", async () => {
   await createPopup("popup-02");
   assert.equal((await page("popup-02")).waitlist, null);
-  sqlite().exec("UPDATE waitlists SET popup_id = 'popup-02'");
+  await h.db.prepare("UPDATE waitlists SET popup_id = 'popup-02'").run();
   assert.deepEqual(Object.keys((await page("popup-02")).waitlist ?? {}), ["id", "title", "total", "invited"]);
 });

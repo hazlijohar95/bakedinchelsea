@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { beforeEach, test } from "node:test";
-import { localD1 } from "../tools/d1-local.mjs";
+import { localDb } from "../tools/local-db.mjs";
 import { getOrder, insertOrderIfRoom, moveOrder, setPayment } from "../worker/db/orders.js";
 import { getSettings, saveSettings } from "../worker/db/settings.js";
 import { DRAWN } from "../worker/domain/catalog.js";
@@ -17,7 +17,7 @@ let logs = [];
 console.log = (...args) => logs.push(args.join(" "));
 console.error = () => {};
 
-/** @type {ReturnType<typeof localD1>} */
+/** @type {ReturnType<typeof localDb>} */
 let d1;
 /** @type {{ to: string, subject: string, html: string, text: string }[]} */
 let sent = [];
@@ -25,7 +25,7 @@ let failNext = 0;
 let env;
 
 beforeEach(async () => {
-  d1 = localD1();
+  d1 = localDb();
   sent = [];
   logs = [];
   failNext = 0;

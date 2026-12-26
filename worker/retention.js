@@ -7,6 +7,7 @@ import { redactDue } from "./db/retention.js";
 import { hourInMalaysia } from "./domain/dates.js";
 import { logEvent } from "./security/log.js";
 
+/** @typedef {import("./database.js").Database} Database */
 /** @typedef {import("./env.js").Env} Env */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -51,7 +52,7 @@ function cutoffs(now) {
 
 /**
  * Blank or delete what is due now, in batches of RETENTION.batch per table.
- * @param {D1Database} db @param {Date} now
+ * @param {Database} db @param {Date} now
  * @returns {Promise<{ orders: number, requests: number, priority: number, waitlist: number }>}
  */
 export const removePersonalData = (db, now) => redactDue(db, cutoffs(now), RETENTION.batch, now);

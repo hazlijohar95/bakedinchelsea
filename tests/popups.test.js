@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
 import { icsFor } from "../site/js/calendar.js";
 import { schedule } from "../site/js/schedule.js";
-import { localD1 } from "../tools/d1-local.mjs";
+import { localDb } from "../tools/local-db.mjs";
 import { loadOrder } from "../worker/admin/orders.js";
 import { getOrder, listOrders } from "../worker/db/orders.js";
 import { insertPassIfRoom, passesOf } from "../worker/db/passes.js";
@@ -90,7 +90,7 @@ beforeEach(() => {
     throw new Error(`unexpected fetch ${url}`);
   };
   env = {
-    DB: localD1(),
+    DB: localDb(),
     DEV: "0",
     SITE_URL: ORIGIN,
     MAIL_FROM: "orders@bakedinchelsea.com",
@@ -201,10 +201,10 @@ async function pay(orderId) {
 const statusOf = async (/** @type {string} */ id) => (await getOrder(env.DB, id))?.status;
 
 /** Slices on holding passes plus the tally, per flavour, against stock: the invariant. */
-function overcommitted(popupId) {
+async function overcommitted(popupId) {
   const now = new Date().toISOString();
-  return env.DB.sqlite
-    .prepare(
+  return (
+    await env.DB.prepare(
       `SELECT f.slug, f.stock,
          COALESCE((SELECT SUM(oi.qty) FROM order_items oi JOIN orders o ON o.id = oi.order_id
            WHERE o.popup_id = f.popup_id AND oi.slug = f.slug
@@ -212,8 +212,9 @@ function overcommitted(popupId) {
          + (SELECT COUNT(*) FROM popup_tally t WHERE t.popup_id = f.popup_id AND t.slug = f.slug) AS used
        FROM popup_flavours f WHERE f.popup_id = ?`,
     )
-    .all(now, popupId)
-    .filter((r) => r.used > r.stock);
+      .bind(now, popupId)
+      .all()
+  ).results.filter((r) => r.used > r.stock);
 }
 
 /** A signed-in admin, as the admin's loaders and actions take her. @returns {import("../worker/admin/app.js").AdminCtx} */
@@ -366,9 +367,6 @@ test("the migration keeps every existing order and moves pop-up №1 into the da
     popup.partners.map((p) => p.handle),
     ["collective.my", "paolopaologelato"],
   );
-  const kinds = env.DB.sqlite.prepare("SELECT sql FROM sqlite_master WHERE name = 'orders'").get().sql;
-  assert.match(kinds, /CHECK \(kind IN \('menu', 'custom', 'popup'\)\)/);
-  assert.doesNotMatch(kinds, /kind_before_popups/);
 
   const url = new URL(`${ORIGIN}/api/popups`);
   const response = await popupRoutes(new Request(url), env, ctx, url);
@@ -414,7 +412,7 @@ test("two buyers racing for the last slice: exactly one gets it", async () => {
   ]);
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
   assert.match(results.find((r) => r.status === 409).body.error, /sold out/);
-  assert.deepEqual(overcommitted("popup-02"), []);
+  assert.deepEqual(await overcommitted("popup-02"), []);
 });
 
 test("the per-person limit holds across checkouts, by email and by phone", async () => {
@@ -589,9 +587,9 @@ test("after the cut-off, or once sold out, the API refuses and the page says wal
 test("a payment after the hold expired is honoured, and Marina is told if it oversold a flavour", async () => {
   await createPopup("popup-02", { flavours: [{ slug: "mango", name: "Mango & Cream", stock: 1 }] });
   const slow = await buy({ lines: [{ slug: "mango", qty: 1 }] });
-  env.DB.sqlite
-    .prepare("UPDATE orders SET hold_until = ? WHERE id = ?")
-    .run(new Date(Date.now() - MIN).toISOString(), slow.body.orderId);
+  await env.DB.prepare("UPDATE orders SET hold_until = ? WHERE id = ?")
+    .bind(new Date(Date.now() - MIN).toISOString(), slow.body.orderId)
+    .run();
   await expireHolds(env);
   await buyAndPay({ email: "b@example.com", phone: "0122222222", lines: [{ slug: "mango", qty: 1 }] });
   telegrams = [];
@@ -606,9 +604,9 @@ test("a payment after the hold expired is honoured, and Marina is told if it ove
 test("a payment landing after the hold lapsed but before the sweep still alerts Marina when it oversells", async () => {
   await createPopup("popup-02", { flavours: [{ slug: "mango", name: "Mango & Cream", stock: 1 }] });
   const slow = await buy({ lines: [{ slug: "mango", qty: 1 }] });
-  env.DB.sqlite
-    .prepare("UPDATE orders SET hold_until = ? WHERE id = ?")
-    .run(new Date(Date.now() - MIN).toISOString(), slow.body.orderId);
+  await env.DB.prepare("UPDATE orders SET hold_until = ? WHERE id = ?")
+    .bind(new Date(Date.now() - MIN).toISOString(), slow.body.orderId)
+    .run();
   await buyAndPay({ email: "b@example.com", phone: "0122222222", lines: [{ slug: "mango", qty: 1 }] });
   telegrams = [];
   // CHIP's callback, before the expiry sweep has marked the checkout expired.
@@ -620,9 +618,9 @@ test("a payment landing after the hold lapsed but before the sweep still alerts 
 test("a late payment for a pop-up that is cancelled or over is refunded, not confirmed", async () => {
   await createPopup("popup-02");
   const lapsed = (await buy()).body.orderId;
-  env.DB.sqlite
-    .prepare("UPDATE orders SET hold_until = ? WHERE id = ?")
-    .run(new Date(Date.now() - MIN).toISOString(), lapsed);
+  await env.DB.prepare("UPDATE orders SET hold_until = ? WHERE id = ?")
+    .bind(new Date(Date.now() - MIN).toISOString(), lapsed)
+    .run();
   await expireHolds(env);
   assert.equal(await statusOf(lapsed), "expired");
   await run(cancelPopup, { id: "popup-02" });
@@ -644,13 +642,13 @@ test("a late payment for a pop-up that is cancelled or over is refunded, not con
 
   await createPopup("popup-03");
   const over = (await buy({ popupId: "popup-03", email: "b@example.com", phone: "0122222222" })).body.orderId;
-  env.DB.sqlite
-    .prepare("UPDATE orders SET hold_until = ? WHERE id = ?")
-    .run(new Date(Date.now() - MIN).toISOString(), over);
+  await env.DB.prepare("UPDATE orders SET hold_until = ? WHERE id = ?")
+    .bind(new Date(Date.now() - MIN).toISOString(), over)
+    .run();
   await expireHolds(env);
-  env.DB.sqlite
-    .prepare("UPDATE popups SET starts_at = ?, ends_at = ? WHERE id = 'popup-03'")
-    .run(myt(Date.now() - 3 * HOUR), myt(Date.now() - HOUR));
+  await env.DB.prepare("UPDATE popups SET starts_at = ?, ends_at = ? WHERE id = 'popup-03'")
+    .bind(myt(Date.now() - 3 * HOUR), myt(Date.now() - HOUR))
+    .run();
   emails = [];
   await pay(over);
   assert.equal(await statusOf(over), "cancelled");
@@ -761,11 +759,11 @@ test("walk-ins can never take a slice a pass holds, whatever order things happen
         now,
       );
     } else if (roll < 0.85) {
-      env.DB.sqlite
-        .prepare(
-          "UPDATE orders SET status = 'paid' WHERE popup_id = 'popup-02' AND status = 'pending_payment' AND hold_until > ?",
-        )
-        .run(now.toISOString());
+      await env.DB.prepare(
+        "UPDATE orders SET status = 'paid' WHERE popup_id = 'popup-02' AND status = 'pending_payment' AND hold_until > ?",
+      )
+        .bind(now.toISOString())
+        .run();
     } else {
       const usage = await usageOf(env.DB, "popup-02", now);
       const used = (usage.flavours.get(slug)?.held ?? 0) + (usage.flavours.get(slug)?.tally ?? 0);
@@ -779,7 +777,7 @@ test("walk-ins can never take a slice a pass holds, whatever order things happen
         now,
       );
     }
-    assert.deepEqual(overcommitted("popup-02"), [], `step ${step}`);
+    assert.deepEqual(await overcommitted("popup-02"), [], `step ${step}`);
   }
 });
 
@@ -840,20 +838,20 @@ test("five stamps open the next pop-up early, to the same email and a phone that
       fields({ startsAt: myt(past + i * DAY), endsAt: myt(past + i * DAY + HOUR) }),
       new Date(past - DAY),
     );
-    env.DB.sqlite.prepare("UPDATE popups SET status = 'published' WHERE id = ?").run(id);
-    env.DB.sqlite
-      .prepare(
-        `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes, total_sen,
+    await env.DB.prepare("UPDATE popups SET status = 'published' WHERE id = ?").bind(id).run();
+    await env.DB.prepare(
+      `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes, total_sen,
            created_at, updated_at, popup_id, email_key, paid_at)
          VALUES (?, 'key', 'popup', 'collected', 'Aisha', 'aisha@example.com', '+60123456789', '', '2026-01-01', 'any', 1, 3000, ?, ?, ?, 'aisha@example.com', ?)`,
-      )
-      .run(
+    )
+      .bind(
         `BIC-PAST0${i}`,
         new Date(past).toISOString(),
         new Date(past).toISOString(),
         id,
         new Date(past).toISOString(),
-      );
+      )
+      .run();
   }
   await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
 
@@ -908,20 +906,20 @@ test("an unpaid early checkout uses the reward, but going back to change it does
       fields({ startsAt: myt(past + i * DAY), endsAt: myt(past + i * DAY + HOUR) }),
       new Date(past - DAY),
     );
-    env.DB.sqlite.prepare("UPDATE popups SET status = 'published' WHERE id = ?").run(id);
-    env.DB.sqlite
-      .prepare(
-        `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes, total_sen,
+    await env.DB.prepare("UPDATE popups SET status = 'published' WHERE id = ?").bind(id).run();
+    await env.DB.prepare(
+      `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes, total_sen,
            created_at, updated_at, popup_id, email_key, paid_at)
          VALUES (?, 'key', 'popup', 'collected', 'Aisha', 'aisha@example.com', '+60123456789', '', '2026-01-01', 'any', 1, 3000, ?, ?, ?, 'aisha@example.com', ?)`,
-      )
-      .run(
+    )
+      .bind(
         `BIC-PAST0${i}`,
         new Date(past).toISOString(),
         new Date(past).toISOString(),
         id,
         new Date(past).toISOString(),
-      );
+      )
+      .run();
   }
   await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
   await createPopup("popup-03", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
@@ -946,9 +944,9 @@ test("the door asks CHIP about a pass that isn't paid here yet, even one whose c
   const lapsed = (await buy({ email: "b@example.com", phone: "0122222222" })).body.orderId;
   const unpaid = (await buy({ email: "c@example.com", phone: "0133333333" })).body.orderId;
   const elsewhere = await buyAndPay({ popupId: "popup-03", email: "d@example.com", phone: "0144444444" });
-  env.DB.sqlite
-    .prepare("UPDATE orders SET status = 'expired', hold_until = ? WHERE id = ?")
-    .run(new Date(Date.now() - MIN).toISOString(), lapsed);
+  await env.DB.prepare("UPDATE orders SET status = 'expired', hold_until = ? WHERE id = ?")
+    .bind(new Date(Date.now() - MIN).toISOString(), lapsed)
+    .run();
   for (const id of [waiting, lapsed]) chip.set(/** @type {string} */ ((await getOrder(env.DB, id))?.paymentId), "paid");
   /** @param {string} order */
   const check = (order) => door("popup-02", "check", { order });
@@ -998,9 +996,11 @@ test("double hand-over: online, offline on two devices, and a retried sync", asy
   await createPopup("popup-02", { startsAt: myt(start), endsAt: myt(start + 3 * HOUR) });
   const id = await (async () => {
     // Bought before the start, while pre-orders were open.
-    env.DB.sqlite.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").run(myt(Date.now() + DAY));
+    await env.DB.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'")
+      .bind(myt(Date.now() + DAY))
+      .run();
     const bought = await buyAndPay();
-    env.DB.sqlite.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").run(myt(start));
+    await env.DB.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").bind(myt(start)).run();
     return bought;
   })();
 
@@ -1033,9 +1033,11 @@ test("double hand-over: online, offline on two devices, and a retried sync", asy
 test("a swap at the hand-over stays on the pass for the next phone to see, and goes with an undo", async () => {
   const start = Date.now() - 30 * MIN;
   await createPopup("popup-02", { startsAt: myt(start), endsAt: myt(start + 3 * HOUR) });
-  env.DB.sqlite.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").run(myt(Date.now() + DAY));
+  await env.DB.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'")
+    .bind(myt(Date.now() + DAY))
+    .run();
   const id = await buyAndPay();
-  env.DB.sqlite.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").run(myt(start));
+  await env.DB.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").bind(myt(start)).run();
   const before = await sync("popup-02", []);
   const guest = before.guests.find((/** @type {{ id: string }} */ g) => g.id === id);
   assert.deepEqual(guest.swappedIn, []);
@@ -1081,9 +1083,11 @@ test("a damaged slice is swapped from free stock, walk-ins are counted once, and
       { slug: "mango", name: "Mango & Cream", stock: 2 },
     ],
   });
-  env.DB.sqlite.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").run(myt(Date.now() + DAY));
+  await env.DB.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'")
+    .bind(myt(Date.now() + DAY))
+    .run();
   const id = await buyAndPay({ lines: [{ slug: "mango", qty: 2 }] });
-  env.DB.sqlite.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").run(myt(start));
+  await env.DB.prepare("UPDATE popups SET starts_at = ? WHERE id = 'popup-02'").bind(myt(start)).run();
   const at = new Date().toISOString();
   const walk = { uid: uid(), type: "walkin", slug: "black-forest", at };
   const synced = await sync("popup-02", [
@@ -1104,7 +1108,7 @@ test("a damaged slice is swapped from free stock, walk-ins are counted once, and
   const handBack = await sync("popup-02", [{ uid: uid(), type: "undo_redeem", orderId: id, at }]);
   const after = handBack.inventory.find((f) => f.slug === "black-forest");
   assert.deepEqual([after.replacements, after.left], [0, 2], "an undone hand-over gives its swapped slice back");
-  assert.deepEqual(overcommitted("popup-02"), []);
+  assert.deepEqual(await overcommitted("popup-02"), []);
 });
 
 // ---- Changing and cancelling ----
@@ -1168,7 +1172,7 @@ test("a pass can't be cancelled once the pop-up has ended, and a failed cancella
   await createPopup("popup-02");
   const aisha = await buyAndPay({});
   const bea = await buyAndPay({ email: "bea@example.com", phone: "0122222222" });
-  env.DB.sqlite.prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?").run(bea);
+  await env.DB.prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?").bind(bea).run();
   emails.length = 0;
   await runPopupSchedules(env, new Date());
   assert.deepEqual(
@@ -1179,7 +1183,9 @@ test("a pass can't be cancelled once the pop-up has ended, and a failed cancella
   await runPopupSchedules(env, new Date());
   assert.equal(emails.length, 1, "once");
 
-  env.DB.sqlite.prepare("UPDATE popups SET ends_at = ? WHERE id = 'popup-02'").run(myt(Date.now() - MIN));
+  await env.DB.prepare("UPDATE popups SET ends_at = ? WHERE id = 'popup-02'")
+    .bind(myt(Date.now() - MIN))
+    .run();
   const late = await run(cancelPass, { id: "popup-02", order: aisha });
   assert.ok("error" in late);
   assert.match(late.error, /has ended, so .* can't be cancelled/);
@@ -1230,7 +1236,7 @@ test("the day after, whoever collected gets one thank-you, and an older pop-up g
   await createPopup("popup-02", { startsAt: myt(start), endsAt: myt(start + 3 * HOUR) });
   const came = await buyAndPay({});
   await buyAndPay({ email: "missed@example.com", phone: "0122222222" });
-  env.DB.sqlite.prepare("UPDATE orders SET status = 'collected' WHERE id = ?").run(came);
+  await env.DB.prepare("UPDATE orders SET status = 'collected' WHERE id = ?").bind(came).run();
   emails = [];
   await runPopupSchedules(env, new Date(start + 4 * HOUR));
   assert.deepEqual(emails, [], "not the same day");
@@ -1249,21 +1255,23 @@ test("the day after, whoever collected gets one thank-you, and an older pop-up g
 test("retention blanks a pass's email key and removes its change notices from the ledger", async () => {
   await createPopup("popup-02");
   const id = await buyAndPay();
-  env.DB.sqlite
-    .prepare(
-      "INSERT INTO notifications (kind, ref, recipient, sent_at) VALUES ('popup_changed', ?, 'aisha@example.com', ?)",
-    )
-    .run(`${id}~1`, new Date().toISOString());
-  env.DB.sqlite
-    .prepare("UPDATE orders SET paid_at = '2018-01-01T00:00:00Z', pickup_date = '2018-01-01' WHERE id = ?")
-    .run(id);
+  await env.DB.prepare(
+    "INSERT INTO notifications (kind, ref, recipient, sent_at) VALUES ('popup_changed', ?, 'aisha@example.com', ?)",
+  )
+    .bind(`${id}~1`, new Date().toISOString())
+    .run();
+  await env.DB.prepare("UPDATE orders SET paid_at = '2018-01-01T00:00:00Z', pickup_date = '2018-01-01' WHERE id = ?")
+    .bind(id)
+    .run();
   await removePersonalData(env.DB, new Date());
-  const row = env.DB.sqlite.prepare("SELECT email, email_key, phone FROM orders WHERE id = ?").get(id);
+  const row = await env.DB.prepare("SELECT email, email_key, phone FROM orders WHERE id = ?").bind(id).first();
   assert.deepEqual({ ...row }, { email: "", email_key: null, phone: "" });
   assert.equal(
-    env.DB.sqlite
-      .prepare("SELECT COUNT(*) AS n FROM notifications WHERE ref LIKE ? AND recipient <> 'telegram'")
-      .get(`${id}%`).n,
+    (
+      await env.DB.prepare("SELECT COUNT(*) AS n FROM notifications WHERE ref LIKE ? AND recipient <> 'telegram'")
+        .bind(`${id}%`)
+        .first()
+    ).n,
     0,
   );
   assert.equal((await passesOf(env.DB, "popup-02", new Date()))[0].email, "");
@@ -1282,14 +1290,13 @@ async function fiveStamps(/** @type {string} */ email, /** @type {string} */ pho
       fields({ startsAt: myt(past + i * DAY), endsAt: myt(past + i * DAY + HOUR) }),
       new Date(past - DAY),
     );
-    env.DB.sqlite.prepare("UPDATE popups SET status = 'published' WHERE id = ?").run(id);
-    env.DB.sqlite
-      .prepare(
-        `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes, total_sen,
+    await env.DB.prepare("UPDATE popups SET status = 'published' WHERE id = ?").bind(id).run();
+    await env.DB.prepare(
+      `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes, total_sen,
            created_at, updated_at, popup_id, email_key, paid_at)
          VALUES (?, 'key', 'popup', 'collected', 'A', ?, ?, '', '2026-01-01', 'any', 1, 3000, ?, ?, ?, ?, ?)`,
-      )
-      .run(
+    )
+      .bind(
         `BIC-PAST0${i}`,
         email,
         phone,
@@ -1298,7 +1305,8 @@ async function fiveStamps(/** @type {string} */ email, /** @type {string} */ pho
         id,
         email,
         new Date(past).toISOString(),
-      );
+      )
+      .run();
   }
 }
 
@@ -1313,8 +1321,8 @@ async function askEarly(email, phone, popupId = "popup-02") {
   return (await popupRoutes(request, env, ctx, url))?.json();
 }
 
-const priorityOf = (/** @type {string} */ orderId) =>
-  env.DB.sqlite.prepare("SELECT priority_id FROM orders WHERE id = ?").get(orderId)?.priority_id ?? null;
+const priorityOf = async (/** @type {string} */ orderId) =>
+  (await env.DB.prepare("SELECT priority_id FROM orders WHERE id = ?").bind(orderId).first())?.priority_id ?? null;
 
 test("the priority list opens the next pop-up early, once, by phone or by email", async () => {
   const now = new Date();
@@ -1346,7 +1354,7 @@ test("the priority list opens the next pop-up early, once, by phone or by email"
   assert.equal(refused.status, 403);
   const first = await buy({ email: "ben@example.com", phone: "012 222 2222" });
   assert.equal(first.status, 200, first.body.error);
-  assert.equal(priorityOf(first.body.orderId), ben);
+  assert.equal(await priorityOf(first.body.orderId), ben);
   await pay(first.body.orderId);
 
   await createPopup("popup-03", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
@@ -1360,7 +1368,7 @@ test("the priority list opens the next pop-up early, once, by phone or by email"
   const changed = await buy({ email: "nadia.z@gmail.com", phone: "0111111111", lines: [{ slug: "mango", qty: 2 }] });
   assert.equal(changed.status, 200, "going back to change it doesn't spend it twice");
   assert.equal(await statusOf(unpaid.body.orderId), "cancelled");
-  assert.equal(priorityOf(changed.body.orderId), nadia);
+  assert.equal(await priorityOf(changed.body.orderId), nadia);
 
   const list = await listPriority(env.DB, new Date());
   assert.deepEqual(
@@ -1382,11 +1390,11 @@ test("early access on the list leaves a passport's reward for another pop-up", a
   const holder = { email: "aisha@example.com", phone: "012 345 6789" };
   const onList = await buy({ ...holder, popupId: "popup-02" });
   assert.equal(onList.status, 200, onList.body.error);
-  assert.ok(priorityOf(onList.body.orderId), "the list is used first");
+  assert.ok(await priorityOf(onList.body.orderId), "the list is used first");
   await pay(onList.body.orderId);
   const passport = await buy({ ...holder, popupId: "popup-03" });
   assert.equal(passport.status, 200, passport.body.error);
-  assert.equal(priorityOf(passport.body.orderId), null, "the passport's reward pays for this one");
+  assert.equal(await priorityOf(passport.body.orderId), null, "the passport's reward pays for this one");
   const third = await buy({ ...holder, popupId: "popup-03", email: "aisha@example.com" });
   assert.equal(third.status, 200, "changing that checkout keeps its early access");
 });

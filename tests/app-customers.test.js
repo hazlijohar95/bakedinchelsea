@@ -14,7 +14,7 @@ import { adminHarness } from "./support/admin.js";
 const at = (/** @type {number} */ day) => `2026-11-${String(day).padStart(2, "0")}T04:00:00.000Z`;
 
 /** @param {ReturnType<typeof adminHarness>} h @param {Record<string, unknown>} o */
-function order(h, o) {
+async function order(h, o) {
   const row = {
     access_key: "k",
     kind: "menu",
@@ -32,19 +32,21 @@ function order(h, o) {
     ...o,
   };
   const keys = Object.keys(row);
-  h.db.sqlite
+  await h.db
     .prepare(`INSERT INTO orders (${keys.join(", ")}) VALUES (${keys.map(() => "?").join(", ")})`)
-    .run(.../** @type {(string | number | null)[]} */ (Object.values(row)));
+    .bind(.../** @type {(string | number | null)[]} */ (Object.values(row)))
+    .run();
 }
 
 /** @param {ReturnType<typeof adminHarness>} h @param {string} id @param {{ name: string, email: string, phone: string, day: number }} e */
-function signup(h, id, e) {
-  h.db.sqlite
+async function signup(h, id, e) {
+  await h.db
     .prepare(
       `INSERT INTO waitlist_entries (id, waitlist_id, code, access_key, name, email, email_key, phone, been, slices, created_at, updated_at)
        VALUES (?, 'waitlist-09', ?, 'k', ?, ?, ?, ?, 'new', 1, ?, ?)`,
     )
-    .run(id, id, e.name, e.email, emailKey(e.email), e.phone, at(e.day), at(e.day));
+    .bind(id, id, e.name, e.email, emailKey(e.email), e.phone, at(e.day), at(e.day))
+    .run();
 }
 
 /** @param {ReturnType<typeof adminHarness>} h */
@@ -70,17 +72,17 @@ const request = (/** @type {Record<string, string>} */ r) => ({
 test("one person is every record with their email, however it was typed", async () => {
   const h = adminHarness();
   await withWaitlist(h);
-  order(h, { id: "BIC-AAAAAA", email: "Mia.Tan@gmail.com" });
-  order(h, { id: "BIC-BBBBBB", email: "miatan+cake@gmail.com", created_at: at(2), total_sen: 30000 });
-  order(h, { id: "BIC-CCCCCC", email: "miatan@gmail.com", status: "expired", created_at: at(4) });
+  await order(h, { id: "BIC-AAAAAA", email: "Mia.Tan@gmail.com" });
+  await order(h, { id: "BIC-BBBBBB", email: "miatan+cake@gmail.com", created_at: at(2), total_sen: 30000 });
+  await order(h, { id: "BIC-CCCCCC", email: "miatan@gmail.com", status: "expired", created_at: at(4) });
   await insertRequest(h.db, request({ email: "miatan@googlemail.com" }));
-  signup(h, "11111111-aaaa", { name: "Mia T", email: "miatan@gmail.com", phone: "+60123456789", day: 5 });
+  await signup(h, "11111111-aaaa", { name: "Mia T", email: "miatan@gmail.com", phone: "+60123456789", day: 5 });
   await insertPriorityEntry(
     h.db,
     { name: "Mia", phone: "+60123456789", email: "", note: "front row" },
     new Date(at(6)),
   );
-  order(h, { id: "BIC-DDDDDD", name: "Ben", email: "ben@example.com", phone: "+60199999999", created_at: at(1) });
+  await order(h, { id: "BIC-DDDDDD", name: "Ben", email: "ben@example.com", phone: "+60199999999", created_at: at(1) });
 
   const v = await loadCustomers(h.ctx(), {});
   assert.equal(v.total, 2, "Mia once, Ben once");
@@ -113,8 +115,8 @@ test("one person is every record with their email, however it was typed", async 
 
 test("a shared phone doesn't make two people one, but is pointed out", async () => {
   const h = adminHarness();
-  order(h, { id: "BIC-AAAAAA" });
-  order(h, { id: "BIC-BBBBBB", name: "Dad Tan", email: "dad@example.com", created_at: at(2) });
+  await order(h, { id: "BIC-AAAAAA" });
+  await order(h, { id: "BIC-BBBBBB", name: "Dad Tan", email: "dad@example.com", created_at: at(2) });
   assert.equal((await loadCustomers(h.ctx(), {})).total, 2);
   const mia = await loadCustomer(h.ctx(), "BIC-AAAAAA");
   assert.deepEqual(mia?.samePhone, [{ id: "BIC-BBBBBB", name: "Dad Tan" }]);
@@ -123,8 +125,8 @@ test("a shared phone doesn't make two people one, but is pointed out", async () 
 
 test("a phone on the priority list belongs to whoever last ordered with it", async () => {
   const h = adminHarness();
-  order(h, { id: "BIC-AAAAAA", email: "old@example.com", phone: "+60111222333", created_at: at(1) });
-  order(h, { id: "BIC-BBBBBB", email: "new@example.com", phone: "+60111222333", created_at: at(5) });
+  await order(h, { id: "BIC-AAAAAA", email: "old@example.com", phone: "+60111222333", created_at: at(1) });
+  await order(h, { id: "BIC-BBBBBB", email: "new@example.com", phone: "+60111222333", created_at: at(5) });
   await insertPriorityEntry(h.db, { name: "Aunty", phone: "+60111222333", email: "", note: "" }, new Date(at(6)));
   const { customers } = await listCustomers(h.db, { filter: "all", query: "", limit: 50, offset: 0 });
   assert.deepEqual(customers.map((c) => [c.passes + c.cakes, c.priority]).sort(), [
@@ -138,8 +140,8 @@ test("a phone on the priority list belongs to whoever last ordered with it", asy
 test("someone known only by phone has a page, and removed details belong to nobody", async () => {
   const h = adminHarness();
   const id = await insertPriorityEntry(h.db, { name: "Aunty", phone: "+60111222333", email: "", note: "" }, new Date());
-  order(h, { id: "BIC-AAAAAA", name: "", email: "", phone: "", redacted_at: at(9) });
-  order(h, { id: "BIC-BBBBBB", name: "", email: "", phone: "", redacted_at: at(9) });
+  await order(h, { id: "BIC-AAAAAA", name: "", email: "", phone: "", redacted_at: at(9) });
+  await order(h, { id: "BIC-BBBBBB", name: "", email: "", phone: "", redacted_at: at(9) });
   const v = await loadCustomers(h.ctx(), {});
   assert.deepEqual(
     v.customers.map((p) => p.name),
@@ -155,8 +157,8 @@ test("someone known only by phone has a page, and removed details belong to nobo
 test("search finds a name, an address longer than a LIKE pattern may be, and a phone typed the local way", async () => {
   const h = adminHarness();
   const long = "a.very.long.address.for.a.very.long.company.name@subdomain.example.com";
-  order(h, { id: "BIC-AAAAAA", name: "100% Mia_Tan", email: long });
-  order(h, { id: "BIC-BBBBBB", name: "Ben", email: "ben@example.com", phone: "+60199999999" });
+  await order(h, { id: "BIC-AAAAAA", name: "100% Mia_Tan", email: long });
+  await order(h, { id: "BIC-BBBBBB", name: "Ben", email: "ben@example.com", phone: "+60199999999" });
   const found = async (/** @type {string} */ q) =>
     (await loadCustomers(h.ctx(), { q })).customers.map((p) => p.id).join();
   assert.equal(await found("mia_t"), "BIC-AAAAAA");
@@ -171,9 +173,13 @@ test("filters and pages: regulars bought twice, and a waitlist signup is on a wa
   const h = adminHarness();
   await withWaitlist(h);
   for (let i = 0; i < 55; i++)
-    order(h, { id: `BIC-X${String(i).padStart(5, "0")}`, email: `p${i}@example.com`, phone: `+6017000${1000 + i}` });
-  order(h, { id: "BIC-YYYYYY", email: "p1@example.com", phone: "+60170001001" });
-  signup(h, "22222222-bbbb", { name: "Wen", email: "wen@example.com", phone: "+60180000000", day: 9 });
+    await order(h, {
+      id: `BIC-X${String(i).padStart(5, "0")}`,
+      email: `p${i}@example.com`,
+      phone: `+6017000${1000 + i}`,
+    });
+  await order(h, { id: "BIC-YYYYYY", email: "p1@example.com", phone: "+60170001001" });
+  await signup(h, "22222222-bbbb", { name: "Wen", email: "wen@example.com", phone: "+60180000000", day: 9 });
   const first = await loadCustomers(h.ctx(), {});
   assert.deepEqual([first.total, first.customers.length, first.older], [56, 50, true]);
   const second = await loadCustomers(h.ctx(), { page: "2" });
@@ -191,10 +197,10 @@ test("filters and pages: regulars bought twice, and a waitlist signup is on a wa
 
 test("a cancelled order that was paid says a refund is owed until it's made", async () => {
   const h = adminHarness();
-  order(h, { id: "BIC-AAAAAA", status: "cancelled", paid_at: at(1) });
+  await order(h, { id: "BIC-AAAAAA", status: "cancelled", paid_at: at(1) });
   const pill = async () => (await loadCustomer(h.ctx(), "BIC-AAAAAA"))?.deeds[0].pill?.label;
   assert.equal(await pill(), "Refund owed");
-  h.db.sqlite.exec("UPDATE orders SET refunded_at = '2026-11-03T00:00:00.000Z'");
+  await h.db.prepare("UPDATE orders SET refunded_at = '2026-11-03T00:00:00.000Z'").run();
   assert.equal(await pill(), "Cancelled");
   assert.equal((await loadCustomer(h.ctx(), "BIC-AAAAAA"))?.spentSen, 0);
 });
@@ -208,7 +214,10 @@ test("emailKeySql reads an address as emailKey does", async () => {
     " plain@example.com ",
     "+odd@gmail.com",
   ]) {
-    const row = h.db.sqlite.prepare(`SELECT ${emailKeySql("e")} AS k FROM (SELECT ? AS e)`).get(email);
+    const row = await h.db
+      .prepare(`SELECT ${emailKeySql("e")} AS k FROM (SELECT ? AS e)`)
+      .bind(email)
+      .first();
     assert.equal(row?.k, emailKey(email), email);
   }
 });

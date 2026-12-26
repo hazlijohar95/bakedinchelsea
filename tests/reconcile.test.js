@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { localD1 } from "../tools/d1-local.mjs";
+import { localDb } from "../tools/local-db.mjs";
 import { getOrder } from "../worker/db/orders.js";
 import { saveSettings } from "../worker/db/settings.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
@@ -65,7 +65,7 @@ beforeEach(async () => {
     throw new Error(`unexpected fetch ${url}`);
   };
   env = {
-    DB: localD1(),
+    DB: localDb(),
     DEV: "0",
     SITE_URL: ORIGIN,
     MAIL_FROM: "orders@bakedinchelsea.com",
@@ -262,7 +262,7 @@ test("a failing scheduled job is logged and alerted", async () => {
 });
 
 test("an error page alerts Marina once an hour per section", async () => {
-  env.DB = localD1();
+  env.DB = localDb();
   const broken = {
     ...env,
     DB: { prepare: () => ({ bind: () => ({ first: () => Promise.reject(new Error("D1")) }) }) },
