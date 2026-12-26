@@ -1,5 +1,5 @@
 import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import type { FormError } from "../../../../../worker/admin/app.js";
 import { dateTime } from "../../../../../worker/domain/dates.js";
 import { rm } from "../../../../../worker/domain/money.js";
@@ -76,33 +76,25 @@ function Button({
 function Actions({ v, onError, guard }: { v: View; onError: OnError; guard: Guard }) {
   const p = v.popup;
   return (
-    <>
-      <div className="row popup-actions">
-        {v.doorOpen ? (
-          <A className="btn primary" href={`/admin/popups/${p.id}/door`}>
-            Door mode
-          </A>
-        ) : null}
-        {p.status !== "draft" ? (
-          <a className="btn quiet" href={`/popups/${p.id}`} target="_blank" rel="noopener">
-            View on site <span aria-hidden="true">↗</span>
-            <span className="sr-only"> (opens in a new tab)</span>
-          </a>
-        ) : null}
-        {p.flavours.length && p.status === "published" && v.phase !== "done" ? (
-          <Link className="btn quiet" to="/popups/$id/prep" params={{ id: p.id }}>
-            Prep list
-          </Link>
-        ) : null}
-        <Button action={duplicatePopup} id={p.id} label="Duplicate" className="quiet" onError={onError} guard={guard} />
-      </div>
-      {p.status === "published" && v.holding ? (
-        <p className="muted">
-          It can't be unpublished now that passes are sold. Cancel it instead, which emails everyone and lists their
-          refunds.
-        </p>
+    <div className="row room-links">
+      {v.doorOpen ? (
+        <A className="btn primary" href={`/admin/popups/${p.id}/door`}>
+          Door mode
+        </A>
       ) : null}
-    </>
+      {p.status !== "draft" ? (
+        <a className="btn quiet" href={`/popups/${p.id}`} target="_blank" rel="noopener">
+          View on site <span aria-hidden="true">↗</span>
+          <span className="sr-only"> (opens in a new tab)</span>
+        </a>
+      ) : null}
+      {p.flavours.length && p.status === "published" && v.phase !== "done" ? (
+        <Link className="btn quiet" to="/popups/$id/prep" params={{ id: p.id }}>
+          Prep list
+        </Link>
+      ) : null}
+      <Button action={duplicatePopup} id={p.id} label="Duplicate" className="quiet" onError={onError} guard={guard} />
+    </div>
   );
 }
 
@@ -160,29 +152,7 @@ function Sales({ v }: { v: View }) {
   if (!s) return null;
   return (
     <section className="card stack">
-      <h2>Sales</h2>
-      <dl className="facts">
-        <div>
-          <dt>Passes paid</dt>
-          <dd>{s.paid}</dd>
-        </div>
-        <div>
-          <dt>Collected</dt>
-          <dd>
-            {s.collected} of {s.paid}
-          </dd>
-        </div>
-        <div>
-          <dt>Slices on passes</dt>
-          <dd>
-            {s.held} of {s.preorderStock}
-          </dd>
-        </div>
-        <div>
-          <dt>Taken</dt>
-          <dd>{rm(s.takenSen)}</dd>
-        </div>
-      </dl>
+      <h2>Slices</h2>
       {s.flavours.length ? (
         <TableScroll label="Slices by flavour">
           <table className="popup-table">
@@ -250,7 +220,7 @@ function Refunds({ v, onError, guard }: { v: View; onError: OnError; guard: Guar
             Customers have been emailed.
           </p>
           <TableScroll label="Refunds to make">
-            <table className="popup-table refund-table">
+            <table className="popup-table block-table">
               <thead>
                 <tr>
                   <th scope="col">Pass</th>
@@ -392,13 +362,18 @@ function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard
       </form>
       {list.shown.length ? (
         <TableScroll label="Passes">
-          <table className="popup-table passes-table">
+          <table className="popup-table block-table passes-table">
             <thead>
               <tr>
                 <th scope="col">Pass</th>
                 <th scope="col">Name</th>
                 <th scope="col">Slices</th>
                 {p.windowMinutes ? <th scope="col">Window</th> : null}
+                {list.cancellable ? (
+                  <th scope="col">
+                    <span className="sr-only">Cancel</span>
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
@@ -407,28 +382,8 @@ function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard
                   <td className="nowrap">
                     <a href={`/pass/${x.id}?k=${x.accessKey}`} target="_blank" rel="noopener">
                       {x.id}
-                    </a>
-                    <br />
+                    </a>{" "}
                     <PassStatus pass={x} />
-                    {list.cancellable && x.status === "paid" ? (
-                      // One pass, usually because its holder asked: the slices go back on sale and the holder is
-                      // emailed. Its refund then waits in "Refunds to make".
-                      <ActionForm
-                        action={guard.sent(cancelPass)}
-                        hidden={{ id: p.id, order: x.id }}
-                        alert={false}
-                        onError={onError}
-                        className="pass-cancel"
-                      >
-                        <button
-                          type="submit"
-                          className="btn small quiet"
-                          data-confirm={`Cancel ${x.id} for ${x.name}? Their ${slicesText(x.slices)} go back on sale and they're emailed that the pass is cancelled and refunded. You then send the refund under Refunds to make.`}
-                        >
-                          Cancel pass
-                        </button>
-                      </ActionForm>
-                    ) : null}
                   </td>
                   <td>
                     {x.name}
@@ -443,6 +398,29 @@ function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard
                   </td>
                   <td>{x.lines}</td>
                   {p.windowMinutes ? <td className="nowrap">{x.window ?? ""}</td> : null}
+                  {list.cancellable ? (
+                    <td>
+                      {x.status === "paid" ? (
+                        // One pass, usually because its holder asked: the slices go back on sale and the holder is
+                        // emailed. Its refund then waits in "Refunds to make".
+                        <ActionForm
+                          action={guard.sent(cancelPass)}
+                          hidden={{ id: p.id, order: x.id }}
+                          alert={false}
+                          onError={onError}
+                          className="pass-cancel"
+                        >
+                          <button
+                            type="submit"
+                            className="btn small quiet"
+                            data-confirm={`Cancel ${x.id} for ${x.name}? Their ${slicesText(x.slices)} go back on sale and they're emailed that the pass is cancelled and refunded. You then send the refund under Refunds to make.`}
+                          >
+                            Cancel pass
+                          </button>
+                        </ActionForm>
+                      ) : null}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
@@ -497,6 +475,36 @@ function CancelledDetails({ v }: { v: View }) {
   );
 }
 
+/** The top of a pop-up's page: what and when, how it is selling, and the ways into it. */
+function Banner({ v, name, children }: { v: View; name: string; children: ReactNode }) {
+  const p = v.popup;
+  const s = v.sales;
+  return (
+    <header className={`room is-blush${p.status === "published" ? "" : " is-quiet"}`}>
+      <PhasePill phase={v.phase} />
+      <h1>{name}</h1>
+      <p>{[v.when, p.venue].filter(Boolean).join(" · ")}</p>
+      {s ? (
+        <ul className="figures">
+          <li>
+            <strong>{s.paid}</strong> {s.paid === 1 ? "pass" : "passes"} paid
+          </li>
+          <li>
+            <strong>{s.collected}</strong> collected
+          </li>
+          <li>
+            <strong>{s.held}</strong> of {s.preorderStock} slices pre-ordered
+          </li>
+          <li>
+            <strong>{rm(s.takenSen)}</strong> taken
+          </li>
+        </ul>
+      ) : null}
+      {children}
+    </header>
+  );
+}
+
 /** The rarer, riskier buttons, at the foot of the page away from Publish. */
 function OtherActions({ v, onError, guard }: { v: View; onError: OnError; guard: Guard }) {
   const p = v.popup;
@@ -505,7 +513,7 @@ function OtherActions({ v, onError, guard }: { v: View; onError: OnError; guard:
   const remove = p.status === "draft" && !v.hasPasses;
   if (!unpublish && !open && !remove) return null;
   return (
-    <div className="other-actions">
+    <div className="card other-actions">
       {unpublish ? (
         <Button
           action={unpublishPopup}
@@ -538,6 +546,11 @@ function OtherActions({ v, onError, guard }: { v: View; onError: OnError; guard:
           onError={onError}
           guard={guard}
         />
+      ) : null}
+      {open && v.holding ? (
+        <p className="hint">
+          It can't be unpublished now that passes are sold. Cancelling emails everyone and lists their refunds.
+        </p>
       ) : null}
     </div>
   );
@@ -596,17 +609,15 @@ function PopupPage() {
       <p className="crumb">
         <Link to="/popups">Pop-ups</Link>
       </p>
-      <header className="page-head">
-        <h1>{heading.of === v ? heading.title : p.title}</h1>
-        <PhasePill phase={v.phase} />
-      </header>
+      <Banner v={v} name={heading.of === v ? heading.title : p.title}>
+        <Actions v={v} onError={refused} guard={guard} />
+      </Banner>
       {v.clashes.map((o) => (
         <p className="notice" role="note" key={o.id}>
           Same time as <A href={`/admin/popups/${o.id}`}>{o.title}</A>
           {o.draft ? " (draft)" : ""}, {o.when}. Check the dates if that isn't meant to happen.
         </p>
       ))}
-      <Actions v={v} onError={refused} guard={guard} />
       {v.waitlist && p.status !== "cancelled" ? (
         <p className="popup-waitlist">
           <A className="tap" href={`/admin/waitlist?w=${v.waitlist.id}`}>

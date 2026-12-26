@@ -18,8 +18,10 @@ function More() {
   const waiting = shell.useLoaderData().requests ?? 0;
   return (
     <Page>
-      <h1>More</h1>
-      <ul className="rows card">
+      <header className="page-head">
+        <h1>More</h1>
+      </header>
+      <ul className="rows">
         {RARE.map((n) => (
           <li key={n.id}>
             <A className="row-link" href={n.href}>
@@ -30,14 +32,14 @@ function More() {
                 <strong>{n.label}</strong>
                 <span className="muted">{ABOUT[n.id]}</span>
               </span>
-              {n.id === "requests" && waiting ? <span className="count">{waiting}</span> : null}
+              {n.id === "requests" && waiting ? <span className="count is-waiting">{waiting}</span> : null}
               <Icon name="chevron" />
             </A>
           </li>
         ))}
       </ul>
       <form className="after" method="post" action="/admin/logout">
-        <button type="submit" className="btn soft">
+        <button type="submit" className="btn small">
           Sign out
         </button>
       </form>

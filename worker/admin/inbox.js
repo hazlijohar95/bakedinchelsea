@@ -1,5 +1,5 @@
 // @ts-check
-// "Needs you": the short list of things only Marina can sort out. Most rules clear themselves, by Marina acting on the
+// "To sort out" on Today: the short list of things only Marina can sort out. Most rules clear themselves, by Marina acting on the
 // order or by their window passing. A refund she owes stays until she marks it refunded, because money doesn't expire.
 
 import { failedEmailAlerts } from "../db/ledger.js";
@@ -37,8 +37,8 @@ export const REQUESTS_SHOWN = 3;
  * @typedef {object} InboxItem
  * @property {"problem" | "todo" | "news"} tone  A problem went wrong; a todo is ordinary work waiting; news needs nothing.
  * @property {string} href
- * @property {string} title
- * @property {string} detail
+ * @property {string} title  What to do, starting with a verb.
+ * @property {string} detail  Why, or what it's about.
  */
 
 /** @typedef {import("../db/orders.js").RefundOwed} RefundOwed */
@@ -86,21 +86,53 @@ export async function failedEmails(db, now, today, orderId) {
 }
 
 /**
- * What each failed email is called, what Marina does about it, and whether it's a problem.
- * @type {Record<WatchedEmail, { title: string, todo: string, tone: "problem" | "todo" }>}
+ * What each failed email is called, what Marina does about it, on its order's page and as a task on Today, and whether
+ * it's a problem.
+ * @type {Record<WatchedEmail, { title: string, todo: string, task: (name: string) => string, tone: "problem" | "todo" }>}
  */
 export const FAILED = {
   confirmation: {
     title: "Confirmation email didn't send",
     todo: "Let them know the order is booked.",
+    task: (name) => `Tell ${name} the order is booked`,
     tone: "problem",
   },
-  quote: { title: "Quote email didn't send", todo: "Send them the payment link yourself.", tone: "problem" },
-  ready: { title: "Ready email didn't send", todo: "Let them know it's ready to collect.", tone: "problem" },
-  cancelled: { title: "Cancellation email didn't send", todo: "Let them know it's cancelled.", tone: "problem" },
-  refunded: { title: "Refund email didn't send", todo: "Let them know their refund is on its way.", tone: "problem" },
-  thank_you: { title: "Thank-you email didn't send", todo: "Send it again, or let it go.", tone: "todo" },
-  changed: { title: "Change email didn't send", todo: "Let them know the new details.", tone: "problem" },
+  quote: {
+    title: "Quote email didn't send",
+    todo: "Send them the payment link yourself.",
+    task: (name) => `Send ${name} the payment link`,
+    tone: "problem",
+  },
+  ready: {
+    title: "Ready email didn't send",
+    todo: "Let them know it's ready to collect.",
+    task: (name) => `Tell ${name} it's ready to collect`,
+    tone: "problem",
+  },
+  cancelled: {
+    title: "Cancellation email didn't send",
+    todo: "Let them know it's cancelled.",
+    task: (name) => `Tell ${name} the order is cancelled`,
+    tone: "problem",
+  },
+  refunded: {
+    title: "Refund email didn't send",
+    todo: "Let them know their refund is on its way.",
+    task: (name) => `Tell ${name} the refund is on its way`,
+    tone: "problem",
+  },
+  thank_you: {
+    title: "Thank-you email didn't send",
+    todo: "Send it again, or let it go.",
+    task: (name) => `Resend ${name}'s thank-you, or let it go`,
+    tone: "todo",
+  },
+  changed: {
+    title: "Change email didn't send",
+    todo: "Let them know the new details.",
+    task: (name) => `Tell ${name} the new details`,
+    tone: "problem",
+  },
 };
 
 /** The first day a past, uncollected order still counts as needing her. @param {string} today */
@@ -109,13 +141,27 @@ export const uncollectedFrom = (today) => addDays(today, -WINDOW.uncollectedDays
 /** Where a refund is sorted: a pass on its pop-up, anything else on the order. @param {RefundOwed} o */
 const refundHref = (o) => (o.popupId ? `/admin/popups/${o.popupId}#refunds` : `/admin/orders/${o.id}`);
 
-/** @param {RefundOwed} o */
-const refundDetail = (o) =>
-  o.popupId
-    ? `${o.name} · ${rm(o.totalSen)}, ${o.popupTitle ?? "pop-up"} pass. Refund it on the pop-up's page.`
-    : o.bakeable
-      ? `${o.name} · ${rm(o.totalSen)}. Refund it or bake it.`
-      : `${o.name} · ${rm(o.totalSen)}. Refund it in CHIP, then mark it refunded.`;
+/** The retention job blanks old orders' names. @param {{ name: string }} o */
+const who = (o) => o.name || "a customer";
+
+/** @param {RefundOwed} o @returns {InboxItem} */
+function refundItem(o) {
+  const why = o.late ? "Paid after you cancelled." : "Cancelled after paying.";
+  const base = { tone: /** @type {const} */ ("problem"), href: refundHref(o) };
+  if (o.popupId) {
+    return {
+      ...base,
+      title: `Refund ${who(o)} ${rm(o.totalSen)}`,
+      detail: `${o.popupTitle ?? "Pop-up"} pass. ${why}`,
+    };
+  }
+  if (o.bakeable) return { ...base, title: `Refund or bake for ${who(o)}`, detail: `${rm(o.totalSen)}. ${why}` };
+  return {
+    ...base,
+    title: `Refund ${who(o)} ${rm(o.totalSen)}`,
+    detail: `${why} Refund it in CHIP, then mark it refunded.`,
+  };
+}
 
 /**
  * Problems first, then work waiting.
@@ -130,32 +176,23 @@ const refundDetail = (o) =>
 export function needsYou(v) {
   /** @type {InboxItem[]} */
   const items = [];
-  /** @param {RefundOwed} o @returns {InboxItem} */
-  const one = (o) => ({
-    tone: "problem",
-    href: refundHref(o),
-    title: o.late ? "Paid after you cancelled" : "Refund owed",
-    detail: refundDetail(o),
-  });
   // A cancelled pop-up can owe every pass holder: one row per pop-up, pointing at its refund list.
   /** @type {Map<string, RefundOwed[]>} */
   const byPopup = new Map();
   for (const o of v.refunds) {
     if (o.popupId) byPopup.set(o.popupId, [...(byPopup.get(o.popupId) ?? []), o]);
-    else items.push(one(o));
+    else items.push(refundItem(o));
   }
   for (const passes of byPopup.values()) {
     const [first] = passes;
     items.push(
       passes.length === 1
-        ? one(first)
+        ? refundItem(first)
         : {
             tone: "problem",
             href: refundHref(first),
-            title: "Refunds owed",
-            detail: `${first.popupTitle ?? "Pop-up"} · ${count(passes.length, "pass", "passes")} · ${rm(
-              passes.reduce((n, o) => n + o.totalSen, 0),
-            )}. Refund them on the pop-up's page.`,
+            title: `Refund ${count(passes.length, "pass", "passes")}, ${rm(passes.reduce((n, o) => n + o.totalSen, 0))}`,
+            detail: first.popupTitle ?? "Pop-up",
           },
     );
   }
@@ -164,24 +201,24 @@ export function needsYou(v) {
     items.push({
       tone: failed.tone,
       href: `/admin/orders/${o.id}`,
-      title: failed.title,
-      detail: `${o.name}. ${failed.todo}`,
+      title: failed.task(who(o)),
+      detail: `${failed.title}.`,
     });
   }
   for (const o of v.uncollected) {
     items.push({
       tone: "problem",
       href: `/admin/orders/${o.id}`,
-      title: "Not marked collected",
-      detail: `${o.name} · ${shortDate(o.pickupDate)}`,
+      title: `Did ${who(o)} collect?`,
+      detail: `Due ${shortDate(o.pickupDate)}, not marked collected.`,
     });
   }
   for (const r of v.requests.slice(0, REQUESTS_SHOWN)) {
     items.push({
       tone: "todo",
       href: `/admin/requests/${r.id}`,
-      title: "Custom cake to quote",
-      detail: `${r.name} · for ${isDate(r.wantedDate) ? shortDate(r.wantedDate) : r.wantedDate}`,
+      title: `Quote ${who(r)}'s custom cake`,
+      detail: `For ${isDate(r.wantedDate) ? shortDate(r.wantedDate) : r.wantedDate}.`,
     });
   }
   const shown = Math.min(v.requests.length, REQUESTS_SHOWN);
@@ -190,7 +227,7 @@ export function needsYou(v) {
       tone: "todo",
       href: "/admin/requests",
       title: `${count(v.requestCount - shown, "more request")} to quote`,
-      detail: "See all custom requests",
+      detail: "See all custom requests.",
     });
   }
   return items;

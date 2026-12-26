@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet, useMatches, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { type Badges, NAV, RARE, type Section } from "../../worker/admin/ui.js";
+import { type Badges, NAV, NAV_GROUPS, RARE, type Section } from "../../worker/admin/ui.js";
 import { Icon } from "../components/Icon";
 import { A, Brand, preloadSections } from "../components/ui";
 import { getBadges } from "../server/shell";
@@ -96,24 +96,38 @@ function NavBadge({ n }: { n: number }) {
   );
 }
 
+type NavItem = (typeof NAV)[number];
+
 /** "More" on a phone stands in for the sections behind it, so it carries their counts. */
+function NavLink({ item: n, section, badges }: { item: NavItem; section: Section | null; badges: Badges }) {
+  const current = n.id === section || (n.place === "more" && RARE.some((r) => r.id === section));
+  const waiting = n.place === "more" ? RARE.reduce((sum, r) => sum + (badges[r.id] ?? 0), 0) : (badges[n.id] ?? 0);
+  return (
+    <A className={`nav-${n.place}`} href={n.href} aria-current={current ? "page" : undefined}>
+      <Icon name={n.id} />
+      <span>
+        {n.label}
+        <NavBadge n={waiting} />
+      </span>
+    </A>
+  );
+}
+
+/** The bar along a phone's foot, or the sidebar in its groups. */
 function Nav({ section, badges }: { section: Section | null; badges: Badges }) {
   return (
     <nav className="nav" aria-label="Main">
-      {NAV.map((n) => {
-        const current = n.id === section || (n.place === "more" && RARE.some((r) => r.id === section));
-        const waiting =
-          n.place === "more" ? RARE.reduce((sum, r) => sum + (badges[r.id] ?? 0), 0) : (badges[n.id] ?? 0);
-        return (
-          <A key={n.id} className={`nav-${n.place}`} href={n.href} aria-current={current ? "page" : undefined}>
-            <Icon name={n.id} />
-            <span>
-              {n.label}
-              <NavBadge n={waiting} />
-            </span>
-          </A>
-        );
-      })}
+      {NAV_GROUPS.map((group) => (
+        <div className="nav-group" key={group}>
+          <p className="nav-label">{group}</p>
+          {NAV.filter((n) => n.group === group).map((n) => (
+            <NavLink key={n.id} item={n} section={section} badges={badges} />
+          ))}
+        </div>
+      ))}
+      {NAV.filter((n) => n.place === "more").map((n) => (
+        <NavLink key={n.id} item={n} section={section} badges={badges} />
+      ))}
     </nav>
   );
 }
@@ -130,12 +144,10 @@ function Shell() {
         Skip to content
       </a>
       <header className="side">
-        <Brand />
+        <Brand onDark />
         <Nav section={section} badges={badges} />
         <form className="signout" method="post" action="/admin/logout">
-          <button type="submit" className="btn quiet">
-            Sign out
-          </button>
+          <button type="submit">Sign out</button>
         </form>
       </header>
       <p className="sr-only" role="status" id="announce" />

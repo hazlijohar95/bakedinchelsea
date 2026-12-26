@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import type { ListedOrder, OrdersView, Show } from "../../../../worker/admin/orders.js";
 import { EMPTY, SHOWS } from "../../../../worker/admin/orders.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
+import { Icon } from "../../../components/Icon";
 import { OrderRows, OrdersByDay } from "../../../components/order";
 import { Page, title } from "../../../components/Page";
 import { A, Calm } from "../../../components/ui";
@@ -41,6 +42,7 @@ function SearchForm({ query }: { query: string }) {
       <label className="sr-only" htmlFor="f-q">
         Search orders
       </label>
+      <Icon name="search" />
       <input
         // A new search, or Clear search, puts what the page searched for back in the box.
         key={query}
@@ -54,9 +56,6 @@ function SearchForm({ query }: { query: string }) {
         spellCheck={false}
         enterKeyHint="search"
       />
-      <button type="submit" className="btn soft">
-        Search
-      </button>
     </form>
   );
 }
@@ -114,8 +113,10 @@ function Orders() {
   const v = Route.useLoaderData();
   return (
     <Page>
-      <h1>Orders</h1>
-      <SearchForm query={v.query} />
+      <header className="page-head">
+        <h1>Orders</h1>
+        <SearchForm query={v.query} />
+      </header>
       {v.query ? (
         <SearchResults v={v} />
       ) : (

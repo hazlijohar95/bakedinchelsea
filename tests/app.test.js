@@ -399,6 +399,7 @@ test("today's timeline follows the day's slots, and Bake next leaves out cakes a
     order({ pickupDate: "2026-12-08" }),
     order({ pickupDate: "2026-12-09" }),
     order({ pickupDate: "2026-12-10" }),
+    order({ pickupDate: "2026-12-11" }),
   ]);
   assert.deepEqual(
     bake.map((d) => [d.date, d.list.cakes]),
@@ -406,11 +407,12 @@ test("today's timeline follows the day's slots, and Bake next leaves out cakes a
       ["2026-12-06", 2],
       ["2026-12-08", 1],
       ["2026-12-09", 1],
+      ["2026-12-10", 1],
     ],
   );
 });
 
-test("Needs you lists problems first and folds a long queue of requests into one row", () => {
+test("To sort out lists problems first and folds a long queue of requests into one row", () => {
   const request = (id) => ({ id, name: `R${id}`, wantedDate: "2026-12-20", servings: "", flavour: "" });
   const items = needsYou({
     refunds: [
@@ -424,19 +426,19 @@ test("Needs you lists problems first and folds a long queue of requests into one
   assert.deepEqual(
     items.map((i) => [i.tone, i.title, i.href]),
     [
-      ["problem", "Paid after you cancelled", "/admin/orders/BIC-AAAAAA"],
-      ["problem", "Quote email didn't send", "/admin/orders/BIC-BBBBBB"],
-      ["problem", "Not marked collected", "/admin/orders/BIC-CCCCCC"],
-      ["todo", "Custom cake to quote", "/admin/requests/1"],
-      ["todo", "Custom cake to quote", "/admin/requests/2"],
-      ["todo", "Custom cake to quote", "/admin/requests/3"],
+      ["problem", "Refund or bake for Ravi", "/admin/orders/BIC-AAAAAA"],
+      ["problem", "Send Priya the payment link", "/admin/orders/BIC-BBBBBB"],
+      ["problem", "Did Aisyah collect?", "/admin/orders/BIC-CCCCCC"],
+      ["todo", "Quote R1's custom cake", "/admin/requests/1"],
+      ["todo", "Quote R2's custom cake", "/admin/requests/2"],
+      ["todo", "Quote R3's custom cake", "/admin/requests/3"],
       ["todo", "2 more requests to quote", "/admin/requests"],
     ],
   );
   assert.deepEqual(needsYou({ refunds: [], failedEmails: [], uncollected: [], requests: [], requestCount: 0 }), []);
 });
 
-test("Needs you folds a pop-up's refunds into one row that leads to its refund list", () => {
+test("To sort out folds a pop-up's refunds into one row that leads to its refund list", () => {
   /** @param {string} id @param {string} popupId */
   const pass = (id, popupId) => ({
     id,
@@ -457,16 +459,8 @@ test("Needs you folds a pop-up's refunds into one row that leads to its refund l
   assert.deepEqual(
     items.map((i) => [i.title, i.href, i.detail]),
     [
-      [
-        "Refunds owed",
-        "/admin/popups/telawi#refunds",
-        "Slice night · 3 passes · RM180. Refund them on the pop-up's page.",
-      ],
-      [
-        "Refund owed",
-        "/admin/popups/row#refunds",
-        "Holder BIC-P4 · RM60, Sunday slices pass. Refund it on the pop-up's page.",
-      ],
+      ["Refund 3 passes, RM180", "/admin/popups/telawi#refunds", "Slice night"],
+      ["Refund Holder BIC-P4 RM60", "/admin/popups/row#refunds", "Sunday slices pass. Cancelled after paying."],
     ],
   );
 });
@@ -502,9 +496,9 @@ test("Today finds its problems in the database, and each one clears when the ord
   assert.deepEqual(
     before.inbox.map((i) => [i.title, i.detail.split(".")[0]]),
     [
-      ["Paid after you cancelled", "Ravi · RM258"],
-      ["Confirmation email didn't send", "Priya"],
-      ["Not marked collected", `Jason · ${shortDate(addDays(today, -1))}`],
+      ["Refund or bake for Ravi", "RM258"],
+      ["Tell Priya the order is booked", "Confirmation email didn't send"],
+      ["Did Jason collect?", `Due ${shortDate(addDays(today, -1))}, not marked collected`],
     ],
   );
   assert.equal(before.news?.title, "1 new order since yesterday");
@@ -516,7 +510,7 @@ test("Today finds its problems in the database, and each one clears when the ord
   const after = await loadToday(db, now);
   assert.deepEqual(
     after.inbox.map((i) => i.title),
-    ["Paid after you cancelled"],
+    ["Refund or bake for Ravi"],
     "money for a cancelled order stays until its window passes",
   );
 });

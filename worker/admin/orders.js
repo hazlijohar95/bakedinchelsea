@@ -67,11 +67,11 @@ const ORDER_ID = /^BIC-[A-Z0-9]{6}$/;
  */
 export const CONFIRM_FIELD = "confirm";
 
-/** The one step forward from each standing, and its button. @type {Partial<Record<Standing, { to: Standing, label: string }>>} */
+/** The one step forward from each standing, and its button: always a verb, so it can't read as the status beside it. @type {Partial<Record<Standing, { to: Standing, label: string }>>} */
 export const FORWARD = {
   paid: { to: "baking", label: "Start baking" },
-  baking: { to: "ready", label: "Ready to collect" },
-  ready: { to: "collected", label: "Collected" },
+  baking: { to: "ready", label: "Mark ready" },
+  ready: { to: "collected", label: "Mark collected" },
 };
 
 /** Where an undo takes each standing back to, and what the order page's undo button says. @type {Partial<Record<Standing, { to: Standing, label: string }>>} */

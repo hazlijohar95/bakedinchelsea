@@ -82,6 +82,12 @@ const PATHS = {
     </>
   ),
   chevron: <path d="m9 6 6 6-6 6" />,
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m16 16 4.5 4.5" />
+    </>
+  ),
   check: <path d="m5 12 5 5 9-10" />,
 } satisfies Record<string, ReactNode>;
 

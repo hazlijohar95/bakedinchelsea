@@ -56,34 +56,21 @@ function PhaseLine({ v }: { v: Ready }) {
 
 function Stats({ v }: { v: Ready }) {
   const s = v.stats;
-  const pct = (n: number) => (s.joined ? `${Math.round((n / s.joined) * 100)}%` : "–");
   return (
-    <dl className="wl-stats">
-      <div>
-        <dt>Joined</dt>
-        <dd>
-          {s.joined}
-          {s.today ? <small> +{s.today} today</small> : null}
-        </dd>
-      </div>
-      <div>
-        <dt>Confirmed email</dt>
-        <dd>
-          {s.confirmed} <small>{pct(s.confirmed)}</small>
-        </dd>
-      </div>
-      <div>
-        <dt>Pre-ordered</dt>
-        <dd>
-          {s.bought}
-          {s.invited ? <small> of {s.invited} invited</small> : null}
-        </dd>
-      </div>
-      <div>
-        <dt>Slices wanted</dt>
-        <dd>{v.demand.slices}</dd>
-      </div>
-    </dl>
+    <ul className="figures">
+      <li>
+        <strong>{s.joined}</strong> joined{s.today ? `, ${s.today} today` : ""}
+      </li>
+      <li>
+        <strong>{s.confirmed}</strong> confirmed their email
+      </li>
+      <li>
+        <strong>{s.bought}</strong> pre-ordered{s.invited ? ` of ${s.invited} invited` : ""}
+      </li>
+      <li>
+        <strong>{v.demand.slices}</strong> slices wanted
+      </li>
+    </ul>
   );
 }
 
@@ -216,7 +203,7 @@ function Demand({ v }: { v: Ready }) {
   const top = v.demand.flavours[0];
   const s = v.stats;
   return (
-    <details className="card wl-more">
+    <details className="panel wl-more">
       <summary>
         <h2>What they want</h2>
         {top ? (
@@ -258,6 +245,7 @@ function SearchForm({ v }: { v: Ready }) {
       <label className="sr-only" htmlFor="f-q">
         Search the waitlist
       </label>
+      <Icon name="search" />
       <input
         key={v.query}
         type="search"
@@ -270,9 +258,6 @@ function SearchForm({ v }: { v: Ready }) {
         spellCheck={false}
         enterKeyHint="search"
       />
-      <button type="submit" className="btn">
-        Search
-      </button>
     </form>
   );
 }
@@ -333,16 +318,19 @@ function EntryRow({ e, v, back, onPicked }: { e: Row; v: Ready; back: string; on
         <span className="wl-row__rank" title={`Score ${e.score}`}>
           {e.rank}
         </span>
-        <A className="wl-row__name" href={`/admin/waitlist/${e.id}`}>
-          {e.name}
-          <Icon name="chevron" />
-        </A>
       </div>
-      <Known e={e} />
-      {e.why ? <blockquote className="wl-row__why">{e.why}</blockquote> : null}
-      <p className="wl-row__meta muted">
-        {e.been} · {e.flavours.join(", ")} · {e.slices === 4 ? "4+" : e.slices} slice{e.slices === 1 ? "" : "s"}
-      </p>
+      <div className="wl-row__body">
+        <div className="wl-row__who">
+          <A className="wl-row__name" href={`/admin/waitlist/${e.id}`}>
+            {e.name}
+          </A>
+          <Known e={e} />
+        </div>
+        {e.why ? <blockquote className="wl-row__why">{e.why}</blockquote> : null}
+        <p className="wl-row__meta muted">
+          {e.been} · {e.flavours.join(", ")} · {e.slices === 4 ? "4+" : e.slices} slice{e.slices === 1 ? "" : "s"}
+        </p>
+      </div>
       <div className="wl-row__actions">
         <PickButtons
           id={e.id}
@@ -378,7 +366,7 @@ function Entries({ v, onPicked, onTick }: { v: Ready; onPicked: (p: Picked) => v
   const tickable = v.rows.some((r) => r.canInvite);
   return (
     <>
-      <ol className="wl-rows card" ref={list} onChange={recount}>
+      <ol className="wl-rows" ref={list} onChange={recount}>
         {v.rows.map((e) => (
           <EntryRow key={e.id} e={e} v={v} back={back} onPicked={onPicked} />
         ))}
@@ -479,29 +467,26 @@ function Waitlist() {
     );
   return (
     <Page>
-      <header className="page-head">
-        <h1>
-          {v.waitlist.title} waitlist {v.stats.joined ? <span className="count">{v.stats.joined}</span> : null}
-        </h1>
-        <Link className="btn" to="/waitlist/settings" search={{ w: v.waitlist.id }}>
-          Settings
-        </Link>
-      </header>
-      <p className="lede">
-        <PhaseLine v={v} />{" "}
-        <a href="/waitlist" target="_blank" rel="noopener">
-          Open the page
-        </a>
-        {v.stats.joined ? (
-          <>
-            {" "}
-            ·{" "}
-            <a href={`/admin/waitlist/${v.waitlist.id}/export.csv`} download>
+      <header className="room is-blush">
+        <h1>{v.waitlist.title} waitlist</h1>
+        <p>
+          <PhaseLine v={v} />
+        </p>
+        {v.stats.joined ? <Stats v={v} /> : null}
+        <div className="row room-links">
+          <Link className="btn small" to="/waitlist/settings" search={{ w: v.waitlist.id }}>
+            Settings
+          </Link>
+          <a className="btn small quiet" href="/waitlist" target="_blank" rel="noopener">
+            Open the page
+          </a>
+          {v.stats.joined ? (
+            <a className="btn small quiet" href={`/admin/waitlist/${v.waitlist.id}/export.csv`} download>
               Download everyone (CSV)
             </a>
-          </>
-        ) : null}
-      </p>
+          ) : null}
+        </div>
+      </header>
       {v.waitlists.length > 1 ? (
         <nav className="chips" aria-label="Which waitlist">
           {v.waitlists.map((w) => (
@@ -511,16 +496,23 @@ function Waitlist() {
           ))}
         </nav>
       ) : null}
-      {v.stats.joined ? <Stats v={v} /> : null}
-      <Plan v={v} />
-      <Demand v={v} />
+      <div className="split">
+        <div className="split-main">
+          <Plan v={v} />
+        </div>
+        <div className="split-side">
+          <Demand v={v} />
+        </div>
+      </div>
       {v.stats.joined ? (
         <>
-          <h2 className="section-head" id="people">
-            People, best first
-          </h2>
-          <p className="muted">Your shortlist, then the score, then who joined first. Tap a name for the reasons.</p>
-          <SearchForm v={v} />
+          <div className="section-bar">
+            <div>
+              <h2 id="people">People, best first</h2>
+              <p className="hint">Your shortlist, then the score, then who joined first. Tap a name for the reasons.</p>
+            </div>
+            <SearchForm v={v} />
+          </div>
           {v.query ? null : (
             <nav className="chips" aria-label="Which people">
               {SHOW_IDS.map((id) => (

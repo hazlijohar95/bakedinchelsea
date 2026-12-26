@@ -79,7 +79,7 @@ function RefundNotice({ order, refund }: { order: Order; refund: NonNullable<Ord
         <ActionForm action={markOrderRefunded} hidden={{ id: order.id }}>
           <button
             type="submit"
-            className="btn small soft"
+            className="btn small"
             data-confirm={`Have you sent ${total} back to ${order.name} in CHIP? Marking it refunded emails them that it is on its way.`}
           >
             Mark refunded
@@ -121,7 +121,7 @@ function FailedNotice({ order, failed, text }: { order: Order; failed: OrderView
 function PrintButton() {
   const hydrated = useHydrated();
   return (
-    <button type="button" className="btn soft small no-print" hidden={!hydrated} onClick={() => window.print()}>
+    <button type="button" className="btn small no-print" hidden={!hydrated} onClick={() => window.print()}>
       Print label
     </button>
   );
@@ -136,7 +136,7 @@ function NoteForm({ order }: { order: Order }) {
           <textarea key={order.adminNote} rows={2} maxLength={NOTE_MAX} {...control} defaultValue={order.adminNote} />
         )}
       </Field>
-      <button type="submit" className="btn soft">
+      <button type="submit" className="btn small">
         Save note
       </button>
     </ActionForm>
@@ -189,7 +189,7 @@ function OrderPage() {
           {notice}
         </div>
       ) : null}
-      <header className="page-head">
+      <header className="page-head is-named">
         <h1>{nameOf(order)}</h1>
         <Pill status={standing} />
       </header>
@@ -203,92 +203,102 @@ function OrderPage() {
       {v.failed.map((f) => (
         <FailedNotice key={f.what} order={order} failed={f} text={v.whatsapp} />
       ))}
-      {next ? (
-        <section className="next">
-          <MoveForm id={id} from={standing} to={next.to} back={here} label={next.label} cls="primary big" />
-          {TELLS[next.to] ? <p className="hint">{TELLS[next.to]}</p> : null}
-          {v.noShow ? (
-            <>
-              <MoveForm id={id} from={standing} to="no_show" back={here} label="Didn't collect" cls="soft" />
-              <p className="hint">For a cake nobody came for. The customer isn't emailed.</p>
-            </>
+      <div className="split">
+        <div className="split-side">
+          {next ? (
+            <section className="panel is-next" aria-labelledby="next-h">
+              <h2 id="next-h">Next step</h2>
+              <MoveForm id={id} from={standing} to={next.to} back={here} label={next.label} cls="primary big" />
+              {TELLS[next.to] ? <p className="hint">{TELLS[next.to]}</p> : null}
+              {v.noShow ? (
+                <>
+                  <MoveForm id={id} from={standing} to="no_show" back={here} label="Didn't collect" cls="big" />
+                  <p className="hint">For a cake nobody came for. The customer isn't emailed.</p>
+                </>
+              ) : null}
+            </section>
           ) : null}
-        </section>
-      ) : null}
-      <Contact phone={order.phone} email={order.email} text={v.whatsapp} person={order.id} />
-      <section className="card">
-        <h2>{cakes === 1 ? "The cake" : "The cakes"}</h2>
-        <ItemList items={order.items} prices />
-        {order.note ? (
-          <p className="note">
-            <span className="note-label">Customer's note</span>
-            {order.note}
-          </p>
-        ) : null}
-        <p className="total">
-          <span>Total</span> <span>{rm(order.totalSen)}</span>
-        </p>
-        <Payment order={order} />
-        {order.kind === "custom" && order.requestId ? (
-          <p>
-            <A className="tap" href={`/admin/requests/${order.requestId}`}>
-              See the custom request
-            </A>
-          </p>
-        ) : null}
-        <div className="row order-tools">
-          {v.editable ? (
-            <Link className="btn soft small" to="/orders/$id/edit" params={{ id }}>
-              Change day, time or plaque
-            </Link>
-          ) : null}
-          {v.printable ? <PrintButton /> : null}
+          <section className="panel" aria-labelledby="contact-h">
+            <h2 id="contact-h">Contact</h2>
+            <Contact phone={order.phone} email={order.email} text={v.whatsapp} person={order.id} />
+          </section>
         </div>
-      </section>
-      <NoteForm order={order} />
-      <details className="card fold">
-        <summary>Order number and history</summary>
-        <dl className="facts">
-          <div>
-            <dt>Order number</dt>
-            <dd>{id}</dd>
-          </div>
-          <div>
-            <dt>Placed</dt>
-            <dd>{dateTime(order.createdAt)}</dd>
-          </div>
-          {order.paymentId ? (
-            <div>
-              <dt>CHIP payment</dt>
-              <dd className="break">{order.paymentId}</dd>
+        <div className="split-main">
+          <section className="card">
+            <h2>{cakes === 1 ? "The cake" : "The cakes"}</h2>
+            <ItemList items={order.items} prices />
+            {order.note ? (
+              <p className="note">
+                <span className="note-label">Customer's note</span>
+                {order.note}
+              </p>
+            ) : null}
+            <p className="total">
+              <span>Total</span> <span>{rm(order.totalSen)}</span>
+            </p>
+            <Payment order={order} />
+            {order.kind === "custom" && order.requestId ? (
+              <p>
+                <A className="tap" href={`/admin/requests/${order.requestId}`}>
+                  See the custom request
+                </A>
+              </p>
+            ) : null}
+            <div className="row order-tools">
+              {v.editable ? (
+                <Link className="btn small" to="/orders/$id/edit" params={{ id }}>
+                  Change day, time or plaque
+                </Link>
+              ) : null}
+              {v.printable ? <PrintButton /> : null}
+            </div>
+          </section>
+          <NoteForm order={order} />
+          <details className="card fold">
+            <summary>Order number and history</summary>
+            <dl className="facts">
+              <div>
+                <dt>Order number</dt>
+                <dd>{id}</dd>
+              </div>
+              <div>
+                <dt>Placed</dt>
+                <dd>{dateTime(order.createdAt)}</dd>
+              </div>
+              {order.paymentId ? (
+                <div>
+                  <dt>CHIP payment</dt>
+                  <dd className="break">{order.paymentId}</dd>
+                </div>
+              ) : null}
+            </dl>
+            <ol className="history">
+              {v.history.map((e, n) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the history only grows at the end
+                <li key={n}>
+                  <span>{e.what}</span>{" "}
+                  <span className="muted">
+                    {dateTime(e.at)}
+                    {e.by ? ` · ${e.by}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </details>
+          {(undo && !undoInFlash) || v.cancellable ? (
+            <div className="card other-actions">
+              {undo && !undoInFlash ? (
+                <MoveForm id={id} from={standing} to={undo.to} back={here} label={undo.label} cls="small" undo />
+              ) : null}
+              {v.cancellable ? (
+                <Link className="btn small danger" to="/orders/$id/cancel" params={{ id }}>
+                  Cancel order
+                </Link>
+              ) : null}
             </div>
           ) : null}
-        </dl>
-        <ol className="history">
-          {v.history.map((e, n) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the history only grows at the end
-            <li key={n}>
-              <span>{e.what}</span>{" "}
-              <span className="muted">
-                {dateTime(e.at)}
-                {e.by ? ` · ${e.by}` : ""}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </details>
-      {(undo && !undoInFlash) || v.cancellable ? (
-        <div className="other-actions">
-          {undo && !undoInFlash ? (
-            <MoveForm id={id} from={standing} to={undo.to} back={here} label={undo.label} cls="soft" undo />
-          ) : null}
-          {v.cancellable ? (
-            <Link className="btn danger" to="/orders/$id/cancel" params={{ id }}>
-              Cancel order
-            </Link>
-          ) : null}
         </div>
-      ) : null}
+      </div>
       <PrintLabel v={v} />
     </Page>
   );

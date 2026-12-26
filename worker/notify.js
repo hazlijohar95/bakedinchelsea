@@ -125,7 +125,7 @@ const WATCHED = {
 };
 
 /**
- * Send one of the watched emails; if it fails, alert Marina (which also puts it in her Needs you) and rethrow.
+ * Send one of the watched emails; if it fails, alert Marina (which also puts it under "To sort out" on Today) and rethrow.
  * @param {Env} env @param {messages.WatchedEmail} what @param {Order} order @param {messages.Context} ctx
  * @param {string} [ref]  Defaults to the order id, so the email goes once per order.
  */
@@ -200,7 +200,7 @@ export async function notifyChanged(env, order, settings, now) {
 
 /**
  * Send a failed email again from the order page. Clearing the failure is the compare-and-set: of two taps, only the
- * one that clears it sends. A failure records it again, so Needs you still shows it.
+ * one that clears it sends. A failure records it again, so Today still shows it.
  * @param {Env} env @param {Order} order @param {Settings} settings @param {messages.WatchedEmail} what @param {Date} now
  * @returns {Promise<"sent" | "failed" | "not_failed">}
  */

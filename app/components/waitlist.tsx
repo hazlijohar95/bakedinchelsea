@@ -89,7 +89,7 @@ export function PickButtons({
         type="submit"
         name="pick"
         value={pick === 1 ? "0" : "1"}
-        className={`btn small ${pick === 1 ? "primary" : ""}`}
+        className="btn small"
         aria-pressed={pick === 1}
         aria-label={`${pick === 1 ? "Take off the shortlist" : "Shortlist"}: ${name}`}
       >

@@ -7,7 +7,7 @@ export const Route = createRootRoute({
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "robots", content: "noindex" },
       { name: "referrer", content: "same-origin" },
-      { name: "theme-color", content: "#fbf6ee" },
+      { name: "theme-color", content: "#231b38" },
       { title: "Baked in Chelsea" },
     ],
     links: [
@@ -30,13 +30,14 @@ export const Route = createRootRoute({
       },
       { rel: "stylesheet", href: "/tokens.css" },
       // tools/asset-version.mjs keeps this ?v= in step with the file; _headers serves it immutable.
-      { rel: "stylesheet", href: "/admin.css?v=6cbed0c4ff" },
+      { rel: "stylesheet", href: "/admin.css?v=382c977d46" },
     ],
   }),
   component: Document,
 });
 
-const SIGNIN = new Set(["/admin/login", "/admin/auth"]);
+/** The router's own addresses, which leave out the /admin it is mounted under. */
+const SIGNIN = new Set(["/login", "/auth"]);
 
 function Document() {
   const signin = useRouterState({ select: (s) => SIGNIN.has(s.location.pathname) });
