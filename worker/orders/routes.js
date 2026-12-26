@@ -1,7 +1,7 @@
 // @ts-check
 // The public ordering endpoints: collection days, checkout, the return from CHIP and its callback.
 
-import { createPurchase, isFake, isPaid, purchaseStatus } from "../chip.js";
+import { cancelPurchase, createPurchase, isFake, isPaid, purchaseStatus } from "../chip.js";
 import { listProducts } from "../db/menu.js";
 import { getOrder, insertOrderIfRoom, liveHolds, moveOrder, orderIdForPayment, setPayment } from "../db/orders.js";
 import { capacityOn } from "../domain/calendar.js";
@@ -11,8 +11,9 @@ import { acceptsPayment, newAccessKey, newOrderId, OPEN_CHECKOUTS_PER_CLIENT, pr
 import { slotText } from "../domain/settings.js";
 import { clientKeyOf } from "../guard.js";
 import { html, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "../http.js";
+import { sameSecret } from "../security/secrets.js";
 import { availability, checkoutDays } from "./availability.js";
-import { cancelUnpaid, confirmPayment } from "./commands.js";
+import { confirmPayment } from "./commands.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/order.js").Standing} Standing */
@@ -29,7 +30,7 @@ export async function orderApi(request, env, _ctx, url) {
   const back = url.pathname.match(/^\/order\/(BIC-[A-Z0-9]{6})\/return$/);
   if (back && request.method === "GET") {
     const order = await getOrder(env.DB, back[1]);
-    if (!order || order.accessKey !== url.searchParams.get("k")) return null;
+    if (!order || !sameSecret(url.searchParams.get("k") ?? "", order.accessKey)) return null;
     // A redirect is not proof of payment, so ask CHIP. The callback usually got there first.
     if (order.paymentId && acceptsPayment(order.status) && !isFake(env)) {
       const status = await purchaseStatus(env, order.paymentId).catch(() => "unknown");
@@ -66,7 +67,7 @@ async function placeOrder(request, env) {
 
   // Everything checkout reads, asked for at once rather than one query after another, so it waits for the database
   // once, not four times. The checks below still run in their order, so a refusal reads the same as before.
-  let [{ settings, days, overrides }, menu, holds] = await Promise.all([
+  const [{ settings, days, overrides }, menu, holds] = await Promise.all([
     availability(env, now),
     listProducts(env.DB),
     liveHolds(env.DB, { email, clientKey }, now),
@@ -85,24 +86,24 @@ async function placeOrder(request, env) {
   if (!settings.slots.some((s) => s.id === pickupSlot))
     return json({ error: "Please choose a collection time." }, { status: 400 });
 
-  // A customer who goes back and checks out again replaces their earlier checkout instead of holding two days.
-  const mine = holds.filter((h) => h.email === email);
-  for (const hold of mine) await cancelUnpaid(env, hold, "customer", now);
+  // A customer who goes back and checks out again replaces their earlier checkout instead of holding two days. Both the
+  // email and the phone must match, so knowing someone's email isn't enough to cancel the checkout they're paying for.
+  const mine = holds.filter((h) => h.email === email && h.phone === phone);
   if (clientKey && holds.length - mine.length >= OPEN_CHECKOUTS_PER_CLIENT) {
     return json(
       { error: "There are already checkouts open from your connection. Finish paying for those, or try again later." },
       { status: 429 },
     );
   }
-  if (mine.length) ({ days, overrides } = await availability(env, now));
 
   const day = isDate(pickupDate) ? days.find((d) => d.date === pickupDate) : undefined;
   if (!day || day.status === "closed") return json({ error: "Please choose another collection day." }, { status: 400 });
-  if (day.remaining < priced.cakes) {
+  const remaining = day.remaining + mine.filter((h) => h.pickupDate === day.date).reduce((n, h) => n + h.cakes, 0);
+  if (remaining < priced.cakes) {
     const error =
-      day.remaining === 0
+      remaining === 0
         ? "That day has just filled up. Please choose another."
-        : `We can bake ${day.remaining} more cake${day.remaining === 1 ? "" : "s"} for that day. Please choose another day or fewer cakes.`;
+        : `We can bake ${remaining} more cake${remaining === 1 ? "" : "s"} for that day. Please choose another day or fewer cakes.`;
     return json({ error }, { status: 409 });
   }
 
@@ -125,9 +126,21 @@ async function placeOrder(request, env) {
     clientKey,
     lines: priced.lines,
   };
+  // The earlier checkout gives up its cakes only now that nothing is wrong with the new one, and gets them back if the
+  // new one still fails.
+  /** @type {typeof mine} */
+  const released = [];
+  for (const hold of mine)
+    if (await moveOrder(env.DB, hold.id, ["pending_payment"], "cancelled", "customer", now)) released.push(hold);
+  const giveBack = () =>
+    Promise.all(released.map((h) => moveOrder(env.DB, h.id, ["cancelled"], "pending_payment", "customer", new Date())));
+
   const override = overrides.find((o) => o.date === pickupDate)?.capacity;
   const placed = await insertOrderIfRoom(env.DB, order, capacityOn(settings, pickupDate, override), now, "customer");
-  if (!placed) return json({ error: "That day has just filled up. Please choose another." }, { status: 409 });
+  if (!placed) {
+    await giveBack();
+    return json({ error: "That day has just filled up. Please choose another." }, { status: 409 });
+  }
 
   try {
     const purchase = await createPurchase(env, {
@@ -142,10 +155,12 @@ async function placeOrder(request, env) {
       due: holdUntil,
     });
     await setPayment(env.DB, order.id, purchase.id, purchase.checkoutUrl);
+    for (const hold of released) if (hold.paymentId) await cancelPurchase(env, hold.paymentId);
     return json({ url: purchase.checkoutUrl, orderId: order.id, orderUrl: `/order/${order.id}?k=${order.accessKey}` });
   } catch (error) {
     console.error(error);
     await moveOrder(env.DB, order.id, ["pending_payment"], "cancelled", "system", new Date());
+    await giveBack();
     return json({ error: "We couldn't start the payment. Please try again in a minute." }, { status: 502 });
   }
 }
@@ -182,7 +197,7 @@ export async function devPayRoutes(request, env, _ctx, url) {
   const match = url.pathname.match(/^\/dev\/pay\/(BIC-[A-Z0-9]{6})$/);
   if (!match || !isFake(env)) return null;
   const order = await getOrder(env.DB, match[1]);
-  if (!order || order.accessKey !== url.searchParams.get("k")) return null;
+  if (!order || !sameSecret(url.searchParams.get("k") ?? "", order.accessKey)) return null;
   if (request.method === "POST") {
     await confirmPayment(env, order.id, "payment");
     return redirect(orderPath(order));
