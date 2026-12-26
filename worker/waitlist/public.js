@@ -14,7 +14,7 @@ import {
   menuCakes,
 } from "../db/waitlist.js";
 import { DRAWN } from "../domain/catalog.js";
-import { flavourChoices, parseSignup, SHOW_COUNT_FROM, waitlistPhase } from "../domain/waitlist.js";
+import { flavourChoices, offerOf, parseSignup, SHOW_COUNT_FROM, waitlistPhase } from "../domain/waitlist.js";
 import { shareUrl } from "../emails/waitlist.js";
 import { clientKeyOf } from "../guard.js";
 import { edgeCached, isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
@@ -27,6 +27,7 @@ import { confirmPage, joinedPanel, waitlistPage } from "./pages.js";
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../http.js").Routes} Routes */
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
+/** @typedef {import("../domain/waitlist.js").Offer} Offer */
 /** @typedef {import("./pages.js").Refused} Refused */
 /** @typedef {import("./pages.js").Done} Done */
 
@@ -37,13 +38,13 @@ const CARRY = ["ref", "utm_source", "utm_medium", "utm_campaign"];
 const CAKE_COOKIE = "waitlist_cake";
 
 /**
- * The cake this visitor builds: the one their browser already has, else any drawn cake on the menu, all equally likely.
+ * The cake this visitor builds: the one their browser already has, else any drawn cake on offer, all equally likely.
  * It is picked here rather than by the page's script, so the room never changes colour in front of them.
- * @param {{ slug: string }[]} menu @param {unknown[]} had  Where theirs may be named, best first.
+ * @param {Offer | null} offer @param {unknown[]} had  Where theirs may be named, best first.
  */
-function cakeFor(menu, ...had) {
-  const onMenu = DRAWN.filter((slug) => menu.some((c) => c.slug === slug));
-  const cakes = onMenu.length ? onMenu : DRAWN;
+function cakeFor(offer, ...had) {
+  const offered = DRAWN.filter((slug) => offer?.cakes.some((c) => c.drawing === slug));
+  const cakes = offered.length ? offered : DRAWN;
   const theirs = had.find((slug) => typeof slug === "string" && cakes.includes(slug));
   return typeof theirs === "string" ? theirs : cakes[Math.floor(Math.random() * cakes.length)];
 }
@@ -92,12 +93,11 @@ async function stateApi(env) {
   });
 }
 
-/** The flavour choices on the form: Marina's for this waitlist, else the menu. @param {Waitlist} w @param {{ name: string }[]} menu */
-const choicesFor = (w, menu) =>
-  flavourChoices(
-    w.flavours,
-    menu.map((c) => c.name),
-  );
+/** What the form asks about, and the pop-up it's for. @param {Env} env @param {Waitlist} w */
+async function offerFor(env, w) {
+  const [menu, popup] = await Promise.all([menuCakes(env.DB), w.popupId ? getPopup(env.DB, w.popupId) : null]);
+  return { popup, offer: offerOf(w, popup, menu) };
+}
 
 /**
  * The page, as it stands now: before, open or closed. `refused` shows a no-JavaScript post's problem with its values;
@@ -110,25 +110,20 @@ async function showPage(request, env, url, refused, done, status = 200, cake = "
   const w = await currentWaitlist(env.DB, now);
   if (!w) return null;
   const phase = waitlistPhase(w, now);
-  const [count, menu, popup] = await Promise.all([
-    countEntries(env.DB, w.id),
-    menuCakes(env.DB),
-    w.popupId ? getPopup(env.DB, w.popupId) : null,
-  ]);
+  const [count, { popup, offer }] = await Promise.all([countEntries(env.DB, w.id), offerFor(env, w)]);
   /** @type {Record<string, string>} */
   const carry = {};
   for (const key of CARRY) {
     const value = (refused?.values[key] ?? url.searchParams.get(key) ?? "").toString().slice(0, 40);
     if (value) carry[key] = value;
   }
-  const theirs = cakeFor(menu, cake, cakeCookie(request));
+  const theirs = cakeFor(offer, cake, cakeCookie(request));
   const view = {
     cake: theirs,
     waitlist: w,
     phase,
     count,
-    flavours: choicesFor(w, menu),
-    menu,
+    offer,
     popup: popup?.status === "published" ? { title: popup.title, url: `/popups/${popup.id}` } : null,
     turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? "",
     carry,
@@ -207,6 +202,7 @@ async function join(request, env, ctx, url) {
   if (phase === "before") return refuse(`The waitlist isn't open yet.`, "", 409);
   if (phase === "closed") return refuse("The waitlist has closed. Thank you for wanting a slice.", "", 409);
 
+  const { offer } = await offerFor(env, w);
   /**
    * The thank-you: for the script, the panel's markup to put in place of the poster, drawn here so both read alike; for
    * a plain post, the whole page.
@@ -214,7 +210,7 @@ async function join(request, env, ctx, url) {
    */
   const thank = async (done) => {
     if (input.json) {
-      const theirs = cakeFor(await menuCakes(env.DB), cake, cakeCookie(request));
+      const theirs = cakeFor(offer, cake, cakeCookie(request));
       return json({ ok: true, html: joinedPanel(done, w, theirs).value });
     }
     return (await showPage(request, env, url, null, done, 200, cake)) ?? json({ ok: true });
@@ -231,7 +227,8 @@ async function join(request, env, ctx, url) {
   }
 
   const parsed = parseSignup(input.read, input.readAll, {
-    flavours: choicesFor(w, w.flavours.length ? [] : await menuCakes(env.DB)),
+    flavours: flavourChoices(offer),
+    slices: offer.slices,
     normalisePhone,
     isEmail,
   });
@@ -270,7 +267,7 @@ async function confirm(request, env, url) {
   const ok = entry !== null && sameSecret(url.searchParams.get("k") ?? "", entry.accessKey);
   if (ok) await confirmEntry(env.DB, entry.id, new Date());
   const w = entry ? await getWaitlist(env.DB, entry.waitlistId) : null;
-  const cake = cakeFor(await menuCakes(env.DB), cakeCookie(request));
+  const cake = cakeFor(w && (await offerFor(env, w)).offer, cakeCookie(request));
   return page(
     shell({
       title: "Waitlist · Baked in Chelsea",

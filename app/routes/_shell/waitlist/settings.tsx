@@ -86,7 +86,7 @@ function WaitlistFields({ v, values, submit }: { v: View; values: Values; submit
       <Field
         label="Flavour choices"
         name="flavours"
-        help={`One per line, up to 20. Leave empty to offer the menu: ${v.menu.slice(0, -1).join(", ")}. “Surprise me” is always added.`}
+        help={`One per line, up to 20. Leave empty to offer ${v.offeredAt ? `what's at ${v.offeredAt}` : "the menu, or the pop-up's cakes once it's published"}: ${v.offered.join(", ")}. “Surprise me” is always added.`}
       >
         {(c) => <textarea rows={5} {...c} defaultValue={values.flavours} />}
       </Field>

@@ -6,7 +6,7 @@ The first one, `waitlist-01` "Pop-up №2", comes with migration `0011_waitlist.
 
 ## What Marina does
 
-1. **Settings.** Set the name, when it opens and closes, and **Invitations are for**: the pop-up invitees pre-order at. The flavour question offers the menu's cakes, or the flavours listed here. "Surprise me" is always added.
+1. **Settings.** Set the name, when it opens and closes, and **Invitations are for**: the pop-up invitees pre-order at. The cake question offers what that pop-up sells once it's published, and the menu until then. List flavours here only to ask about something else. "Surprise me" is always added.
 2. **The pop-up.** In **Pop-ups**, set **Pre-orders open** and **Early access** hours, then publish. It can go up while the waitlist is open: its page asks people to join, and nobody can order yet ([popups.md](popups.md), "Announcing it first"). Pre-orders have to open after the waitlist closes. An invitation is early access, so the admin refuses to invite until the pop-up is published, has an early window, and hasn't opened to everyone or sold out. It says which of these is missing.
 3. **Read the list.** **Waitlist** ranks everyone, best first, with each person's answers and the reasons for their rank. Tap **Shortlist** to put someone first, or **Not this time** to put them last. She keeps her place in the list, and a note says what happened, with **Undo**. Tick several to shortlist them in one go. Tap a name to see the details, add a note, or see who else used the same phone.
 4. **Invite.** Three ways: the next N in ranking order (the screen suggests a number that covers the slices left, from what each person said they'd want), the shortlist, or the people ticked in the list. The first 40 emails go at once and the 10-minute cron sends the rest, 40 a run. The invite card says how many emails have gone until they all have, and the figures at the top say how many invitees have paid. Inviting a few more than the slices cover is safe: slices go to whoever pays first, and nobody can buy more than the per-person limit.
@@ -21,7 +21,7 @@ The poster says what joining gets you, and **How it works** under it gives the t
 
 1. Have you tried our cakes before? (at a pop-up, ordered a whole cake, both, not yet)
 2. Which cakes do you want? (up to three)
-3. How many slices would you like? (1, 2, 3, 4+)
+3. How many slices would you like? (1, 2, 3, 4+, as far as the pop-up's limit; not asked when it's one each)
 4. Why would you love a slice? (optional, 280 characters)
 5. How did you hear about us? (optional)
 6. What's your name?
@@ -30,7 +30,9 @@ The poster says what joining gets you, and **How it works** under it gives the t
 
 A question asks one plain thing, and the line under it says what the answer is for: that naming slices isn't buying them, that the email is where the link goes. Keep it to one line where you can, so the answers and the cake fit a small phone.
 
-Questions 1, 3 and 5 move on with one tap. On a computer, letters and numbers pick an answer, Enter goes on and Escape closes. Back, the browser's own Back button and a reload keep every answer. The design is the "Waitlist" page of the design system in Paper.
+**It only asks about what they can buy.** `offerOf` in `worker/domain/waitlist.js` reads the cakes and the per-person limit from the published pop-up, so changing them there changes the questions. With one slice each, the cake question says so and the slices question goes, leaving seven; the answer is stored as 1. A cake is drawn by matching its name to the menu's, with or without "The", and one we haven't drawn shows as a covered cake (`covered.svg`). Answers given before a change stay as they were.
+
+The questions about our cakes, slices and how they heard move on with one tap. On a computer, letters and numbers pick an answer, Enter goes on and Escape closes. Back, the browser's own Back button and a reload keep every answer. The design is the "Waitlist" page of the design system in Paper.
 
 **On a phone.** The keyboard stays up from the name to the email to the phone number: the cursor moves to the next field before the last one goes, and tapping the button doesn't take it away. The room is laid out in the space the keyboard leaves. When the answers don't all fit, they fade out above the button to show there are more, and the cake sinks behind the button rather than cover them.
 
@@ -38,7 +40,7 @@ Questions 1, 3 and 5 move on with one tap. On a computer, letters and numbers pi
 
 On a phone the poster takes only the height the browser leaves, so the button is on the first screen without scrolling (`.scene--tall` in `site/waitlist.css`).
 
-**The cake.** Each visitor builds one of the ten drawn cakes that are on the menu, picked at random and kept in the `waitlist_cake` cookie for 90 days, so it's the same from the poster to the thank-you. `BUILDS` in `worker/domain/rooms.js` has each cake's room, heights and handwritten notes, and `node tools/art/build.mjs` draws its pieces into `site/assets/art/pieces/`.
+**The cake.** Each visitor builds one of the drawn cakes the form offers, picked at random and kept in the `waitlist_cake` cookie for 90 days, so it's the same from the poster to the thank-you. `BUILDS` in `worker/domain/rooms.js` has each cake's room, heights and handwritten notes, and `node tools/art/build.mjs` draws its pieces into `site/assets/art/pieces/`.
 
 Why it's built this way:
 

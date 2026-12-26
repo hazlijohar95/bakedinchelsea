@@ -123,7 +123,7 @@ function start(flow, form) {
   const wide = window.matchMedia("(min-width: 640px) and (min-aspect-ratio: 8 / 7)");
   const store = sessionStore();
 
-  /** The question on screen, 0 to 7. It is also how many pieces the cake has. */
+  /** The question on screen, from 0. It is also how many pieces the cake has. Joining adds all that are left. */
   let current = 0;
   let open = false;
   let sending = false;
@@ -157,7 +157,7 @@ function start(flow, form) {
   const box = (/** @type {string} */ id) => /** @type {HTMLInputElement} */ ($(id));
   const text = (/** @type {string} */ id) => box(id).value.trim();
   /** What each question asks for, by name. */
-  const NAMES = ["been", "flavours", "slices", "why", "source", "name", "email", "phone"];
+  const NAMES = steps.map((step) => step.dataset.name ?? "");
   /** Questions one tap answers. */
   const oneTap = (/** @type {number} */ i) => ["been", "slices", "source"].includes(NAMES[i]);
 
@@ -198,7 +198,7 @@ function start(flow, form) {
     const n = why.maxLength - why.value.length;
     whyCount.textContent = `${n} character${n === 1 ? "" : "s"} left`;
     // Browsers without field-sizing need telling how tall the answer is.
-    if (!CSS.supports("field-sizing", "content") && !steps[3].hidden) {
+    if (!CSS.supports("field-sizing", "content") && !why.closest("fieldset")?.hidden) {
       why.style.height = "auto";
       why.style.height = `${why.scrollHeight + 3}px`;
     }

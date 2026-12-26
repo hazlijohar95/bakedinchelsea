@@ -1344,6 +1344,27 @@ export function drawCake(cake, beside = "none") {
   return `<g stroke-linecap="round" stroke-linejoin="round">${done.map(draw).join("")}</g>`;
 }
 
+/** The same stand with a lid over it, for a cake that hasn't been drawn. */
+export function drawCovered() {
+  const K = "#231B38";
+  const lid = "M61 290C57 196 98 146 155 146S253 196 249 290A94 14 0 0 1 61 290Z";
+  /** @type {Path[]} */
+  const cover = [
+    { f: "#EAD3AE", s: "none", w: 0, d: "M168 284a100 12 0 1 0 0 24 100 12 0 1 0 0-24Z" },
+    { f: "#EE9DB0", s: "none", w: 0, d: lid },
+    { f: "#D9738C", s: "none", w: 0, d: "M196 156C232 176 252 224 249 290Q236 300 206 303C222 246 220 192 196 156Z" },
+    { f: "none", s: "#FFE3E9", w: 7, d: "M80 262C80 218 95 188 119 172" },
+    { f: "none", s: "#FFE3E9", w: 7, d: "M80 281v.1" },
+    { f: "#FFFAED", s: K, w: 2.5, d: "M61 278A94 14 0 0 0 249 278V290A94 14 0 0 1 61 290Z" },
+    { f: "none", s: K, w: 2.5, d: lid },
+    { f: "#FFFAED", s: K, w: 2.5, d: "M141 147V139H169V147Q155 151 141 147Z" },
+    { f: "#FFFAED", s: K, w: 2.5, d: "M155 108a16 16 0 1 0 0 32 16 16 0 1 0 0-32Z" },
+    { f: "none", s: "#EAD3AE", w: 3, d: "M165 118Q169 127 162 133" },
+  ];
+  const stand = paths("black-forest", "none").filter((s) => s.k === undefined);
+  return `<g stroke-linecap="round" stroke-linejoin="round">${[...stand, ...cover].map(draw).join("")}</g>`;
+}
+
 /** The same cake in its pieces: one group for each run of paths that comes and goes together. @param {string} cake */
 export function drawPieces(cake) {
   /** @type {{ tag: string, body: string }[]} */

@@ -1,5 +1,5 @@
 // @ts-check
-// Markup for the waitlist page: a poster with one button, and behind it eight questions, one on a screen. Every answer
+// Markup for the waitlist page: a poster with one button, and behind it the questions, one on a screen. Every answer
 // adds a piece of cake to an empty stand. site/js/shop/waitlist.js opens the questions over the page and sends them
 // without a reload; without JavaScript they all show at once below the poster and the form posts as it is.
 //
@@ -13,14 +13,13 @@
 // - A share link with a capped, stated reward, so referrals bring friends without letting anyone farm the list.
 
 import { icon } from "../../site/js/icons.js";
-import { DRAWN } from "../domain/catalog.js";
 import { dayMonth, shortMoment } from "../domain/dates.js";
 import { BUILDS, notesOf } from "../domain/rooms.js";
-import { BEEN, FLAVOURS_MAX, SHOW_COUNT_FROM, SLICES, SOURCES, WHY_MAX } from "../domain/waitlist.js";
+import { BEEN, FLAVOURS_MAX, SHOW_COUNT_FROM, SOURCES, SURPRISE, WHY_MAX } from "../domain/waitlist.js";
 import { shareOnWhatsApp } from "../emails/waitlist.js";
 import { html, raw } from "../http.js";
 import { botCheckWidget, logo } from "../shop/layout.js";
-import { cakeArt, room, roomStyle, scene } from "../shop/scene.js";
+import { COVERED, cakeArt, room, roomStyle, scene } from "../shop/scene.js";
 
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("../domain/waitlist.js").WaitlistPhase} WaitlistPhase */
@@ -43,8 +42,7 @@ import { cakeArt, room, roomStyle, scene } from "../shop/scene.js";
  * @property {WaitlistPhase} phase
  * @property {number} count  Signups so far.
  * @property {string} cake  The cake drawn for this visitor, which they build. Its room is the page's colour.
- * @property {string[]} flavours  The flavour choices.
- * @property {{ slug: string, name: string }[]} menu  The cakes on sale, to draw a flavour that is one of them.
+ * @property {import("../domain/waitlist.js").Offer} offer  The cakes and slices to ask about.
  * @property {{ title: string, url: string } | null} popup  The pop-up it's for, once published.
  * @property {string} turnstileSiteKey
  * @property {Record<string, string>} carry  The share code and utm values the visitor arrived with.
@@ -69,16 +67,18 @@ const TICK = raw('<span class="wlq-tick" aria-hidden="true"></span>');
 
 /**
  * One question: its own fieldset, so a screen reader hears the question as the group's name.
- * @param {number} n
- * @param {{ ask: string[], hint?: string, keys: string, body: Html | Html[] }} q
- *   ask: one entry a line. keys: what a keyboard can do here, beside the button on a computer.
+ * @param {{ name: string, ask: string[], hint?: string, keys: string, body: Html | Html[] }} q
+ *   name: the answer it asks for, as the form sends it. ask: one entry a line. keys: what a keyboard can do here, beside the button on a computer.
  */
-const step = (
-  n,
-  { ask, hint, keys, body },
-) => html`<fieldset class="wlq-step" data-step="${n}" data-keys="${keys}" ${hint ? html`aria-describedby="wlq-hint-${n}"` : ""}>
-  <legend class="wlq-ask" id="wlq-ask-${n}" tabindex="-1">${ask.map((line, i) => (i ? html` <br>${line}` : line))}</legend>
-  ${hint ? html`<p class="wlq-hint" id="wlq-hint-${n}">${hint}</p>` : ""}
+const step = ({
+  name,
+  ask,
+  hint,
+  keys,
+  body,
+}) => html`<fieldset class="wlq-step" data-name="${name}" data-keys="${keys}" ${hint ? html`aria-describedby="wlq-hint-${name}"` : ""}>
+  <legend class="wlq-ask" id="wlq-ask-${name}" tabindex="-1">${ask.map((line, i) => (i ? html` <br>${line}` : line))}</legend>
+  ${hint ? html`<p class="wlq-hint" id="wlq-hint-${name}">${hint}</p>` : ""}
   ${body}
 </fieldset>`;
 
@@ -86,7 +86,10 @@ const step = (
 const fieldError = (name, refused) =>
   html`<p class="wlq-help wlq-help--error" id="${name}-error" ${refused?.field === name ? "" : raw("hidden")}>${refused?.field === name ? refused.error : ""}</p>`;
 
-/** The eight questions. @param {PageView} v */
+/** Whether to ask how many slices. With one each, the cake question says so instead. @param {PageView} v */
+const asksSlices = (v) => v.offer.slices.length > 1;
+
+/** The questions, in order. @param {PageView} v */
 function questions(v) {
   const values = v.refused?.values;
   const one = (/** @type {string} */ key) => answersFor(values, key)[0] ?? "";
@@ -94,8 +97,17 @@ function questions(v) {
   const been = Object.entries(BEEN);
   const sources = Object.entries(SOURCES);
   const keys = been.map((_, i) => keyOf(i));
+  const { cakes, slices, more } = v.offer;
+  const choices = [
+    ...cakes.map((c) => ({
+      name: c.name,
+      art: html`<img src="${c.drawing ? cakeArt(c.drawing) : COVERED}" width="310" height="326" alt="">`,
+    })),
+    { name: SURPRISE, art: raw(icon("sparkle")) },
+  ];
   return [
     {
+      name: "been",
       ask: ["Have you tried", "our cakes before?"],
       keys: `Press ${keys.slice(0, -1).join(", ")} or ${keys.at(-1)}`,
       body: html`<div class="wlq-rows">
@@ -103,33 +115,39 @@ function questions(v) {
   </div>${fieldError("been", v.refused)}`,
     },
     {
+      name: "flavours",
       ask: ["Which cakes do you want?"],
-      hint: `Choose up to ${FLAVOURS_MAX}, to help us plan what to bake.`,
+      hint: asksSlices(v)
+        ? `Choose up to ${FLAVOURS_MAX}, to help us plan what to bake.`
+        : `It’s one slice each. Choose up to ${FLAVOURS_MAX} you’d love.`,
       keys: "or press Enter",
       body: html`<div class="wlq-cakes" data-max="${FLAVOURS_MAX}">
-    ${v.flavours.map((f, i) => {
-      const slug = v.menu.find((c) => c.name.toLowerCase() === f.toLowerCase())?.slug ?? "";
-      const art = DRAWN.includes(slug) ? cakeArt(slug) : null;
-      return html`<label class="wlq-answer wlq-cake"><input type="checkbox" name="flavours" value="${f}" ${checked(many("flavours").has(f))}><span>${i < 26 ? keyBox(keyOf(i)) : ""}${art ? html`<img src="${art}" width="310" height="326" alt="">` : raw(icon("sparkle"))}<b>${f}</b>${TICK}</span></label>`;
-    })}
+    ${choices.map((c, i) => html`<label class="wlq-answer wlq-cake"><input type="checkbox" name="flavours" value="${c.name}" ${checked(many("flavours").has(c.name))}><span>${i < 26 ? keyBox(keyOf(i)) : ""}${c.art}<b>${c.name}</b>${TICK}</span></label>`)}
   </div>${fieldError("flavours", v.refused)}`,
     },
-    {
-      ask: ["How many slices", "would you like?"],
-      hint: "If you’re invited. You’re not buying anything yet.",
-      keys: `Press ${SLICES.slice(0, -1).join(", ")} or ${SLICES.at(-1)}`,
-      body: html`<div class="wlq-slices">
-    ${SLICES.map((n) => html`<label class="wlq-answer wlq-slice"><input type="radio" name="slices" value="${n}" required ${checked(one("slices") === String(n))}><span>${n === 4 ? html`4+<span class="visually-hidden"> or more</span>` : n}</span></label>`)}
+    ...(asksSlices(v)
+      ? [
+          {
+            name: "slices",
+            ask: ["How many slices", "would you like?"],
+            hint: "If you’re invited. You’re not buying anything yet.",
+            keys: `Press ${slices.slice(0, -1).join(", ")} or ${slices.at(-1)}`,
+            body: html`<div class="wlq-slices">
+    ${slices.map((n) => html`<label class="wlq-answer wlq-slice"><input type="radio" name="slices" value="${n}" required ${checked(one("slices") === String(n))}><span>${more && n === slices.at(-1) ? html`${n}+<span class="visually-hidden"> or more</span>` : n}</span></label>`)}
   </div>${fieldError("slices", v.refused)}`,
-    },
+          },
+        ]
+      : []),
     {
+      name: "why",
       ask: ["Why would you", "love a slice?"],
       hint: "Optional, and one line is plenty. We read every answer when we choose who to invite.",
       keys: "or press Enter",
-      body: html`<textarea class="wlq-line" id="why" name="why" rows="1" maxlength="${WHY_MAX}" enterkeyhint="next" placeholder="It’s my mum’s birthday" aria-labelledby="wlq-ask-4" aria-describedby="wlq-hint-4 why-count">${one("why")}</textarea>
+      body: html`<textarea class="wlq-line" id="why" name="why" rows="1" maxlength="${WHY_MAX}" enterkeyhint="next" placeholder="It’s my mum’s birthday" aria-labelledby="wlq-ask-why" aria-describedby="wlq-hint-why why-count">${one("why")}</textarea>
   <p class="wlq-help" id="why-count">${WHY_MAX} characters left</p>`,
     },
     {
+      name: "source",
       ask: ["How did you hear", "about us?"],
       keys: `or press ${keyOf(0)} to ${keyOf(sources.length - 1)}`,
       body: html`<div class="wlq-rows wlq-rows--two">
@@ -137,25 +155,28 @@ function questions(v) {
   </div>`,
     },
     {
+      name: "name",
       ask: ["What’s your name?"],
       hint: "It goes on your invitation.",
       keys: "or press Enter",
-      body: html`<input class="wlq-line" id="name" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="next" required maxlength="100" placeholder="Your name" value="${one("name")}" aria-labelledby="wlq-ask-6" aria-describedby="wlq-hint-6 name-error">
+      body: html`<input class="wlq-line" id="name" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="next" required maxlength="100" placeholder="Your name" value="${one("name")}" aria-labelledby="wlq-ask-name" aria-describedby="wlq-hint-name name-error">
   ${fieldError("name", v.refused)}`,
     },
     {
+      name: "email",
       ask: ["What’s your email?"],
       hint: "If you’re invited, we’ll send your link here.",
       keys: "or press Enter",
-      body: html`<input class="wlq-line" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required maxlength="254" placeholder="you@example.com" value="${one("email")}" aria-labelledby="wlq-ask-7" aria-describedby="wlq-hint-7 email-error email-suggest">
+      body: html`<input class="wlq-line" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required maxlength="254" placeholder="you@example.com" value="${one("email")}" aria-labelledby="wlq-ask-email" aria-describedby="wlq-hint-email email-error email-suggest">
   ${fieldError("email", v.refused)}
   <div class="wlq-slip" id="email-suggest" role="status" hidden></div>`,
     },
     {
+      name: "phone",
       ask: ["And your phone number?"],
       hint: "Use it to pre-order, so we know it’s you.",
       keys: "or press Enter",
-      body: html`<input class="wlq-line" id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" enterkeyhint="go" required maxlength="30" placeholder="012 345 6789" value="${one("phone")}" aria-labelledby="wlq-ask-8" aria-describedby="wlq-hint-8 phone-error">
+      body: html`<input class="wlq-line" id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" enterkeyhint="go" required maxlength="30" placeholder="012 345 6789" value="${one("phone")}" aria-labelledby="wlq-ask-phone" aria-describedby="wlq-hint-phone phone-error">
   ${fieldError("phone", v.refused)}
   <label class="check wlq-updates"><input type="checkbox" name="updates" value="1" ${checked(one("updates") === "1")}><span>Email me about future pop-ups too</span></label>
   <p class="wlq-fine">We delete your details within a year of the waitlist closing. <a href="/privacy/" target="_blank">Privacy</a></p>
@@ -178,7 +199,7 @@ function flow(v) {
       <button class="wlq__icon" type="button" id="wlq-close">${raw(icon("close"))}<span class="visually-hidden">Close the questions</span></button>
     </div>
     <div class="wlq__steps" id="wlq-steps">
-      ${all.map((q, i) => step(i + 1, q))}
+      ${all.map(step)}
     </div>
     <div class="wlq__foot" id="wlq-foot">
       <button class="btn btn--ink wlq__go" type="submit" id="wlq-go">Join the waitlist</button>
@@ -249,13 +270,13 @@ function body(v) {
   return html`<div class="wl-panel" id="wl-panel">${v.done ? joinedPanel(v.done, v.waitlist, v.cake) : flow(v)}</div>`;
 }
 
-/** What joining leads to, in order. */
-const STEPS = [
-  ["Join the waitlist", "Eight quick questions. There’s nothing to pay."],
+/** What joining leads to, in order. @param {PageView} v */
+const steps = (v) => [
+  ["Join the waitlist", `${asksSlices(v) ? "Eight" : "Seven"} quick questions. There’s nothing to pay.`],
   ["We choose who to invite", "We read every answer, then email invitations, a few at a time."],
   [
     "You order early",
-    "Your invitation has a link to choose your slices and pay before pre-orders open to everyone. Slices go in the order people pay.",
+    `Your invitation has a link to choose your ${asksSlices(v) ? "slices" : "slice"} and pay before pre-orders open to everyone. Slices go in the order people pay.`,
   ],
 ];
 
@@ -301,7 +322,7 @@ export function waitlistPage(v) {
       ? ""
       : html`<section class="wl-how" aria-labelledby="wl-how-title">
     <h2 class="h2" id="wl-how-title">How it works</h2>
-    <ol>${STEPS.map(([what, how]) => html`<li><h3 class="h4">${what}</h3><p>${how}</p></li>`)}</ol>
+    <ol>${steps(v).map(([what, how]) => html`<li><h3 class="h4">${what}</h3><p>${how}</p></li>`)}</ol>
   </section>`
   }
 

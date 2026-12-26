@@ -108,7 +108,7 @@ export const linen = (paint) => `<path d="M16 330q54-12 134-8 80-6 144 8l12 72H8
 export const LABEL = { x: 75.5, y: 421.65, width: 163, height: 38.7 };
 
 /**
- * Every cake's home room, and how it grows on the waitlist page, where each of the eight answers adds a piece.
+ * Every cake's home room, and how it grows on the waitlist page, where each answer adds a piece.
  * `tops` is the cake's top edge after 0 to 7 pieces, so its shadow and the words above it clear it. `notes` says what
  * pieces 2 to 7 added, in the order tools/art/cake.mjs builds them. The eighth
  * piece is the ingredient beside the stand, and lands on "You're on the waitlist".

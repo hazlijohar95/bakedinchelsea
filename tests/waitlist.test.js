@@ -10,7 +10,7 @@ import { insertPriorityEntry, listPriority } from "../worker/db/priority.js";
 import { declinesToSend, waitlistDigest } from "../worker/db/waitlist.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { BUILDS, coloursOf, HOME_WINDOW, notesOf } from "../worker/domain/rooms.js";
-import { byRank, inviteSuggestion, parseSignup, scoreOf, waitlistPhase } from "../worker/domain/waitlist.js";
+import { byRank, inviteSuggestion, offerOf, parseSignup, scoreOf, waitlistPhase } from "../worker/domain/waitlist.js";
 import { morningDigest, morningDigestTelegram } from "../worker/emails/messages.js";
 import { sendEmail } from "../worker/notify.js";
 import * as orders from "../worker/orders/commands.js";
@@ -268,6 +268,7 @@ const mailsTo = (/** @type {string} */ to, /** @type {RegExp} */ subject) =>
 
 const rules = {
   flavours: ["Black Forest", "Mango & Cream", "Surprise me"],
+  slices: [1, 2, 3, 4],
   normalisePhone: (/** @type {string} */ s) => (/^[\d +-]{9,}$/.test(s) ? `+6${s.replace(/\D/g, "")}` : null),
   isEmail: (/** @type {string} */ s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s),
 };
@@ -401,11 +402,73 @@ test("a flavour is drawn as the menu's cake of that name, whatever Marina rename
       page.text.indexOf("</label>", page.text.indexOf(`value="${name}"`)),
     );
   assert.match(tile("The Forest"), /cakes\/black-forest\.svg/);
-  assert.doesNotMatch(tile("Pistachio"), /<img/, "a flavour that isn't on the menu has no drawing");
+  assert.match(tile("Pistachio"), /cakes\/covered\.svg/, "a cake we haven't drawn is still under its cover");
+  assert.match(tile("Surprise me"), /<svg/);
+  assert.ok(existsSync(new URL("../site/assets/art/cakes/covered.svg", import.meta.url)));
+});
+
+test("a cake finds its drawing however its name is written, and never the wrong one", () => {
+  const menu = [
+    { slug: "black-forest", name: "Black Forest" },
+    { slug: "triple-chocolate", name: "The Chocolat" },
+    { slug: "chocolate-berries", name: "The Chocolat Berries" },
+    { slug: "red-velvet-rose", name: "The Red Velvet Rose" },
+    { slug: "caramel-popcorn", name: "The Caramelo" },
+    { slug: "caramel-walnut", name: "The Caramel Walnut" },
+  ];
+  const drawn = (/** @type {string} */ name) => offerOf({ flavours: [name] }, null, menu).cakes[0].drawing;
+  assert.equal(drawn("The Black Forest"), "black-forest");
+  assert.equal(drawn("the chocolat"), "triple-chocolate");
+  assert.equal(drawn("The Red Velvet"), "red-velvet-rose");
+  assert.equal(drawn("The Vamp"), "");
+  assert.equal(drawn("The Caramel"), "caramel-walnut", "whole words only, so not The Caramelo");
+  assert.equal(drawn("Red"), "red-velvet-rose");
+  assert.equal(drawn("The"), "");
+});
+
+test("the form asks only about what its published pop-up sells: those cakes, and slices within its limit", async () => {
+  const sold = [
+    { slug: "the-black-forest", name: "The Black Forest", stock: 6 },
+    { slug: "the-vamp", name: "The Vamp", stock: 6 },
+  ];
+  await earlyPopup("popup-02", { perPersonMax: 1, flavours: sold });
+  await openWaitlist({ popupId: "popup-02" });
+  await sql().prepare("UPDATE waitlists SET flavours = '[]'").run();
+  const valuesOf = (/** @type {string} */ text, /** @type {string} */ name) =>
+    Array.from(text.matchAll(new RegExp(`name="${name}" value="([^"]*)"`, "g")), (m) => m[1]);
+
+  const one = await get("/waitlist", { cookie: "waitlist_cake=mango-cream" });
+  assert.deepEqual(valuesOf(one.text, "flavours"), ["The Black Forest", "The Vamp", "Surprise me"]);
+  assert.deepEqual(valuesOf(one.text, "slices"), [], "one each leaves nothing to ask");
+  assert.match(one.text, /It’s one slice each\./);
+  assert.match(one.text, /1 of 7/);
+  assert.match(one.text, /Seven quick questions/);
+  assert.match(one.text, /data-cake="black-forest"/, "nobody builds a cake the pop-up won't have");
+  const joined = await join({ flavours: ["The Vamp"], slices: undefined });
+  assert.equal(joined.status, 200);
+  assert.equal((await entryOf("aisha@example.com")).slices, 1);
+  assert.match(joined.body.html, /cakes\/black-forest/);
+  const stale = await join({ email: "ben@example.com", flavours: ["Mango & Cream"] });
+  assert.equal(stale.status, 400);
+  assert.match(stale.body.error, /Refresh/, "a page from before the change can't choose again without the new list");
+
+  await sql().prepare("UPDATE popups SET per_person_max = 3").run();
+  const three = await get("/waitlist");
+  assert.deepEqual(valuesOf(three.text, "slices"), ["1", "2", "3"]);
+  assert.doesNotMatch(three.text, /or more/);
+  assert.match(three.text, /1 of 8/);
+  await join({ email: "cara@example.com", phone: "013-345 6789", flavours: ["The Vamp"], slices: "4" });
+  assert.equal((await entryOf("cara@example.com")).slices, 3, "more than the limit is kept as the limit");
+
+  await sql().prepare("UPDATE popups SET status = 'draft'").run();
+  const draft = await get("/waitlist");
+  assert.doesNotMatch(draft.text, /The Vamp/, "a draft's cakes stay private");
+  assert.deepEqual(valuesOf(draft.text, "slices"), ["1", "2", "3", "4"]);
 });
 
 test("each visitor builds one cake, and keeps it from the poster to the thank-you", async () => {
-  openWaitlist();
+  await openWaitlist();
+  await sql().prepare("UPDATE waitlists SET flavours = '[]'").run();
   const first = await get("/waitlist");
   const cake = /^waitlist_cake=([a-z-]+);/.exec(first.cookie)?.[1] ?? "";
   assert.ok(BUILDS[cake], first.cookie);

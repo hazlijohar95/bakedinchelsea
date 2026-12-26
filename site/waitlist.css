@@ -420,6 +420,22 @@
   width: 18px;
   height: 18px;
 }
+/* A pop-up's few cakes have room to be bigger, and an odd one at the end takes the whole row. */
+.wlq-cake:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+@media (min-width: 375px) and (min-height: 700px) {
+  .wlq-cakes:not(:has(> :nth-child(9))) .wlq-cake > span {
+    min-height: 64px;
+  }
+  .wlq-cakes:not(:has(> :nth-child(9))) .wlq-cake :is(img, svg) {
+    width: 44px;
+    height: 46px;
+  }
+  .wlq-cakes:not(:has(> :nth-child(9))) .wlq-cake svg {
+    padding: 8px 7px;
+  }
+}
 /* The narrowest phones: a smaller cake, so no name has to break mid-word. */
 @media (max-width: 374px) {
   .wlq-cake > span {
@@ -441,8 +457,10 @@
   }
 }
 
+/* As many as one person can buy, up to four. */
 .wlq-slices {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
 }
 .wlq-slice > span {
   justify-content: center;
@@ -752,7 +770,10 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: calc(10 * var(--u));
   }
-  .is-live .wlq-cake > span {
+  .is-live .wlq-cake:last-child {
+    grid-column: auto;
+  }
+  .is-live .wlq-cakes .wlq-cake > span {
     flex-direction: column;
     justify-content: space-between;
     gap: 2px;
@@ -762,11 +783,11 @@
     font-size: clamp(13px, calc(14 * var(--u)), 18px);
     text-align: center;
   }
-  .is-live .wlq-cake :is(img, svg) {
+  .is-live .wlq-cakes .wlq-cake :is(img, svg) {
     width: calc(66 * var(--u));
     height: calc(69 * var(--u));
   }
-  .is-live .wlq-cake svg {
+  .is-live .wlq-cakes .wlq-cake svg {
     padding: calc(12 * var(--u)) calc(11 * var(--u));
   }
   .is-live .wlq-cake .wlq-tick {

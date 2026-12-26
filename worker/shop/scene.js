@@ -10,6 +10,9 @@ import { html, raw } from "../http.js";
 export const cakeArt = (slug, table = false) =>
   `/assets/art/cakes/${DRAWN.includes(slug) ? slug : DRAWN[0]}${table ? "-table" : ""}.svg`;
 
+/** A cake we haven't drawn, still under its cover. */
+export const COVERED = "/assets/art/cakes/covered.svg";
+
 /**
  * @param {object} p
  * @param {keyof typeof HOME_WINDOW} p.room
