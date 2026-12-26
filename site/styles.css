@@ -852,6 +852,12 @@ textarea.input {
 .scene--blush {
   background: var(--color-room-blush);
 }
+.scene--sky {
+  background: var(--color-room-sky);
+}
+.scene--sage {
+  background: var(--color-room-sage);
+}
 .scene--story {
   aspect-ratio: 404 / 651;
   --cake-x: 18.564%;

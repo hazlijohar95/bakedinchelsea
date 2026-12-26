@@ -48,6 +48,8 @@
   /* Rooms: the wall behind a drawn cake. The rest of each room is in tools/art/room.mjs. */
   --color-room-butter: var(--color-butter);
   --color-room-blush: var(--color-blush);
+  --color-room-sky: #cfe0f5;
+  --color-room-sage: #cfe3c8;
 
   /* Type */
   --font-display: "Instrument Serif", "Instrument Serif fallback", Georgia, serif;

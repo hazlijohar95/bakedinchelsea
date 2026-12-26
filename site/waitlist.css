@@ -1,4 +1,8 @@
-/* The waitlist page and its confirmation page. Loaded after shop.css on those pages only. */
+/* The waitlist page: the poster, the questions that open over it, and the thank-you. Loaded after shop.css on the
+   waitlist and its confirmation page only.
+
+   "Wide" here means a screen on its side, 640px and up: words left, cake right. Anything else gets the phone's layout.
+   site/js/shop/waitlist.js asks the same media question. */
 
 .wl {
   display: grid;
@@ -8,12 +12,6 @@
   max-width: var(--container-form);
   margin-inline: auto;
   padding-top: 24px;
-}
-/* Once they've joined, the thank-you has the scene, so the invitation to join steps aside. */
-.wl:has(.wl-done) > .billboard,
-.wl:has(.wl-done) .wl-lede,
-.wl:has(.wl-done) .wl-how {
-  display: none;
 }
 @media (max-width: 640px) {
   .wl > .billboard {
@@ -36,21 +34,11 @@
     color: var(--color-foreground);
   }
 }
-
-/* ---------- the form ---------- */
 .wl-main,
 .wl-faq {
   width: 100%;
   max-width: var(--container-prose);
   margin-inline: auto;
-}
-.wl-main {
-  scroll-margin-top: 0;
-}
-.wl-lede {
-  margin: 0 0 40px;
-  font-size: var(--text-xl);
-  line-height: var(--leading-xl);
 }
 .wl-panel > p {
   margin: 12px 0 0;
@@ -59,206 +47,8 @@
 .wl-panel > p .btn {
   margin-top: 8px;
 }
-.wl-progress {
-  margin: 0 0 24px;
-}
-.wl-progress__bar {
-  height: 6px;
-  margin-top: 10px;
-  border-radius: 3px;
-  background: var(--color-border);
-  overflow: hidden;
-}
-.wl-progress__bar span {
-  display: block;
-  width: 0;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--color-accent);
-  transition: width var(--motion-enter);
-}
-.wl-step {
-  min-width: 0;
-  margin: 0 0 32px;
-  padding: 0;
-  border: 0;
-}
-.wl-step__q {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 0;
-  font-size: var(--text-display-md);
-  line-height: var(--leading-display-md);
-}
-.wl-step__n {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  font: 600 var(--text-base) / 1 var(--font-sans);
-}
-.wl-step__q:focus {
-  outline: none;
-}
-.wl-hint {
-  margin: 8px 0 0;
-  color: var(--color-muted);
-  font-size: var(--text-base);
-  line-height: var(--leading-base);
-}
-.wl-step > :is(.wl-cards, .wl-cakes, .field, .fields) {
-  margin-top: 24px;
-}
-.wl-sub {
-  margin: 28px 0 12px;
-}
-.wl-sub .muted {
-  font-weight: 400;
-}
-
-/* Answers as cards: one tap */
-.wl-cards {
-  display: grid;
-  gap: 10px;
-}
-.wl-card,
-.wl-cake {
-  position: relative;
-  display: block;
-}
-.wl-card input,
-.wl-cake input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.wl-card span,
-.wl-cake span {
-  display: flex;
-  align-items: center;
-  height: 100%;
-  border: 2px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-weight: 600;
-  transition:
-    background-color var(--motion-state),
-    border-color var(--motion-state);
-}
-.wl-card span {
-  min-height: 60px;
-  padding: 12px 18px;
-  font-size: var(--text-base);
-  line-height: var(--leading-xs);
-}
-.wl-cakes {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.wl-cake span {
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 6px 12px;
-  font-size: var(--text-caption);
-  line-height: var(--leading-caption);
-  text-align: center;
-}
-.wl-cake img {
-  width: 88%;
-}
-.wl-cake--plain:last-child {
-  grid-column: 1 / -1;
-}
-.wl-cake--plain span {
-  justify-content: center;
-  min-height: 60px;
-  font-size: var(--text-base);
-  line-height: var(--leading-xs);
-}
-.wl-cake--plain:last-child span {
-  flex-direction: row;
-  gap: 10px;
-  padding: 8px 16px;
-}
-.wl-card input:checked + span,
-.wl-cake input:checked + span {
-  border-color: var(--color-primary);
-  background: var(--color-blush);
-}
-.wl-card input:focus-visible + span,
-.wl-cake input:focus-visible + span {
-  outline: 2.5px solid var(--color-ring);
-  outline-offset: 3px;
-}
-.wl-cake input:disabled {
-  cursor: not-allowed;
-}
-.wl-cake input:disabled + span {
-  color: var(--color-subtle);
-}
-.wl-cake input:disabled + span :is(img, svg) {
-  opacity: var(--opacity-disabled);
-}
-@media (hover: hover) and (pointer: fine) {
-  .wl-card input:not(:checked):hover + span,
-  .wl-cake input:not(:checked, :disabled):hover + span {
-    border-color: var(--color-primary);
-  }
-}
-@media (min-width: 641px) {
-  .wl-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .wl-cakes {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-  .wl-cake span {
-    font-size: var(--text-xs);
-    line-height: var(--leading-xs);
-  }
-}
-@media (max-width: 640px) {
-  /* With two tiles' room left in the last row, "Surprise me" takes it. */
-  .wl-cake--plain:last-child:nth-child(3n + 2) {
-    grid-column: span 2;
-  }
-}
-.wl-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.wl-slices {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-.wl-slices .pick span {
-  width: 100%;
-  min-height: 52px;
-  padding: 0;
-  font-weight: 600;
-}
-.wl-slices .pick input:checked + span::before {
-  content: none;
-}
-.wl-step .check {
-  margin-top: 20px;
-}
-.wl-fine {
-  margin: 8px 0 0;
-  color: var(--color-muted);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
+.wl-faq .h2 {
+  margin-bottom: 12px;
 }
 /* The box people never see. Bots fill it in. */
 .wl-trap {
@@ -268,40 +58,859 @@
   height: 1px;
   overflow: hidden;
 }
-.wl-nav {
-  display: flex;
-  gap: 12px;
+
+/* ---------- a room that moves ----------
+   worker/shop/scene.js draws it around the cake, which fills the drawing's own box. The rest spills out and whatever
+   holds the room crops it; its wall is that holder's own background colour, which the server sets. */
+.room {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
 }
-.wl-next,
-.wl-submit {
-  flex: 1;
+.room__lit--near {
+  display: none;
 }
-.wl-submit:disabled {
-  cursor: progress;
+/* ---------- the questions ---------- */
+.wlq {
+  /* One pixel of the design, which is 1440 by 900 when wide. --h is the height the keyboard leaves (waitlist.js). */
+  --u: 1px;
+  --ask: clamp(32px, 10.26vw, 40px);
+  --line: 26px;
+  --slice: 48px;
+  --note: 25px;
+}
+/* Without JavaScript the questions follow the poster in one long form, and the script's parts stay away. */
+.wlq__stage,
+.wlq__bar,
+.wlq__keys,
+.wlq__return,
+.wlq-key {
+  display: none;
+}
+.wlq__view {
+  display: grid;
+  gap: 48px;
+  padding: 32px 20px;
+  border-radius: var(--radius-xl);
+}
+.wlq__steps {
+  display: grid;
+  gap: 56px;
 }
 @media (max-width: 640px) {
-  /* The next step stays in reach of a thumb. */
-  .wl-nav {
-    position: sticky;
-    bottom: var(--bar-bottom);
-    z-index: 5;
-    margin: 0 calc(-1 * var(--gutter-r)) 0 calc(-1 * var(--gutter-l));
-    padding: 14px var(--gutter-r) max(14px, var(--bar-safe)) var(--gutter-l);
-    border-top: 1px solid var(--color-border);
-    background: var(--color-background);
+  .wlq:not(.is-live) .wlq-cakes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (scripting: enabled) {
+  .wlq:not(.is-live) {
+    display: none;
   }
 }
 
-/* ---------- joined ---------- */
-.wl-done {
-  display: grid;
-  gap: 16px;
+.wlq-step {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.wlq-ask {
+  padding: 0;
+  font: 400 var(--ask) / 1.05 var(--font-display);
+  letter-spacing: var(--tracking-tight);
+}
+.wlq-ask:focus {
   outline: none;
 }
-.wl-done > p {
+.wlq-hint {
+  max-width: 28em;
+  margin: 8px 0 0;
+  font-size: var(--text-base);
+  line-height: var(--leading-sm);
+}
+
+/* Answers: one tap each. The input lies over its whole tile, so the tile is the target. */
+.wlq-rows,
+.wlq-cakes,
+.wlq-slices {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+}
+.wlq-rows--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.wlq-answer {
+  position: relative;
+  display: block;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.wlq-answer input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.wlq-answer > span {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  border-radius: var(--radius-md);
+  background: var(--color-paper);
+  font-weight: 600;
+  transition:
+    background-color var(--motion-state),
+    color var(--motion-state),
+    transform var(--motion-press);
+}
+.wlq-answer input:active + span {
+  transform: scale(0.98);
+}
+.wlq-answer input:checked + span {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+.wlq-answer input:focus-visible + span {
+  outline: 2.5px solid var(--color-ring);
+  outline-offset: 3px;
+}
+.wlq-answer input:disabled {
+  cursor: not-allowed;
+}
+.wlq-answer input:disabled + span > * {
+  opacity: var(--opacity-disabled);
+}
+@media (hover: hover) and (pointer: fine) {
+  .wlq-answer input:not(:checked, :disabled):hover + span {
+    background: var(--color-icing);
+  }
+}
+.wlq-tick {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  background: currentColor;
+  -webkit-mask: var(--tick) center / contain no-repeat;
+  mask: var(--tick) center / contain no-repeat;
+  opacity: 0;
+  transition: opacity var(--motion-state);
+}
+.wlq-answer input:checked + span .wlq-tick {
+  opacity: 1;
+}
+.wlq-key {
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-xs);
+  font: 500 var(--text-xs) / 1 var(--font-mono);
+}
+.wlq-answer input:checked + span .wlq-key {
+  border-color: var(--color-icing);
+}
+
+.wlq-row > span {
+  position: relative;
+  gap: 14px;
+  min-height: 56px;
+  padding: 8px 16px 8px 20px;
+  font-size: var(--text-md);
+  line-height: var(--leading-sm);
+}
+.wlq-row svg {
+  position: absolute;
+  right: 15px;
+  width: 22px;
+  height: 22px;
+  transition: opacity var(--motion-state);
+}
+.wlq-row input:checked + span svg {
+  opacity: 0;
+}
+.wlq-rows--two .wlq-tick {
+  position: absolute;
+  right: 16px;
+}
+.wlq-rows--two span:has(> svg) {
+  padding-right: 44px;
+}
+
+.wlq-cakes {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.wlq-cake > span {
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px 8px 6px 10px;
+  border-radius: 14px;
+  font-size: var(--text-xs);
+  line-height: 17px;
+}
+.wlq-cake b {
+  min-width: 0;
+  font-weight: inherit;
+  overflow-wrap: break-word;
+}
+.wlq-cake img,
+.wlq-cake svg {
+  flex: none;
+  width: 38px;
+  height: 40px;
+}
+.wlq-cake svg {
+  padding: 6px 5px;
+}
+.wlq-cake .wlq-tick {
+  width: 18px;
+  height: 18px;
+}
+/* The narrowest phones: a smaller cake, so no name has to break mid-word. */
+@media (max-width: 374px) {
+  .wlq-cake > span {
+    gap: 6px;
+    padding-inline: 8px 6px;
+  }
+  .wlq-cake :is(img, svg) {
+    width: 30px;
+    height: 32px;
+  }
+  .wlq-cake svg {
+    padding: 4px;
+  }
+  .wlq-cake .wlq-tick {
+    position: absolute;
+    right: 4px;
+    width: 14px;
+    height: 14px;
+  }
+}
+
+.wlq-slices {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.wlq-slice > span {
+  justify-content: center;
+  min-height: 100px;
+  font: 400 var(--slice) / 1 var(--font-display);
+}
+
+/* Typed answers: big words on a line */
+.wlq-line {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  margin: 20px 0 0;
+  padding: 0 0 10px;
+  border: 0;
+  border-bottom: 2.5px solid var(--color-foreground);
+  border-radius: 0;
+  background: none;
+  color: var(--color-foreground);
+  font: 500 var(--line) / 1.3 var(--font-sans);
+  letter-spacing: var(--tracking-snug);
+  caret-color: var(--color-ring);
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+  transition: border-color var(--motion-state);
+}
+.wlq-line:is(input) {
+  field-sizing: fixed;
+}
+.wlq-line::placeholder {
+  color: color-mix(in srgb, var(--color-foreground) 62%, transparent);
+  opacity: 1;
+}
+/* The caret and the line say where you are. */
+.wlq-line:focus {
+  outline: none;
+}
+.wlq-line[aria-invalid="true"] {
+  border-color: var(--color-error);
+}
+.wlq-line:-webkit-autofill {
+  -webkit-text-fill-color: var(--color-foreground);
+  /* The browser's own fill colour, held off for good. */
+  transition: background-color 0s 99999s;
+}
+.wlq-help {
+  margin: 10px 0 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.wlq-help--error {
+  color: var(--color-error);
+  font-weight: 600;
+}
+.wlq-help--error:not([hidden]) + .wlq-help {
+  display: none;
+}
+.wlq-slip p {
+  margin: 10px 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.wlq-slip .chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.wlq-updates {
+  width: fit-content;
+  margin-top: 8px;
+}
+.wlq-fine {
+  margin: 4px 0 0;
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+.wlq .cf-turnstile {
+  margin-top: 12px;
+}
+
+/* Open: the room takes over the screen */
+.wl-open,
+.wl-open body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.wlq.is-live {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  overflow: hidden;
+  touch-action: manipulation;
+}
+.is-live .wlq__stage {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.is-live .room {
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.is-live .room__label {
+  transition: opacity var(--motion-state);
+}
+.is-live.has-go .room__label {
+  opacity: 0;
+}
+.wlq__note {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  color: var(--color-accent-text);
+  font: 700 var(--note) / 1.12 var(--font-hand);
+  white-space: nowrap;
+}
+.is-live .wlq__view {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  height: var(--h, 100dvh);
+  padding: 0;
+  border-radius: 0;
+}
+.is-live .wlq__bar {
+  flex: none;
+  display: grid;
+  grid-template-columns: 48px 1fr 48px;
+  align-items: center;
+  padding: calc(env(safe-area-inset-top, 0px) + 4px) max(8px, env(safe-area-inset-right, 0px)) 0
+    max(8px, env(safe-area-inset-left, 0px));
+}
+.wlq__icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.wlq__icon svg,
+.wlq__return svg {
+  width: 24px;
+  height: 24px;
+}
+.is-first :is(.wlq__back, .wlq__return) {
+  visibility: hidden;
+}
+.wlq__logo {
+  display: none;
+}
+.wlq__count {
+  margin: 0;
+  font: 500 var(--text-xs) / var(--leading-xs) var(--font-mono);
+  letter-spacing: var(--tracking-wide);
+  text-align: center;
+}
+.is-live .wlq__steps {
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  min-height: 0;
+  padding: 14px var(--gutter-r) 8px var(--gutter-l);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.is-live .wlq-step {
+  grid-area: 1 / 1;
+  width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
+}
+.is-live .wlq__foot {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  min-height: 70px;
+  padding: 0 var(--gutter-r) max(16px, calc(env(safe-area-inset-bottom, 0px) + 6px)) var(--gutter-l);
+}
+.is-live .wlq__go {
+  flex: 1;
+  align-self: start;
+  max-width: 560px;
+}
+.wlq__go:disabled {
+  opacity: 1;
+  cursor: progress;
+}
+.is-live:not(.has-go) .wlq__go {
+  visibility: hidden;
+}
+
+@media not ((min-width: 640px) and (min-aspect-ratio: 8 / 7)) {
+  .is-live .room__lit {
+    display: none;
+  }
+  .is-live .room__lit--near {
+    display: inline;
+  }
+  /* The keyboard is up: the cake steps aside for the button, and a small phone tightens so both still fit. */
+  .is-typing .wlq__foot {
+    justify-content: flex-start;
+    padding-bottom: 16px;
+  }
+  .is-typing .wlq__go {
+    flex: none;
+    min-width: 168px;
+    padding-inline: 18px;
+    white-space: nowrap;
+  }
+  .is-tight .wlq__steps {
+    --ask: 32px;
+    padding-top: 4px;
+  }
+  .is-tight .wlq-line {
+    margin-top: 12px;
+    padding-bottom: 6px;
+  }
+  .is-tight .wlq-help {
+    margin-top: 6px;
+  }
+  .is-tight .wlq-updates {
+    min-height: 40px;
+    margin-top: 2px;
+  }
+  .is-tight .wlq-fine {
+    margin-top: 0;
+  }
+}
+@media (min-width: 640px) and (not (min-aspect-ratio: 8 / 7)) {
+  .wlq.is-live {
+    --ask: 52px;
+    --note: 30px;
+  }
+}
+
+@media (min-width: 640px) and (min-aspect-ratio: 8 / 7) {
+  .wlq.is-live {
+    --u: clamp(0.62px, min(100vw / 1440, var(--h, 100vh) / 900), 1.3px);
+    --ask: calc(60 * var(--u));
+    --line: calc(34 * var(--u));
+    --slice: calc(74 * var(--u));
+    --note: calc(34 * var(--u));
+    --side: max(calc(96 * var(--u)), env(safe-area-inset-left, 0px));
+  }
+  .is-live .wlq__bar {
+    grid-template-columns: 1fr auto auto;
+    gap: 16px;
+    padding: calc(36 * var(--u)) max(calc(52 * var(--u)), env(safe-area-inset-right, 0px)) 0 var(--side);
+  }
+  .is-live .wlq__back {
+    display: none;
+  }
+  .wlq__logo {
+    display: block;
+    width: calc(196 * var(--u));
+    height: auto;
+  }
+  .wlq__count {
+    font-size: var(--text-base);
+  }
+  .is-live .wlq__steps {
+    /* Room for the focus ring, which the scroll box would crop. */
+    margin-left: -8px;
+    padding: calc(62 * var(--u)) 0 8px calc(var(--side) + 8px);
+  }
+  .is-live .wlq-step {
+    max-width: calc(560 * var(--u));
+    margin-inline: 0;
+  }
+  .is-live .wlq-step:has(.wlq-cakes) {
+    max-width: calc(742 * var(--u));
+  }
+  .is-live :is(.wlq-hint, .wlq-help, .wlq-slip p) {
+    font-size: clamp(15px, calc(17.5 * var(--u)), 22px);
+    line-height: 1.45;
+  }
+  .is-live .wlq-hint {
+    max-width: 21em;
+    margin-top: calc(12 * var(--u));
+  }
+  .is-live :is(.wlq-rows, .wlq-cakes, .wlq-slices, .wlq-line) {
+    margin-top: calc(28 * var(--u));
+  }
+  .is-live .wlq-row > span {
+    min-height: calc(56 * var(--u));
+    font-size: clamp(15px, calc(17 * var(--u)), 22px);
+  }
+  .is-live .wlq-rows {
+    gap: calc(12 * var(--u));
+  }
+  .is-live .wlq-cakes {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: calc(10 * var(--u));
+  }
+  .is-live .wlq-cake > span {
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 2px;
+    min-height: calc(118 * var(--u));
+    padding: calc(12 * var(--u)) 6px calc(10 * var(--u));
+    border-radius: var(--radius-md);
+    font-size: clamp(13px, calc(14 * var(--u)), 18px);
+    text-align: center;
+  }
+  .is-live .wlq-cake :is(img, svg) {
+    width: calc(66 * var(--u));
+    height: calc(69 * var(--u));
+  }
+  .is-live .wlq-cake svg {
+    padding: calc(12 * var(--u)) calc(11 * var(--u));
+  }
+  .is-live .wlq-cake .wlq-tick {
+    position: absolute;
+    right: calc(12 * var(--u));
+    top: calc(14 * var(--u));
+  }
+  .is-live .wlq-slices {
+    gap: calc(12 * var(--u));
+  }
+  .is-live .wlq-slice > span {
+    min-height: calc(148 * var(--u));
+  }
+  /* The table row: the button, what the keyboard can do, and the way back */
+  .is-live .wlq__foot {
+    align-items: center;
+    justify-content: flex-start;
+    gap: calc(20 * var(--u));
+    width: calc(560 * var(--u) + var(--side));
+    height: calc(156 / 900 * var(--h, 100vh));
+    min-height: calc(48px + 96 / 900 * var(--h, 100vh));
+    margin: 0;
+    padding: 0 0 calc(96 / 900 * var(--h, 100vh)) var(--side);
+  }
+  .is-live .wlq__go {
+    flex: none;
+    align-self: center;
+    min-height: max(48px, calc(60 * var(--u)));
+    padding-inline: calc(34 * var(--u));
+    font-size: clamp(16px, calc(19 * var(--u)), 24px);
+  }
+  .is-live:not(.has-go) .wlq__go {
+    display: none;
+  }
+  .is-live .wlq__return {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 48px;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: 600 clamp(15px, calc(17 * var(--u)), 22px) / 1.4 var(--font-sans);
+    cursor: pointer;
+  }
+}
+/* A phone on its side: every bit of height goes to the answers. */
+@media (min-width: 640px) and (min-aspect-ratio: 8 / 7) and (max-height: 500px) {
+  .is-live .wlq__bar {
+    padding-top: 4px;
+  }
+  .is-live .wlq__steps {
+    padding-top: 6px;
+  }
+  .is-live .wlq__foot {
+    height: 64px;
+    min-height: 64px;
+    padding-bottom: 8px;
+  }
+}
+/* Letters and numbers pick an answer where there is a real keyboard. */
+@media (min-width: 640px) and (min-aspect-ratio: 8 / 7) and (hover: hover) and (pointer: fine) {
+  .is-live .wlq-key {
+    display: grid;
+  }
+  .is-live .wlq-row > span {
+    padding-left: 14px;
+  }
+  .is-live .wlq-cake .wlq-key {
+    position: absolute;
+    left: calc(10 * var(--u));
+    top: calc(10 * var(--u));
+    width: calc(26 * var(--u));
+    height: calc(26 * var(--u));
+  }
+  .is-live .wlq__keys {
+    display: block;
+    margin: 0;
+    font: 600 clamp(15px, calc(17 * var(--u)), 22px) / 1.4 var(--font-sans);
+    white-space: nowrap;
+  }
+}
+
+/* ---------- joined ----------
+   The finished cake, filling the page's width. The poster steps aside. */
+.wl:has(.wl-done) > .billboard {
+  display: none;
+}
+body:has(.wl-done__room) .shop-main {
+  max-width: none;
+  padding-inline: 0;
+}
+body:has(.wl-done__room) .wl-main {
+  max-width: none;
+}
+body:has(.wl-done__room) .wl-faq {
+  max-width: calc(var(--container-prose) + var(--gutter-l) + var(--gutter-r));
+  padding-inline: var(--gutter-l) var(--gutter-r);
+}
+.wl-done {
+  outline: none;
+}
+.wl-done[data-room] {
+  position: relative;
+  container-type: inline-size;
+}
+.wl-done__logo {
+  display: none;
+}
+.wl-done__room {
+  position: relative;
+  aspect-ratio: 390 / 432;
+  overflow: hidden;
+}
+.wl-done .room {
+  left: 21.77cqw;
+  top: 26.34cqw;
+  width: 65.18cqw;
+  height: auto;
+}
+.wl-done .room__light {
+  transform: matrix(1.366, 0, 0.464, 1.366, -86.5, 75.3);
+}
+.wl-done__title {
+  position: absolute;
+  left: var(--gutter-l);
+  top: 18px;
+  margin: 0;
+  font: 400 clamp(36px, 11.28cqw, 88px) / 1.05 var(--font-display);
+  letter-spacing: var(--tracking-tight);
+}
+.wl-done__words,
+.wl-done__share > p {
+  padding: 28px var(--gutter-r) 0 var(--gutter-l);
+}
+.wl-done__share > p {
+  padding-top: 12px;
+}
+.wl-done__words p,
+.wl-done__share > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.wl-done__words strong {
+  font-weight: 600;
+  font-size: var(--text-md);
+}
+.wl-done__words p + p {
+  margin-top: 4px;
+}
+.wl-done__change {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.wl-done__actions {
+  position: fixed;
+  z-index: 15;
+  inset: auto 0 var(--bar-bottom);
+  padding: 14px var(--gutter-r) max(14px, var(--bar-safe)) var(--gutter-l);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-background);
+}
+.wl-done__actions .btn {
+  width: 100%;
+}
+.wl-done__actions svg {
+  width: 22px;
+  height: 22px;
+}
+.wl-done__actions .wl-done__copy {
+  display: none;
+}
+@media not ((min-width: 640px) and (min-aspect-ratio: 8 / 7)) {
+  .wl-done .room__lit {
+    display: none;
+  }
+  .wl-done .room__lit--near {
+    display: inline;
+  }
+  .wl-done__title br {
+    display: none;
+  }
+  /* The footer runs on under the button, so no white shows beneath it. */
+  body:has(.wl-done__actions) .foot {
+    padding-bottom: calc(107px + var(--bar-bottom) + var(--bar-safe));
+  }
+}
+@media (min-width: 640px) and (min-aspect-ratio: 8 / 7) {
+  body:has(.wl-done__room) .nav {
+    display: none;
+  }
+  .wl-done[data-room] {
+    --u: max(0.62px, min(100cqw / 1440, var(--tall) / 900));
+    --tall: max(480px, 100svh);
+    --side: max(calc(96 * var(--u)), env(safe-area-inset-left, 0px));
+    height: var(--tall);
+  }
+  .wl-done__room {
+    position: absolute;
+    inset: 0;
+    aspect-ratio: auto;
+  }
+  .wl-done .room {
+    left: calc(75.35cqw - 248 * var(--u));
+    top: calc(var(--tall) * 0.6222 - 326.4 * var(--u));
+    width: calc(496 * var(--u));
+  }
+  .wl-done .room__light {
+    transform: matrix(1.281, 0, 0.436, 1.281, -19.4, -29.5);
+  }
+  .wl-done__logo {
+    position: absolute;
+    z-index: 1;
+    left: var(--side);
+    top: calc(37 * var(--u));
+    display: block;
+    width: calc(196 * var(--u));
+  }
+  .wl-done__logo img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .wl-done__title {
+    left: var(--side);
+    top: calc(var(--tall) * 0.1622);
+    font-size: calc(104 * var(--u));
+    line-height: 0.942;
+  }
+  .wl-done__words {
+    position: absolute;
+    left: var(--side);
+    top: calc(var(--tall) * 0.1622 + 220 * var(--u));
+    width: calc(560 * var(--u));
+    padding: 0;
+    font-size: clamp(15px, calc(18 * var(--u)), 24px);
+    line-height: 1.45;
+  }
+  .wl-done__words strong {
+    font-size: 1.167em;
+  }
+  .wl-done__share {
+    position: absolute;
+    left: var(--side);
+    top: calc(var(--tall) * 0.669);
+  }
+  .wl-done__share > p {
+    padding: 0;
+    font: 600 clamp(15px, calc(17 * var(--u)), 22px) / 1.45 var(--font-sans);
+  }
+  .wl-done__actions {
+    position: static;
+    display: flex;
+    gap: 12px;
+    margin-top: calc(20 * var(--u));
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .wl-done__actions .btn {
+    width: auto;
+    min-height: max(48px, calc(60 * var(--u)));
+    padding-inline: calc(34 * var(--u));
+    font-size: clamp(15px, calc(19 * var(--u)), 24px);
+  }
+  .wl-done__actions .wl-done__copy {
+    display: inline-flex;
+  }
+}
+/* "Not you?", when someone comes back */
+.wl-other {
+  margin: 24px 0 0;
+}
+body:has(.wl-done__room) .wl-other {
+  max-width: calc(var(--container-prose) + var(--gutter-l) + var(--gutter-r));
+  margin-inline: auto;
+  padding-inline: var(--gutter-l) var(--gutter-r);
+}
+
+/* A thank-you kept on a phone since before 27 December 2026 has the markup of the page's first design, which these keep
+   in shape. They can go once waitlist-01 has closed (7 January 2027). */
+.wl-done:not([data-room]) {
+  display: grid;
+  gap: 16px;
+}
+.wl-done:not([data-room]) > p {
   margin: 0;
 }
-/* A thank-you kept on the phone from before this design carried a drawing of its own. */
 .wl-done__art {
   display: none;
 }
@@ -312,12 +921,11 @@
   border-radius: var(--radius-2xl);
   --title: 11cqw;
 }
-@media (max-width: 640px) {
-  .wl-done .scene {
-    width: auto;
-    margin: 0 calc(-1 * var(--gutter-r)) 8px calc(-1 * var(--gutter-l));
-    border-radius: 0;
-  }
+.wl-fine {
+  margin: 8px 0 0;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
 }
 .wl-share {
   margin: 8px 0;
@@ -328,29 +936,15 @@
 .wl-share p {
   margin: 8px 0 16px;
 }
-.wl-share__link {
-  display: flex;
-  gap: 8px;
-}
-.wl-share__link .input {
-  flex: 1;
-  min-width: 0;
-}
-.wl-share .wl-share__actions {
+.wl-share :is(.wl-share__link, .wl-share__actions) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.wl-share .wl-share__actions {
   margin: 12px 0 0;
 }
-.wl-share__actions .btn {
-  flex: 1 1 auto;
-}
-.wl-faq .h2 {
-  margin-bottom: 12px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .wl-progress__bar span {
-    transition: none;
-  }
+.wl-share .input {
+  flex: 1;
+  min-width: 0;
 }

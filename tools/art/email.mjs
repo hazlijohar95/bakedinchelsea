@@ -11,9 +11,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DRAWN } from "../../worker/domain/catalog.js";
+import { ROOMS } from "../../worker/domain/rooms.js";
 import { ART, THUMB } from "../../worker/emails/layout.js";
 import { CAKE_BOX, drawCake } from "./cake.mjs";
-import { drawRoom, ROOMS } from "./room.mjs";
+import { drawRoom } from "./room.mjs";
 
 const site = new URL("../../site/", import.meta.url).pathname;
 const out = join(site, "assets/email");

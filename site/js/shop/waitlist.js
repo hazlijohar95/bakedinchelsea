@@ -1,10 +1,12 @@
 // @ts-check
-// The waitlist page: the form as four short steps with a progress line, each checked before the next, answers kept
-// for this tab so checking WhatsApp mid-way loses nothing, and a send without a reload. Also the copy and share
-// buttons and the countdowns, which the confirmation page uses too. Without this script the form posts as it is.
+// The waitlist page. Join opens the questions over the page, one on a screen, in the room the poster showed: each
+// answer adds a piece of cake, and the last one sends them all without a reload. Answers are kept for this tab, so
+// checking WhatsApp mid-way loses nothing. Also the copy button and the countdowns, which the confirmation page uses
+// too. Without this script every question shows below the poster and the form posts as it is.
 
 import { browserStorage } from "./box.js";
-import { detailsError, loadDetails, suggestEmail } from "./details.js";
+import { detailsError, isEmail, loadDetails, sessionStore, suggestEmail } from "./details.js";
+import { COVER, cameraOn, createRoom, ENTER, hurry, play, REVEAL, STATE } from "./waitlist-room.js";
 
 const $ = (/** @type {string} */ id) => document.getElementById(id);
 const KEEP = "bic.waitlist";
@@ -17,10 +19,6 @@ const remember = (id, html) => {
     local?.setItem(JOINED, JSON.stringify({ id, html }));
   } catch {}
 };
-
-/** @param {string} s */
-const esc = (s) =>
-  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 
 // ---- Countdowns: on its last day, "Last day" becomes "5 hours, 3 minutes left" ----
 
@@ -61,175 +59,153 @@ for (const el of /** @type {HTMLElement[]} */ (Array.from(document.querySelector
   tick();
 }
 
-// ---- Copy and share ----
-
-/** @param {HTMLElement} root */
-function wireSharing(root) {
-  for (const button of /** @type {HTMLButtonElement[]} */ (Array.from(root.querySelectorAll("[data-share]")))) {
-    if (typeof navigator.share === "function") button.hidden = false;
-  }
-}
+// ---- Copy ----
 
 document.addEventListener("click", async (event) => {
-  const target = /** @type {HTMLElement} */ (event.target);
-  const copy = target.closest("[data-copy]");
-  if (copy instanceof HTMLButtonElement) {
-    const text = copy.dataset.copy ?? "";
-    try {
-      await navigator.clipboard.writeText(text);
-      copy.textContent = "Copied";
-    } catch {
-      const input = /** @type {HTMLInputElement | null} */ (copy.parentElement?.querySelector("input"));
-      input?.select();
-      copy.textContent = "Select and copy";
-    }
-    setTimeout(() => {
-      copy.textContent = "Copy";
-    }, 2500);
+  const button = /** @type {HTMLElement} */ (event.target).closest("[data-copy]");
+  if (!(button instanceof HTMLButtonElement)) return;
+  const label = button.querySelector("span") ?? button;
+  const word = button.dataset.word ?? label.textContent ?? "";
+  button.dataset.word = word;
+  const text = button.dataset.copy ?? "";
+  try {
+    await navigator.clipboard.writeText(text);
+    label.textContent = "Copied";
+  } catch {
+    // No clipboard: show the link itself, to copy by hand.
+    label.textContent = text;
     return;
   }
-  const share = target.closest("[data-share]");
-  if (share instanceof HTMLButtonElement && typeof navigator.share === "function") {
-    try {
-      await navigator.share({
-        title: "Baked in Chelsea",
-        text: share.dataset.shareText ?? "",
-        url: share.dataset.share ?? "",
-      });
-    } catch {}
-  }
+  setTimeout(() => {
+    label.textContent = word;
+  }, 2500);
 });
-wireSharing(document.body);
 
 // Their confirmation link opened here: from now on the waitlist page says they're confirmed, not to go and confirm.
 const confirmed = /** @type {HTMLElement | null} */ (document.querySelector("[data-confirmed]"));
 if (confirmed) remember(confirmed.dataset.confirmed ?? "", confirmed.innerHTML);
 
-// ---- The form ----
+// ---- The questions ----
 
+const flow = $("wl-flow");
 const form = /** @type {HTMLFormElement | null} */ ($("wl-form"));
+if (flow && form) start(flow, form);
 
-if (form) {
-  const steps = /** @type {HTMLFieldSetElement[]} */ (Array.from(form.querySelectorAll(".wl-step")));
-  const back = /** @type {HTMLButtonElement} */ ($("wl-back"));
-  const nav = /** @type {HTMLElement} */ ($("wl-nav"));
-  const next = /** @type {HTMLButtonElement} */ ($("wl-next"));
-  const submit = /** @type {HTMLButtonElement} */ ($("wl-submit"));
+/** @param {HTMLElement} flow @param {HTMLFormElement} form */
+function start(flow, form) {
+  const steps = /** @type {HTMLFieldSetElement[]} */ (Array.from(form.querySelectorAll(".wlq-step")));
+  const last = steps.length - 1;
+  const area = /** @type {HTMLElement} */ ($("wlq-steps"));
+  const foot = /** @type {HTMLElement} */ ($("wlq-foot"));
+  const go = /** @type {HTMLButtonElement} */ ($("wlq-go"));
+  const keys = /** @type {HTMLElement} */ ($("wlq-keys"));
+  const count = /** @type {HTMLElement} */ ($("wlq-count"));
+  const note = /** @type {HTMLElement} */ ($("wlq-note"));
   const error = /** @type {HTMLElement} */ ($("wl-error"));
-  const progress = /** @type {HTMLElement} */ ($("wl-progress"));
-  const progressText = /** @type {HTMLElement} */ ($("wl-progress-text"));
-  const bar = /** @type {HTMLElement} */ ($("wl-progress-bar"));
   const why = /** @type {HTMLTextAreaElement} */ ($("why"));
   const whyCount = /** @type {HTMLElement} */ ($("why-count"));
-  const chips = /** @type {HTMLElement} */ (form.querySelector("[data-max]"));
-  const maxFlavours = Number(chips?.dataset.max ?? 3);
-  const store = (() => {
-    try {
-      return window.sessionStorage;
-    } catch {
-      return undefined;
-    }
-  })();
+  const slip = /** @type {HTMLElement} */ ($("email-suggest"));
+  const panel = /** @type {HTMLElement} */ ($("wl-panel"));
+  const opener = $("wl-open");
+  const poster = document.querySelector(".billboard .scene__cake");
+  const chrome = /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="theme-color"]'));
+  const paper = chrome?.content ?? "";
+  const maxFlavours = Number(form.querySelector(".wlq-cakes")?.getAttribute("data-max") ?? 3);
+  /** @type {string[]} */
+  const notes = JSON.parse(flow.dataset.notes ?? "[]");
+  const room = createRoom(
+    /** @type {SVGSVGElement} */ (flow.querySelector(".room")),
+    (flow.dataset.tops ?? "").split(" ").map(Number),
+  );
+  // The same question the stylesheet asks: words left and cake right, or the phone's layout.
+  const wide = window.matchMedia("(min-width: 640px) and (min-aspect-ratio: 8 / 7)");
+  const store = sessionStore();
+
+  /** The question on screen, 0 to 7. It is also how many pieces the cake has. */
   let current = 0;
+  let open = false;
   let sending = false;
+  /** When the question on screen can first be tapped, by the page's clock. */
+  let ready = 0;
   /** How the form was last touched: a pointer's type, or "" for the keyboard. */
   let pointer = "";
   /** An address kept after we asked whether it was a typo, so we ask once. */
   let keptEmail = "";
 
+  // Over everything else on the page, which goes quiet while it is open.
+  flow.classList.add("is-live");
+  flow.hidden = true;
+  flow.setAttribute("role", "dialog");
+  flow.setAttribute("aria-modal", "true");
+  flow.setAttribute("aria-label", "Join the waitlist");
+  document.body.append(flow);
+
+  fetch(`/assets/art/pieces/${flow.dataset.cake}.svg`)
+    .then((response) => (response.ok ? response.text() : ""))
+    .then((markup) => markup && room.fill(markup))
+    .catch(() => {});
+  // The count's and the note's letters are used nowhere else on the page, so they are fetched before they are needed.
+  for (const font of ["500 16px 'DM Mono'", "700 26px Caveat"]) document.fonts?.load(font).catch(() => {});
+
+  // ---- Answers ----
+
   const input = (/** @type {string} */ name) =>
     /** @type {HTMLInputElement[]} */ (Array.from(form.querySelectorAll(`[name="${name}"]`)));
   const chosen = (/** @type {string} */ name) => input(name).filter((i) => i.checked);
-  const text = (/** @type {string} */ id) => /** @type {HTMLInputElement} */ ($(id)).value.trim();
+  const box = (/** @type {string} */ id) => /** @type {HTMLInputElement} */ ($(id));
+  const text = (/** @type {string} */ id) => box(id).value.trim();
+  /** What each question asks for, by name. */
+  const NAMES = ["been", "flavours", "slices", "why", "source", "name", "email", "phone"];
+  /** Questions one tap answers. */
+  const oneTap = (/** @type {number} */ i) => ["been", "slices", "source"].includes(NAMES[i]);
 
-  /** Show or clear the message under a field or group. @param {string} name @param {string} message */
+  /** What's wrong with an answer, or "" when it's fine. @param {number} i */
+  const problem = (i) => {
+    const name = NAMES[i];
+    if (name === "been" || name === "slices") return chosen(name).length ? "" : "Choose one.";
+    if (name === "flavours") return chosen(name).length ? "" : "Choose at least one.";
+    if (name === "name") return detailsError(name, text(name));
+    if (name === "phone") return detailsError(name, text(name));
+    if (name !== "email") return "";
+    const email = text("email");
+    if (!email || isEmail(email)) return detailsError("email", email);
+    if (!email.includes("@")) return "That address needs an @, like you@example.com.";
+    if (/@[^.\s]+$/.test(email)) return "That address needs a dot, like you@example.com.";
+    return "Check that address, for example you@example.com.";
+  };
+
+  /** Show or clear the message under an answer. @param {string} name @param {string} message */
   const flag = (name, message) => {
     const el = $(`${name}-error`);
-    if (el) {
-      el.textContent = message;
-      el.hidden = !message;
-    }
+    if (!el) return;
+    if (el.textContent === message && el.hidden === !message) return;
+    el.textContent = message;
+    el.hidden = !message;
+    if (message) play(el, [{ opacity: 0 }, { opacity: 1 }], STATE);
     const field = $(name);
-    if (field instanceof HTMLInputElement) field.setAttribute("aria-invalid", String(Boolean(message)));
+    if (field) field.setAttribute("aria-invalid", String(Boolean(message)));
   };
 
-  /**
-   * What's wrong with a step, as the field to point at and what to say, or null.
-   * @param {number} i @returns {{ name: string, message: string, focus: HTMLElement | null } | null}
-   */
-  const problem = (i) => {
-    const n = Number(steps[i]?.dataset.step);
-    if (n === 1 && !chosen("been").length)
-      return { name: "been", message: "Choose one.", focus: input("been")[0] ?? null };
-    if (n === 2) {
-      if (!chosen("flavours").length)
-        return { name: "flavours", message: "Choose at least one.", focus: input("flavours")[0] ?? null };
-      if (!chosen("slices").length)
-        return { name: "slices", message: "Choose how many.", focus: input("slices")[0] ?? null };
-    }
-    if (n === 4) {
-      if (!text("name")) return { name: "name", message: "Add your name.", focus: $("name") };
-      const email = detailsError("email", text("email"));
-      if (email) return { name: "email", message: email, focus: $("email") };
-      const phone = detailsError("phone", text("phone"));
-      if (phone) return { name: "phone", message: phone, focus: $("phone") };
-    }
-    return null;
-  };
-
-  /** The buttons that make sense now. A tap answers the first question, so it needs none until it has an answer. */
-  const buttons = () => {
-    const last = current === steps.length - 1;
-    const optional = Number(steps[current].dataset.step) === 3;
-    back.hidden = current === 0;
-    next.hidden = last || (current === 0 && !chosen("been").length);
-    next.textContent = optional && !why.value.trim() && !chosen("source").length ? "Skip" : "Continue";
-    submit.hidden = !last;
-    nav.hidden = back.hidden && next.hidden && submit.hidden;
-  };
-
-  /** @param {number} i @param {boolean} [focus] */
-  const show = (i, focus = true) => {
-    current = Math.max(0, Math.min(i, steps.length - 1));
-    steps.forEach((s, k) => {
-      s.hidden = k !== current;
-    });
-    buttons();
-    progressText.textContent = `Step ${current + 1} of ${steps.length}`;
-    // A little progress shows from the start: people finish what they've already begun.
-    bar.style.width = `${((current + 0.5) / steps.length) * 100}%`;
-    if (focus) {
-      const legend = /** @type {HTMLElement | null} */ (steps[current].querySelector("legend"));
-      steps[current].scrollIntoView({ block: "nearest", behavior: "smooth" });
-      const first = /** @type {HTMLElement | null} */ (
-        steps[current].querySelector("input:checked, input:not([type=hidden]):not([tabindex='-1']), textarea")
-      );
-      // On a phone, focusing a text box opens the keyboard over the question, so the question takes focus instead.
-      (pointer === "touch" ? legend : (first ?? legend))?.focus({ preventScroll: true });
-    }
-  };
-
-  const forward = () => {
-    const p = problem(current);
-    if (p) {
-      flag(p.name, p.message);
-      p.focus?.focus();
-      return;
-    }
-    show(current + 1);
+  const fail = (/** @type {string} */ message) => {
+    error.textContent = message;
+    error.hidden = !message;
+    if (message) error.scrollIntoView({ block: "nearest" });
   };
 
   const countWhy = () => {
     const n = why.maxLength - why.value.length;
     whyCount.textContent = `${n} character${n === 1 ? "" : "s"} left`;
+    // Browsers without field-sizing need telling how tall the answer is.
+    if (!CSS.supports("field-sizing", "content") && !steps[3].hidden) {
+      why.style.height = "auto";
+      why.style.height = `${why.scrollHeight + 3}px`;
+    }
   };
 
   /** At the flavour limit, the rest wait until one is taken off, so the votes stay meaningful. */
   const limitFlavours = () => {
     const full = chosen("flavours").length >= maxFlavours;
-    for (const box of input("flavours")) {
-      box.disabled = full && !box.checked;
-    }
+    for (const box of input("flavours")) box.disabled = full && !box.checked;
   };
 
   const fields = () => {
@@ -249,44 +225,317 @@ if (form) {
       store?.setItem(KEEP, JSON.stringify({ id: form.dataset.waitlist, step: current, fields: fields() }));
     } catch {}
   };
+  const forget = () => {
+    try {
+      store?.removeItem(KEEP);
+    } catch {}
+  };
 
-  /** Put back this tab's answers, or else the details from the last order on this device. */
+  /** Put back this tab's answers, or else the details from the last order on this device. Returns the question to open at. */
   const restore = () => {
     /** @type {{ id?: string, step?: number, fields?: Record<string, unknown> } | null} */
     let kept = null;
     try {
       kept = JSON.parse(store?.getItem(KEEP) ?? "null");
     } catch {}
-    const typed = kept && kept.id === form.dataset.waitlist ? (kept.fields ?? {}) : null;
-    if (typed) {
-      for (const [key, value] of Object.entries(typed)) {
+    if (kept && kept.id === form.dataset.waitlist) {
+      for (const [key, value] of Object.entries(kept.fields ?? {})) {
         const values = Array.isArray(value) ? value.map(String) : [String(value)];
         for (const el of input(key)) {
           if (el.type === "radio" || el.type === "checkbox") el.checked = values.includes(el.value);
           else if (el.type !== "hidden") el.value = values[0] ?? "";
         }
       }
-      return Math.min(Number(kept?.step) || 0, steps.length - 1);
+      return reachable(Number(kept.step) || 0);
     }
-    const last = loadDetails(local);
+    const before = loadDetails(local);
     for (const id of /** @type {const} */ (["name", "email", "phone"])) {
-      const el = /** @type {HTMLInputElement} */ ($(id));
-      if (!el.value && last?.[id]) el.value = last[id];
+      if (!box(id).value && before?.[id]) box(id).value = before[id];
     }
     return 0;
   };
 
-  // A refused post without JavaScript comes back with an error on one field: open the step that holds it.
-  const refused = steps.findIndex((s) => s.querySelector(".field__error:not([hidden])"));
-  const start = restore();
-  progress.hidden = false;
-  show(refused >= 0 ? refused : start, refused >= 0);
-  limitFlavours();
-  countWhy();
+  /** A question can be opened once every one before it is answered. @param {number} i */
+  const reachable = (i) => {
+    const to = Math.max(0, Math.min(Math.trunc(i), last));
+    const stop = steps.findIndex((_, n) => n < to && problem(n));
+    return stop < 0 ? to : stop;
+  };
 
-  // Someone who joined on this device sees their thank-you and share link when they come back, not the questions
-  // again, with a way out for a second person on the same phone.
-  const panel = /** @type {HTMLElement} */ ($("wl-panel"));
+  // ---- The room and the words ----
+
+  /** The height the keyboard leaves, and whether it is up. */
+  const screen = () => {
+    const view = window.visualViewport;
+    const full = document.documentElement.clientHeight;
+    // Pinched in, the visible part says nothing about the keyboard.
+    const height = view && view.scale <= 1.01 ? Math.min(view.height, full) : full;
+    // Some browsers shrink the page itself for the keyboard, so a very short screen counts as well.
+    return { width: flow.clientWidth, height, typing: !wide.matches && (full - height > 140 || height < 520) };
+  };
+
+  /** Where the room stands for the question on screen: clear of its words, and as close to the design as fits. */
+  const frame = () => {
+    const { width, height, typing } = screen();
+    const footTop = area.getBoundingClientRect().bottom;
+    const step = steps[current];
+    const words = area.getBoundingClientRect().top + step.offsetTop + step.offsetHeight - area.offsetTop;
+    const top = room.topAt(current);
+    const tall = current ? 268 - top : 0;
+    if (wide.matches) {
+      const u = Math.max(0.45, Math.min(width / 1440, height / 900, 1.4));
+      const camera = { k: 1.75 * u, x: width * 0.7535, y: height * 0.7422 };
+      const glow = { x: camera.x - 279 * u, y: camera.y - 552 * u, size: 205 * u };
+      return { camera, glow, words: 0, gap: 64 * u };
+    }
+    const grow = Math.max(1, Math.min(width / 390, height / 780, 1.7));
+    let k = typing ? 0.55 : 0.95 * grow;
+    let y = footTop - (typing ? 27 : 146 * grow);
+    // Too close to the words: the table comes down first, then everything gets smaller.
+    const lowest = footTop + (typing ? 24 : -60);
+    y = Math.max(y, Math.min(lowest, words + 12 + tall * k));
+    if (tall && y - tall * k < words - 6) k = Math.max(typing ? 0.34 : 0.6, (y - words) / tall);
+    const camera = { k, x: typing ? width - 94 : width / 2, y };
+    const glow = typing
+      ? { x: 20, y: y - 108, size: 80 }
+      : { x: camera.x - 181 * grow, y: y - 158 * grow, size: 116 * grow };
+    return { camera, glow, words: typing ? height : words, gap: 42 * grow };
+  };
+
+  /** Fit the screen as it is now. @param {import("./waitlist-room.js").Motion & { delay?: number }} [motion] */
+  const layout = (motion) => {
+    const { height, typing } = screen();
+    flow.style.setProperty("--h", `${height}px`);
+    flow.classList.toggle("is-typing", typing);
+    flow.classList.toggle("is-tight", typing && height < 470);
+    const { camera, glow, words, gap } = frame();
+    room.move(camera, glow, motion);
+    const top = current ? room.topAt(current) : 262;
+    const y = camera.y - (268 - top) * camera.k - gap;
+    note.hidden = y < words + 4;
+    note.style.transform = `translate(${camera.x}px, ${y}px) translateX(-50%)`;
+  };
+
+  /** The words around the question: the count, the button and what the keyboard can do. */
+  const dress = () => {
+    const name = NAMES[current];
+    const answered = Boolean(chosen(name).length);
+    // One tap moves on, so there is a button only to pass, or to go on with the answer already there.
+    const action =
+      current === last ? "Join the waitlist" : name === "source" && !answered ? "Skip this one" : "Continue";
+    flow.classList.toggle("has-go", !oneTap(current) || name === "source" || answered);
+    flow.classList.toggle("is-first", current === 0);
+    go.textContent = action;
+    go.classList.toggle("btn--ink", action !== "Skip this one");
+    count.textContent = `${current + 1} of ${steps.length}`;
+    keys.textContent = steps[current].dataset.keys ?? "";
+    note.textContent = notes[current] ?? "";
+  };
+
+  /** Put the cursor where the answer goes. On a phone that opens the keyboard, so only for the name and the address. */
+  const focusAnswer = () => {
+    const step = steps[current];
+    const field = /** @type {HTMLElement | null} */ (
+      step.querySelector(".wlq-line, input:checked") ?? step.querySelector("input:not(:disabled)")
+    );
+    const types = NAMES[current] === "name" || NAMES[current] === "email";
+    const target = pointer === "touch" && !types ? step.querySelector("legend") : field;
+    /** @type {HTMLElement | null} */ (target)?.focus({ preventScroll: true });
+  };
+
+  const rise = [
+    { opacity: 0, transform: "translateY(20px)" },
+    { opacity: 1, transform: "none" },
+  ];
+  const leave = [
+    { opacity: 1, transform: "none" },
+    { opacity: 0, transform: "translateY(-20px)" },
+  ];
+
+  /**
+   * Go to another question. `tapped`: an answer was just picked, so it is seen filling before the words leave.
+   * @param {number} to @param {{ tapped?: boolean }} [options]
+   */
+  const show = (to, { tapped = false } = {}) => {
+    if (to === current) return;
+    hurry();
+    const old = steps[current];
+    const next = steps[to];
+    const back = to < current;
+    const wait = tapped ? STATE.duration : 0;
+    const out = back ? { ...ENTER, duration: 100 } : { ...ENTER, delay: wait };
+    const enter = back ? { ...ENTER, duration: 140, delay: 100 } : { ...ENTER, delay: wait + ENTER.duration };
+    current = to;
+    next.hidden = false;
+    old.inert = true;
+    play(old, back ? [...rise].reverse() : leave, out, () => {
+      old.hidden = true;
+      old.inert = false;
+      dress();
+      layout();
+    });
+    play(note, [{ opacity: 1 }, { opacity: 0 }], out, () => play(note, [{ opacity: 0 }, { opacity: 1 }], ENTER));
+    play(next, back ? [...leave].reverse() : rise, enter);
+    ready = performance.now() + enter.delay;
+    area.scrollTop = 0;
+    if (NAMES[to] === "why") countWhy();
+    room.build(to, back ? ENTER : { ...COVER, delay: wait + 120 });
+    focusAnswer();
+    keep();
+  };
+
+  // ---- The browser's Back button goes back a question, then out ----
+
+  /** How many of this tab's history entries are ours. */
+  const depth = () => Number(history.state?.waitlistDepth) || 0;
+  const visit = (/** @type {number} */ step) => {
+    // Coming back to the page's own entry, the browser would scroll it to where it was, under the thank-you.
+    if (!depth()) history.scrollRestoration = "manual";
+    history.pushState({ waitlist: step, waitlistDepth: depth() + 1 }, "", location.pathname + location.search);
+  };
+  /** Back to the page's own entry, which has the poster or the thank-you. */
+  const unwind = () => {
+    if (depth()) history.go(-depth());
+  };
+
+  /** @param {number} to @param {{ tapped?: boolean }} [options] */
+  const forward = (to, options) => {
+    visit(to);
+    show(to, options);
+  };
+  const goBack = () => {
+    if (current === 0) return;
+    if (depth() > 1) history.back();
+    else {
+      history.replaceState({ waitlist: current - 1, waitlistDepth: depth() }, "");
+      show(current - 1);
+    }
+  };
+  window.addEventListener("popstate", (event) => {
+    const step = event.state?.waitlist;
+    if (sending) return;
+    if (typeof step === "number") {
+      if (open) show(reachable(step));
+      else if (!panel.querySelector(".wl-done")) openAt(step);
+    } else if (open) shut();
+  });
+
+  // ---- Opening and closing ----
+
+  /** Where the poster's own light falls: CAMERAS in tools/art/room.mjs. @returns {import("./waitlist-room.js").Light} */
+  const posterLight = (/** @type {import("./waitlist-room.js").Camera} */ { k, x, y }) => {
+    const [lx, ly, size] = window.matchMedia("(min-width: 641px)").matches ? [-230, 22, 1.5] : [-56, -2, 1.55];
+    return { x: x + (lx - 155) * k, y: y + (ly - 268) * k, size: size * 100 * k };
+  };
+  /** The poster, if it can be seen to open from or close to. */
+  const posterCamera = () => {
+    const box = poster?.getBoundingClientRect();
+    return poster && box?.width && box.bottom > 0 && box.top < window.innerHeight ? cameraOn(poster) : null;
+  };
+  /** Quiet the page behind, or wake it. @param {boolean} on */
+  const cover = (on) => {
+    document.documentElement.classList.toggle("wl-open", on);
+    for (const el of document.body.children) if (el !== flow && el instanceof HTMLElement) el.inert = on;
+    if (chrome) chrome.content = on ? getComputedStyle(flow).backgroundColor : paper;
+  };
+
+  /** Open at a question. `moving`: from a tap, so the poster's room becomes this one. @param {number} step @param {boolean} [moving] */
+  const openAt = (step, moving = false) => {
+    if (open) return;
+    hurry();
+    open = true;
+    current = reachable(step);
+    const from = moving ? posterCamera() : null;
+    steps.forEach((s, i) => {
+      s.hidden = i !== current;
+    });
+    flow.hidden = false;
+    cover(true);
+    dress();
+    if (NAMES[current] === "why") countWhy();
+    if (from) {
+      // The room starts exactly over the poster with its cake whole; the cake fades and the stand moves to its place.
+      room.set(8);
+      room.move(from, posterLight(from));
+      play(flow, [{ opacity: 0 }, { opacity: 1 }], { ...ENTER, duration: 120 });
+      layout({ ...COVER, delay: 120 });
+      room.build(current, { ...COVER, delay: 120 }, "fade");
+    } else {
+      room.set(current);
+      layout();
+    }
+    const enter = { ...ENTER, delay: from ? 480 : 0 };
+    if (moving)
+      for (const el of [steps[current], note]) play(el, el === note ? [{ opacity: 0 }, { opacity: 1 }] : rise, enter);
+    if (from)
+      for (const el of [form.querySelector(".wlq__bar"), foot])
+        if (el) play(el, [{ opacity: 0 }, { opacity: 1 }], { ...ENTER, delay: 240 });
+    ready = performance.now() + enter.delay;
+    focusAnswer();
+  };
+
+  const shut = () => {
+    if (!open) return;
+    hurry();
+    open = false;
+    cover(false);
+    const to = posterCamera();
+    if (to) {
+      room.move(to, posterLight(to), COVER);
+      room.build(8, COVER, "fade");
+    }
+    play(form, [{ opacity: 1 }, { opacity: 0 }], { ...ENTER, duration: 120 });
+    play(note, [{ opacity: 1 }, { opacity: 0 }], { ...ENTER, duration: 120 });
+    play(flow, [{ opacity: 1 }, { opacity: 0 }], { ...ENTER, delay: to ? 240 : 0, duration: 180 }, () => {
+      flow.hidden = true;
+    });
+    opener?.focus({ preventScroll: true });
+  };
+  const close = () => {
+    keep();
+    shut();
+    unwind();
+  };
+
+  // ---- Joined ----
+
+  /**
+   * The thank-you in place of the poster, with a way back to the questions: to fix the address just typed, or, coming
+   * back later, for a second person on the same phone.
+   * @param {string} markup @param {boolean} returning
+   */
+  const showJoined = (markup, returning) => {
+    panel.innerHTML = markup;
+    const change = /** @type {HTMLElement | null} */ (panel.querySelector("[data-change]"));
+    if (change && !returning) {
+      change.hidden = false;
+      change.addEventListener("click", () => again(NAMES.indexOf("email")));
+    }
+    if (!returning) return;
+    const other = document.createElement("p");
+    other.className = "wl-other";
+    const button = Object.assign(document.createElement("button"), {
+      type: "button",
+      className: "link-btn",
+      textContent: "Join with other details",
+    });
+    button.addEventListener("click", () => {
+      form.reset();
+      limitFlavours();
+      again(0);
+    });
+    other.append("Not you? ", button);
+    panel.append(other);
+  };
+  /** Forget the thank-you and ask again. @param {number} step */
+  const again = (step) => {
+    try {
+      local?.removeItem(JOINED);
+    } catch {}
+    visit(step);
+    openAt(step, true);
+    panel.replaceChildren();
+  };
   /** @returns {string | null} */
   const remembered = () => {
     try {
@@ -296,157 +545,126 @@ if (form) {
       return null;
     }
   };
-  /**
-   * The thank-you in place of the questions, with a way back to them: to fix the address just typed, or, coming back
-   * later, for a second person on the same phone.
-   * @param {string} markup @param {boolean} returning
-   */
-  const showJoined = (markup, returning) => {
-    const questions = [...panel.childNodes];
-    panel.innerHTML = markup;
-    const other = document.createElement("p");
-    other.className = "wl-fine";
-    other.append(returning ? "Not you? " : "Wrong address? ");
-    const again = Object.assign(document.createElement("button"), {
-      type: "button",
-      className: "link-btn",
-      textContent: returning ? "Join with other details" : "Change it",
+
+  /** The answers are saved: the last piece lands and the room moves to the thank-you behind it. @param {string} markup */
+  const celebrate = (markup) => {
+    hurry();
+    open = false;
+    showJoined(markup, false);
+    cover(false);
+    window.scrollTo(0, 0);
+    const done = $("wl-done");
+    const cake = done?.querySelector(".room");
+    const light = done?.querySelector(".room__light");
+    const out = [form, note];
+    for (const el of out) play(el, leave, ENTER);
+    room.build(8, { ...COVER, delay: 120 });
+    if (cake && light) {
+      // Its light sits where the stylesheet puts it, so it is read back off the page.
+      const camera = cameraOn(cake);
+      const m = new DOMMatrixReadOnly(getComputedStyle(light).transform);
+      const glow = {
+        x: camera.x + (m.e - 155) * camera.k,
+        y: camera.y + (m.f - 268) * camera.k,
+        size: m.a * 100 * camera.k,
+      };
+      room.move(camera, glow, { ...COVER, delay: 240 });
+    }
+    play(flow, [{ opacity: 1 }, { opacity: 0 }], { ...ENTER, delay: 480, duration: 200 }, () => {
+      flow.hidden = true;
     });
-    again.addEventListener("click", () => {
-      try {
-        local?.removeItem(JOINED);
-      } catch {}
-      panel.replaceChildren(...questions);
-      show(returning ? 0 : steps.length - 1, returning);
-      if (!returning) $("email")?.focus();
-    });
-    other.append(again);
-    if (returning) panel.append(other);
-    else panel.querySelector(".wl-fine")?.before(other);
-    wireSharing(panel);
+    const rises = (
+      /** @type {string} */ part,
+      /** @type {import("./waitlist-room.js").Motion & { delay: number }} */ m,
+    ) => {
+      const el = done?.querySelector(part);
+      if (el) play(el, rise, m);
+    };
+    rises(".wl-done__title", { ...REVEAL, delay: 480 });
+    rises(".wl-done__words", { ...ENTER, delay: 480 });
+    // Apart, because the share button is fixed to a phone's screen, which it would leave inside a moving parent.
+    rises(".wl-done__share > p", { ...ENTER, delay: 540 });
+    rises(".wl-done__actions", { ...ENTER, delay: 540 });
+    done?.focus({ preventScroll: true });
+    unwind();
   };
-  const before = refused < 0 ? remembered() : null;
-  if (before) showJoined(before, true);
 
-  next.addEventListener("click", forward);
-  back.addEventListener("click", () => show(current - 1));
+  // ---- Answering ----
 
-  // One tap on the first question moves on, which makes starting feel effortless. Keyboards stay put: arrow keys
-  // change a radio group's choice as they move through it.
-  form.addEventListener("pointerdown", (event) => {
-    pointer = event.pointerType || "mouse";
-  });
-  form.addEventListener("keydown", (event) => {
-    pointer = "";
-    const target = /** @type {HTMLElement} */ (event.target);
-    // Enter in a text box moves on rather than sending the form early.
-    if (event.key === "Enter" && target instanceof HTMLInputElement && current < steps.length - 1) {
-      event.preventDefault();
-      forward();
-    } else if (event.key === "Enter" && target instanceof HTMLInputElement && target.enterKeyHint === "next") {
-      event.preventDefault();
-      $(target.id === "name" ? "email" : "phone")?.focus();
+  /** Was that tap too soon? A tap never waits: it finishes the move, and counts if there was something to tap. */
+  const tooSoon = () => {
+    const soon = performance.now() < ready;
+    if (soon) {
+      ready = 0;
+      hurry();
     }
-  });
-
-  form.addEventListener("change", (event) => {
-    const target = /** @type {HTMLInputElement} */ (event.target);
-    flag(target.name, "");
-    error.hidden = true;
-    if (target.name === "flavours") limitFlavours();
-    buttons();
-    keep();
-    if (pointer && target.name === "been") setTimeout(() => show(current + 1), 180);
-  });
-  form.addEventListener("input", (event) => {
-    const target = /** @type {HTMLInputElement} */ (event.target);
-    if (target.id === "why") {
-      countWhy();
-      buttons();
-    }
-    if (target.id === "name" || target.id === "email" || target.id === "phone") flag(target.id, "");
-    keep();
-  });
-
-  // Leaving the email box suggests a fix for a common typo, such as gmial.com.
-  const suggest = /** @type {HTMLElement} */ ($("email-suggest"));
-  let offered = "";
-  /** Show or clear the suggestion for the address as it stands. Returns the likely address, or null. */
-  const offerEmail = () => {
-    const typed = text("email");
-    const hint = suggestEmail(typed);
-    const markup = hint
-      ? `Did you mean <button class="link-btn" type="button" data-email="${esc(hint)}">${esc(hint)}</button>?${typed === keptEmail ? " If yours is right, tap Join again." : ""}`
-      : "";
-    if (markup !== offered) {
-      suggest.hidden = !hint;
-      suggest.innerHTML = markup;
-      offered = markup;
-    }
-    return hint;
+    return soon;
   };
-  // The line pushes the buttons down or lets them up. Leaving the box by pressing a button, it waits for the press to
-  // finish, or the button would move from under the finger and the tap would be lost.
-  let pressed = false;
-  document.addEventListener(
-    "pointerdown",
-    () => {
-      pressed = true;
-    },
-    true,
-  );
-  for (const end of ["pointerup", "pointercancel"])
-    document.addEventListener(
-      end,
-      () => {
-        pressed = false;
-      },
-      true,
-    );
-  $("email")?.addEventListener("blur", () => {
-    const later = () => setTimeout(offerEmail);
-    if (pressed) document.addEventListener("pointerup", later, { once: true });
-    else later();
-  });
-  suggest.addEventListener("click", (event) => {
-    const b = /** @type {HTMLElement} */ (event.target).closest("[data-email]");
-    if (!(b instanceof HTMLElement)) return;
-    /** @type {HTMLInputElement} */ ($("email")).value = b.dataset.email ?? "";
-    offerEmail();
-    keep();
-  });
 
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
+  /** The answer on screen is done: check it, then go on. @param {{ tapped?: boolean }} [options] */
+  const advance = (options) => {
     if (sending) return;
-    // Every step is checked again, in order, in case one was skipped by a restored tab.
-    for (let i = 0; i < steps.length; i++) {
-      const p = problem(i);
-      if (p) {
-        show(i, false);
-        flag(p.name, p.message);
-        p.focus?.focus();
+    const name = NAMES[current];
+    const wrong = problem(current);
+    if (wrong) {
+      flag(name, wrong);
+      layout(ENTER);
+      ($(name) ?? input(name)[0])?.focus({ preventScroll: true });
+      return;
+    }
+    // The invitation goes to this address, so a likely slip is worth one question. Going on again keeps it as typed.
+    if (name === "email" && text("email") !== keptEmail) {
+      const meant = suggestEmail(text("email"));
+      if (meant) {
+        keptEmail = text("email");
+        offer(meant);
         return;
       }
     }
-    // The invitation goes to this address, so a likely typo is worth one question. Joining again keeps it as typed.
-    if (text("email") !== keptEmail && suggestEmail(text("email"))) {
-      keptEmail = text("email");
-      offerEmail();
-      suggest.scrollIntoView({ block: "center", behavior: "smooth" });
-      suggest.querySelector("button")?.focus({ preventScroll: true });
+    if (current === last) send();
+    else forward(current + 1, options);
+  };
+
+  /** Ask about a likely slip in the address, or stop asking. @param {string} [meant] */
+  const offer = (meant) => {
+    slip.hidden = !meant;
+    slip.replaceChildren();
+    if (!meant) return;
+    const ask = document.createElement("p");
+    ask.textContent = "Did you mean this one?";
+    const chip = Object.assign(document.createElement("button"), {
+      type: "button",
+      className: "chip",
+      textContent: meant,
+    });
+    chip.addEventListener("click", () => {
+      box("email").value = meant;
+      offer();
+      advance();
+    });
+    slip.append(ask, chip);
+    play(slip, [{ opacity: 0 }, { opacity: 1 }], STATE);
+    layout(ENTER);
+  };
+
+  const send = async () => {
+    // Every answer is checked again, in order, in case one was changed by a restored tab.
+    const wrong = steps.findIndex((_, i) => problem(i));
+    if (wrong >= 0) {
+      flag(NAMES[wrong], problem(wrong));
+      forward(wrong);
       return;
     }
     sending = true;
-    submit.disabled = true;
-    submit.textContent = "Joining…";
-    error.hidden = true;
+    go.disabled = true;
+    go.textContent = "Joining…";
+    fail("");
     const ready = () => {
       sending = false;
-      submit.disabled = false;
-      submit.textContent = "Join the waitlist";
+      go.disabled = false;
+      go.textContent = "Join the waitlist";
     };
-    const body = { ...fields(), website: /** @type {HTMLInputElement} */ ($("website")).value };
+    const body = { ...fields(), website: box("website").value };
     const token = /** @type {HTMLInputElement | null} */ (form.querySelector('[name="cf-turnstile-response"]'));
     if (token) Object.assign(body, { "cf-turnstile-response": token.value });
     try {
@@ -458,36 +676,160 @@ if (form) {
       const data = /** @type {{ ok?: boolean, html?: string, error?: string, field?: string }} */ (
         await response.json().catch(() => ({}))
       );
+      ready();
       if (response.ok && data.ok && data.html) {
-        try {
-          store?.removeItem(KEEP);
-        } catch {}
+        forget();
         remember(form.dataset.waitlist ?? "", data.html);
-        ready();
-        showJoined(data.html, false);
-        const done = /** @type {HTMLElement | null} */ ($("wl-done"));
-        done?.scrollIntoView({ block: "start", behavior: "smooth" });
-        done?.focus({ preventScroll: true });
+        celebrate(data.html);
         return;
       }
-      const at = steps.findIndex((s) => data.field && s.querySelector(`[name="${data.field}"]`));
-      if (at >= 0 && data.field) {
-        show(at, false);
-        flag(data.field, data.error ?? "Please check this.");
-        /** @type {HTMLElement | null} */ (steps[at].querySelector(`[name="${data.field}"]`))?.focus();
-      } else {
-        error.textContent = data.error ?? "Something went wrong. Please try again.";
-        error.hidden = false;
-        error.focus?.();
-      }
+      const at = NAMES.indexOf(data.field ?? "");
+      if (at >= 0 && $(`${NAMES[at]}-error`)) {
+        if (at !== current) forward(at);
+        flag(NAMES[at], data.error ?? "Please check this.");
+      } else fail(data.error ?? "Something went wrong. Please try again.");
     } catch {
-      error.textContent = "We couldn't reach the site. Check your connection and try again.";
-      error.hidden = false;
+      ready();
+      fail("We couldn’t reach the site. Check your connection and try again.");
     }
+    layout(ENTER);
     // A Turnstile token works once, so a refused send needs a fresh one.
     /** @type {unknown} */
     const widget = Reflect.get(window, "turnstile");
     if (widget && typeof widget === "object" && "reset" in widget && typeof widget.reset === "function") widget.reset();
-    ready();
+  };
+
+  // ---- Wiring ----
+
+  flow.addEventListener(
+    "pointerdown",
+    (event) => {
+      pointer = event.pointerType || "mouse";
+    },
+    true,
+  );
+  flow.addEventListener(
+    "click",
+    (event) => {
+      const target = /** @type {HTMLElement} */ (event.target);
+      if (target.closest("#wlq-close") || !tooSoon()) return;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    true,
+  );
+  $("wlq-close")?.addEventListener("click", close);
+  for (const button of flow.querySelectorAll("[data-back]")) button.addEventListener("click", goBack);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    advance();
   });
+
+  form.addEventListener("click", (event) => {
+    const target = event.target;
+    // One tap answers and moves on, even on the answer already picked. Keyboards stay put: arrow keys change a radio
+    // group's choice, and click it, as they move through it.
+    if (target instanceof HTMLInputElement && target.type === "radio" && pointer) {
+      flag(target.name, "");
+      keep();
+      advance({ tapped: true });
+    }
+  });
+  form.addEventListener("change", (event) => {
+    const target = /** @type {HTMLInputElement} */ (event.target);
+    if (target.type !== "radio" && target.type !== "checkbox") return;
+    flag(target.name, "");
+    if (target.name === "flavours") limitFlavours();
+    if (!pointer) dress();
+    keep();
+  });
+  form.addEventListener("input", (event) => {
+    const target = /** @type {HTMLInputElement} */ (event.target);
+    if (target.type === "radio" || target.type === "checkbox") return;
+    if (target.id === "why") {
+      const tall = why.offsetHeight;
+      countWhy();
+      if (why.offsetHeight !== tall) layout(ENTER);
+    }
+    if (target.id === "email" && !slip.hidden) offer();
+    flag(target.id, "");
+    fail("");
+    keep();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (!open || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    const target = /** @type {HTMLElement} */ (event.target);
+    const typing = target.matches("textarea, input:not([type=radio], [type=checkbox])");
+    if (event.key === "Escape") {
+      // Left to itself, the browser takes Escape as "stop", and calls off the step back through its history.
+      event.preventDefault();
+      close();
+      return;
+    }
+    pointer = "";
+    if (event.key === "Enter") {
+      // Shift makes a new line in the long answer, and Enter still presses a button or opens a link.
+      if (target.closest("button, a") || (event.shiftKey && target === why)) return;
+      event.preventDefault();
+      if (!event.repeat && !tooSoon()) advance();
+      return;
+    }
+    if (typing || event.repeat || event.key.length !== 1) return;
+    const options = Array.from(steps[current].querySelectorAll(".wlq-answer input"));
+    const at =
+      NAMES[current] === "slices" ? Number(event.key) - 1 : event.key.toLowerCase().charCodeAt(0) - "a".charCodeAt(0);
+    const option = options[at];
+    if (!(option instanceof HTMLInputElement) || option.disabled) return;
+    event.preventDefault();
+    if (tooSoon()) return;
+    if (option.type === "checkbox") {
+      option.click();
+      return;
+    }
+    option.checked = true;
+    flag(option.name, "");
+    keep();
+    advance({ tapped: true });
+  });
+
+  // The keyboard coming up, a turned phone or a resized window. Moves already under way carry on.
+  let queued = 0;
+  const refit = () => {
+    if (!open) return;
+    cancelAnimationFrame(queued);
+    queued = requestAnimationFrame(() => layout(ENTER));
+  };
+  window.addEventListener("resize", refit);
+  window.visualViewport?.addEventListener("resize", refit);
+  // Safari slides the page up to show a field the keyboard would cover. Nothing here is covered, so it slides back.
+  window.visualViewport?.addEventListener("scroll", () => {
+    if (open && window.scrollY) window.scrollTo(0, 0);
+  });
+
+  opener?.addEventListener("click", (event) => {
+    event.preventDefault();
+    pointer = /** @type {PointerEvent} */ (event).pointerType || (event.detail ? "mouse" : "");
+    visit(current);
+    openAt(current, true);
+  });
+
+  // ---- As the page loads ----
+
+  // A post from before this script was ready can come back refused: open at the answer it is about.
+  const refused = steps.findIndex((s) => s.querySelector(".wlq-help--error:not([hidden])"));
+  current = refused >= 0 ? refused : restore();
+  limitFlavours();
+  countWhy();
+  const before = refused < 0 ? remembered() : null;
+  // Someone who joined on this device sees their thank-you and share link when they come back, not the questions.
+  if (before) showJoined(before, true);
+  else if (refused >= 0) openAt(refused);
+  // A reload stays on its question; #join is a tap on the button from before this script was ready.
+  else if (typeof history.state?.waitlist === "number") openAt(history.state.waitlist);
+  else if (location.hash === "#join") {
+    history.replaceState(null, "", location.pathname + location.search);
+    visit(current);
+    openAt(current, true);
+  }
 }
