@@ -2,6 +2,7 @@
 // The admin's shared words and formats: the nav, flash messages, status labels, dates, and the sign-in email.
 
 import { countNewRequests } from "../db/requests.js";
+import { posterWords } from "../domain/posters.js";
 import { html } from "../http.js";
 
 /** @typedef {import("../database.js").Database} Database */
@@ -29,9 +30,12 @@ const MONTHS = [
 
 /**
  * A spoken name for a photo file, so a picker reads "Photo 3, 1 December, editorial" instead of "03_december01_editorial".
+ * A poster goes by what it says.
  * @param {string} stem
  */
 export function photoLabel(stem) {
+  const words = posterWords(stem);
+  if (words) return `Poster, “${words}”`;
   const m = stem.match(/^(\d+)_([a-z]+)(\d+)(?:_([a-z]+))?$/);
   if (!m || !MONTHS.includes(m[2])) return stem.replaceAll("_", " ");
   const month = m[2][0].toUpperCase() + m[2].slice(1);

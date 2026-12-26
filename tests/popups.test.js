@@ -584,6 +584,25 @@ test("after the cut-off, or once sold out, the API refuses and the page says wal
   );
 });
 
+test("a poster cover shows whole with its words read out, and every cover's link preview is a real address", async () => {
+  /** @param {string} id @param {string} cover */
+  const shown = async (id, cover) => {
+    await createPopup(id, { cover });
+    const url = new URL(`${ORIGIN}/popups/${id}`);
+    const response = await popupRoutes(new Request(url), env, ctx, url);
+    assert.ok(response);
+    const text = await response.text();
+    return { text, preview: text.match(/property="og:image" content="([^"]+)"/)?.[1] };
+  };
+  const poster = await shown("popup-02", "poster_candle");
+  assert.match(poster.text, /pop-hero__art--poster/);
+  assert.match(poster.text, /poster_candle\.webp 1080w[^>]+alt="Our second pop-up\."/);
+  assert.equal(poster.preview, `${ORIGIN}/assets/og.jpg`);
+  const studio = await shown("popup-03", "02_december01_studio");
+  assert.doesNotMatch(studio.text, /pop-hero__art--poster/);
+  assert.equal(studio.preview, `${ORIGIN}/assets/og/02_december01_studio.jpg`);
+});
+
 test("a payment after the hold expired is honoured, and Marina is told if it oversold a flavour", async () => {
   await createPopup("popup-02", { flavours: [{ slug: "mango", name: "Mango & Cream", stock: 1 }] });
   const slow = await buy({ lines: [{ slug: "mango", qty: 1 }] });

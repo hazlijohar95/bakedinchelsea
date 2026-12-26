@@ -7,6 +7,7 @@ import { format, timeRange } from "../../site/js/schedule.js";
 import { clock, shortMoment } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { BEARER_NOTE, DOOR_GRACE_MS, NO_SHOW_POLICY, STAMPS_FOR_REWARD } from "../domain/popup.js";
+import { isPoster, posterWords } from "../domain/posters.js";
 import { mapsUrl, whenText, windowText } from "../emails/popups.js";
 import { html, raw } from "../http.js";
 import { botCheckWidget, photo } from "../shop/layout.js";
@@ -164,8 +165,8 @@ export function popupPage(v, { turnstileSiteKey, cancelled, invite = null }) {
   const maps = mapsUrl({ mapsQuery: v.mapsQuery, venue: v.venue, area: v.area });
   return html`<article class="pop" data-phase="${v.phase}">
   <header class="pop-hero">
-    <div class="pop-hero__art">
-      ${v.cover ? photo(v.cover, "", "(max-width: 899px) 100vw, 620px", { eager: true }) : scene({ room: "blush", cake: "red-velvet-rose", title: [`${format.weekday.format(start)},`, `${format.dayOfMonth.format(start)} ${format.month.format(start)}.`], wide: false, heading: "p", evening: true })}
+    <div class="pop-hero__art ${isPoster(v.cover) ? "pop-hero__art--poster" : ""}">
+      ${v.cover ? photo(v.cover, posterWords(v.cover), "(max-width: 899px) 100vw, 620px", { eager: true }) : scene({ room: "blush", cake: "red-velvet-rose", title: [`${format.weekday.format(start)},`, `${format.dayOfMonth.format(start)} ${format.month.format(start)}.`], wide: false, heading: "p", evening: true })}
     </div>
     <div class="pop-hero__text">
       ${state ? html`<p class="tag ${live ? "tag--live" : ""}">${state}</p>` : ""}

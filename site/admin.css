@@ -2632,6 +2632,13 @@ body:has(.door) .main {
   grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
   gap: 8px;
 }
+.covers--posters {
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+}
+.covers-head {
+  margin: 16px 0 8px;
+  font: 600 var(--text-xs) / var(--leading-xs) var(--font-sans);
+}
 .cover-card {
   position: relative;
   display: grid;

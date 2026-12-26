@@ -25,7 +25,7 @@ import {
 import { clientKeyOf } from "../guard.js";
 import { edgeCached, isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
 import { sameSecret } from "../security/secrets.js";
-import { shell } from "../shop/layout.js";
+import { shareImage, shell } from "../shop/layout.js";
 import { livePopup, liveState, liveWithout, publicView } from "./live.js";
 import { passPage, popupPage } from "./pages.js";
 
@@ -81,7 +81,7 @@ export async function popupRoutes(request, env, ctx, url) {
         stylesheet: "popups.css",
         dark: true,
         bodyClass: view.selling && popup.status !== "cancelled" ? "has-bar" : "",
-        image: popup.cover ? `${url.origin}/assets/img/${popup.cover}.webp` : undefined,
+        image: shareImage(popup.cover),
       }),
     );
   }

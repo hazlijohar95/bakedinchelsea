@@ -1,18 +1,20 @@
 // Writes worker/admin/photos.js: every photo in site/assets/img that has both sizes, for the admin's photo picker.
+// Pop-up posters are left out: they aren't pictures of a cake on the menu. worker/domain/posters.js lists them.
 // The Worker can't list its assets, so the list is checked in. Run this after adding photos; npm test fails until you do.
 //   node tools/photo-stems.mjs
 import { readdirSync, writeFileSync } from "node:fs";
+import { isPoster } from "../worker/domain/posters.js";
 
 const IMG = new URL("../site/assets/img/", import.meta.url);
 const OUT = new URL("../worker/admin/photos.js", import.meta.url);
 
-/** Stems with both <stem>.webp and <stem>_s.webp, sorted. */
+/** Photo stems with both <stem>.webp and <stem>_s.webp, sorted. */
 export function photoStems() {
   const files = new Set(readdirSync(IMG));
   return [...files]
     .filter((f) => f.endsWith(".webp") && !f.endsWith("_s.webp"))
     .map((f) => f.slice(0, -".webp".length))
-    .filter((stem) => files.has(`${stem}_s.webp`))
+    .filter((stem) => files.has(`${stem}_s.webp`) && !isPoster(stem))
     .sort();
 }
 

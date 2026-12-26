@@ -32,7 +32,7 @@ const POPUP_STAND_INS = /** @type {Record<string, { values: Partial<PopupDraft>,
   windowCapacity: { values: { windowMinutes: "0" }, name: "passes per window" },
   opens: { values: { opensDate: "", opensTime: "" }, name: "when pre-orders open" },
   cutoff: { values: { cutoffDate: "", cutoffTime: "" }, name: "when pre-orders close" },
-  cover: { values: { cover: "" }, name: "cover photo" },
+  cover: { values: { cover: "" }, name: "cover" },
   partners: { values: { partners: [] }, name: "partner link" },
 });
 

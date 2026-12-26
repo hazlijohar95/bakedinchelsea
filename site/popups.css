@@ -44,6 +44,21 @@
     overflow: hidden;
   }
 }
+/* A poster has words, so it shows whole. */
+.pop-hero__art--poster > img {
+  aspect-ratio: 4 / 5;
+}
+@media (min-width: 641px) and (max-width: 899px) {
+  .pop-hero__art--poster {
+    max-height: none;
+  }
+  .pop-hero__art--poster > img {
+    display: block;
+    width: min(100%, 520px);
+    margin: 0 auto;
+    border-radius: var(--radius-2xl);
+  }
+}
 .tag {
   display: inline-flex;
   align-items: center;
