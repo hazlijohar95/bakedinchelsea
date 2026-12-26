@@ -22,13 +22,6 @@ export const DRAWN = [
 export const cakeArt = (slug, table = false) =>
   `/assets/art/cakes/${DRAWN.includes(slug) ? slug : DRAWN[0]}${table ? "-table" : ""}.svg`;
 
-/** The drawing for a cake known only by its name, such as a waitlist flavour, or null. @param {string} name */
-export function drawingFor(name) {
-  const words = new Set(name.toLowerCase().match(/[a-z]+/g));
-  const slug = DRAWN.find((s) => s.split("-").every((word) => words.has(word)));
-  return slug ? cakeArt(slug) : null;
-}
-
 /**
  * @param {object} p
  * @param {"butter" | "blush"} p.room

@@ -13,7 +13,7 @@ import {
   insertWaitlist,
   inviteEntries,
   listWaitlists,
-  menuNames,
+  menuCakes,
   openInvitations,
   referredBy,
   revokeInvite,
@@ -339,7 +339,7 @@ export async function loadWaitlistSettings(c, id) {
   const w = id ? all.find((x) => x.id === id) : ((await currentWaitlist(c.env.DB, c.now)) ?? all[0]);
   const [coming, menu, chosen] = await Promise.all([
     listPopups(c.env.DB, { statuses: ["draft", "published"], endedAfter: c.now.toISOString() }),
-    menuNames(c.env.DB),
+    menuCakes(c.env.DB),
     w?.popupId ? getPopup(c.env.DB, w.popupId) : null,
   ]);
   // The one already chosen stays in the list once it's over or cancelled, so saving something else doesn't unset it.
@@ -358,7 +358,10 @@ export async function loadWaitlistSettings(c, id) {
         }
       : null,
     popups: popups.map((p) => ({ id: p.id, title: p.title, status: p.status, startsAt: p.startsAt })),
-    menu: flavourChoices([], menu),
+    menu: flavourChoices(
+      [],
+      menu.map((cake) => cake.name),
+    ),
     waitlists: all.map((x) => ({ id: x.id, title: x.title, opensAt: x.opensAt, closesAt: x.closesAt })),
   };
 }

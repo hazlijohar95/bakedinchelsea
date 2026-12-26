@@ -14,7 +14,7 @@ import { icon } from "../../site/js/icons.js";
 import { dayMonth, shortMoment } from "../domain/dates.js";
 import { BEEN, FLAVOURS_MAX, SHOW_COUNT_FROM, SLICES, SOURCES, WHY_MAX } from "../domain/waitlist.js";
 import { html, raw } from "../http.js";
-import { drawingFor, scene } from "../shop/scene.js";
+import { cakeArt, DRAWN, scene } from "../shop/scene.js";
 
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("../domain/waitlist.js").WaitlistPhase} WaitlistPhase */
@@ -37,6 +37,7 @@ import { drawingFor, scene } from "../shop/scene.js";
  * @property {WaitlistPhase} phase
  * @property {number} count  Signups so far.
  * @property {string[]} flavours  The flavour choices.
+ * @property {{ slug: string, name: string }[]} menu  The cakes on sale, to draw a flavour that is one of them.
  * @property {{ title: string, url: string } | null} popup  The pop-up it's for, once published.
  * @property {string} turnstileSiteKey
  * @property {Record<string, string>} carry  The share code and utm values the visitor arrived with.
@@ -100,7 +101,8 @@ function form(v) {
     "Pick up to three",
     html`<div class="wl-cakes" data-max="${FLAVOURS_MAX}">
       ${v.flavours.map((f) => {
-        const art = drawingFor(f);
+        const slug = v.menu.find((c) => c.name.toLowerCase() === f.toLowerCase())?.slug ?? "";
+        const art = DRAWN.includes(slug) ? cakeArt(slug) : null;
         return html`<label class="wl-cake ${art ? "" : "wl-cake--plain"}"><input type="checkbox" name="flavours" value="${f}" ${checked(many("flavours").has(f))}><span>${art ? html`<img src="${art}" width="310" height="326" alt="">` : raw(icon("sparkle"))}${f}</span></label>`;
       })}
     </div>

@@ -44,16 +44,22 @@ export const SITE = {
   },
 };
 
-// The four cakes on the home page, in order. The shop has the whole menu. `image` is a studio photo in assets/img/.
+// The four cakes on the home page, in order. The shop has the whole menu. `image` is a studio photo in assets/img/,
+// and `name` is the cake's name on the menu, so a cake renamed in the admin needs renaming here too.
 /** @type {Cake[]} */
 export const CAKES = [
-  { image: "03_december01_studio", name: "Red Velvet Rose", line: "Strawberries and rose", slug: "red-velvet-rose" },
-  { image: "12_november17_studio", name: "Mango & Cream", line: "Fresh mango, soft cream", slug: "mango-cream" },
+  {
+    image: "03_december01_studio",
+    name: "The Red Velvet Rose",
+    line: "Cream cheese and rose petals",
+    slug: "red-velvet-rose",
+  },
+  { image: "12_november17_studio", name: "The Mango", line: "Fresh mango, soft cream", slug: "mango-cream" },
   { image: "08_november17_studio", name: "Black Forest", line: "Chocolate, cherries, cream", slug: "black-forest" },
   {
     image: "10_november17_studio",
-    name: "Pandan & Berries",
-    line: "Fragrant pandan, tart berries",
+    name: "The Geisha",
+    line: "Matcha layers, tart berries",
     slug: "pandan-berries",
   },
 ];

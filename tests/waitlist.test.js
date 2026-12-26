@@ -378,6 +378,22 @@ test("before it opens the page says when, and a join is refused", async () => {
   assert.equal(entryOf("aisha@example.com"), undefined);
 });
 
+test("a flavour is drawn as the menu's cake of that name, whatever Marina renames it to", async () => {
+  openWaitlist();
+  sql().prepare("UPDATE products SET name = 'The Forest' WHERE slug = 'black-forest'").run();
+  sql()
+    .prepare("UPDATE waitlists SET flavours = ?")
+    .run(JSON.stringify(["The Forest", "Pistachio"]));
+  const page = await get("/waitlist");
+  const tile = (/** @type {string} */ name) =>
+    page.text.slice(
+      page.text.indexOf(`value="${name}"`),
+      page.text.indexOf("</label>", page.text.indexOf(`value="${name}"`)),
+    );
+  assert.match(tile("The Forest"), /cakes\/black-forest\.svg/);
+  assert.doesNotMatch(tile("Pistachio"), /<img/, "a flavour that isn't on the menu has no drawing");
+});
+
 test("joining: stored once, a confirmation email, the count only once there are enough, and a bot gets nothing", async () => {
   openWaitlist();
   const page = await get("/waitlist?ref=ABC234&utm_source=ig");
