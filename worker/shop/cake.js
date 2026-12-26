@@ -123,7 +123,7 @@ ${settings.ordersOpen ? "" : paused()}
     </details>
     <details class="acc">
       <summary>Storage and serving</summary>
-      <p>Keep the cake in the fridge in its box. Take it out about 30 minutes before serving so the cream softens. It’s best on the day you collect it and keeps in the fridge for up to two days. <mark class="tbc">[Marina to confirm]</mark></p>
+      <p>Keep the cake in the fridge in its box. Take it out about 30 minutes before serving so the cream softens. It’s best on the day you collect it and keeps in the fridge for up to two days.</p>
     </details>
     <details class="acc">
       <summary>Collection</summary>

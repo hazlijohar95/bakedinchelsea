@@ -9,9 +9,9 @@ const DATABASE = { name: "bakedinchelsea", id: "5eb4e06c-f6c5-4529-903a-a286a89d
 
 const SENDER = "orders@bakedinchelsea.com";
 
-// While the site is tested in production, every page asks for this "username:password" first. Set it to "" and
-// deploy to open the site to the public. Not a real secret: it only keeps visitors out during testing.
-const PREVIEW_LOCK = "baked:baked";
+// "" means the site is open to the public. To close it for testing in production, set "username:password" and deploy:
+// every page then asks for it first. Not a real secret: it only keeps visitors out.
+const PREVIEW_LOCK: string = "";
 
 // Paths the Worker answers before the static assets. While PREVIEW_LOCK is set, it answers every path instead.
 const WORKER_PATHS = [

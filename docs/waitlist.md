@@ -77,7 +77,7 @@ All go through the `notifications` ledger, so each person gets each one once, wh
 
 Marina's morning digest (email and Telegram) adds a line while the waitlist is open and for a week after: how many joined, how many since yesterday, invited and pre-ordered. It goes even on days with no cake orders.
 
-Each cron run sends at most `EMAIL_BATCH` (40) across all kinds, so 1,000 invitations take about four hours. **Cloudflare Email Sending's limits for this account aren't recorded in this repo.** Check them in the dashboard before a big wave, and lower `EMAIL_BATCH` in `worker/waitlist/notify.js` if needed.
+Each cron run sends at most `EMAIL_BATCH` (40) across all kinds, so 1,000 invitations take about four hours. **Cloudflare lets this account send 1,000 emails a day** (checked 26 December 2026), order emails included, so spread a wave bigger than that over two days. `npx cf email-sending limits get -z bakedinchelsea.com` shows the limit and today's use.
 
 ## Data
 

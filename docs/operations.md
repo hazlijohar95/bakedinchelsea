@@ -4,9 +4,7 @@ How to see what the shop is doing, what its log events mean, and what to do when
 
 ## Testing password
 
-While the site is tested in production, every page asks for a username and password in the browser's own sign-in prompt: `baked` / `baked`. The browser remembers it until it's closed. CHIP's payment callback and `/api/health` stay open, so payments still confirm and uptime checks still work.
-
-To open the site to the public, set `PREVIEW_LOCK` to `""` in `cloudflare.config.ts` and deploy. That also returns the static pages to the assets layer, which serves them without running the Worker.
+The site is open to the public. To close it while testing in production, set `PREVIEW_LOCK` in `cloudflare.config.ts` to a `"username:password"` and deploy. Every page then asks for it in the browser's own sign-in prompt, except CHIP's payment callback and `/api/health`, so payments still confirm and uptime checks still work. Pictures in emails don't load while it's on. Set it back to `""` and deploy to open the site again.
 
 ## Health check
 

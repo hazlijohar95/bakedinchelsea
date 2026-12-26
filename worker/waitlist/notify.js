@@ -24,7 +24,7 @@ import { email, settle } from "../notify.js";
 
 /**
  * Emails per run, across every kind. Each costs a ledger write and a send; at one run every 10 minutes this is 240 an
- * hour. Cloudflare's Email Sending limits for this account aren't recorded in the repo: see docs/waitlist.md.
+ * hour. The account's daily limit is in docs/waitlist.md.
  */
 export const EMAIL_BATCH = 40;
 /** The reminder goes in the last hours of early access, to invitees told at least a few hours before. */
