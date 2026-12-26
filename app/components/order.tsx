@@ -3,7 +3,7 @@
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import type { ListedOrder } from "../../worker/admin/orders.js";
-import { ARRIVED, BACK, dayName, FORWARD, itemSummary, nameOf, TELLS } from "../../worker/admin/orders.js";
+import { ARRIVED, BACK, dayName, FORWARD, itemSummary, nameOf } from "../../worker/admin/orders.js";
 import { count, STATUS_LABEL, whatsapp } from "../../worker/admin/ui.js";
 import { shortDate } from "../../worker/domain/dates.js";
 import { rm } from "../../worker/domain/money.js";
@@ -129,7 +129,7 @@ export function useOrderNotice(
 }
 
 /**
- * An order on today's collection timeline: who, what to hand over, and the one next step. `notice`: she has just
+ * An order on today's timeline: who, what to hand over, where it stands and the one next step. `notice`: she has just
  * acted on this card, so it says what happened here, where she is looking, and takes focus.
  */
 export function PickupCard({
@@ -153,48 +153,44 @@ export function PickupCard({
     if (notice) ref.current?.focus();
   }, [notice]);
   const message = notice ? <div className="flash">{notice}</div> : null;
-  const head = (
-    <header className="pickup-head">
-      <h4>
-        <Link to="/orders/$id" params={{ id: order.id }}>
-          {order.name}
-        </Link>
-      </h4>
-      <Pill status={standing} />
-    </header>
-  );
-  if (standing === "collected") {
-    return (
-      <article className="pickup done" id={`o-${order.id}`} ref={ref} tabIndex={notice ? -1 : undefined}>
-        {head}
-        {message}
-      </article>
-    );
-  }
+  const done = standing === "collected";
   return (
-    <article className="pickup" id={`o-${order.id}`} ref={ref} tabIndex={notice ? -1 : undefined}>
-      {head}
-      {message}
-      <ItemList items={order.items} />
-      {order.note ? <p className="note">{order.note}</p> : null}
-      <AdminNote note={order.adminNote} />
-      <div className="pickup-actions">
-        {next ? (
-          <MoveForm id={order.id} from={standing} to={next.to} back={here} label={next.label} cls="primary" />
-        ) : null}
-        {standing === "ready" && order.phone ? (
-          <a
-            className="btn wa"
-            href={whatsapp(order.phone, whatsappText(order, settings, today))}
-            target="_blank"
-            rel="noopener"
-            aria-label={`WhatsApp ${order.name}`}
-          >
-            <Icon name="whatsapp" />
-          </a>
-        ) : null}
+    <article
+      className={done ? "pickup done" : "pickup"}
+      id={`o-${order.id}`}
+      ref={ref}
+      tabIndex={notice ? -1 : undefined}
+    >
+      <div className="pickup-what">
+        <h4>
+          <Link to="/orders/$id" params={{ id: order.id }}>
+            {order.name}
+          </Link>
+        </h4>
+        {done ? null : <ItemList items={order.items} />}
       </div>
-      {next && TELLS[next.to] ? <p className="hint">{TELLS[next.to]}</p> : null}
+      <Pill status={standing} />
+      {done ? null : (
+        <div className="pickup-actions">
+          {next ? (
+            <MoveForm id={order.id} from={standing} to={next.to} back={here} label={next.label} cls="small" />
+          ) : null}
+          {standing === "ready" && order.phone ? (
+            <a
+              className="btn small wa"
+              href={whatsapp(order.phone, whatsappText(order, settings, today))}
+              target="_blank"
+              rel="noopener"
+              aria-label={`WhatsApp ${order.name}`}
+            >
+              <Icon name="whatsapp" />
+            </a>
+          ) : null}
+        </div>
+      )}
+      {!done && order.note ? <p className="note">{order.note}</p> : null}
+      {done ? null : <AdminNote note={order.adminNote} />}
+      {message}
     </article>
   );
 }

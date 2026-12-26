@@ -685,44 +685,69 @@ form[aria-busy] :is(button, .btn) {
   }
 }
 
-.pill,
+/* Where something stands: a coloured dot and the word. The word says it; the dot makes a column quick to scan. */
+.pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: var(--leading-xs);
+  white-space: nowrap;
+}
+.pill::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--color-border-strong);
+}
+.pill.go::before {
+  background: var(--color-yolk);
+}
+.pill.warm::before {
+  background: var(--color-raspberry);
+}
+.pill.ready::before {
+  background: var(--color-success);
+}
+.pill.stop::before {
+  background: var(--color-error);
+}
+.pill:is(.done, .off) {
+  color: var(--color-muted);
+}
+.pill.done::before {
+  width: 14px;
+  height: 14px;
+  margin-inline: -2px -3px;
+  border-radius: 0;
+  background: var(--color-success);
+  -webkit-mask: var(--tick) center / contain no-repeat;
+  mask: var(--tick) center / contain no-repeat;
+}
+.pill.off::before {
+  border: 2px solid var(--color-border-strong);
+  background: none;
+}
+/* A word that marks something out, such as a note she left. */
 .tag,
 .marker {
   display: inline-block;
   flex: none;
   padding: 2px 10px;
   border-radius: var(--radius-full);
-  background: var(--color-surface);
+  background: var(--color-blush);
   font-size: var(--text-caption);
   font-weight: 600;
   line-height: var(--leading-xs);
   white-space: nowrap;
 }
-.pill.wait {
-  background: var(--color-surface);
-}
-.pill.go,
-.marker {
-  background: var(--color-highlight);
-}
-.pill.warm,
-.tag {
-  background: var(--color-blush);
-}
-.pill.ready {
-  background: var(--color-leaf-tint);
-}
-.pill.done {
-  background: transparent;
-  color: var(--color-muted);
-}
-.pill.off {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--color-border);
-  color: var(--color-muted);
-}
 .marker {
   margin-left: 6px;
+  background: var(--color-highlight);
 }
 /* How many. Beside a heading or a tab it is a plain number; what waits for her is filled. */
 .count {
@@ -812,7 +837,7 @@ h1 .count {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--color-raspberry-ink);
+  background: var(--color-foreground);
 }
 
 /* The same list as a table on a wide screen: one line a row, its cells in lanes. Each kind of list sets --lanes; a row
@@ -889,16 +914,12 @@ h1 .count {
   .table .cell-status {
     order: 3;
   }
-  .orders-table :is(.cell-status, .cell-extra) {
-    justify-self: end;
-    text-align: right;
-  }
   .table .row-link > svg {
     display: none;
   }
 }
 .orders-table {
-  --lanes: 160px minmax(0, 1fr) minmax(0, 1.7fr) 170px;
+  --lanes: 150px minmax(0, 1fr) minmax(0, 1.7fr) 170px;
 }
 .priority-table {
   --lanes: 28px minmax(0, 1.2fr) 124px minmax(0, 1.4fr) minmax(0, 1.2fr) 112px;
@@ -990,142 +1011,199 @@ h1 .count {
   margin-top: 12px;
 }
 
-/* ---- Today ---- */
+/* ---- Today: what to sort out, the day in order, and what comes next ---- */
 
-.today-main > section:first-child > .section-head {
-  margin-top: 20px;
+/* On a phone it reads down in that order. On a wide screen the day takes the main column and the rest sits beside it. */
+.today > section > .section-head {
+  margin-top: 32px;
 }
-@media (min-width: 1180px) {
-  .today-side > .section-head {
-    margin-top: 20px;
-  }
+@media (min-width: 1100px) {
   .today {
     display: grid;
-    grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      "main sort"
+      "main next";
     gap: 0 64px;
-    align-items: start;
   }
+  .today-main {
+    grid-area: main;
+  }
+  .today-sort {
+    grid-area: sort;
+  }
+  .today-next {
+    grid-area: next;
+  }
+  .today > :is(.today-main, .today-sort) > .section-head {
+    margin-top: 12px;
+  }
+}
+.section-link {
+  margin-left: auto;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.shop-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  text-decoration: none;
+}
+.shop-status svg {
+  width: 16px;
+  height: 16px;
+  color: var(--color-border-strong);
+}
+.stages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 24px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.stages li {
+  display: flex;
+}
+.stages .is-none {
+  opacity: 0.55;
 }
 .slot {
   padding: 16px 0;
   border-top: 1px solid var(--color-border);
 }
 .slot-time {
-  margin-bottom: 8px;
+  color: var(--color-muted);
   font-size: var(--text-sm);
   font-weight: 500;
-  color: var(--color-muted);
-}
-@media (min-width: 600px) {
-  .slot {
-    display: grid;
-    grid-template-columns: 88px minmax(0, 1fr);
-    gap: 16px;
-  }
-  .slot-time {
-    line-height: 44px;
-  }
+  line-height: var(--leading-base);
 }
 .slot-orders {
   display: grid;
   gap: 20px;
 }
-/* Room for the slot's heading above a card the page scrolls to after a move. */
+@media (min-width: 600px) {
+  .slot {
+    display: grid;
+    grid-template-columns: 80px minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+/* One order: who and what on the left, where it stands, and the one thing to do next. */
 .pickup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 16px;
+  align-items: start;
+  /* Room for the slot's heading above an order the page scrolls to after a move. */
   scroll-margin-top: 56px;
 }
-.pickup + .pickup {
-  padding-top: 20px;
-  border-top: 1px solid var(--color-border);
-}
-.pickup-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.pickup-head h4 {
-  min-width: 0;
-  font-size: var(--text-lg);
-  overflow-wrap: anywhere;
-}
-.pickup-head a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
+.pickup h4 a {
   text-decoration: none;
 }
-.pickup-head a:hover {
+.pickup h4 a:hover {
   text-decoration: underline;
   text-decoration-color: var(--color-accent);
   text-decoration-thickness: 2px;
 }
+.pickup p {
+  margin: 0;
+}
+.pickup > .pill {
+  line-height: var(--leading-base);
+}
+.pickup > :is(.note, .flash) {
+  grid-column: 1 / -1;
+  margin-top: 8px;
+}
 .pickup .flash {
-  margin: 4px 0 10px;
+  margin-bottom: 0;
   padding: 6px 6px 6px 14px;
+}
+.pickup-what > .muted {
+  font-size: var(--text-sm);
+}
+.pickup .items {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.pickup .items li {
+  padding: 1px 0;
+}
+.pickup .cake {
+  flex: 0 1 auto;
+  font-weight: 400;
+}
+.pickup .qty {
+  min-width: 0;
+  font-weight: 400;
+}
+/* The words to pipe sit right after their cake. */
+.pickup .plaque {
+  flex-basis: auto;
+  margin: 0;
+  padding: 0;
+}
+.pickup .plaque-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.pickup mark {
+  font-size: var(--text-sm);
 }
 .pickup.done h4 {
   color: var(--color-muted);
-  font-size: var(--text-base);
-  font-weight: 500;
+  font-weight: 400;
 }
 .pickup-actions {
   display: flex;
   gap: 8px;
-  margin-top: 12px;
 }
 .pickup-actions form {
   margin: 0;
 }
-@media (max-width: 599px) {
-  .pickup-actions form {
-    flex: 1;
-  }
-  .pickup-actions form .btn {
-    width: 100%;
-  }
-}
 .pickup-actions .btn.wa {
-  width: 44px;
+  aspect-ratio: 1;
   padding: 0;
 }
-.bake-day {
-  padding: 12px 0 16px;
+@media (max-width: 599px) {
+  .slot-time {
+    margin-bottom: 4px;
+  }
+  .stages {
+    gap: 4px 14px;
+  }
+  .stages .pill {
+    gap: 6px;
+    font-size: var(--text-xs);
+  }
+  /* Read the note before pressing the button. */
+  .pickup-actions {
+    grid-column: 1 / -1;
+    order: 1;
+    margin-top: 8px;
+  }
+}
+@media (min-width: 600px) {
+  .pickup {
+    grid-template-columns: minmax(0, 1fr) 84px 178px;
+  }
+  .pickup-actions {
+    grid-column: 3;
+    justify-content: flex-end;
+    margin-block: -6px;
+  }
+}
+.today-hint {
+  padding-top: 12px;
   border-top: 1px solid var(--color-border);
-}
-.bake-day h3 {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-}
-.bake-day h3 a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  text-decoration: none;
-}
-.bake-day h3 .muted {
-  font-size: var(--text-sm);
-}
-.popup-today {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 24px;
-  padding: 16px 0;
-  border-top: 1px solid var(--color-border);
-}
-.popup-today h3 a {
-  text-decoration: none;
-}
-.popup-today .muted {
-  margin: 0;
-  font-size: var(--text-sm);
-}
-.rows.news {
-  margin-top: 32px;
 }
 
 /* ---- An order ---- */
@@ -2371,9 +2449,6 @@ body:has(.door) .main {
 }
 .admin-note {
   background: var(--color-surface);
-}
-.pickup .hint {
-  margin-top: 8px;
 }
 .pickup:focus {
   outline: none;

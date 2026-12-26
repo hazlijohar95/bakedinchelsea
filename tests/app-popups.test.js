@@ -786,19 +786,18 @@ test("refunds: a cancelled pass shows on Today until it's marked refunded, one r
   const second = await pass("owes", { name: "Farid Owed" });
   const owed = async () =>
     (await loadToday(h.db, new Date())).inbox
-      .filter((i) => /^Refunds? owed$/.test(i.title))
+      .filter((i) => i.title.startsWith("Refund "))
       .map((i) => [i.title, i.href, i.detail]);
   assert.deepEqual(await owed(), []);
   await settled(cancelPass(h.ctx(), form({ id: "owes", order: first })));
   const [one] = await owed();
-  assert.equal(one[0], "Refund owed");
+  assert.equal(one[0], "Refund Nadia Owed RM30");
   assert.equal(one[1], "/admin/popups/owes#refunds");
-  assert.match(one[2], /^Nadia Owed · RM30, /);
+  assert.match(one[2], / pass\. Cancelled after paying\.$/);
   await settled(cancelPass(h.ctx(), form({ id: "owes", order: second })));
   const [both, ...rest] = await owed();
   assert.deepEqual(rest, []);
-  assert.equal(both[0], "Refunds owed");
-  assert.match(both[2], / · 2 passes · RM60\. Refund them on the pop-up's page\.$/);
+  assert.equal(both[0], "Refund 2 passes, RM60");
   await markPassRefunded(h.ctx(), form({ id: "owes", order: first }));
   await markPassRefunded(h.ctx(), form({ id: "owes", order: second }));
   assert.deepEqual(await owed(), [], "marking them refunded clears Today");

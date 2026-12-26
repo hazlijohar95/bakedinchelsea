@@ -19,11 +19,8 @@ import { failedEmails, needsYou, newsOf, REQUESTS_SHOWN, refundsOwed, uncollecte
 
 /** A pop-up on today or tomorrow, with how many passes have been handed over. @typedef {{ id: string, title: string, date: string, startsAt: string, endsAt: string, collected: number, passes: number }} PopupDay */
 
-/** How many collection days "Bake next" looks ahead to. */
-const BAKE_DAYS = 3;
-
-/** @param {ListedOrder[]} orders */
-export const cakeCount = (orders) => orders.reduce((n, o) => n + o.cakes, 0);
+/** How many collection days with cakes to make come back: today, and the three Today lists under "Coming up". */
+const BAKE_DAYS = 4;
 
 /**
  * Today's collections in the order of the day: by the slots as settings list them, not by slot id.
