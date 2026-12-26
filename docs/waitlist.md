@@ -17,24 +17,32 @@ The first one, `waitlist-01` "Pop-up №2", comes with migration `0011_waitlist.
 
 ## The page
 
-Four short steps, one question per screen, with a progress line:
+**Join the waitlist** opens the questions over the page, one to a screen. They sit in the poster's room, and each answer adds a piece to the cake on the stand:
 
-1. Had our cake before? (at a pop-up, a whole cake, both, not yet) One tap moves on.
-2. Which flavours would you come for (up to three)? How many slices (1, 2, 3, 4+)?
-3. Why do you want a slice? (optional, 280 characters) How did you find us? (optional)
-4. Name, email, phone, and an unticked box for emails about later pop-ups.
+1. Had our cake before? (at a pop-up, a whole cake, both, not yet)
+2. What would you come for? (up to three flavours)
+3. How many slices? (1, 2, 3, 4+)
+4. Why should we save you a slice? (optional, 280 characters)
+5. How did you find us? (optional)
+6. Name
+7. Email
+8. Phone, and an unticked box for emails about later pop-ups
+
+Questions 1, 3 and 5 move on with one tap. On a computer, letters and numbers pick an answer, Enter goes on and Escape closes. Back, the browser's own Back button and a reload keep every answer. The design is the "Waitlist" page of the design system in Paper.
+
+**The cake.** Each visitor builds one of the ten drawn cakes that are on the menu, picked at random and kept in the `waitlist_cake` cookie for 90 days, so it's the same from the poster to the thank-you. `BUILDS` in `worker/domain/rooms.js` has each cake's room, heights and handwritten notes, and `node tools/art/build.mjs` draws its pieces into `site/assets/art/pieces/`.
 
 Why it's built this way:
 
-- **Contact details last.** Small, easy questions first, then the commitment, once someone has invested a few taps. The progress bar shows a little progress from the start.
+- **Contact details last.** Small, easy questions first, then the commitment, once someone has invested a few taps. The count says how many are left, and the cake shows how far they've come.
 - **Questions that do two jobs.** Flavours and slices tell Marina what to bake and let the screen suggest how many to invite. "Had our cake" and "found us" show where the demand comes from. The optional "why" is what Marina reads when she picks; it's never required, so it never costs a signup.
 - **Truthful scarcity.** The page says slices are limited and that it isn't first come, first served (joining early only breaks a tie). The deadline and a countdown are real. The count of people on the list only shows from 25, because a small number reads as nobody coming.
 - **No promises the system can't keep.** Nothing says how many will be invited or that an invitation guarantees slices; the invitation email says slices go to whoever pays first.
 - **Double opt-in.** The confirmation email's link marks the email confirmed, which adds to the score. An address that never confirms still gets an invitation: it's the same address, and many people don't click. Joining again with the same email and phone before confirming sends the email once more (`waitlist_resent`).
 - **Referrals capped.** Each joined friend who confirms adds a little, up to three, so sharing helps but can't buy a place.
-- **The right address.** The invitation is only as good as the email, so a likely typo (gmial.com) is asked about once before joining, and the thank-you names the address with **Change it** beside it. Changing it makes a new signup; the first stays, unconfirmed, and the admin shows the two share a phone.
+- **The right address.** The invitation is only as good as the email, so a likely typo (gmial.com) is asked about once before going on, and the thank-you names the address with **Change it** beside it. Changing it makes a new signup; the first stays, unconfirmed, and the admin shows the two share a phone.
 - **Coming back.** The browser remembers that someone joined, so returning to the page shows their thank-you and share link, with **Join with other details** for a second person on the same phone. Opening the confirmation link on the same browser changes it to "You're confirmed". The privacy page says so.
-- **Without JavaScript** the form posts as one page and works the same; refused answers come back with the values kept.
+- **Without JavaScript** every question shows below the poster, the form posts as one page and works the same; refused answers come back with the values kept.
 - **Bots** fill a hidden box and get the same thank-you with nothing stored. Turnstile runs too once `TURNSTILE_SITE_KEY` is set, and `WAITLIST_LIMITER` allows 10 joins a minute per network.
 
 ## Ranking
@@ -95,5 +103,7 @@ Each cron run sends at most `EMAIL_BATCH` (40) across all kinds, so 1,000 invita
 | `worker/waitlist/admin.js`                               | The admin's loaders and actions, and the CSV export                         |
 | `worker/waitlist/notify.js`, `worker/emails/waitlist.js` | When emails go, and their words                                             |
 | `app/routes/_shell/waitlist/`                            | The admin screens                                                           |
-| `site/waitlist.css`, `site/js/shop/waitlist.js`          | The page's look and steps                                                   |
+| `site/waitlist.css`, `site/js/shop/waitlist.js`          | The page's look and its questions                                           |
+| `site/js/shop/waitlist-room.js`                          | The room and the cake as they move                                          |
+| `worker/domain/rooms.js`, `worker/shop/scene.js`         | The rooms, and how each cake is built                                       |
 | `tests/waitlist.test.js`                                 | Join to invite to purchase, emails, retention                               |

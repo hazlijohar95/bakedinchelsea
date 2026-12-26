@@ -13,6 +13,7 @@ import {
   joinWaitlist,
   menuCakes,
 } from "../db/waitlist.js";
+import { DRAWN } from "../domain/catalog.js";
 import { flavourChoices, parseSignup, SHOW_COUNT_FROM, waitlistPhase } from "../domain/waitlist.js";
 import { shareUrl } from "../emails/waitlist.js";
 import { clientKeyOf } from "../guard.js";
@@ -32,6 +33,30 @@ import { confirmPage, joinedPanel, waitlistPage } from "./pages.js";
 /** Query values the page carries into the form, so a share code and a campaign link are kept with the signup. */
 const CARRY = ["ref", "utm_source", "utm_medium", "utm_campaign"];
 
+/** Which cake a browser was given, kept only to give it the same one again. */
+const CAKE_COOKIE = "waitlist_cake";
+
+/**
+ * The cake this visitor builds: the one their browser already has, else any drawn cake on the menu, all equally likely.
+ * It is picked here rather than by the page's script, so the room never changes colour in front of them.
+ * @param {{ slug: string }[]} menu @param {unknown[]} had  Where theirs may be named, best first.
+ */
+function cakeFor(menu, ...had) {
+  const onMenu = DRAWN.filter((slug) => menu.some((c) => c.slug === slug));
+  const cakes = onMenu.length ? onMenu : DRAWN;
+  const theirs = had.find((slug) => typeof slug === "string" && cakes.includes(slug));
+  return typeof theirs === "string" ? theirs : cakes[Math.floor(Math.random() * cakes.length)];
+}
+
+/** @param {Request} request */
+const cakeCookie = (request) =>
+  new RegExp(`(?:^|;\\s*)${CAKE_COOKIE}=([a-z-]+)`).exec(request.headers.get("cookie") ?? "")?.[1];
+
+/** @param {string} cake */
+const keepCake = (cake) => ({
+  "set-cookie": `${CAKE_COOKIE}=${cake}; Path=/waitlist; Max-Age=${90 * 86_400}; HttpOnly; Secure; SameSite=Lax`,
+});
+
 /** @type {Routes} */
 export async function waitlistRoutes(request, env, ctx, url) {
   const path = url.pathname.replace(/\/+$/, "");
@@ -41,12 +66,12 @@ export async function waitlistRoutes(request, env, ctx, url) {
     const keep = { key: `${url.origin}/api/waitlist`, edgeSeconds: 30, cache: "public, max-age=30" };
     return edgeCached(env, ctx, keep, () => stateApi(env));
   }
-  if (path === "/waitlist" && get) return showPage(env, url, null, null);
+  if (path === "/waitlist" && get) return showPage(request, env, url, null, null);
   if (path === "/waitlist" && request.method === "POST") {
     if (!sameOrigin(request)) return json({ error: "Please join from bakedinchelsea.com." }, { status: 403 });
     return join(request, env, ctx, url);
   }
-  if (path === "/waitlist/confirm" && get) return confirm(env, url);
+  if (path === "/waitlist/confirm" && get) return confirm(request, env, url);
   return null;
 }
 
@@ -77,10 +102,10 @@ const choicesFor = (w, menu) =>
 /**
  * The page, as it stands now: before, open or closed. `refused` shows a no-JavaScript post's problem with its values;
  * `done` shows the thank-you panel in place of the form.
- * @param {Env} env @param {URL} url @param {Refused | null} refused @param {Done | null} done
- * @param {number} [status]
+ * @param {Request} request @param {Env} env @param {URL} url @param {Refused | null} refused @param {Done | null} done
+ * @param {number} [status] @param {string} [cake]  The cake the posted form was built with.
  */
-async function showPage(env, url, refused, done, status = 200) {
+async function showPage(request, env, url, refused, done, status = 200, cake = "") {
   const now = new Date();
   const w = await currentWaitlist(env.DB, now);
   if (!w) return null;
@@ -96,7 +121,9 @@ async function showPage(env, url, refused, done, status = 200) {
     const value = (refused?.values[key] ?? url.searchParams.get(key) ?? "").toString().slice(0, 40);
     if (value) carry[key] = value;
   }
+  const theirs = cakeFor(menu, cake, cakeCookie(request));
   const view = {
+    cake: theirs,
     waitlist: w,
     phase,
     count,
@@ -118,7 +145,7 @@ async function showPage(env, url, refused, done, status = 200) {
       stylesheet: "waitlist.css",
       noindex: Boolean(done || refused),
     }),
-    { status },
+    { status, headers: keepCake(theirs) },
   );
 }
 
@@ -163,11 +190,12 @@ async function readJoin(request) {
 async function join(request, env, ctx, url) {
   const input = await readJoin(request);
   if (!input) return json({ error: "Something went wrong. Please refresh and try again." }, { status: 400 });
+  const cake = String(input.read("cake") ?? "");
   /** @param {string} error @param {string} field @param {number} status */
   const refuse = (error, field, status) =>
     input.json
       ? json({ error, field }, { status })
-      : showPage(env, url, { values: input.values, error, field }, null, status).then(
+      : showPage(request, env, url, { values: input.values, error, field }, null, status, cake).then(
           (r) => r ?? json({ error }, { status }),
         );
 
@@ -178,6 +206,19 @@ async function join(request, env, ctx, url) {
   if (phase === "before") return refuse(`The waitlist isn't open yet.`, "", 409);
   if (phase === "closed") return refuse("The waitlist has closed. Thank you for wanting a slice.", "", 409);
 
+  /**
+   * The thank-you: for the script, the panel's markup to put in place of the poster, drawn here so both read alike; for
+   * a plain post, the whole page.
+   * @param {Done} done
+   */
+  const thank = async (done) => {
+    if (input.json) {
+      const theirs = cakeFor(await menuCakes(env.DB), cake, cakeCookie(request));
+      return json({ ok: true, html: joinedPanel(done, w, theirs).value });
+    }
+    return (await showPage(request, env, url, null, done, 200, cake)) ?? json({ ok: true });
+  };
+
   const name = typeof input.read("name") === "string" ? String(input.read("name")).trim().slice(0, 100) : "";
   const email = typeof input.read("email") === "string" ? String(input.read("email")).trim().slice(0, 254) : "";
   // A bot fills every box, including the one people never see. It gets the same thank-you and nothing is stored.
@@ -185,7 +226,7 @@ async function join(request, env, ctx, url) {
   if (typeof trap === "string" && trap.trim()) {
     // Counted, so a person whose autofill fills the hidden box would show up in the logs.
     logEvent("waitlist_trap", { path: "/waitlist" });
-    return answer(input.json, env, url, w, { name, email, share: null });
+    return thank({ name, email, share: null });
   }
 
   const parsed = parseSignup(input.read, input.readAll, {
@@ -214,41 +255,31 @@ async function join(request, env, ctx, url) {
       ctx.waitUntil(sendJoined(env, outgoing, w, joined.created ? "waitlist_joined" : "waitlist_resent"));
     }
   }
-  return answer(input.json, env, url, w, {
+  return thank({
     name: parsed.value.name,
     email: parsed.value.email,
     share: shareUrl(env.SITE_URL, joined),
   });
 }
 
-/**
- * The thank-you: for the script, the panel's markup to put in place of the form, drawn here so both read alike; for a
- * plain post, the whole page.
- * @param {boolean} asJson @param {Env} env @param {URL} url @param {Waitlist} w
- * @param {Done} done
- */
-async function answer(asJson, env, url, w, done) {
-  if (asJson) return json({ ok: true, html: joinedPanel(done, w).value });
-  return (await showPage(env, url, null, done)) ?? json({ ok: true });
-}
-
-/** `/waitlist/confirm?w=<signup>&k=<key>`: mark the email confirmed. @param {Env} env @param {URL} url */
-async function confirm(env, url) {
+/** `/waitlist/confirm?w=<signup>&k=<key>`: mark the email confirmed. @param {Request} request @param {Env} env @param {URL} url */
+async function confirm(request, env, url) {
   const id = url.searchParams.get("w") ?? "";
   const entry = /^[0-9a-f-]{36}$/.test(id) ? await entryKeys(env.DB, id) : null;
   const ok = entry !== null && sameSecret(url.searchParams.get("k") ?? "", entry.accessKey);
   if (ok) await confirmEntry(env.DB, entry.id, new Date());
   const w = entry ? await getWaitlist(env.DB, entry.waitlistId) : null;
+  const cake = cakeFor(await menuCakes(env.DB), cakeCookie(request));
   return page(
     shell({
       title: "Waitlist · Baked in Chelsea",
       description: "Your place on the waitlist.",
-      body: confirmPage({ ok, name: ok ? entry.name : "", share: ok ? shareUrl(env.SITE_URL, entry) : null }, w),
+      body: confirmPage({ ok, name: ok ? entry.name : "", share: ok ? shareUrl(env.SITE_URL, entry) : null }, w, cake),
       url,
       script: "waitlist.js",
       stylesheet: "waitlist.css",
       noindex: true,
     }),
-    { status: ok ? 200 : 404 },
+    { status: ok ? 200 : 404, headers: keepCake(cake) },
   );
 }

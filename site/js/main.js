@@ -88,7 +88,7 @@ async function loadWaitlist() {
   }
 }
 
-/** The waitlist's poster: the same room, cake and words as the top of its own page. */
+/** The waitlist's poster: the words at the top of its own page, always over the red velvet cake. */
 function renderWaitlist(waitlist) {
   const slot = $("#waitlist-slot");
   if (!waitlist || waitlist.phase === "closed") return;
