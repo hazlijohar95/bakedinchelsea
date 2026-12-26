@@ -4,6 +4,7 @@ import { beforeEach, test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
 import { getOrder, insertOrderIfRoom, moveOrder, setPayment } from "../worker/db/orders.js";
 import { getSettings, saveSettings } from "../worker/db/settings.js";
+import { DRAWN } from "../worker/domain/catalog.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { buildDigest } from "../worker/emails/digest.js";
 import { renderEmail } from "../worker/emails/layout.js";
@@ -248,12 +249,13 @@ test("the layout is a 560px table with an Outlook wrapper, dark-mode styles and 
     "the logo comes from this site",
   );
   assert.match(logo, /alt="Baked in Chelsea"/, "the name still reads with images off");
-  assert.match(logo, /width="\d+" height="\d+"/);
+  assert.match(logo, /height="\d+".*width="\d+"/);
   assert.ok(existsSync(new URL("../site/assets/brand/logo-email.png", import.meta.url)), "the logo file ships");
   assert.match(email.html, /<!--\[if mso\]><table role="presentation" width="560"/);
   assert.match(email.html, /prefers-color-scheme: dark/);
   assert.match(email.html, /href="https:\/\/example.com\/\?x=1&amp;y=2"/);
   assert.ok(!/<div[^>]*style="[^"]*display:\s*flex/.test(email.html), "no flexbox");
+  assert.doesNotMatch(email.html, /rel="preload"/, "nothing a mail app can't use");
   for (const piece of [
     "Heading",
     "Body",
@@ -269,6 +271,25 @@ test("the layout is a 560px table with an Outlook wrapper, dark-mode styles and 
     "Go: https://example.com/?x=1&y=2",
   ]) {
     assert.ok(email.text.includes(piece), `text has ${piece}`);
+  }
+});
+
+test("every picture and font an email can ask for ships with the site", () => {
+  const ships = (path) => existsSync(new URL(`../site${path}`, import.meta.url));
+  for (const cake of DRAWN) {
+    for (const room of /** @type {const} */ (["butter", "blush"])) {
+      const { html } = renderEmail({
+        siteUrl: "https://staging.example",
+        subject: "Hello",
+        preheader: "",
+        heading: "Heading",
+        art: { room, cake },
+        blocks: [{ kind: "items", items: [{ title: "1 × Cake", art: { room, cake } }] }],
+      });
+      const files = [...html.matchAll(/https:\/\/staging\.example(\/assets\/[^"')?]+)/g)].map((m) => m[1]);
+      assert.equal(files.length, 6, "the logo, two pictures and three fonts");
+      for (const file of files) assert.ok(ships(file), file);
+    }
   }
 });
 

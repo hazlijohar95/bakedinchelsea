@@ -2,6 +2,7 @@
 // The words of every pop-up message, as pure functions. worker/popups/notify.js decides when they go out.
 
 import { format, timeRange } from "../../site/js/schedule.js";
+import { DRAWN } from "../domain/catalog.js";
 import { rm } from "../domain/money.js";
 import {
   BEARER_NOTE,
@@ -58,7 +59,11 @@ function passFacts(p, pass) {
 /** @param {Pass} pass @param {boolean} prices @returns {Block} */
 const slices = (pass, prices) => ({
   kind: "items",
-  items: pass.lines.map((l) => ({ title: `${l.qty} × ${l.name}`, detail: l.qty === 1 ? "Slice" : "Slices" })),
+  items: pass.lines.map((l) => ({
+    title: `${l.qty} × ${l.name}`,
+    detail: l.qty === 1 ? "Slice" : "Slices",
+    art: DRAWN.includes(l.slug) ? { room: /** @type {const} */ ("blush"), cake: l.slug } : undefined,
+  })),
   total: prices ? rm(pass.totalSen) : undefined,
 });
 

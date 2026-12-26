@@ -1,6 +1,7 @@
 // @ts-check
 // Every message's words, as pure functions of the order and the shop settings. notify.js decides when they go out.
 
+import { DRAWN } from "../domain/catalog.js";
 import { isDate, longDate, shortDate } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { REFUND_TIMING } from "../domain/popup.js";
@@ -48,6 +49,8 @@ function items(order, { prices }) {
       title: `${line.qty} × ${cakeName(line)}`,
       detail: line.message ? `Chocolate plaque: “${line.message}”` : undefined,
       amount: prices ? rm(line.unitPriceSen * line.qty) : undefined,
+      // A custom cake has no drawing, and another cake's beside it would look like a mistake.
+      art: DRAWN.includes(line.slug) ? { room: /** @type {const} */ ("butter"), cake: line.slug } : undefined,
     })),
     total: prices ? rm(order.totalSen) : undefined,
   };

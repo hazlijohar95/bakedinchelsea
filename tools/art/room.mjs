@@ -5,7 +5,7 @@
 const INK = "#231B38";
 
 /** [wall, light, shade, whether the wood goes darker with it] */
-const ROOMS = {
+export const ROOMS = {
   butter: ["#FFDC75", "#FFEFB4", "#F2C552", false],
   blush: ["#FBD3DC", "#FDE9ED", "#F0B5C3", false],
   sky: ["#CFE0F5", "#E8F1FC", "#B1C9E8", false],
