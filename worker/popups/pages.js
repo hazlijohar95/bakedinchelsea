@@ -26,7 +26,7 @@ function salesNote(v) {
     case "upcoming":
       return html`<div class="notice"><p><strong>Pre-orders open ${shortMoment(v.opensAt)}.</strong> Have a look at the flavours now.</p></div>`;
     case "early":
-      return html`<div class="notice notice--action"><p><strong>Early access first.</strong> Invited from the waitlist, or on our priority list? Pre-order now with the email or phone number you signed up with. Five stamps on your pop-up passport? Use the email and phone you collected with. Everyone else from ${shortMoment(v.opensAt)}.</p></div>`;
+      return html`<div class="notice notice--action"><p><strong>Early access until ${shortMoment(v.opensAt)}, then open to everyone.</strong> Use the email or phone number you gave the waitlist or priority list. With five passport stamps, use the email and phone you collected with.</p></div>`;
     case "open":
       return v.cutoffAt
         ? html`<p class="pop-sale__close">Pre-orders close ${shortMoment(v.cutoffAt)}, or when the slices run out.</p>`
@@ -35,7 +35,7 @@ function salesNote(v) {
       return html`<div class="notice"><p><strong>Pre-orders are sold out.</strong> Walk-ins are welcome while slices last.</p></div>`;
     case "closed":
     case "live":
-      return html`<div class="notice"><p><strong>Pre-orders closed.</strong> Walk-ins welcome while slices last.</p></div>`;
+      return html`<div class="notice"><p><strong>Pre-orders are closed.</strong> Walk-ins are welcome while slices last.</p></div>`;
     default:
       return "";
   }
@@ -66,7 +66,6 @@ function windowPicker(v) {
   if (!v.windows.length) return "";
   return html`<fieldset class="slots" id="pop-windows">
   <legend class="field__label">When will you collect?</legend>
-  <p class="field__hint pop-hint">Each time has a few passes, so nobody waits at the table.</p>
   <div class="slots__list">
     ${v.windows.map(
       (w) =>
@@ -86,7 +85,7 @@ function preorderForm(v, turnstileSiteKey, invite) {
     <h2 class="h2">Choose your slices</h2>
     <p><strong>${rm(v.priceSen)}</strong> a slice</p>
   </div>
-  <p class="pop-limit" id="pop-limit">Up to <strong>${v.perPersonMax}</strong> slice${v.perPersonMax === 1 ? "" : "s"} per person, across all your passes. We check by email and phone, so everyone gets a fair share.</p>
+  <p class="pop-limit" id="pop-limit">Up to <strong>${v.perPersonMax}</strong> slice${v.perPersonMax === 1 ? "" : "s"} per person, across all your passes.</p>
   ${flavourRows(v, enabled)}
   ${windowPicker(v)}
   <div class="pop-details" ${enabled ? "" : raw("hidden")}>
@@ -133,9 +132,8 @@ function preorderForm(v, turnstileSiteKey, invite) {
 function invitation(v, invite) {
   if (invite.pass)
     return html`<div class="pop-invite" role="note">
-    <p class="label">From the waitlist</p>
     <h2 class="h3">You’ve pre-ordered, ${invite.name}</h2>
-    <p>Your slices are paid for. Show your pass at the table on the day and collect.</p>
+    <p>Your slices are paid for. Show your pass at the table to collect them.</p>
     <p><a class="btn btn--ink" href="${invite.pass}">Open my pass</a></p>
   </div>`;
   const when =
@@ -147,9 +145,8 @@ function invitation(v, invite) {
           ? html`Pre-orders are open to everyone now, so choose soon while slices last.`
           : html`Pre-orders aren't open right now.`;
   return html`<div class="pop-invite" role="note">
-    <p class="label">From the waitlist</p>
     <h2 class="h3">You’re invited, ${invite.name}</h2>
-    <p>${when} We've filled in your details from the waitlist. Keep the same email or phone number, as that's how we know it's you.</p>
+    <p>${when} We've filled in your details. Keep the same email or phone number, so we know it's you.</p>
   </div>`;
 }
 
@@ -160,6 +157,7 @@ function invitation(v, invite) {
 export function popupPage(v, { turnstileSiteKey, cancelled, invite = null }) {
   const start = new Date(v.start);
   const live = v.phase === "live";
+  const state = cancelled ? "Cancelled" : live ? "On now" : v.phase === "done" ? "Past pop-up" : "";
   /** @param {IconName} name @param {string} term @param {string | import("../http.js").Html} detail */
   const fact = (name, term, detail) =>
     html`<div class="row"><dt>${raw(icon(name))}<span class="visually-hidden">${term}</span></dt><dd>${detail}</dd></div>`;
@@ -170,7 +168,7 @@ export function popupPage(v, { turnstileSiteKey, cancelled, invite = null }) {
       ${v.cover ? photo(v.cover, "", "(max-width: 899px) 100vw, 620px", { eager: true }) : scene({ room: "blush", cake: "red-velvet-rose", title: [`${format.weekday.format(start)},`, `${format.dayOfMonth.format(start)} ${format.month.format(start)}.`], wide: false, heading: "p" })}
     </div>
     <div class="pop-hero__text">
-      <p class="tag ${live ? "tag--live" : ""}">${cancelled ? "Cancelled" : live ? "On now" : v.phase === "done" ? "Past pop-up" : "Pop-up"}</p>
+      ${state ? html`<p class="tag ${live ? "tag--live" : ""}">${state}</p>` : ""}
       <h1 class="h1">${v.title}</h1>
       <dl class="rows">
         ${fact("clock", "When", whenText({ startsAt: v.start, endsAt: v.end }))}
@@ -190,11 +188,6 @@ export function popupPage(v, { turnstileSiteKey, cancelled, invite = null }) {
         : v.preorders
           ? html`<section class="pop-sale" aria-labelledby="sale-title">
     <h2 class="visually-hidden" id="sale-title">Pre-order</h2>
-    <ol class="how">
-      <li>${raw(icon("slice"))}<p class="how__name">Pick slices</p><p class="how__text">Before the day.</p></li>
-      <li>${raw(icon("pass"))}<p class="how__name">Pay now</p><p class="how__text">Your pass comes by email.</p></li>
-      <li>${raw(icon("bag"))}<p class="how__name">Collect</p><p class="how__text">Show your pass at the table. No queue to pay.</p></li>
-    </ol>
     ${invite && v.phase !== "sold_out" ? invitation(v, invite) : ""}
     <div id="pop-note">${invite && v.phase === "early" ? "" : salesNote(v)}</div>
     ${live || v.phase === "closed" || v.phase === "sold_out" ? html`<p class="pop-table" id="pop-table" ${v.atTable > 0 ? "" : raw("hidden")}><span data-at-table>${v.atTable}</span> slices at the table right now.</p>` : ""}

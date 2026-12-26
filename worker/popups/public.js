@@ -178,7 +178,7 @@ const refuse = (error, status = 400) => json({ error }, { status });
 
 /** Why a buyer can't pre-order in the early window. @param {Popup} popup */
 const notEarly = (popup) =>
-  `No early access on these details. Pre-orders open to everyone ${shortMoment(opensAt(popup))}. Until then they're for people we've invited from the waitlist and people on our priority list, with the email or phone number they signed up with, and for passport holders with five stamps, with the email and phone they collected with.`;
+  `No early access on these details. Pre-orders open to everyone ${shortMoment(opensAt(popup))}. Until then they're for people invited from the waitlist, people on the priority list, and passport holders with five stamps.`;
 
 /**
  * How an email and phone may pre-order in an early window: on the priority list, which names the entry the pass will

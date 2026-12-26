@@ -21,7 +21,7 @@ const scriptJson = (data) => raw(JSON.stringify(data).replace(/</g, "\\u003c"));
 const soonDialog = (waitlist) => html`<dialog class="soon" id="soon" aria-labelledby="soon-title">
     <img src="/assets/art/story/boxes.svg" width="260" height="200" alt="">
     <h2 class="h2" id="soon-title" tabindex="-1">Cake orders open soon</h2>
-    <p>Lovely choice. We’re not taking payment for whole cakes just yet, so nothing has been charged. Your box and your details are saved on this device for when we open.</p>
+    <p>Nothing has been charged. Your box and your details are saved on this device for when we open.</p>
     ${
       waitlist
         ? html`<p>Can’t wait for cake? Join the waitlist for slices at ${waitlist.title}.</p>
@@ -73,7 +73,7 @@ export function checkoutPage(settings, days, waitlist) {
 
     <div class="checkout__steps">
       <section class="step" aria-labelledby="step-day">
-        <h2 class="h2" id="step-day">Pick a day</h2>
+        <h2 class="h2" id="step-day">Choose a day</h2>
         <p class="step__hint" id="day-hint"></p>
         <div class="cal" id="cal"></div>
         <p class="visually-hidden" id="cal-status" role="status"></p>
@@ -95,15 +95,14 @@ export function checkoutPage(settings, days, waitlist) {
           </div>
           <div class="field">
             <label class="field__label" for="email">Email</label>
-            <input class="input" id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required maxlength="254" aria-describedby="email-hint email-error email-suggest">
-            <p class="field__hint" id="email-hint">For your receipt and order link.</p>
+            <input class="input" id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required maxlength="254" aria-describedby="email-error email-suggest">
             <p class="field__suggest" id="email-suggest" hidden></p>
             <p class="field__error" id="email-error" hidden></p>
           </div>
           <div class="field">
             <label class="field__label" for="phone">Phone</label>
             <input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="done" required maxlength="30" placeholder="012 345 6789" aria-describedby="phone-hint phone-error">
-            <p class="field__hint" id="phone-hint">A Malaysian mobile. Only if we need you on the day.</p>
+            <p class="field__hint" id="phone-hint">Only if we need you on the day.</p>
             <p class="field__error" id="phone-error" hidden></p>
           </div>
           <details class="acc note-fold field--wide" id="note-fold">
@@ -131,7 +130,7 @@ export function checkoutPage(settings, days, waitlist) {
       <p class="summary__fine">You’ll pay on CHIP’s secure page by FPX, card or e-wallet. We hold your collection day for ${settings.holdMinutes} minutes while you pay.</p>
       <div class="bar pay-bar">
         <p class="step__error" id="pay-error" role="alert"></p>
-        <p class="notice" id="pay-offline" role="status" hidden>We can’t reach the shop right now, so Pay is off until we’ve checked the collection days again. <button class="link-btn" type="button" id="recheck">Check again</button></p>
+        <p class="notice" id="pay-offline" role="status" hidden>We can’t reach the shop, so you can’t pay yet. <button class="link-btn" type="button" id="recheck">Check again</button></p>
         <p class="bar__amount"><strong id="bar-total"></strong><span id="bar-when">Total</span></p>
         <button class="btn btn--ink" id="pay" type="submit">Choose a collection day</button>
       </div>
