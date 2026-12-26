@@ -144,7 +144,7 @@ function Shell() {
         Skip to content
       </a>
       <header className="side">
-        <Brand />
+        <Brand onDark />
         <Nav section={section} badges={badges} />
         <form className="signout" method="post" action="/admin/logout">
           <button type="submit">Sign out</button>

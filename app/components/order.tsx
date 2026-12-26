@@ -173,7 +173,7 @@ export function PickupCard({
       {done ? null : (
         <div className="pickup-actions">
           {next ? (
-            <MoveForm id={order.id} from={standing} to={next.to} back={here} label={next.label} cls="small" />
+            <MoveForm id={order.id} from={standing} to={next.to} back={here} label={next.label} cls="small primary" />
           ) : null}
           {standing === "ready" && order.phone ? (
             <a

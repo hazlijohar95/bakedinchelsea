@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import type { InboxItem } from "../../../worker/admin/inbox.js";
 import { dayName } from "../../../worker/admin/orders.js";
 import { type PopupDay, timeline } from "../../../worker/admin/today.js";
-import { count, STATUS_LABEL, TONE } from "../../../worker/admin/ui.js";
+import { count, STATUS_LABEL } from "../../../worker/admin/ui.js";
 import { longDate } from "../../../worker/domain/dates.js";
 import { Icon } from "../../components/Icon";
 import { PickupCard, useOrderNotice } from "../../components/order";
@@ -55,7 +55,7 @@ function PopupRow({ popup }: { popup: PopupDay }) {
         </p>
       </div>
       <div className="pickup-actions">
-        <A className="btn small" href={`/admin/popups/${popup.id}/door`}>
+        <A className="btn small primary" href={`/admin/popups/${popup.id}/door`}>
           Open door mode
         </A>
       </div>
@@ -65,16 +65,16 @@ function PopupRow({ popup }: { popup: PopupDay }) {
 
 type TodayData = Awaited<ReturnType<typeof getToday>>;
 
-/** Whether customers can buy, always in the same corner, and the way to change it. */
+/** Whether customers can buy, always in the same place, and the way to change it. */
 function ShopStatus({ settings }: { settings: TodayData["settings"] }) {
-  const [tone, words] = !settings.ordersOpen
-    ? ["stop", "Everything is paused"]
+  const [state, words] = !settings.ordersOpen
+    ? ["is-paused", "Everything is paused"]
     : settings.cakeOrders === "soon"
-      ? ["go", "Cake orders open soon"]
-      : ["ready", "Taking orders"];
+      ? ["is-soon", "Cake orders open soon"]
+      : ["is-open", "Taking orders"];
   return (
-    <A className="shop-status" href="/admin/settings">
-      <span className={`pill ${tone}`}>{words}</span>
+    <A className={`shop-status ${state}`} href="/admin/settings">
+      {words}
       <Icon name="chevron" />
     </A>
   );
@@ -83,19 +83,15 @@ function ShopStatus({ settings }: { settings: TodayData["settings"] }) {
 /** The steps an order goes through on its day, in order. */
 const STAGES = ["paid", "baking", "ready", "collected"] as const;
 
-/** How far along the day is: how many orders stand at each step, in the colours the rows below use. */
+/** How far along the day is: how many orders stand at each step, in the words the rows below use. */
 function Stages({ orders }: { orders: TodayData["collecting"] }) {
   return (
     <ul className="stages">
       {STAGES.map((stage) => {
         const n = orders.filter((o) => o.status === stage).length;
         return (
-          <li key={stage} className={n ? undefined : "is-none"}>
-            <span className={`pill ${TONE[stage]}`}>
-              <span>
-                <strong>{n}</strong> {STATUS_LABEL[stage].toLowerCase()}
-              </span>
-            </span>
+          <li key={stage}>
+            <strong>{n}</strong> {STATUS_LABEL[stage].toLowerCase()}
           </li>
         );
       })}
@@ -103,10 +99,30 @@ function Stages({ orders }: { orders: TodayData["collecting"] }) {
   );
 }
 
+/** The top of the day: the date, how far along it is, and whether the shop is open, in the shop's yellow room. */
+function DayBanner({ v }: { v: TodayData }) {
+  const next = v.nextDay ? dayName(v.nextDay, v.today) : null;
+  return (
+    <header className="day-banner">
+      <ShopStatus settings={v.settings} />
+      <h1>{longDate(v.today)}</h1>
+      {v.collecting.length ? (
+        <Stages orders={v.collecting} />
+      ) : (
+        <p>
+          No cakes to hand over today.
+          {next ? ` The next is ${next === "Tomorrow" ? "tomorrow" : `on ${next}`}.` : ""}
+        </p>
+      )}
+      <img src="/assets/art/cakes/chocolate-berries.svg" alt="" />
+    </header>
+  );
+}
+
 /** Problems and work waiting, each written as the thing to do. */
 function ToSortOut({ inbox }: { inbox: InboxItem[] }) {
   return (
-    <section className="today-sort" aria-labelledby="needs">
+    <section className={inbox.length ? "today-sort is-waiting" : "today-sort"} aria-labelledby="needs">
       <h2 className="section-head" id="needs">
         To sort out{inbox.length ? <span className="count is-waiting">{inbox.length}</span> : null}
       </h2>
@@ -178,19 +194,10 @@ function Today() {
   const acted = v.collecting.find((o) => o.id === query.get("o"));
   const notice = useOrderNotice(acted, acted ? `/admin#o-${acted.id}` : "/admin");
   const popups = v.popups.filter((p) => p.date === v.today);
-  const next = v.nextDay ? dayName(v.nextDay, v.today) : null;
   return (
     // The page lands on the order she acted on, so that carries the message and the top of the page stays quiet.
     <Page flash={notice ? null : undefined}>
-      <header className="page-head">
-        <h1>{longDate(v.today)}</h1>
-        <ShopStatus settings={v.settings} />
-      </header>
-      {v.news ? (
-        <p className="lede">
-          <A href={v.news.href}>{v.news.title}</A>
-        </p>
-      ) : null}
+      <DayBanner v={v} />
       {v.settings.ordersOpen ? null : (
         <p className="notice is-warning">
           <strong>Everything is paused.</strong> Customers can't pay for cakes or pop-up slices.{" "}
@@ -202,6 +209,11 @@ function Today() {
         <section className="today-main" aria-labelledby="collecting">
           <h2 className="section-head" id="collecting">
             Today
+            {v.news ? (
+              <A className="section-link" href={v.news.href}>
+                {v.news.title}
+              </A>
+            ) : null}
             {v.collecting.length ? (
               <A className="section-link" href={`/admin/calendar/${v.today}`}>
                 Baking list
@@ -209,31 +221,25 @@ function Today() {
             ) : null}
           </h2>
           {v.collecting.length ? (
-            <>
-              <Stages orders={v.collecting} />
-              {timeline(v.collecting, v.settings).map((slot) => (
-                <div className="slot" key={slot.label}>
-                  <h3 className="slot-time">{slot.label}</h3>
-                  <div className="slot-orders">
-                    {slot.orders.map((o) => (
-                      <PickupCard
-                        key={o.id}
-                        order={o}
-                        back="/admin"
-                        settings={v.settings}
-                        today={v.today}
-                        notice={o.id === acted?.id ? notice : null}
-                      />
-                    ))}
-                  </div>
+            timeline(v.collecting, v.settings).map((slot) => (
+              <div className="slot" key={slot.label}>
+                <h3 className="slot-time">{slot.label}</h3>
+                <div className="slot-orders">
+                  {slot.orders.map((o) => (
+                    <PickupCard
+                      key={o.id}
+                      order={o}
+                      back="/admin"
+                      settings={v.settings}
+                      today={v.today}
+                      notice={o.id === acted?.id ? notice : null}
+                    />
+                  ))}
                 </div>
-              ))}
-            </>
-          ) : (
-            <Calm>
-              No cakes to hand over today.
-              {next ? ` The next is ${next === "Tomorrow" ? "tomorrow" : `on ${next}`}.` : ""}
-            </Calm>
+              </div>
+            ))
+          ) : popups.length ? null : (
+            <Calm>Nothing on today.</Calm>
           )}
           {popups.map((p) => (
             <div className="slot" key={p.id}>

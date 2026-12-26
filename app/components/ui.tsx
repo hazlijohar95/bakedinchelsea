@@ -7,11 +7,15 @@ import { NAV, STATUS_LABEL, TONE, whatsapp } from "../../worker/admin/ui.js";
 import type { Standing } from "../../worker/domain/order.js";
 import { Icon } from "./Icon";
 
-/** The brand slot. The shell and the sign-in pages both get their mark from here. */
-export function Brand() {
+/** The logo: the label on the sign-in pages, and its lettering alone on the frame's blackberry. */
+export function Brand({ onDark = false }: { onDark?: boolean }) {
   return (
     <a className="brand" href="/admin" aria-label="Baked in Chelsea admin">
-      <img src="/assets/brand/logo.svg" width="139" height="33" alt="" />
+      {onDark ? (
+        <img src="/assets/brand/wordmark-icing.svg" width="152" height="24" alt="" />
+      ) : (
+        <img src="/assets/brand/logo.svg" width="152" height="36" alt="" />
+      )}
     </a>
   );
 }

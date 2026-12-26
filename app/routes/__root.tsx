@@ -7,7 +7,7 @@ export const Route = createRootRoute({
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "robots", content: "noindex" },
       { name: "referrer", content: "same-origin" },
-      { name: "theme-color", content: "#ffffff" },
+      { name: "theme-color", content: "#231b38" },
       { title: "Baked in Chelsea" },
     ],
     links: [
@@ -30,7 +30,7 @@ export const Route = createRootRoute({
       },
       { rel: "stylesheet", href: "/tokens.css" },
       // tools/asset-version.mjs keeps this ?v= in step with the file; _headers serves it immutable.
-      { rel: "stylesheet", href: "/admin.css?v=114962fa39" },
+      { rel: "stylesheet", href: "/admin.css?v=1f91219597" },
     ],
   }),
   component: Document,
