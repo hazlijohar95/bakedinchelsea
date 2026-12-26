@@ -3,6 +3,7 @@
 // tools/art/build.mjs, and .scene in site/styles.css puts them together.
 
 import { DRAWN } from "../domain/catalog.js";
+import { BUILDS, HOME_WINDOW, INK, LABEL, LINEN, ROOMS, WINDOWS } from "../domain/rooms.js";
 import { html, raw } from "../http.js";
 
 /** A cake's drawing, on its own or beside its main ingredient. @param {string} slug @param {boolean} [table] */
@@ -11,7 +12,7 @@ export const cakeArt = (slug, table = false) =>
 
 /**
  * @param {object} p
- * @param {"butter" | "blush"} p.room
+ * @param {keyof typeof HOME_WINDOW} p.room
  * @param {string} p.cake  A cake's slug.
  * @param {string[]} p.title  One entry a line.
  * @param {string | import("../http.js").Html} [p.line]
@@ -34,3 +35,40 @@ export function scene({ room, cake, title, line, format = "post", wide = true, h
   </div>
 </div>`;
 }
+
+/** How far the wood runs past the cake on each side, so it reaches the edge of any screen. */
+const FAR = 4000;
+
+/** The cloth carries on past its drawing, so its edge never shows while the room moves. */
+const HEM = `<path d="M0 636H314L330 1116H-16Z" fill="#E2D2B2"/>
+<path d="M273.8 636H314L330 1116H298Z" fill="#CFBC9A"/>
+<path d="M273.8 636L298 1116" fill="none" stroke="${INK}" stroke-width="1.5"/>
+<path d="M.1 636L-16 1116M313.9 636L330 1116" fill="none" stroke="${INK}" stroke-width="2.4"/>`;
+
+/**
+ * A cake's home room as one drawing the page can move: the wall is the page's own background, and everything else is
+ * placed from the cake, which fills the drawing's box. The rest spills out of the box and the page crops it.
+ * site/js/shop/waitlist-room.js moves it and builds the cake in `.room__cake`; with `finished` the whole cake is there.
+ * @param {string} cake @param {boolean} finished
+ */
+export function room(cake, finished) {
+  const { room: home, tops } = BUILDS[cake];
+  const [wall, light, shade] = ROOMS[home];
+  const [panes, bars] = WINDOWS[HOME_WINDOW[home]];
+  return html`<svg class="room" viewBox="0 64 310 326" width="310" height="326" aria-hidden="true" focusable="false">
+  <g class="room__light"><path d="${panes}" fill="${light}"/>${bars ? html`<path d="${bars}" fill="none" stroke="${wall}" stroke-width="5"/>` : ""}</g>
+  <path class="room__shade" style="transform: translateY(${shadeAt(tops[finished ? 7 : 0])}px)" d="M178 400V54Q182 4 228 0Q282 2 293 54V400Z" fill="${shade}"/>
+  <path d="M-${FAR} 268H${FAR}V402H-${FAR}Z" fill="#C97B45"/>
+  <path class="room__lit" d="M-810 402L-160 336L120 330L40 364L-40 402Z" fill="#D9925C"/>
+  <path class="room__lit room__lit--near" d="M-1031 402L52 286L120 330L40 364L-40 402Z" fill="#D9925C"/>
+  <path d="M-${FAR} 402H${FAR}V${FAR}H-${FAR}Z" fill="#8F4B27"/>
+  <path d="M-${FAR} 268H${FAR}M-${FAR} 402H${FAR}" fill="none" stroke="${INK}" stroke-width="2.4"/>
+  ${raw(LINEN)}
+  ${raw(HEM)}
+  <image class="room__label" href="/assets/brand/logo.svg" x="${LABEL.x}" y="${LABEL.y}" width="${LABEL.width}" height="${LABEL.height}"/>
+  <g class="room__cake">${finished ? html`<image href="${cakeArt(cake, true)}" y="64" width="310" height="326"/>` : ""}</g>
+</svg>`;
+}
+
+/** How far down the cake's shadow on the wall starts, from the cake's top edge. The table hides what is below y 268. @param {number} top */
+export const shadeAt = (top) => Math.round((top + (48 * (268 - top)) / 190) * 10) / 10;

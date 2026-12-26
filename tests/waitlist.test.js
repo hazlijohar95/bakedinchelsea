@@ -1,6 +1,7 @@
 // The waitlist end to end against a real SQLite: joining from the page, confirming, ranking, Marina inviting, the
 // invitee buying in early access through the ordinary checkout, the emails the cron sends, and retention.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
 import { getOrder } from "../worker/db/orders.js";
@@ -8,6 +9,7 @@ import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { insertPriorityEntry, listPriority } from "../worker/db/priority.js";
 import { declinesToSend, waitlistDigest } from "../worker/db/waitlist.js";
 import { emailKey } from "../worker/domain/popup.js";
+import { BUILDS, HOME_WINDOW, notesOf } from "../worker/domain/rooms.js";
 import { byRank, inviteSuggestion, parseSignup, scoreOf, waitlistPhase } from "../worker/domain/waitlist.js";
 import { morningDigest, morningDigestTelegram } from "../worker/emails/messages.js";
 import { sendEmail } from "../worker/notify.js";
@@ -179,12 +181,12 @@ async function join(over = {}, { json = true, from = `10.0.0.${++ip}` } = {}) {
   return { status: response.status, body: type.includes("json") ? await response.json() : await response.text() };
 }
 
-/** @param {string} path */
-async function get(path) {
+/** @param {string} path @param {Record<string, string>} [headers] */
+async function get(path, headers = {}) {
   const url = new URL(`${ORIGIN}${path}`);
-  const response = await waitlistRoutes(new Request(url), env, ctx, url);
+  const response = await waitlistRoutes(new Request(url, { headers }), env, ctx, url);
   assert.ok(response, path);
-  return { status: response.status, text: await response.text() };
+  return { status: response.status, text: await response.text(), cookie: response.headers.get("set-cookie") ?? "" };
 }
 
 /** @param {string} email */
@@ -394,6 +396,35 @@ test("a flavour is drawn as the menu's cake of that name, whatever Marina rename
   assert.doesNotMatch(tile("Pistachio"), /<img/, "a flavour that isn't on the menu has no drawing");
 });
 
+test("each visitor builds one cake, and keeps it from the poster to the thank-you", async () => {
+  openWaitlist();
+  const first = await get("/waitlist");
+  const cake = /^waitlist_cake=([a-z-]+);/.exec(first.cookie)?.[1] ?? "";
+  assert.ok(BUILDS[cake], first.cookie);
+  assert.match(first.text, new RegExp(`data-cake="${cake}"`));
+  assert.match(first.text, new RegExp(`name="cake" value="${cake}"`));
+
+  const back = await get("/waitlist", { cookie: "other=1; waitlist_cake=caramel-walnut" });
+  assert.match(back.text, /data-cake="caramel-walnut"/, "the same cake when they come back");
+  const forged = await get("/waitlist", { cookie: 'waitlist_cake="><script>' });
+  assert.doesNotMatch(forged.text, /"><script>/, "only a cake we draw");
+
+  const joined = await join({ cake: "pandan-berries" });
+  assert.match(joined.body.html, /cakes\/pandan-berries/, "the thank-you has the cake they built");
+});
+
+test("every cake the page can draw has its pieces, their heights and a note for each", () => {
+  for (const [cake, { room, tops }] of Object.entries(BUILDS)) {
+    assert.ok(HOME_WINDOW[room], cake);
+    assert.equal(tops.length, 8, cake);
+    assert.equal(notesOf(cake).length, 8, `${cake}: one note a question`);
+    const pieces = readFileSync(new URL(`../site/assets/art/pieces/${cake}.svg`, import.meta.url), "utf8");
+    for (let k = 1; k <= 8; k++) assert.match(pieces, new RegExp(`data-k="${k}"`), `${cake}, piece ${k}`);
+    // The page's script reads these as XML, where an attribute without a value is an error that loses the whole cake.
+    assert.doesNotMatch(pieces, /\sdata-[a-z]+[\s>]/, cake);
+  }
+});
+
 test("joining: stored once, a confirmation email, the count only once there are enough, and a bot gets nothing", async () => {
   openWaitlist();
   const page = await get("/waitlist?ref=ABC234&utm_source=ig");
@@ -406,7 +437,7 @@ test("joining: stored once, a confirmation email, the count only once there are 
   const joined = await join({ why: "My sister's birthday, she loved the black forest at the first one." });
   assert.equal(joined.status, 200, JSON.stringify(joined.body));
   assert.equal(joined.body.ok, true);
-  assert.match(joined.body.html, /You’re on<br>the waitlist\.[\s\S]*Thank you, Aisha/);
+  assert.match(joined.body.html, /You’re on <br>the waitlist\.[\s\S]*Thank you, Aisha/);
   assert.match(joined.body.html, /aisha@example\.com/, "the address it went to, so a slip shows");
   assert.match(joined.body.html, /\/waitlist\?ref=[2-9A-HJKMNP-Z]{6}/);
 
@@ -468,7 +499,7 @@ test("a refused field comes back by name, and without JavaScript the page is dra
 
   const ok = await join({}, { json: false });
   assert.equal(ok.status, 200);
-  assert.match(ok.body, /You’re on<br>the waitlist\.[\s\S]*Thank you, Aisha/);
+  assert.match(ok.body, /You’re on <br>the waitlist\.[\s\S]*Thank you, Aisha/);
 });
 
 test("a friend's link counts once they confirm, and your own link never counts", async () => {
@@ -485,7 +516,7 @@ test("a friend's link counts once they confirm, and your own link never counts",
   const ben = entryOf("ben@example.com");
   const confirmed = await get(`/waitlist/confirm?w=${ben.id}&k=${ben.access_key}`);
   assert.equal(confirmed.status, 200);
-  assert.match(confirmed.text, /You’re<br>confirmed\.[\s\S]*Thank you, Ben/);
+  assert.match(confirmed.text, /You’re <br>confirmed\.[\s\S]*Thank you, Ben/);
   assert.match(confirmed.text, /data-confirmed="waitlist-01"/, "the script keeps this panel for when they come back");
   assert.doesNotMatch(confirmed.text, /Confirm my email/);
   assert.ok(entryOf("ben@example.com").confirmed_at);
