@@ -1961,7 +1961,7 @@ input[type="radio"] {
 }
 .signin .brand {
   display: flex;
-  margin-bottom: 32px;
+  margin: 0 0 24px;
 }
 
 /* Pop-ups */
