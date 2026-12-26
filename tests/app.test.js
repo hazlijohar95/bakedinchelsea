@@ -72,13 +72,19 @@ function harness() {
   const db = localD1();
   const env = { DB: db, ADMIN_EMAILS: ` ${ADMIN.toUpperCase()} ,other@example.com`, SITE_URL: ORIGIN, DEV: "1" };
   const mails = [];
-  /** @type {{ url: string, admin: string | null, nonce: string, body: string }[]} */
+  /** @type {{ url: string, admin: string | null, nonce: string, body: string, ahead?: import("../worker/admin/app.js").Ahead }[]} */
   const rendered = [];
+  let warmUps = 0;
   const routes = createAdminRoutes(
     { sendEmail: async (_env, mail) => void mails.push(mail), orders },
     async (request, { context }) => {
-      rendered.push({ url: request.url, admin: context.admin, nonce: context.nonce, body: await request.text() });
+      const { admin, nonce, ahead } = context;
+      rendered.push({ url: request.url, admin, nonce, ahead, body: await request.text() });
       return new Response("<!doctype html><title>app</title>", { headers: { "content-type": "text/html" } });
+    },
+    async () => {
+      warmUps++;
+      throw new Error("a failed warm-up costs only its head start");
     },
   );
   let cookie = "";
@@ -106,7 +112,7 @@ function harness() {
     cookie = (response.headers.get("set-cookie") ?? "").split(";")[0];
     return cookie;
   }
-  return { db, env, mails, rendered, call, signIn, routes };
+  return { db, env, mails, rendered, call, signIn, routes, warmUps: () => warmUps };
 }
 
 test("admin routes leave every non-admin path alone", async () => {
@@ -238,6 +244,49 @@ test("a session opens the app as her until sign-out", async () => {
   const out = await h.call("/admin/logout", { form: {} });
   assert.match(out.headers.get("set-cookie"), /^bic_admin=; .*Max-Age=0$/);
   assert.equal((await h.call("/admin")).headers.get("location"), "/admin/login");
+});
+
+test("a page's reads start with the session check: Today's on the home page, the nav's counts on every page", async () => {
+  const h = harness();
+  await h.signIn();
+  await h.call("/admin");
+  const home = h.rendered.at(-1).ahead;
+  assert.deepEqual(await home.today, await loadToday(h.db, new Date()));
+  assert.deepEqual(await home.badges, { requests: 0 });
+  await h.call("/admin/orders");
+  assert.equal(h.rendered.at(-1).ahead.today, undefined);
+  assert.deepEqual(await h.rendered.at(-1).ahead.badges, { requests: 0 });
+  await h.call(`${SERVER_FN_BASE}/abc123`);
+  assert.equal(h.rendered.at(-1).ahead, undefined, "a server function reads for itself, so it is never stale");
+});
+
+test("a made-up session cookie never reaches the app, even when the reads started for it fail", async () => {
+  const h = harness();
+  const prepare = h.db.prepare.bind(h.db);
+  h.env.DB = {
+    ...h.db,
+    batch: () => Promise.reject(new Error("D1 is down")),
+    prepare: (sql) => {
+      if (/FROM sessions/.test(sql)) return prepare(sql);
+      const failing = { bind: () => failing };
+      for (const read of ["all", "first", "run"]) failing[read] = () => Promise.reject(new Error("D1 is down"));
+      return failing;
+    },
+  };
+  const response = await h.call("/admin", { cookie: "bic_admin=made-up" });
+  assert.equal(response.headers.get("location"), "/admin/login");
+  assert.deepEqual(h.rendered, []);
+});
+
+test("the app warms up once, on the first page asked for with a session cookie", async () => {
+  const h = harness();
+  await h.call("/admin");
+  await h.call("/admin/login");
+  assert.equal(h.warmUps(), 0, "nothing to wait for without a cookie");
+  await h.signIn();
+  assert.equal((await h.call("/admin")).status, 200, "a failed warm-up doesn't fail the page");
+  await h.call("/admin/orders");
+  assert.equal(h.warmUps(), 1);
 });
 
 test("a session stops working once its email leaves ADMIN_EMAILS", async () => {

@@ -10,5 +10,15 @@ import { createAdminRoutes } from "./app.js";
 
 const deps = { orders, sendEmail };
 
-export const adminRoutes = createAdminRoutes(deps, (request, opts) => start.fetch(request, opts));
+/**
+ * Loads and runs the app's code by drawing the sign-in page, which reads nothing, and throwing it away.
+ * @param {import("../env.js").Env} env
+ */
+async function warmUp(env) {
+  const context = { nonce: "", admin: null, env, deps, waitUntil: () => {} };
+  const drawn = await start.fetch(new Request(new URL("/admin/login", env.SITE_URL)), { context });
+  await drawn.text();
+}
+
+export const adminRoutes = createAdminRoutes(deps, (request, opts) => start.fetch(request, opts), warmUp);
 export const adminApi = createAdminApi(deps);

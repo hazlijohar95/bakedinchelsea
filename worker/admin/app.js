@@ -21,7 +21,8 @@ import {
   sessionCookie,
   withRenewal,
 } from "./auth.js";
-import { signinEmail } from "./ui.js";
+import { loadToday } from "./today.js";
+import { navBadges, signinEmail } from "./ui.js";
 
 /** @typedef {import("../env.js").Env} Env */
 
@@ -41,6 +42,16 @@ import { signinEmail } from "./ui.js";
  * @property {Env} env
  * @property {Deps} deps
  * @property {(work: Promise<unknown>) => void} waitUntil  Work to finish after the response, such as customer emails.
+ * @property {Ahead} [ahead]
+ */
+
+/**
+ * What a page needs from the database, asked for while her session is still being checked, so opening the admin waits
+ * for one trip and not two. Only the app reads it, and the app runs only once the session is confirmed: for anyone
+ * else these are dropped unread. Only reads belong here.
+ * @typedef {object} Ahead
+ * @property {ReturnType<typeof navBadges>} badges
+ * @property {ReturnType<typeof loadToday>} [today]  Only on Today's own address, where the admin opens.
  */
 
 /** Hands a request to the React app. In production it is Start's server entry; tests pass their own. @typedef {(request: Request, opts: { context: AdminRequestContext }) => Response | Promise<Response>} AdminApp */
@@ -101,11 +112,23 @@ function sameOriginPage(request, url) {
   return from?.origin === url.origin ? from : null;
 }
 
+/** @param {D1Database} db @param {string} path @param {Date} now @returns {Ahead} */
+function readAhead(db, path, now) {
+  const ahead = { badges: navBadges(db), today: path === "/admin" ? loadToday(db, now) : undefined };
+  // Whoever awaits one still gets its error; this only covers the ones nobody comes to read.
+  for (const read of Object.values(ahead)) read?.catch(() => {});
+  return ahead;
+}
+
 /**
  * @param {Deps} deps @param {AdminApp} app
+ * @param {(env: Env) => Promise<unknown>} [warmUp]  Gets the app ready to draw. Run once in each isolate, during the
+ *   wait for her session, because the first page an isolate draws takes about 50 ms longer than the next.
  * @returns {(request: Request, env: Env, ctx: ExecutionContext, url: URL) => Promise<Response | null>}
  */
-export function createAdminRoutes(deps, app) {
+export function createAdminRoutes(deps, app, warmUp) {
+  let warm = !warmUp;
+
   /** @param {Env} env @param {string} email @param {Date} now */
   async function sendLink(env, email, now) {
     const token = await issueLoginToken(env.DB, email, now);
@@ -122,10 +145,22 @@ export function createAdminRoutes(deps, app) {
     const now = new Date();
     const cookie = sessionCookie(env);
     const back = returnCookie(env);
-    const session = await adminSession(request, env, now);
-    const { sessionId, admin } = session;
+    const signInPage = path === "/admin/login" || path === "/admin/auth";
     // Only the sign-in posts and the raw endpoints read a form here; a server function's body is Start's to read.
-    const ours = path === "/admin/login" || path === "/admin/auth" || RAW.some((r) => r.path.test(path));
+    const ours = signInPage || RAW.some((r) => r.path.test(path));
+    const isPage = method === "GET" && !ours && !path.startsWith(SERVER_FN_BASE);
+    const checking = adminSession(request, env, now);
+    /** @type {Ahead | undefined} */
+    let ahead;
+    if (isPage && cookie.read(request)) {
+      ahead = readAhead(env.DB, path, now);
+      if (!warm && warmUp) {
+        warm = true;
+        ctx.waitUntil(warmUp(env).catch(() => {}));
+      }
+    }
+    const session = await checking;
+    const { sessionId, admin } = session;
     const form = ours ? await formOf(request) : new FormData();
 
     if (path === "/admin/login" && method === "POST") {
@@ -165,7 +200,7 @@ export function createAdminRoutes(deps, app) {
       // Start's router takes /admin/ as the home page's address and would redirect /admin there; the admin has always
       // been /admin, and every route here already ignores a trailing slash.
       const home = url.pathname === "/admin" ? new Request(new URL(`/admin/${url.search}`, url), request) : request;
-      const response = await app(home, { context: { nonce, admin: who, env, deps, waitUntil } });
+      const response = await app(home, { context: { nonce, admin: who, env, deps, waitUntil, ahead } });
       const out = new Response(response.body, response);
       out.headers.set("content-security-policy", cspWithNonce(nonce));
       if (!out.headers.has("cache-control")) out.headers.set("cache-control", "no-store");
