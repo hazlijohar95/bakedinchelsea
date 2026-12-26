@@ -8,7 +8,8 @@ import { INK, LABEL, LINEN, ROOMS, WINDOWS } from "../../worker/domain/rooms.js"
 /** The camera: view x, y, width, height, then where the light falls: x, y, scale. */
 export const CAMERAS = {
   post: [-75, -95, 460, 575, -66, 42, 1.36],
-  story: [-75, -170, 404, 651, -56, -2, 1.55],
+  // Wider than any phone, because the page zooms out on a short screen (.scene--tall in site/waitlist.css).
+  tall: [-645, -170, 1600, 651, -56, -2, 1.55],
   share: [-590, -22, 956, 502, -190, 22, 1.5],
   hero: [-765, -14, 1157, 494, -230, 22, 1.5],
   email: [-285, 40, 880, 440, -205, 62, 1.35],
@@ -34,7 +35,7 @@ export function drawRoom({ room, window, format, logo }) {
 <g transform="matrix(${ws} 0 ${Math.round(ws * 34) / 100} ${ws} ${wx} ${wy})"><path d="${panes}" fill="${light}"/>${bars ? `<path d="${bars}" fill="none" stroke="${wall}" stroke-width="5"/>` : ""}</g>
 <path d="M178 270V180Q182 130 228 126Q282 128 293 190Q297 232 293 270Z" fill="${shade}"/>
 <path d="M${x0} 268H${x1}V402H${x0}Z" fill="${top}"/>
-<path d="M${x0} 402V${wide ? 368 : 298}L${wide ? -160 : 52} ${wide ? 336 : 286}L120 330L40 364L-40 402Z" fill="${lit}"/>
+<path d="M${x0} 402V${wide ? 368 : format === "tall" ? 362 : 298}L${wide ? -160 : 52} ${wide ? 336 : 286}L120 330L40 364L-40 402Z" fill="${lit}"/>
 <path d="M${x0} 402H${x1}V${vy + vh + 10}H${x0}Z" fill="${front}"/>
 <path d="M${x0} 268H${x1}M${x0} 402H${x1}" fill="none" stroke="${INK}" stroke-width="2.4"/>
 ${LINEN}

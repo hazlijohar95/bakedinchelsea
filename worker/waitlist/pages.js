@@ -277,7 +277,7 @@ export function waitlistPage(v) {
       : ""
   }<article class="wl" data-phase="${v.phase}">
   <header class="billboard">
-    ${scene({ room: BUILDS[v.cake].room, cake: v.cake, format: "story", title: ["Save me", "a slice."], line: html`${w.title}.<br>We read every answer.` })}
+    ${scene({ room: BUILDS[v.cake].room, cake: v.cake, format: "tall", title: ["Save me", "a slice."], line: html`${w.title}.<br>We read every answer.` })}
     <div class="billboard__actions">
       ${sideNote(v)}
       ${v.phase === "open" ? html`<a class="btn btn--ink btn--lg" href="#join" id="wl-open">Join the waitlist</a>` : ""}

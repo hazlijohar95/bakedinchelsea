@@ -30,6 +30,8 @@ The first one, `waitlist-01` "Pop-up №2", comes with migration `0011_waitlist.
 
 Questions 1, 3 and 5 move on with one tap. On a computer, letters and numbers pick an answer, Enter goes on and Escape closes. Back, the browser's own Back button and a reload keep every answer. The design is the "Waitlist" page of the design system in Paper.
 
+On a phone the poster takes only the height the browser leaves, so the button is on the first screen without scrolling (`.scene--tall` in `site/waitlist.css`).
+
 **The cake.** Each visitor builds one of the ten drawn cakes that are on the menu, picked at random and kept in the `waitlist_cake` cookie for 90 days, so it's the same from the poster to the thank-you. `BUILDS` in `worker/domain/rooms.js` has each cake's room, heights and handwritten notes, and `node tools/art/build.mjs` draws its pieces into `site/assets/art/pieces/`.
 
 Why it's built this way:

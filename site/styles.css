@@ -858,17 +858,6 @@ textarea.input {
 .scene--sage {
   background: var(--color-room-sage);
 }
-.scene--story {
-  aspect-ratio: 404 / 651;
-  --cake-x: 18.564%;
-  --cake-y: 35.945%;
-  --cake-w: 76.733%;
-  --title: 14.7cqw;
-  --line: 4.8cqw;
-  --pad-x: 9.2cqw;
-  --pad-y: 8cqw;
-  --words: 86cqw;
-}
 .scene__room,
 .scene__room img {
   position: absolute;
