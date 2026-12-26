@@ -80,7 +80,7 @@ function RefundNotice({ order, refund }: { order: Order; refund: NonNullable<Ord
           <button
             type="submit"
             className="btn small soft"
-            data-confirm={`Have you sent ${total} back to ${order.name} in CHIP? Marking it refunded takes it off your list.`}
+            data-confirm={`Have you sent ${total} back to ${order.name} in CHIP? Marking it refunded emails them that it is on its way.`}
           >
             Mark refunded
           </button>

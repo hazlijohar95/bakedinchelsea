@@ -3,6 +3,8 @@ import { beforeEach, test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
 import { getOrder } from "../worker/db/orders.js";
 import { getRequest, insertRequest, setRequestStatus } from "../worker/db/requests.js";
+import { saveSettings } from "../worker/db/settings.js";
+import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { confirmPayment } from "../worker/orders/commands.js";
 import { expireHolds } from "../worker/orders/jobs.js";
 import { devPayRoutes, orderApi } from "../worker/orders/routes.js";
@@ -20,8 +22,9 @@ let env;
 let pending = [];
 const ctx = { waitUntil: (/** @type {Promise<unknown>} */ p) => pending.push(p), passThroughOnException() {} };
 
-beforeEach(() => {
+beforeEach(async () => {
   d1 = localD1();
+  await saveSettings(d1, { ...DEFAULT_SETTINGS, cakeOrders: "open" });
   env = {
     DB: d1,
     DEV: "1",
@@ -280,4 +283,21 @@ test("when CHIP refuses a quote's payment link, the request goes back to how it 
     globalThis.fetch = realFetch;
   }
   assert.equal((await getRequest(d1, "REQ-DEC234"))?.status, "declined");
+});
+
+test("while cake orders open soon, everything works up to paying, and paying says so without keeping anything", async () => {
+  await d1.prepare("DELETE FROM settings").run();
+  const days = await (await call("/api/days")).json();
+  assert.equal(days.ordersOpen, true, "checkout still shows its calendar, form and total");
+
+  const refused = await order();
+  assert.equal(refused.status, 403);
+  assert.deepEqual(await refused.json(), {
+    error: "Cake orders open soon. We can't take payment just yet.",
+    soon: true,
+  });
+  assert.equal(d1.sqlite.prepare("SELECT COUNT(*) AS n FROM orders").get().n, 0, "no order, no hold on the day");
+
+  await saveSettings(d1, { ...DEFAULT_SETTINGS, cakeOrders: "soon", ordersOpen: false });
+  assert.equal((await (await order()).json()).soon, undefined, "a pause wins over opening soon");
 });

@@ -63,7 +63,7 @@ export const ABOUT = {
   waitlist: "Who wants in, ranked: read answers, send invitations",
   priority: "People who pre-order first at the next pop-up",
   menu: "Prices, photos, show or hide a cake",
-  settings: "Pause orders, collection days and times, pickup address",
+  settings: "Open or pause orders, collection days and times, pickup address",
 };
 
 /** The sections a phone reaches through "More". */
@@ -102,7 +102,7 @@ export const FLASH = {
   day_note: "Note saved. The day is still closed; Open this day takes orders again.",
   unchanged: "Nothing changed.",
   changed: "Order changed. The customer has an email with the new details.",
-  refunded: "Marked refunded.",
+  refunded: "Marked refunded. The customer has an email saying it's on its way.",
   refund_sent: "Refunded through CHIP.",
   refund_pending: "Refund sent to CHIP. CHIP is still processing it.",
   pass_cancelled: "Pass cancelled. Its holder has been emailed, and its refund is listed below.",
@@ -110,8 +110,10 @@ export const FLASH = {
   resent: "Email sent again.",
   resend_failed: "It didn't send this time either. Message them on WhatsApp instead.",
   duplicated: "Copied into a new draft a week or more later. Check the date, then publish.",
-  orders_paused: "Orders paused. The menu stays up.",
-  orders_resumed: "Taking orders again.",
+  orders_paused: "Paused. Nobody can pay, for cakes or pop-up slices. The menu stays up.",
+  orders_resumed: "Resumed.",
+  cakes_open: "Cake orders are open. Customers can pay now.",
+  cakes_soon: "Cake orders open soon. Customers can browse and fill a box, but not pay.",
   saved_overbooked: "Saved. More cakes are booked than this day now takes; they stay booked.",
 };
 

@@ -1224,6 +1224,26 @@ test("Marina's prep list goes once at the cut-off, and reminders go the day befo
   assert.equal(toB.length, 1, "one reminder, however often the schedule runs");
 });
 
+test("the day after, whoever collected gets one thank-you, and an older pop-up gets none", async () => {
+  const midnight = Math.floor((Date.now() + 8 * HOUR) / DAY) * DAY - 8 * HOUR;
+  const start = midnight + 2 * DAY + 11 * HOUR;
+  await createPopup("popup-02", { startsAt: myt(start), endsAt: myt(start + 3 * HOUR) });
+  const came = await buyAndPay({});
+  await buyAndPay({ email: "missed@example.com", phone: "0122222222" });
+  env.DB.sqlite.prepare("UPDATE orders SET status = 'collected' WHERE id = ?").run(came);
+  emails = [];
+  await runPopupSchedules(env, new Date(start + 4 * HOUR));
+  assert.deepEqual(emails, [], "not the same day");
+  await runPopupSchedules(env, new Date(start + DAY + 24 * HOUR));
+  assert.deepEqual(emails, [], "nor two days later, so past pop-ups never get one");
+  await runPopupSchedules(env, new Date(start + DAY + HOUR));
+  await runPopupSchedules(env, new Date(start + DAY + HOUR + 10 * MIN));
+  assert.deepEqual(
+    emails.map((e) => [e.to, e.subject]),
+    [["aisha@example.com", "How were the slices?"]],
+  );
+});
+
 // ---- Retention ----
 
 test("retention blanks a pass's email key and removes its change notices from the ledger", async () => {

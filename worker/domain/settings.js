@@ -7,7 +7,9 @@
  * @property {string} label  "11am–1pm"
  *
  * @typedef {object} Settings
- * @property {boolean} ordersOpen  Off pauses checkout without hiding the menu.
+ * @property {boolean} ordersOpen  Off pauses every checkout, cakes and pop-up slices, without hiding the menu.
+ * @property {"soon" | "open"} cakeOrders  "soon": customers can do everything up to paying for a whole cake, and Pay
+ *   says orders open soon. Pop-up slices aren't affected.
  * @property {number} leadDays  Earliest collection is today plus this many days, in Malaysia time.
  * @property {number} windowDays  How far ahead customers can book.
  * @property {number} dailyCapacity  Cakes Marina can bake for one collection day.
@@ -24,6 +26,8 @@
 /** @type {Settings} */
 export const DEFAULT_SETTINGS = {
   ordersOpen: true,
+  // Until Marina opens them, so a shop that has never been told otherwise takes no money by accident.
+  cakeOrders: "soon",
   leadDays: 3,
   windowDays: 45,
   dailyCapacity: 6,
@@ -91,6 +95,7 @@ export function parseSettings(raw) {
   const bound = (/** @type {keyof typeof BOUNDS} */ key) => int(r[key], BOUNDS[key].min, BOUNDS[key].max) ?? d[key];
   return {
     ordersOpen: typeof r.ordersOpen === "boolean" ? r.ordersOpen : d.ordersOpen,
+    cakeOrders: r.cakeOrders === "open" || r.cakeOrders === "soon" ? r.cakeOrders : d.cakeOrders,
     leadDays: bound("leadDays"),
     windowDays: bound("windowDays"),
     dailyCapacity: bound("dailyCapacity"),

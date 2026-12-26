@@ -1,8 +1,11 @@
 // @ts-check
-// The email design system. An email is data: a heading and a list of blocks of plain strings.
+// The email design system. An email is data: a heading, the one line that matters most (the lede), a list of blocks of
+// plain strings, and for good news a picture of a cake.
 // One renderer turns it into table-based HTML that holds up in Gmail, Apple Mail and Outlook, and another into its
 // plain-text twin. Content never contains markup, so everything a customer typed is escaped by the `html` tag.
 
+import { DRAWN } from "../domain/catalog.js";
+import { longMoment } from "../domain/dates.js";
 import { html, raw } from "../http.js";
 
 /**
@@ -12,10 +15,13 @@ import { html, raw } from "../http.js";
  *   | { kind: "facts", rows: Fact[], label?: string }
  *   | { kind: "items", items: Item[], total?: string }
  *   | { kind: "button", label: string, href: string }
+ *   | { kind: "link", label: string, href: string }
  *   | { kind: "note", text: string }
  *   | { kind: "section", text: string }
  *   | { kind: "list", items: string[], label?: string }} Block
- * @typedef {{ siteUrl: string, subject: string, preheader: string, heading: string, blocks: Block[] }} Email  `siteUrl` is the origin the logo is served from.
+ * @typedef {{ room: "butter" | "blush", cake: string }} Art  Butter for whole cakes, blush for pop-ups; `cake` is a slug.
+ * @typedef {{ siteUrl: string, subject: string, preheader: string, art?: Art, heading: string, lede?: string,
+ *   blocks: Block[] }} Email  `siteUrl` is the origin the logo and picture are served from.
  * @typedef {{ subject: string, html: string, text: string }} Rendered
  */
 
@@ -37,6 +43,16 @@ export const INSTAGRAM = "https://www.instagram.com/bakedinchelsea";
 // The header logo is a PNG because Gmail strips SVG. tools/brand/build.py draws it at three times these CSS pixels.
 // It carries its own dark label, so it reads the same on a page a client has darkened.
 const LOGO = { path: "/assets/brand/logo-email.png", width: 164, height: 39 };
+
+/** The picture across the top of the card. tools/art/email.mjs draws one for each room and cake, at twice this size. */
+export const ART = { width: 560, height: 280 };
+
+/** A cake that isn't drawn yet borrows the first. @param {string} siteUrl @param {Art} art */
+const artUrl = (siteUrl, { room, cake }) =>
+  `${siteUrl}/assets/email/${room}-${DRAWN.includes(cake) ? cake : DRAWN[0]}.png`;
+
+/** "Tuesday 8 December, 3:45pm", "Tuesday 12 January, 8pm": a moment as every email writes it. @param {string} iso */
+export const moment = (iso) => longMoment(iso).replace(/(?::00)? ([ap]m)$/, "$1");
 
 // Apple Mail and iOS honour these. Gmail and Outlook apply their own dark mode, which the palette survives:
 // ink on white, icing on ink, and raspberry only as decoration, never behind or as body text.
@@ -125,11 +141,13 @@ ${
 }
 </table>`;
     case "button":
-      return html`<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px">
+      return html`<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:8px auto 24px">
 <tr><td class="btn" bgcolor="${INK}" style="background:${INK};border-radius:999px;mso-padding-alt:14px 28px">
 <a href="${block.href}" style="display:inline-block;padding:14px 28px;font-family:${SANS};font-size:16px;font-weight:bold;line-height:1.2;color:${ON_INK};text-decoration:none;border-radius:999px">${block.label}</a>
 </td></tr>
 </table>`;
+    case "link":
+      return html`<p style="margin:0 0 16px;font-family:${SANS};font-size:16px;line-height:1.6;text-align:center"><a class="link" href="${block.href}" style="color:${LINK};text-decoration:underline">${block.label}</a></p>`;
   }
 }
 
@@ -156,11 +174,19 @@ ${raw("<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96
 <tr><td align="center" style="padding:40px 12px 48px">
 ${raw('<!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->')}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">
-<tr><td class="card px" align="center" bgcolor="${CARD}" style="background:${CARD};border-radius:24px 24px 0 0;padding:36px 40px 0">
+<tr><td align="center" style="padding:0 0 24px">
 <a href="${siteUrl}" style="text-decoration:none"><img src="${siteUrl}${LOGO.path}" width="${LOGO.width}" height="${LOGO.height}" alt="Baked in Chelsea" style="display:block;border:0;outline:none;max-width:100%;height:auto;font-family:${SERIF};font-size:22px;line-height:${LOGO.height}px;color:${INK}"></a>
 </td></tr>
-<tr><td class="card px" bgcolor="${CARD}" style="background:${CARD};border-radius:0 0 24px 24px;padding:32px 40px 24px">
-<h1 class="fg h1" style="margin:0 0 20px;font-family:${SERIF};font-size:38px;font-weight:normal;line-height:42px;letter-spacing:-.01em;text-align:center;color:${INK}">${email.heading}</h1>
+${
+  email.art
+    ? html`<tr><td class="card" bgcolor="${CARD}" style="background:${CARD};border-radius:24px 24px 0 0;font-size:0;line-height:0">
+<img src="${artUrl(siteUrl, email.art)}" width="${ART.width}" height="${ART.height}" alt="" style="display:block;border:0;outline:none;width:100%;max-width:${ART.width}px;height:auto;border-radius:24px 24px 0 0">
+</td></tr>`
+    : ""
+}
+<tr><td class="card px" bgcolor="${CARD}" style="background:${CARD};border-radius:${email.art ? "0 0 24px 24px" : "24px"};padding:36px 40px 24px">
+<h1 class="fg h1" style="margin:0 0 ${email.lede ? 12 : 20}px;font-family:${SERIF};font-size:38px;font-weight:normal;line-height:42px;letter-spacing:-.01em;text-align:center;color:${INK}">${email.heading}</h1>
+${email.lede ? html`<p class="muted" style="margin:0 0 24px;font-family:${SANS};font-size:18px;line-height:27px;text-align:center;color:${MUTED}">${email.lede}</p>` : ""}
 ${email.blocks.map(blockHtml)}
 </td></tr>
 <tr><td class="px muted" align="center" style="padding:24px 40px 0;font-family:${SANS};font-size:13px;line-height:1.6;color:${MUTED}">
@@ -198,6 +224,7 @@ function blockText(block) {
         ...(block.total ? [`Total  ${block.total}`] : []),
       ].join("\n");
     case "button":
+    case "link":
       return `${block.label}: ${block.href}`;
   }
 }
@@ -206,6 +233,7 @@ function blockText(block) {
 function renderText(email) {
   return [
     email.heading,
+    ...(email.lede ? [email.lede] : []),
     ...email.blocks.map(blockText),
     `Baked in Chelsea · Kuala Lumpur · @bakedinchelsea\n${INSTAGRAM}\nQuestions? Reply to this email.`,
   ].join("\n\n");

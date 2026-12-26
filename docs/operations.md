@@ -258,7 +258,7 @@ Symptoms:
 
 What to do:
 
-1. Pause ordering in `/admin` settings, which turns off "orders open". The menu stays visible and checkout says ordering is paused.
+1. Pause ordering in `/admin` settings, **Pause everything**. The menu stays visible and nobody can pay, for cakes or pop-up slices.
 2. When CHIP is back, turn ordering on again.
 3. Once CHIP answers again, the payment check confirms orders from the last 24 hours that were paid during the outage, 25 per run. Orders whose hold lapsed meanwhile are still accepted, and their alert warns about capacity. Half an hour after CHIP recovers, compare paid purchases in the CHIP dashboard with the admin, and replay a callback by hand for any order that still isn't Paid, or that is older than 24 hours.
 

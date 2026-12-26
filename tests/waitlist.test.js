@@ -406,7 +406,7 @@ test("joining: stored once, a confirmation email, the count only once there are 
   const joined = await join({ why: "My sister's birthday, she loved the black forest at the first one." });
   assert.equal(joined.status, 200, JSON.stringify(joined.body));
   assert.equal(joined.body.ok, true);
-  assert.match(joined.body.html, /You’re on the list,<br>Aisha\./);
+  assert.match(joined.body.html, /You’re on<br>the waitlist\.[\s\S]*Thank you, Aisha/);
   assert.match(joined.body.html, /aisha@example\.com/, "the address it went to, so a slip shows");
   assert.match(joined.body.html, /\/waitlist\?ref=[2-9A-HJKMNP-Z]{6}/);
 
@@ -468,7 +468,7 @@ test("a refused field comes back by name, and without JavaScript the page is dra
 
   const ok = await join({}, { json: false });
   assert.equal(ok.status, 200);
-  assert.match(ok.body, /You’re on the list,<br>Aisha\./);
+  assert.match(ok.body, /You’re on<br>the waitlist\.[\s\S]*Thank you, Aisha/);
 });
 
 test("a friend's link counts once they confirm, and your own link never counts", async () => {
@@ -485,7 +485,7 @@ test("a friend's link counts once they confirm, and your own link never counts",
   const ben = entryOf("ben@example.com");
   const confirmed = await get(`/waitlist/confirm?w=${ben.id}&k=${ben.access_key}`);
   assert.equal(confirmed.status, 200);
-  assert.match(confirmed.text, /You’re confirmed,<br>Ben\./);
+  assert.match(confirmed.text, /You’re<br>confirmed\.[\s\S]*Thank you, Ben/);
   assert.match(confirmed.text, /data-confirmed="waitlist-01"/, "the script keeps this panel for when they come back");
   assert.doesNotMatch(confirmed.text, /Confirm my email/);
   assert.ok(entryOf("ben@example.com").confirmed_at);
@@ -659,7 +659,7 @@ test("an invitee buys in early access with their link; nobody else can, and the 
   const nadiaPage = await loadWaitlistEntry(signedIn(), entryOf("nadia@example.com").id);
   const nadiaRow = entryOf("nadia@example.com");
   assert.equal(nadiaPage?.invite?.url, `${ORIGIN}/popups/popup-02?w=${nadiaRow.id}&k=${nadiaRow.access_key}`);
-  assert.match(nadiaPage?.invite?.message ?? "", /^Hi Nadia, here's your invitation to pre-order at Pop-up №2: /);
+  assert.match(nadiaPage?.invite?.message ?? "", /^Hi Nadia Z, here's your invitation to pre-order at Pop-up №2: /);
   assert.equal((await loadWaitlistEntry(signedIn(), entryOf("first@example.com").id))?.invite, null);
 
   // A used invitation stays; an unused one can be taken back, and then it no longer gets anyone in.
@@ -722,6 +722,41 @@ test("the cron sends invitations in batches, reminds in the last hours, and send
   await runWaitlistSchedules(env, new Date());
   assert.equal(emails.length, 3, "and only once");
   assert.ok(emails.every((m) => !/invit/i.test(m.subject)));
+});
+
+test("a cancelled pop-up is news to invitees who hadn't paid, once, and an invitation to the next one still goes", async () => {
+  await earlyPopup("popup-02", { opensAt: myt(hourFrom(Date.now() + 6 * HOUR)) });
+  openWaitlist({ popupId: "popup-02" });
+  await join({ email: "paid@example.com", phone: "011-2000 0001", name: "Paid Up" });
+  await join({ email: "waiting@example.com", phone: "011-2000 0002", name: "Still Waiting" });
+  await join({ email: "uninvited@example.com", phone: "011-2000 0003", name: "Not Invited" });
+  const ids = [entryOf("paid@example.com").id, entryOf("waiting@example.com").id];
+  assert.ok("to" in (await run(invite, { waitlistId: "waitlist-01", ids })));
+  assert.equal((await buy({ email: "paid@example.com", phone: "011-2000 0001", name: "Paid Up" })).status, 200);
+  sql().prepare("UPDATE orders SET status = 'paid', paid_at = ?").run(new Date().toISOString());
+
+  sql().prepare("UPDATE popups SET status = 'cancelled' WHERE id = 'popup-02'").run();
+  emails = [];
+  await runWaitlistSchedules(env, new Date());
+  await runWaitlistSchedules(env, new Date());
+  assert.deepEqual(
+    emails.map((m) => m.to),
+    ["waiting@example.com"],
+    "whoever paid hears about their refund instead",
+  );
+  assert.match(emails[0].subject, /is cancelled$/);
+  assert.match(emails[0].text, /You haven't paid for anything/);
+
+  // Marina links another pop-up and invites them again: that invitation goes, and could be called off in its turn.
+  await earlyPopup("popup-03", { opensAt: myt(hourFrom(Date.now() + 6 * HOUR)) });
+  sql().prepare("UPDATE waitlists SET popup_id = 'popup-03'").run();
+  emails = [];
+  assert.ok("to" in (await run(invite, { waitlistId: "waitlist-01", ids: [ids[1]] })));
+  assert.equal(mailsTo("waiting@example.com", /invited/).length, 1);
+  sql().prepare("UPDATE popups SET status = 'cancelled' WHERE id = 'popup-03'").run();
+  emails = [];
+  await runWaitlistSchedules(env, new Date());
+  assert.equal(mailsTo("waiting@example.com", /is cancelled$/).length, 1);
 });
 
 test("the export is ranked, opens in a spreadsheet, and never runs a formula", async () => {

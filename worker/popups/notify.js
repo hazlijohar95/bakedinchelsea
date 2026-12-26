@@ -132,6 +132,15 @@ export async function sendReminders(env, popup, now) {
   );
 }
 
+/** The day after, a thank-you to everyone who collected, with their stamp. @param {Env} env @param {Popup} popup @param {Date} now */
+export async function sendThanks(env, popup, now) {
+  const passes = (await passesOf(env.DB, popup.id, now)).filter((p) => p.status === "collected");
+  await settle(
+    popup.id,
+    passes.map((p) => email(env, "popup_thanks", p.id, p.email, words.passThanks(popup, p, env.SITE_URL))),
+  );
+}
+
 /** Marina's prep list once pre-orders close. @param {Env} env @param {Popup} popup @param {Date} now */
 export async function sendCutoffSummary(env, popup, now) {
   const live = await liveState(env.DB, popup, now);

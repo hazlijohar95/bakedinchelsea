@@ -145,9 +145,8 @@ function quoteSummary(r, state, settings) {
  */
 function declineMessage(r) {
   if (!r.phone && !r.email) return null;
-  const first = r.name.split(/\s+/)[0] || r.name;
   const when = isDate(r.wantedDate) ? longDate(r.wantedDate) : r.wantedDate;
-  const text = `Hi ${first}, thank you for asking Baked in Chelsea about a cake${when ? ` for ${when}` : ""}. I'm sorry, I can't take it on this time. I hope I can bake for you another day. Marina`;
+  const text = `Hi ${r.name}, thank you for asking Baked in Chelsea about a cake${when ? ` for ${when}` : ""}. I'm sorry, I can't take it on this time. I hope I can bake for you another day. Marina`;
   const subject = "Your cake request";
   return {
     text,

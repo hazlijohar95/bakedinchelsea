@@ -2,9 +2,17 @@
 // The pop-up jobs in the 10-minute cron. Each step is safe to repeat because every message goes through the ledger.
 
 import { listPopups } from "../db/popups.js";
+import { addDays, todayInMalaysia } from "../domain/dates.js";
 import { cutoffAt, eventDate, offersPreorders } from "../domain/popup.js";
 import { dueNow } from "../emails/schedule.js";
-import { sendCancellations, sendChangeNotices, sendCutoffSummary, sendPassCancelled, sendReminders } from "./notify.js";
+import {
+  sendCancellations,
+  sendChangeNotices,
+  sendCutoffSummary,
+  sendPassCancelled,
+  sendReminders,
+  sendThanks,
+} from "./notify.js";
 
 /** @typedef {import("../env.js").Env} Env */
 
@@ -25,7 +33,11 @@ export async function runPopupSchedules(env, now) {
       continue;
     }
     const ended = Date.parse(popup.endsAt) <= now.getTime();
-    if (ended) continue;
+    if (ended) {
+      // In the reminders' hours, and only the next day: a pop-up from before this email existed never gets one.
+      if (reminderDay && todayInMalaysia(now) === addDays(eventDate(popup), 1)) await sendThanks(env, popup, now);
+      continue;
+    }
     await sendPassCancelled(env, popup, now);
     if (popup.changedAt && now.getTime() - Date.parse(popup.changedAt) >= CHANGE_SETTLE_MS)
       await sendChangeNotices(env, popup, now);

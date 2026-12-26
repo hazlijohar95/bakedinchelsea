@@ -2,21 +2,8 @@
 // A drawn room with a cake on its table and a headline on its wall: the site's posters. The files come from
 // tools/art/build.mjs, and .scene in site/styles.css puts them together.
 
+import { DRAWN } from "../domain/catalog.js";
 import { html, raw } from "../http.js";
-
-/** The cakes that have a drawing in site/assets/art/cakes/. A new cake borrows the first until it's drawn. */
-export const DRAWN = [
-  "triple-chocolate",
-  "red-velvet-rose",
-  "mango-cream",
-  "black-forest",
-  "vanilla-meringue",
-  "caramel-popcorn",
-  "chocolate-berries",
-  "chocolate-meringue",
-  "pandan-berries",
-  "caramel-walnut",
-];
 
 /** A cake's drawing, on its own or beside its main ingredient. @param {string} slug @param {boolean} [table] */
 export const cakeArt = (slug, table = false) =>

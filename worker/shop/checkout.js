@@ -4,6 +4,7 @@
 // /api/days; the script asks again only to retry or recheck.
 
 import { icon } from "../../site/js/icons.js";
+import { INSTAGRAM } from "../emails/layout.js";
 import { html, raw } from "../http.js";
 
 /** @typedef {import("../domain/settings.js").Settings} Settings */
@@ -12,8 +13,27 @@ import { html, raw } from "../http.js";
 /** JSON that can sit inside a <script> element: nothing in it can close the element. @param {unknown} data */
 const scriptJson = (data) => raw(JSON.stringify(data).replace(/</g, "\\u003c"));
 
-/** @param {Settings} settings @param {Days} days */
-export function checkoutPage(settings, days) {
+/**
+ * What Pay opens while cake orders are "opening soon" (docs/ordering-soon.md): said only here, once they've had the
+ * whole shop to look round, with their box kept and a waitlist to join meanwhile.
+ * @param {{ title: string } | null} waitlist  The waitlist, while it's open.
+ */
+const soonDialog = (waitlist) => html`<dialog class="soon" id="soon" aria-labelledby="soon-title">
+    <img src="/assets/art/story/boxes.svg" width="260" height="200" alt="">
+    <h2 class="h2" id="soon-title" tabindex="-1">Cake orders open soon</h2>
+    <p>Lovely choice. We’re not taking payment for whole cakes just yet, so nothing has been charged. Your box and your details are saved on this device for when we open.</p>
+    ${
+      waitlist
+        ? html`<p>Can’t wait for cake? Join the waitlist for slices at ${waitlist.title}.</p>
+    <a class="btn btn--ink" href="/waitlist">Join the ${waitlist.title} waitlist</a>`
+        : html`<p>Opening day goes on Instagram first.</p>
+    <a class="btn btn--ink" href="${INSTAGRAM}" target="_blank" rel="noopener">Follow @bakedinchelsea<span class="visually-hidden"> (opens in a new tab)</span></a>`
+    }
+    <form method="dialog"><button class="link-btn">Back to my order</button></form>
+  </dialog>`;
+
+/** @param {Settings} settings @param {Days} days @param {{ title: string } | null} waitlist */
+export function checkoutPage(settings, days, waitlist) {
   return html`<div class="checkout" id="checkout">
   <header class="checkout__head">
     <a class="icon-btn" href="/shop">${raw(icon("back"))}<span class="visually-hidden">Back to the cakes</span></a>
@@ -117,5 +137,6 @@ export function checkoutPage(settings, days) {
       </div>
     </aside>
   </form>
+  ${soonDialog(waitlist)}
 </div>`;
 }

@@ -6,6 +6,7 @@ import {
   editDraft,
   loadSettings,
   saveSettingsForm,
+  setCakeOrders,
   setOrdersOpen,
   settingsDraft,
   settingsDraftFromForm,
@@ -293,6 +294,20 @@ test("pausing and resuming orders is one tap, and saving the long form leaves it
   const resumed = await setOrdersOpen(h.ctx(), form({ open: "1" }));
   assert.equal(to(resumed), "/admin/settings?m=orders_resumed");
   assert.equal((await getSettings(h.db)).ordersOpen, true);
+});
+
+test("cake orders start as opening soon, open in one tap, and saving the long form leaves them as they are", async () => {
+  const h = adminHarness();
+  assert.equal((await loadSettings(h.ctx())).cakeOrders, "soon", "nothing is sold until Marina opens");
+
+  const opened = await setCakeOrders(h.ctx(), form({ cakes: "open" }));
+  assert.equal(to(opened), "/admin/settings?m=cakes_open");
+  await save(h, settingsForm(await getSettings(h.db)));
+  assert.equal((await getSettings(h.db)).cakeOrders, "open");
+
+  assert.equal(to(await setCakeOrders(h.ctx(), form({ cakes: "soon" }))), "/admin/settings?m=cakes_soon");
+  assert.equal((await getSettings(h.db)).cakeOrders, "soon");
+  assert.equal((await getSettings(h.db)).ordersOpen, true, "pop-up slices still sell");
 });
 
 // ---- Adding and moving times on the page ----

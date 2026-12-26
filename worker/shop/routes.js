@@ -5,8 +5,10 @@ import { getProduct, listProducts } from "../db/menu.js";
 import { getOrder } from "../db/orders.js";
 import { insertRequest } from "../db/requests.js";
 import { getSettings } from "../db/settings.js";
+import { currentWaitlist } from "../db/waitlist.js";
 import { COLLECTIONS, isCollectionId } from "../domain/catalog.js";
 import { newOrderId } from "../domain/order.js";
+import { waitlistPhase } from "../domain/waitlist.js";
 import { edgeCached, edgeForget, html, page, redirect, sameOrigin } from "../http.js";
 import { notifyRequest } from "../notify.js";
 import { availability, checkoutDays } from "../orders/availability.js";
@@ -119,12 +121,13 @@ export async function shopRoutes(request, env, ctx, url) {
       });
 
     case "checkout": {
-      const days = await availability(env, now);
+      const [days, waitlist] = await Promise.all([availability(env, now), currentWaitlist(env.DB, now)]);
+      const joinable = waitlist && waitlistPhase(waitlist, now) === "open" ? waitlist : null;
       return page(
         shell({
           title: "Checkout · Baked in Chelsea",
           description: "Choose your collection day and pay.",
-          body: checkoutPage(days.settings, checkoutDays(days)),
+          body: checkoutPage(days.settings, checkoutDays(days), joinable),
           url,
           script: "checkout.js",
           noindex: true,

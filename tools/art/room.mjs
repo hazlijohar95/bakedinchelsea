@@ -22,6 +22,7 @@ export const CAMERAS = {
   story: [-75, -170, 404, 651, -56, -2, 1.55],
   share: [-590, -22, 956, 502, -190, 22, 1.5],
   hero: [-765, -14, 1157, 494, -230, 22, 1.5],
+  email: [-285, 40, 880, 440, -205, 62, 1.35],
 };
 
 /** [panes, bars] */
@@ -57,7 +58,7 @@ export function drawRoom({ room, window, format, logo }) {
   const [top, lit, front] = dark ? ["#8F4B27", "#A75E36", "#6B3218"] : ["#C97B45", "#D9925C", "#8F4B27"];
   const x0 = vx - 10;
   const x1 = vx + vw + 10;
-  const wide = format === "share" || format === "hero";
+  const wide = format === "share" || format === "hero" || format === "email";
   const label = { width: 163, height: 38.7 };
   const inner = logo.replace(/^<svg[^>]*viewBox="([^"]*)"[^>]*>/, (_, box) => {
     const x = 7 + (300 - label.width) / 2;

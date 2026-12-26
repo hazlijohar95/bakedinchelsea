@@ -63,6 +63,7 @@ const STILL_MATTERS = {
   quote: (o) => o.status === "pending_payment",
   ready: (o, today) => o.status === "ready" && o.pickupDate >= today,
   cancelled: (o) => o.status === "cancelled" && o.closedReason === null,
+  refunded: (o) => o.status === "cancelled" && o.closedReason === null,
   thank_you: (o) => o.status === "collected",
   changed: (o, today) => ["paid", "baking", "ready"].includes(o.status) && o.pickupDate >= today,
 };
@@ -97,6 +98,7 @@ export const FAILED = {
   quote: { title: "Quote email didn't send", todo: "Send them the payment link yourself.", tone: "problem" },
   ready: { title: "Ready email didn't send", todo: "Let them know it's ready to collect.", tone: "problem" },
   cancelled: { title: "Cancellation email didn't send", todo: "Let them know it's cancelled.", tone: "problem" },
+  refunded: { title: "Refund email didn't send", todo: "Let them know their refund is on its way.", tone: "problem" },
   thank_you: { title: "Thank-you email didn't send", todo: "Send it again, or let it go.", tone: "todo" },
   changed: { title: "Change email didn't send", todo: "Let them know the new details.", tone: "problem" },
 };

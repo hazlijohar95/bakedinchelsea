@@ -138,6 +138,7 @@ async function today(c) {
   return json({
     today: t.today,
     ordersOpen: t.settings.ordersOpen,
+    cakeOrders: t.settings.cakeOrders,
     slots: t.settings.slots.map((s) => ({ id: s.id, label: s.label })),
     inbox: t.inbox,
     news: t.news,

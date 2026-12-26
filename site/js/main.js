@@ -48,9 +48,9 @@ const emptyState = () => `
   <div class="event event--quiet">
     <div>
       <h3 class="h3">No pop-up on the calendar yet</h3>
-      <p class="muted">You can still order a whole cake for any week.</p>
+      <p class="muted">Whole cakes are in the shop.</p>
     </div>
-    <a class="btn" href="/shop">Order a cake</a>
+    <a class="btn" href="/shop">See the cakes</a>
   </div>`;
 
 const preorderLabel = (phase) =>

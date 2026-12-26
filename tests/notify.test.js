@@ -423,7 +423,7 @@ test("an unpaid quote gets one reminder a day before it expires, with the pay li
   await runSchedules(env, new Date("2026-12-07T03:10:00Z"));
   const [reminder] = to("mei@example.com");
   assert.equal(to("mei@example.com").length, 1);
-  assert.equal(reminder.subject, "Your cake quote expires Tuesday 8 December, 11:00 am");
+  assert.equal(reminder.subject, "Your cake quote expires Tuesday 8 December, 11am");
   assert.ok(reminder.text.includes(`Pay RM480: https://gate.chip-in.asia/p/${id}/`));
 });
 

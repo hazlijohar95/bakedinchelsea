@@ -5,6 +5,7 @@
 
 import { getPopup, listPopups } from "../db/popups.js";
 import {
+  cancelledInvites,
   confirmationsToRetry,
   declinesToSend,
   getWaitlist,
@@ -92,6 +93,17 @@ export async function runWaitlistSchedules(env, now) {
     retries.map(async (e) => {
       const w = await c.waitlist(e.waitlistId);
       if (w) await email(env, "waitlist_joined", e.id, e.email, words.joined(e, w, env.SITE_URL));
+    }),
+  );
+
+  // Before anything that sells: nobody should travel to a pop-up that's off.
+  const off = budget > 0 ? await cancelledInvites(env.DB, now, budget) : [];
+  budget -= off.length;
+  await settle(
+    "waitlist_off",
+    off.map(async (e) => {
+      const p = await c.popup(e.popupId ?? "");
+      if (p) await email(env, "waitlist_off", e.id, e.email, words.invitationOff(p, env.SITE_URL));
     }),
   );
 
