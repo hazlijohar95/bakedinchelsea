@@ -22,16 +22,16 @@ const remember = (id, html) => {
 const esc = (s) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 
-// ---- Countdowns: "5 days, 3 hours left" beside a date ----
+// ---- Countdowns: on its last day, "Last day" becomes "5 hours, 3 minutes left" ----
+
+const DAY = 86_400_000;
 
 /** @param {number} ms */
 function left(ms) {
   const minutes = Math.max(0, Math.floor(ms / 60_000));
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor((minutes % 1440) / 60);
+  const hours = Math.floor(minutes / 60);
   const mins = minutes % 60;
   const unit = (/** @type {number} */ n, /** @type {string} */ w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-  if (days) return `${unit(days, "day")}, ${unit(hours, "hour")}`;
   if (hours) return `${unit(hours, "hour")}, ${unit(mins, "minute")}`;
   return unit(Math.max(1, mins), "minute");
 }
@@ -39,12 +39,10 @@ function left(ms) {
 for (const el of /** @type {HTMLElement[]} */ (Array.from(document.querySelectorAll("[data-countdown]")))) {
   const target = Date.parse(el.dataset.countdown ?? "");
   if (Number.isNaN(target)) continue;
-  const tag = document.createElement("span");
-  tag.className = "wl-left";
-  el.after(tag);
+  const word = el.textContent;
   // Opening or closing changes the whole page, so the server draws the new one: once, when the countdown runs out
   // while the page is open, and a few seconds late so a phone whose clock runs fast doesn't beat the server. A page
-  // that loads already past its moment (a fast clock again) just drops the countdown, so it can never reload in a loop.
+  // that loads already past its moment (a fast clock again) just keeps the word, so it can never reload in a loop.
   let ahead = false;
   /** @type {ReturnType<typeof setInterval>} */
   let timer;
@@ -52,11 +50,11 @@ for (const el of /** @type {HTMLElement[]} */ (Array.from(document.querySelector
     const ms = target - Date.now();
     if (ms > 0) {
       ahead = true;
-      tag.textContent = `${left(ms)} to go`;
+      if (ms < DAY) el.textContent = `${left(ms)} left`;
       return;
     }
     clearInterval(timer);
-    tag.remove();
+    el.textContent = word;
     if (ahead) setTimeout(() => location.reload(), 5_000);
   };
   timer = setInterval(tick, 30_000);
@@ -123,7 +121,7 @@ if (form) {
   const bar = /** @type {HTMLElement} */ ($("wl-progress-bar"));
   const why = /** @type {HTMLTextAreaElement} */ ($("why"));
   const whyCount = /** @type {HTMLElement} */ ($("why-count"));
-  const chips = /** @type {HTMLElement} */ (form.querySelector(".wl-chips[data-max]"));
+  const chips = /** @type {HTMLElement} */ (form.querySelector("[data-max]"));
   const maxFlavours = Number(chips?.dataset.max ?? 3);
   const store = (() => {
     try {
@@ -199,7 +197,7 @@ if (form) {
     buttons();
     progressText.textContent = `Step ${current + 1} of ${steps.length}`;
     // A little progress shows from the start: people finish what they've already begun.
-    bar.style.width = `${Math.round(((current + 1) / (steps.length + 0.5)) * 100)}%`;
+    bar.style.width = `${((current + 0.5) / steps.length) * 100}%`;
     if (focus) {
       const legend = /** @type {HTMLElement | null} */ (steps[current].querySelector("legend"));
       steps[current].scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -231,7 +229,6 @@ if (form) {
     const full = chosen("flavours").length >= maxFlavours;
     for (const box of input("flavours")) {
       box.disabled = full && !box.checked;
-      box.closest(".wl-chip")?.classList.toggle("is-off", box.disabled);
     }
   };
 

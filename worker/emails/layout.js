@@ -19,42 +19,45 @@ import { html, raw } from "../http.js";
  * @typedef {{ subject: string, html: string, text: string }} Rendered
  */
 
-const PAPER = "#faf7f0";
-const CARD = "#fffdf8";
-const INK = "#1a1714";
+// The site's tokens by value, because email clients have no custom properties.
+const GROUND = "#e9e2d6";
+const CARD = "#ffffff";
+const PANEL = "#fbf6ee";
+const INK = "#231b38";
 const MUTED = "#5e564d";
-const BERRY = "#ee6a8c";
-const LINK = "#c33d68";
-const HAIR = "#e6ddcd";
-const SANS = "Helvetica Neue, Helvetica, Arial, sans-serif";
-const SERIF = "Georgia, Times New Roman, serif";
+const ACCENT = "#ee6a8c";
+const LINK = "#b03259";
+const HAIR = "#e9e2d6";
+const ON_INK = "#fffaed";
+const SANS = "DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif";
+const SERIF = "Instrument Serif, Georgia, Times New Roman, serif";
+const MONO = "DM Mono, SFMono-Regular, Menlo, Consolas, monospace";
 export const INSTAGRAM = "https://www.instagram.com/bakedinchelsea";
 
-// The header logo is a PNG because Gmail strips SVG. tools/brand/build.py draws it at twice these CSS pixels, on a
-// paper slab so it survives clients that darken the page. LOGO_INSET is the slab's own left padding.
-const LOGO = { path: "/assets/brand/logo-email.png", width: 340, height: 48 };
-const LOGO_INSET = 14;
+// The header logo is a PNG because Gmail strips SVG. tools/brand/build.py draws it at three times these CSS pixels.
+// It carries its own dark label, so it reads the same on a page a client has darkened.
+const LOGO = { path: "/assets/brand/logo-email.png", width: 164, height: 39 };
 
 // Apple Mail and iOS honour these. Gmail and Outlook apply their own dark mode, which the palette survives:
-// ink on paper, paper on ink, and berry only as decoration, never behind or as body text.
+// ink on white, icing on ink, and raspberry only as decoration, never behind or as body text.
 const STYLE = `
 :root { color-scheme: light dark; supported-color-schemes: light dark; }
 body { margin: 0; padding: 0; width: 100%; -webkit-text-size-adjust: 100%; }
 a { color: ${LINK}; }
 @media (max-width: 620px) {
-  .px { padding-left: 20px !important; padding-right: 20px !important; }
-  .logo { padding-left: ${20 - LOGO_INSET}px !important; padding-right: 20px !important; }
-  .h1 { font-size: 26px !important; }
+  .px { padding-left: 24px !important; padding-right: 24px !important; }
+  .h1 { font-size: 34px !important; line-height: 38px !important; }
 }
 @media (prefers-color-scheme: dark) {
-  .bg { background: ${INK} !important; }
-  .card { background: #24201c !important; border-color: #4a423a !important; }
-  .fg { color: ${PAPER} !important; }
-  .muted { color: #c9bfb2 !important; }
-  .hair { border-color: #3a342e !important; }
-  .btn { background: ${PAPER} !important; }
+  .bg { background: #1a1622 !important; }
+  .card { background: ${INK} !important; }
+  .panel { background: #2f2549 !important; }
+  .fg { color: ${ON_INK} !important; }
+  .muted { color: #cbc3d6 !important; }
+  .hair { border-color: #453a63 !important; }
+  .btn { background: ${ON_INK} !important; }
   .btn a { color: ${INK} !important; }
-  .link { color: #f6b7c6 !important; }
+  .link { color: #fbd3dc !important; }
 }`;
 
 /** @param {string} s */
@@ -69,7 +72,7 @@ const factValue = (f) =>
 /** @param {string | undefined} text */
 const labelHtml = (text) =>
   text
-    ? html`<p class="muted" style="margin:0 0 6px;font-family:${SANS};font-size:12px;line-height:1.5;letter-spacing:.08em;text-transform:uppercase;color:${MUTED}">${text}</p>`
+    ? html`<p class="muted" style="margin:24px 0 8px;font-family:${MONO};font-size:12px;line-height:18px;letter-spacing:.06em;text-transform:uppercase;color:${MUTED}">${text}</p>`
     : "";
 
 /** @param {Block} block */
@@ -79,18 +82,17 @@ function blockHtml(block) {
     case "text":
       return html`<p class="fg" style="${p}">${block.text}</p>`;
     case "section":
-      return html`<p class="fg" style="margin:28px 0 10px;font-family:${SERIF};font-size:19px;line-height:1.3;color:${INK}">${block.text}</p>`;
+      return html`<p class="fg" style="margin:32px 0 10px;font-family:${SANS};font-size:18px;font-weight:bold;line-height:26px;color:${INK}">${block.text}</p>`;
     case "note":
       return html`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px">
-<tr><td width="4" bgcolor="${BERRY}" style="background:${BERRY};width:4px"></td>
-<td class="fg" style="padding:10px 14px;font-family:${SANS};font-size:15px;line-height:1.5;color:${INK}">${block.text}</td></tr>
+<tr><td class="fg panel" bgcolor="${PANEL}" style="padding:16px 20px;background:${PANEL};border-radius:16px;font-family:${SANS};font-size:15px;line-height:1.5;color:${INK}">${block.text}</td></tr>
 </table>`;
     case "list":
       return html`${labelHtml(block.label)}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px">
 ${block.items.map(
   (
     item,
-  ) => html`<tr><td class="muted" width="18" valign="top" style="font-family:${SANS};font-size:16px;line-height:1.6;color:${MUTED}">·</td>
+  ) => html`<tr><td width="18" valign="top" style="font-family:${SANS};font-size:16px;line-height:1.6;color:${ACCENT}">•</td>
 <td class="fg" style="font-family:${SANS};font-size:16px;line-height:1.6;color:${INK}">${item}</td></tr>`,
 )}
 </table>`;
@@ -98,8 +100,8 @@ ${block.items.map(
       return html`${labelHtml(block.label)}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 20px">
 ${block.rows.map(
   (f) => html`<tr>
-<td class="muted hair" width="110" valign="top" style="padding:10px 12px 10px 0;border-top:1px solid ${HAIR};font-family:${SANS};font-size:13px;line-height:1.5;letter-spacing:.06em;text-transform:uppercase;color:${MUTED}">${f.label}</td>
-<td class="fg hair" valign="top" style="padding:10px 0;border-top:1px solid ${HAIR};font-family:${SANS};font-size:16px;line-height:1.5;color:${INK}">${factValue(f)}</td>
+<td class="muted hair" width="110" valign="top" style="padding:15px 12px 13px 0;border-top:1px solid ${HAIR};font-family:${MONO};font-size:12px;line-height:18px;letter-spacing:.06em;text-transform:uppercase;color:${MUTED}">${f.label}</td>
+<td class="fg hair" valign="top" style="padding:12px 0;border-top:1px solid ${HAIR};font-family:${SANS};font-size:16px;line-height:1.5;color:${INK}">${factValue(f)}</td>
 </tr>`,
 )}
 </table>`;
@@ -116,8 +118,8 @@ ${block.items.map(
 ${
   block.total
     ? html`<tr>
-<td class="fg hair" style="padding:12px 12px 0 0;border-top:1.5px solid ${INK};font-family:${SANS};font-size:16px;font-weight:bold;color:${INK}">Total</td>
-<td class="fg hair" align="right" style="padding:12px 0 0;border-top:1.5px solid ${INK};font-family:${SANS};font-size:16px;font-weight:bold;color:${INK};white-space:nowrap">${block.total}</td>
+<td class="fg hair" style="padding:12px 12px 0 0;border-top:1px solid ${HAIR};font-family:${SANS};font-size:16px;font-weight:bold;color:${INK}">Total</td>
+<td class="fg hair" align="right" style="padding:12px 0 0;border-top:1px solid ${HAIR};font-family:${SANS};font-size:16px;font-weight:bold;color:${INK};white-space:nowrap">${block.total}</td>
 </tr>`
     : ""
 }
@@ -125,7 +127,7 @@ ${
     case "button":
       return html`<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px">
 <tr><td class="btn" bgcolor="${INK}" style="background:${INK};border-radius:999px;mso-padding-alt:14px 28px">
-<a href="${block.href}" style="display:inline-block;padding:14px 28px;font-family:${SANS};font-size:16px;font-weight:bold;line-height:1.2;color:${PAPER};text-decoration:none;border-radius:999px">${block.label}</a>
+<a href="${block.href}" style="display:inline-block;padding:14px 28px;font-family:${SANS};font-size:16px;font-weight:bold;line-height:1.2;color:${ON_INK};text-decoration:none;border-radius:999px">${block.label}</a>
 </td></tr>
 </table>`;
   }
@@ -148,20 +150,20 @@ export function renderEmail(email) {
 ${raw("<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><![endif]-->")}
 <style>${raw(STYLE)}</style>
 </head>
-<body class="bg" style="margin:0;padding:0;background:${PAPER}">
+<body class="bg" style="margin:0;padding:0;background:${GROUND}">
 <div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all">${oneLine(email.preheader)}${raw("&#8199;&#65279;&#847;".repeat(40))}</div>
-<table role="presentation" class="bg" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${PAPER}" style="background:${PAPER}">
-<tr><td align="center" style="padding:24px 12px 40px">
-${raw('<!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->')}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px">
-<tr><td class="logo" style="padding:0 32px 12px ${32 - LOGO_INSET}px">
-<a href="${siteUrl}" style="text-decoration:none"><img class="fg" src="${siteUrl}${LOGO.path}" width="${LOGO.width}" height="${LOGO.height}" alt="Baked in Chelsea" style="display:block;border:0;outline:none;max-width:100%;height:auto;font-family:${SERIF};font-size:20px;line-height:${LOGO.height}px;color:${INK}"></a>
+<table role="presentation" class="bg" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${GROUND}" style="background:${GROUND}">
+<tr><td align="center" style="padding:40px 12px 48px">
+${raw('<!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->')}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">
+<tr><td class="card px" align="center" bgcolor="${CARD}" style="background:${CARD};border-radius:24px 24px 0 0;padding:36px 40px 0">
+<a href="${siteUrl}" style="text-decoration:none"><img src="${siteUrl}${LOGO.path}" width="${LOGO.width}" height="${LOGO.height}" alt="Baked in Chelsea" style="display:block;border:0;outline:none;max-width:100%;height:auto;font-family:${SERIF};font-size:22px;line-height:${LOGO.height}px;color:${INK}"></a>
 </td></tr>
-<tr><td class="card px" bgcolor="${CARD}" style="background:${CARD};border:1.5px solid ${INK};border-radius:20px;padding:36px 32px 20px">
-<h1 class="fg h1" style="margin:0 0 20px;font-family:${SERIF};font-size:30px;font-weight:normal;line-height:1.2;color:${INK}">${email.heading}</h1>
+<tr><td class="card px" bgcolor="${CARD}" style="background:${CARD};border-radius:0 0 24px 24px;padding:32px 40px 24px">
+<h1 class="fg h1" style="margin:0 0 20px;font-family:${SERIF};font-size:38px;font-weight:normal;line-height:42px;letter-spacing:-.01em;text-align:center;color:${INK}">${email.heading}</h1>
 ${email.blocks.map(blockHtml)}
 </td></tr>
-<tr><td class="px muted" style="padding:20px 32px 0;font-family:${SANS};font-size:13px;line-height:1.6;color:${MUTED}">
+<tr><td class="px muted" align="center" style="padding:24px 40px 0;font-family:${SANS};font-size:13px;line-height:1.6;color:${MUTED}">
 Baked in Chelsea · Kuala Lumpur · <a class="link" href="${INSTAGRAM}" style="color:${LINK}">@bakedinchelsea</a><br>
 Questions? Reply to this email.
 </td></tr>

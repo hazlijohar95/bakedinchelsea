@@ -768,7 +768,7 @@ export function PopupEditor(props: EditorProps) {
       ) : null}
       <fieldset className="card stack">
         <legend className="popup-legend">Name and place</legend>
-        {text("title", "Title", { required: true, maxLength: 80, placeholder: "Pop-up №2" })}
+        {text("title", "Title", { required: true, maxLength: 80, placeholder: "Pop-up No. 2" })}
         {text("venue", "Venue", { required: true, maxLength: 120, placeholder: "Paolo Paolo @ The Five" })}
         {text("area", "Area", { required: true, maxLength: 120, placeholder: "Bangsar, Kuala Lumpur" })}
         <details className="popup-more" open={Boolean(errors.id || errors.mapsQuery) || undefined}>

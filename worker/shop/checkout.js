@@ -3,7 +3,7 @@
 // site/js/shop/checkout.js fills in. Collection days come inlined, so the calendar paints without waiting on
 // /api/days; the script asks again only to retry or recheck.
 
-import { scenes } from "../../site/js/illustrations.js";
+import { icon } from "../../site/js/icons.js";
 import { html, raw } from "../http.js";
 
 /** @typedef {import("../domain/settings.js").Settings} Settings */
@@ -16,62 +16,56 @@ const scriptJson = (data) => raw(JSON.stringify(data).replace(/</g, "\\u003c"));
 export function checkoutPage(settings, days) {
   return html`<div class="checkout" id="checkout">
   <header class="checkout__head">
-    <p class="label"><a href="/shop"><span aria-hidden="true">←</span> Back to the menu</a></p>
-    <h1 class="shop-title shop-title--sm">Checkout</h1>
+    <a class="icon-btn" href="/shop">${raw(icon("back"))}<span class="visually-hidden">Back to the cakes</span></a>
+    <h1 class="checkout__title">Checkout</h1>
   </header>
   <script type="application/json" id="days-data">${scriptJson(days)}</script>
 
-  <p class="checkout__loading" data-show="loading" hidden>Loading collection days…</p>
+  <p class="muted" data-show="loading" hidden>Loading collection days…</p>
   <noscript><p class="notice">Checkout needs JavaScript. Please turn it on, or <a href="/contact/">get in touch</a> to order.</p></noscript>
 
-  <div class="panel-note" data-show="empty" hidden>
-    <div class="panel-note__art" aria-hidden="true">${raw(scenes.emptyBox())}</div>
-    <div>
-      <h2 class="h3">Your box is empty.</h2>
-      <p>Choose a cake first, then come back to pick your collection day.</p>
-      <a class="btn btn--ink" href="/shop">See the menu</a>
-    </div>
+  <div class="empty" data-show="empty" hidden>
+    <img src="/assets/art/story/boxes.svg" width="260" height="200" alt="">
+    <h2 class="h2">Your box is empty</h2>
+    <p>Choose a cake first, then come back to pick your collection day.</p>
+    <a class="btn btn--ink" href="/shop">See the cakes</a>
   </div>
 
-  <div class="panel-note" data-show="paused" hidden>
-    <div class="panel-note__art" aria-hidden="true">${raw(scenes.emptyBox())}</div>
-    <div>
-      <h2 class="h3">Ordering is paused for now.</h2>
-      <p>Your box is saved on this device. Check back soon.</p>
-      <a class="btn btn--ink" href="/contact/">Get in touch</a>
-    </div>
+  <div class="empty" data-show="paused" hidden>
+    <img src="/assets/art/story/boxes.svg" width="260" height="200" alt="">
+    <h2 class="h2">Ordering is paused for now</h2>
+    <p>Your box is saved on this device. Check back soon.</p>
+    <a class="btn btn--ink" href="/contact/">Get in touch</a>
   </div>
 
-  <div class="panel-note" data-show="error" hidden>
-    <div>
-      <h2 class="h3">We couldn’t load collection days.</h2>
-      <p>Check your connection and try again.</p>
-      <button class="btn btn--ink" type="button" id="retry">Try again</button>
-    </div>
+  <div class="empty" data-show="error" hidden>
+    <h2 class="h2">We couldn’t load collection days</h2>
+    <p>Check your connection and try again.</p>
+    <button class="btn btn--ink" type="button" id="retry">Try again</button>
   </div>
 
   <form class="checkout__grid" id="checkout-form" data-show="ready" novalidate hidden>
     <button class="order-strip" type="button" id="order-strip">
       <span class="order-strip__thumbs" id="strip-thumbs" aria-hidden="true"></span>
       <span class="order-strip__text" id="strip-text"></span>
-      <span class="order-strip__edit">Edit</span>
+      <span class="link">Edit</span>
     </button>
 
     <div class="checkout__steps">
       <section class="step" aria-labelledby="step-day">
-        <h2 class="step__title" id="step-day"><span class="step__num">1</span>Collection day</h2>
+        <h2 class="h2" id="step-day">Pick a day</h2>
         <p class="step__hint" id="day-hint"></p>
         <div class="cal" id="cal"></div>
         <p class="visually-hidden" id="cal-status" role="status"></p>
         <fieldset class="slots" id="slots-group" disabled>
-          <legend class="field__label">Collection time</legend>
+          <legend class="field__label">Time</legend>
           <div class="slots__list" id="slots"></div>
         </fieldset>
         <p class="step__error" id="day-error" role="alert"></p>
       </section>
 
       <section class="step" aria-labelledby="step-details">
-        <h2 class="step__title" id="step-details"><span class="step__num">2</span>Your details</h2>
+        <h2 class="h2" id="step-details">Your details</h2>
         <p class="saved" id="saved" hidden>Filled in from your last order on this device. <button class="link-btn" type="button" id="forget">Forget my details</button></p>
         <div class="fields">
           <div class="field">
@@ -82,17 +76,17 @@ export function checkoutPage(settings, days) {
           <div class="field">
             <label class="field__label" for="email">Email</label>
             <input class="input" id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required maxlength="254" aria-describedby="email-hint email-error email-suggest">
-            <p class="field__hint" id="email-hint">Your receipt and order link go here.</p>
+            <p class="field__hint" id="email-hint">For your receipt and order link.</p>
             <p class="field__suggest" id="email-suggest" hidden></p>
             <p class="field__error" id="email-error" hidden></p>
           </div>
           <div class="field">
             <label class="field__label" for="phone">Phone</label>
             <input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="done" required maxlength="30" placeholder="012 345 6789" aria-describedby="phone-hint phone-error">
-            <p class="field__hint" id="phone-hint">A Malaysian mobile, in case we need to reach you on the day.</p>
+            <p class="field__hint" id="phone-hint">A Malaysian mobile. Only if we need you on the day.</p>
             <p class="field__error" id="phone-error" hidden></p>
           </div>
-          <details class="note-fold field--wide" id="note-fold">
+          <details class="acc note-fold field--wide" id="note-fold">
             <summary>Add a note for Marina</summary>
             <div class="field">
               <label class="visually-hidden" for="note">Note for Marina</label>
@@ -105,24 +99,22 @@ export function checkoutPage(settings, days) {
 
     <aside class="summary" aria-labelledby="step-pay">
       <div class="summary__head">
-        <h2 class="step__title" id="step-pay"><span class="step__num">3</span>Your order</h2>
-        <button class="summary__edit" type="button" id="edit-box">Edit box</button>
+        <h2 class="h3" id="step-pay">Your order</h2>
+        <button class="link-btn" type="button" id="edit-box">Edit</button>
       </div>
-      <ul class="summary__lines" id="summary-lines"></ul>
-      <dl class="summary__facts">
-        <div><dt>Collection</dt><dd id="summary-when">Choose a day</dd></div>
-        <div><dt>Where</dt><dd id="summary-where"></dd></div>
+      <ul class="lines-brief" id="summary-lines"></ul>
+      <dl class="rows">
+        <div class="row"><dt>${raw(icon("calendar"))}<span class="visually-hidden">Collection</span></dt><dd id="summary-when">Choose a day</dd></div>
+        <div class="row"><dt>${raw(icon("pin"))}<span class="visually-hidden">Where</span></dt><dd id="summary-where"></dd></div>
       </dl>
-      <p class="summary__total"><span>Total</span><span id="summary-total"></span></p>
-      <div class="pay-bar">
-        <p class="step__error" id="pay-error" role="alert"></p>
-        <p class="notice notice--offline" id="pay-offline" role="status" hidden>We can’t reach the shop right now, so Pay is off until we’ve checked the collection days again. <button class="link-btn" type="button" id="recheck">Check again</button></p>
-        <div class="pay-bar__row">
-          <p class="pay-bar__total"><span>Total</span><strong id="bar-total"></strong></p>
-          <button class="btn btn--ink btn--block summary__pay" id="pay" type="submit">Choose a collection day</button>
-        </div>
-      </div>
+      <p class="total"><span>Total</span><span id="summary-total"></span></p>
       <p class="summary__fine">You’ll pay on CHIP’s secure page by FPX, card or e-wallet. We hold your collection day for ${settings.holdMinutes} minutes while you pay.</p>
+      <div class="bar pay-bar">
+        <p class="step__error" id="pay-error" role="alert"></p>
+        <p class="notice" id="pay-offline" role="status" hidden>We can’t reach the shop right now, so Pay is off until we’ve checked the collection days again. <button class="link-btn" type="button" id="recheck">Check again</button></p>
+        <p class="bar__amount"><strong id="bar-total"></strong><span id="bar-when">Total</span></p>
+        <button class="btn btn--ink" id="pay" type="submit">Choose a collection day</button>
+      </div>
     </aside>
   </form>
 </div>`;

@@ -266,7 +266,7 @@ test("the admin offline shows its own note, and its files go straight to the net
   for (const path of [
     "/admin.css?v=0123456789",
     "/admin-assets/index-a1b2c3d4.js",
-    "/assets/fonts/fraunces-latin.woff2",
+    "/assets/fonts/instrument-serif-latin.woff2",
   ])
     assert.equal(await h.get(path, { mode: "no-cors" }), undefined, `${path} is left to the browser`);
   assert.equal(await h.get("/admin/orders", { mode: "cors" }), undefined, "admin fetches are left to the browser");

@@ -1,7 +1,7 @@
 // @ts-check
 // On every shop page: the box count in the header, and the "Your box" drawer.
 
-import { scenes } from "../illustrations.js";
+import { icon } from "../icons.js";
 import {
   addLine,
   boxTotals,
@@ -63,9 +63,9 @@ function lineHtml(l) {
     <p class="line__meta">${esc(l.sizeLabel)}${l.message ? ` · Plaque: “${esc(l.message)}”` : ""}</p>
     <div class="line__row">
       <div class="stepper stepper--sm" role="group" aria-label="Quantity of ${esc(l.name)}">
-        <button class="stepper__btn" type="button" data-dir="-1" aria-label="One fewer" ${l.qty <= 1 ? "disabled" : ""}>−</button>
+        <button class="stepper__btn" type="button" data-dir="-1" aria-label="One fewer" ${l.qty <= 1 ? "disabled" : ""}>${icon("minus")}</button>
         <span class="stepper__value">${l.qty}</span>
-        <button class="stepper__btn" type="button" data-dir="1" aria-label="One more" ${l.qty >= QTY_MAX ? "disabled" : ""}>+</button>
+        <button class="stepper__btn" type="button" data-dir="1" aria-label="One more" ${l.qty >= QTY_MAX ? "disabled" : ""}>${icon("plus")}</button>
       </div>
       <button class="line__remove" type="button" data-remove>Remove<span class="visually-hidden"> ${esc(l.name)}</span></button>
     </div>
@@ -81,12 +81,13 @@ function renderDrawer(lines) {
     notice?.kind === "removed"
       ? `<span>${esc(notice.line.name)} removed.</span><button class="link-btn" type="button" data-undo>Undo<span class="visually-hidden"> removing ${esc(notice.line.name)}</span></button>`
       : notice?.kind === "added"
-        ? `<span class="box__added">Added ${esc(notice.line.name)}, ${esc(notice.line.sizeLabel)}.</span>`
+        ? `<span class="box__added is-ticked">Added ${esc(notice.line.name)}, ${esc(notice.line.sizeLabel)}.</span>`
         : notice?.kind === "qty"
           ? `<span class="visually-hidden">${esc(notice.line.name)}, ${notice.line.qty} ${notice.line.qty === 1 ? "cake" : "cakes"}. Subtotal ${rm(boxTotals(lines).subtotalSen)}.</span>`
           : "";
   if (!lines.length) {
-    body.innerHTML = `<div class="box__empty"><div class="box__empty-art" aria-hidden="true">${scenes.emptyBox()}</div><p class="box__empty-title">Your box is empty.</p><p>Every cake is baked to order for the day you collect.</p><a class="btn btn--ink" href="/shop">See the menu</a></div>`;
+    body.innerHTML =
+      '<div class="empty"><img src="/assets/art/story/boxes.svg" width="260" height="200" alt=""><p class="h3">Your box is empty</p><p>Every cake is baked to order for the day you collect.</p><a class="btn btn--ink" href="/shop">See the cakes</a></div>';
     return;
   }
   body.innerHTML = `<ul class="lines">${lines.map(lineHtml).join("")}</ul>`;
@@ -246,7 +247,7 @@ handle.addEventListener("pointercancel", endDrag);
 dialog.addEventListener("close", resetSheet);
 
 // A page's action bar is pinned to the bottom of a phone screen; share its height so the page and the notes clear it.
-const bar = document.querySelector(".buy__bar, .pay-bar");
+const bar = document.querySelector(".bar");
 if (bar instanceof HTMLElement) {
   new ResizeObserver(() => {
     const pinned = getComputedStyle(bar).position === "fixed";

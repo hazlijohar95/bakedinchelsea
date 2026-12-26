@@ -3,12 +3,20 @@
 
 import { SITE } from "../../site/content.js";
 import { PWA_HEAD } from "../../site/js/app/head.js";
-import { glyphs, mascot, spots } from "../../site/js/illustrations.js";
+import { icon } from "../../site/js/icons.js";
 import { serves, sizesOf } from "../domain/catalog.js";
 import { html, raw } from "../http.js";
+import { cakeArt } from "./scene.js";
 
 /** @typedef {import("../http.js").Html} Html */
 /** @typedef {import("../domain/catalog.js").Product} Product */
+
+// tools/page-frame.mjs copies these two, the header and the footer into the static pages.
+export const ICON_LINKS = `<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">`;
+export const FONT_LINKS = `<link rel="preload" href="/assets/fonts/dm-sans-opsz-latin.woff2?v=ab9f84d746" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/instrument-serif-latin.woff2?v=60c06664b5" as="font" type="font/woff2" crossorigin>`;
 
 /**
  * @param {object} p
@@ -44,7 +52,7 @@ export function shell({
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${title}</title>
 <meta name="description" content="${description}">
-<meta name="theme-color" content="#FAF7F0">
+<meta name="theme-color" content="#FFFFFF">
 <meta name="color-scheme" content="light">
 ${noindex ? raw('<meta name="robots" content="noindex">') : html`<link rel="canonical" href="${canonical}">`}
 <meta property="og:type" content="website">
@@ -55,11 +63,8 @@ ${noindex ? raw('<meta name="robots" content="noindex">') : html`<link rel="cano
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="/favicon.ico" sizes="48x48">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
-<link rel="preload" href="/assets/fonts/dm-sans-opsz-latin.woff2?v=ab9f84d746" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/assets/fonts/fraunces-soft-latin.woff2?v=fea2ae34f1" as="font" type="font/woff2" crossorigin>
+${raw(ICON_LINKS)}
+${raw(FONT_LINKS)}
 <link rel="stylesheet" href="/fonts.css">
 <link rel="stylesheet" href="/tokens.css">
 <link rel="stylesheet" href="/styles.css">
@@ -70,7 +75,7 @@ ${stylesheet ? html`<link rel="stylesheet" href="/${stylesheet}">` : ""}
 </head>
 <body class="shop ${bodyClass}" ${bodyAttrs}>
 <a class="skip" href="#main">Skip to content</a>
-${header()}
+${header({ shop: true })}
 <main id="main" class="shop-main">
 ${body}
 </main>
@@ -100,45 +105,63 @@ export function stillShell(stylesheet) {
 ${stylesheet ? html`<link rel="stylesheet" href="/${stylesheet}">` : ""}
 </head>
 <body class="shop" inert>
-${header()}
+${header({ shop: true })}
 <main id="main" class="shop-main"></main>
 </body>
 </html>`;
 }
 
-const BOX_ICON = raw(glyphs.box().replace('class="glyph glyph--box"', 'class="glyph glyph--box box-btn__icon"'));
-
-function header() {
-  return html`<header class="nav shop-nav">
-  <a class="nav__brand" href="/">
-    <picture>
-      <source media="(min-width: 900px)" srcset="/assets/brand/logo.svg" width="1064" height="96">
-      <img class="nav__logo" src="/assets/brand/wordmark.svg" width="656" height="96" alt="Baked in Chelsea, home">
-    </picture>
-  </a>
-  <nav aria-label="Shop">
-    <ul class="nav__links shop-nav__links">
-      <li><a href="/shop">Menu</a></li>
-      <li class="shop-nav__custom"><a href="/custom">Custom cakes</a></li>
-      <li>
-        <a class="box-btn" href="/checkout" id="box-open" aria-haspopup="dialog" aria-controls="box">
-          ${BOX_ICON}<span class="box-btn__label">Your box</span><span class="box-btn__count" id="box-count" hidden>0</span>
-        </a>
-      </li>
+/**
+ * The header on every page. On a phone the links are a full-screen menu behind a button; the menu is a popover, so it
+ * opens without a script. tools/page-frame.mjs copies the header and footer into the static pages.
+ * @param {{ shop?: boolean }} [options]  Shop pages carry the box; the others carry the way to the shop.
+ */
+export function header({ shop = false } = {}) {
+  return html`<header class="nav">
+  <a class="nav__brand" href="/"><img class="nav__logo" src="/assets/brand/logo.svg" width="163" height="39" alt="Baked in Chelsea, home"></a>
+  <nav class="nav__menu" id="site-menu" popover aria-label="Main">
+    <button class="nav__close icon-btn" type="button" popovertarget="site-menu" popovertargetaction="hide">${raw(icon("close"))}<span class="visually-hidden">Close the menu</span></button>
+    <ul class="nav__links">
+      <li class="${shop ? "nav__shop" : "nav__phone"}"><a href="/shop">Cakes</a></li>
+      <li><a href="/#popups">Pop-ups</a></li>
+      <li><a href="/custom">Custom cakes</a></li>
+      <li><a href="/#story">Story</a></li>
+      <li class="nav__phone nav__quiet"><a href="/orders">My orders</a></li>
+      <li class="nav__phone nav__quiet"><a href="/faq/">Questions</a></li>
+      <li class="nav__phone nav__quiet"><a href="/contact/">Contact</a></li>
     </ul>
   </nav>
+  <div class="nav__end">
+    ${
+      shop
+        ? html`<a class="box-btn" href="/checkout" id="box-open" aria-haspopup="dialog" aria-controls="box">${raw(icon("box"))}<span class="box-btn__label">Your box</span><span class="box-btn__count" id="box-count" hidden>0</span></a>`
+        : html`<a class="btn btn--ink btn--sm nav__cta" href="/shop">Order a cake</a>`
+    }
+    <button class="nav__toggle icon-btn" type="button" popovertarget="site-menu">${raw(icon("menu"))}<span class="visually-hidden">Menu</span></button>
+  </div>
 </header>`;
 }
 
 const FOOT_LINKS = [
-  ["/shop", "Menu"],
-  ["/custom", "Custom cakes"],
-  ["/faq/", "FAQ"],
+  [
+    ["/shop", "Order a cake"],
+    ["/custom", "Custom cakes"],
+    ["/orders", "My orders"],
+  ],
+  [
+    ["/#popups", "Pop-ups"],
+    ["/#story", "Story"],
+  ],
+  [
+    ["/faq/", "Questions"],
+    ["/allergens/", "Allergens"],
+    ["/contact/", "Contact"],
+  ],
+];
+const LEGAL_LINKS = [
   ["/terms/", "Terms"],
   ["/refunds/", "Refunds"],
   ["/privacy/", "Privacy"],
-  ["/allergens/", "Allergens"],
-  ["/contact/", "Contact"],
 ];
 
 // Phosphor "regular" logos (MIT), the same marks the static pages' footers use.
@@ -155,36 +178,42 @@ const SOCIAL = [
   },
 ];
 
-function footer() {
-  return html`<footer class="foot shop-foot">
-  <div class="foot__mascot" aria-hidden="true">${raw(mascot({ pose: "rest", face: "sleep" }))}</div>
-  <img class="foot__logo" src="/assets/brand/logo-stacked.svg" width="336" height="239" alt="Baked in Chelsea by Marina Malek" loading="lazy">
-  <p class="muted">Layer cakes, baked by hand in Kuala Lumpur</p>
-  <nav aria-label="Footer">
-    <ul class="foot__links">
-      ${FOOT_LINKS.map(([href, text]) => html`<li><a href="${href}">${text}</a></li>`)}
-    </ul>
-  </nav>
-  <ul class="foot__social">
-    ${SOCIAL.map((s) => html`<li><a href="${s.url}" target="_blank" rel="noopener"><svg viewBox="0 0 256 256" aria-hidden="true"><path fill="currentColor" d="${s.d}"/></svg><span class="visually-hidden">${s.label}</span></a></li>`)}
-  </ul>
-  <p class="muted small">© ${new Date().getFullYear()} Baked in Chelsea · SSM No. <mark class="tbc">[Marina to confirm]</mark></p>
+export function footer() {
+  /** @param {string[]} link */
+  const link = ([href, text]) => html`<a href="${href}">${text}</a>`;
+  return html`<footer class="foot">
+  <div class="foot__inner">
+    <div>
+      <img class="foot__logo" src="/assets/brand/wordmark-icing.svg" width="587" height="93" alt="Baked in Chelsea">
+      <p class="foot__line">Layer cakes, baked by hand in Kuala Lumpur</p>
+      <ul class="foot__social">
+        ${SOCIAL.map((s) => html`<li><a href="${s.url}" target="_blank" rel="noopener"><svg viewBox="0 0 256 256" aria-hidden="true"><path fill="currentColor" d="${s.d}"/></svg><span class="visually-hidden">${s.label}</span></a></li>`)}
+      </ul>
+    </div>
+    <nav class="foot__links" aria-label="Footer">
+      ${FOOT_LINKS.map((column) => html`<ul>${column.map((l) => html`<li>${link(l)}</li>`)}</ul>`)}
+    </nav>
+    <div class="foot__legal">
+      <p>© <span id="year">${new Date().getFullYear()}</span> Baked in Chelsea · SSM No. <mark class="tbc">[Marina to confirm]</mark></p>
+      ${LEGAL_LINKS.map(link)}
+    </div>
+  </div>
 </footer>`;
 }
 
 function drawer() {
   return html`<dialog class="box" id="box" aria-labelledby="box-title">
   <div class="box__head">
-    <h2 class="box__title" id="box-title">Your box</h2>
-    <form method="dialog"><button class="box__close" type="submit" aria-label="Close your box">×</button></form>
+    <h2 class="h3" id="box-title">Your box</h2>
+    <form method="dialog"><button class="icon-btn" type="submit" aria-label="Close your box">${raw(icon("close"))}</button></form>
   </div>
   <div class="box__status" id="box-status" role="status"></div>
   <div class="box__body" id="box-body"></div>
   <div class="box__foot" id="box-foot" hidden>
-    <p class="box__total"><span>Subtotal</span><span id="box-subtotal"></span></p>
+    <p class="total"><span>Subtotal</span><span id="box-subtotal"></span></p>
     <p class="box__note">Choose a collection day and pay on the next page.</p>
     <a class="btn btn--ink btn--block" href="/checkout" id="box-checkout">Choose a collection day</a>
-    <form method="dialog"><button class="btn btn--card btn--block box__more" type="submit">Keep browsing</button></form>
+    <form class="box__more" method="dialog"><button class="link-btn" type="submit">Keep browsing</button></form>
   </div>
 </dialog>`;
 }
@@ -206,16 +235,17 @@ export const photoSize = (stem) =>
   stem.endsWith("_studio") ? { small: 520, large: 1200, height: 1200 } : { small: 390, large: 900, height: 1200 };
 
 /**
- * A cake photo, cropped to its frame by CSS.
+ * A cake photo, cropped to its frame by CSS. A cake with no photo yet shows its drawing.
  * @param {string | undefined} stem
  * @param {string} alt
  * @param {string} sizes
- * @param {{ eager?: boolean, className?: string }} [options]
+ * @param {{ eager?: boolean, slug?: string }} [options]
  */
-export function photo(stem, alt, sizes, { eager = false, className = "" } = {}) {
-  if (!stem) return html`<span class="photo-none ${className}" aria-hidden="true">${raw(spots.slice())}</span>`;
+export function photo(stem, alt, sizes, { eager = false, slug = "" } = {}) {
+  if (!stem)
+    return html`<span class="photo-none"><img src="${cakeArt(slug)}" width="310" height="326" alt="${alt}"></span>`;
   const { small, large, height } = photoSize(stem);
-  return html`<img class="${className}" src="/assets/img/${stem}_s.webp" srcset="/assets/img/${stem}_s.webp ${small}w, /assets/img/${stem}.webp ${large}w" sizes="${sizes}" width="${large}" height="${height}" alt="${alt}" ${eager ? raw('fetchpriority="high"') : raw('loading="lazy"')} decoding="async">`;
+  return html`<img src="/assets/img/${stem}_s.webp" srcset="/assets/img/${stem}_s.webp ${small}w, /assets/img/${stem}.webp ${large}w" sizes="${sizes}" width="${large}" height="${height}" alt="${alt}" ${eager ? raw('fetchpriority="high"') : raw('loading="lazy"')} decoding="async">`;
 }
 
 /** How many a cake serves across every size it comes in, or "" when that isn't known. @param {Product} product */

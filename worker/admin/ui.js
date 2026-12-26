@@ -124,7 +124,7 @@ export const signinEmail = (link) => ({
   subject: "Your sign-in link for Baked in Chelsea",
   text: `Tap to sign in to the shop admin:\n\n${link}\n\nThe link works once, for 15 minutes. If you didn't ask for it, ignore this email.`,
   html: html`<p>Tap to sign in to the shop admin:</p>
-<p><a href="${link}" style="display:inline-block;background:#1a1714;color:#faf7f0;text-decoration:none;padding:14px 22px;border-radius:999px">Sign in</a></p>
+<p><a href="${link}" style="display:inline-block;background:#231b38;color:#fffaed;text-decoration:none;padding:14px 22px;border-radius:999px">Sign in</a></p>
 <p style="color:#5e564d">The link works once, for 15 minutes. If you didn't ask for it, ignore this email.</p>`.value,
 });
 

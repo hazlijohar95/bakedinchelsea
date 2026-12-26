@@ -1,52 +1,152 @@
-/* The design tokens every page shares: the shop, the info pages and the admin. Each loads this file before its own
+/* The design tokens every page shares: the shop, the info pages and the admin. Names and values are the tokens of the
+   design system in Paper, so a change there is the same change here. Each page loads this file before its own
    stylesheet, and tests/css-tokens.test.js fails if another sheet defines one of these names again. */
 
 :root {
-  --paper: #faf7f0;
-  --paper-warm: #f5eedf;
-  --card: #fffdf9;
-  --oat: #efe8dc;
-  --oat-deep: #e6ddce;
-  --ink: #1a1714;
-  --ink-soft: #2e2924;
-  --ink-2: #5e564d;
-  --on-dark: #fff;
-  --line: rgba(26, 23, 20, 0.1);
-  --line-strong: #857b6e;
-  --photo: #eaddcf;
-  --photo-warm: #b9a48d;
-  --photo-hero: #ecd6c5;
-  --berry: #ee6a8c;
-  --berry-soft: #f6b7c6;
-  --berry-ink: #c33d68;
-  --berry-deep: #b03259;
-  --berry-tint: #fdeef2;
-  --cherry: #b81e25;
-  --sponge: #f2c67e;
-  --sage: #b9cdb0;
-  --sky: #c9d3e6;
-  --leaf: #0f7a3d;
-  --leaf-tint: #dcf5e4;
+  /* Colour: the palette */
+  --color-paper: #ffffff;
+  --color-parchment: #fbf6ee;
+  --color-oat: #e9e2d6;
+  --color-stone: #8f8579;
+  --color-taupe: #766d62;
+  --color-cocoa: #5e564d;
+  --color-blackberry: #231b38;
+  --color-label: #1a1622;
+  --color-icing: #fffaed;
+  --color-raspberry: #ee6a8c;
+  --color-raspberry-ink: #c33d68;
+  --color-raspberry-deep: #b03259;
+  --color-blush: #fbd3dc;
+  --color-blush-tint: #fdeef2;
+  --color-butter: #ffdc75;
+  --color-yolk: #f7c948;
+  --color-sponge: #f2c67e;
+  --color-leaf: #0f7a3d;
+  --color-leaf-tint: #dcf5e4;
+  --color-cherry: #b81e25;
+  /* The chocolate of the drawn cakes, for the plaque preview */
+  --color-chocolate: #4a2b24;
 
-  --display: "Fraunces", "Fraunces fallback", Georgia, serif;
-  --sans: "DM Sans", system-ui, sans-serif;
-  --mono: "DM Mono", ui-monospace, monospace;
-  --hand: "Caveat", "Bradley Hand", cursive;
+  /* Colour: what each is for */
+  --color-background: var(--color-paper);
+  --color-surface: var(--color-parchment);
+  --color-foreground: var(--color-blackberry);
+  --color-muted: var(--color-cocoa);
+  --color-subtle: var(--color-taupe);
+  --color-border: var(--color-oat);
+  --color-border-strong: var(--color-stone);
+  --color-primary: var(--color-blackberry);
+  --color-primary-hover: #382d55;
+  --color-on-primary: var(--color-icing);
+  --color-accent: var(--color-raspberry);
+  --color-accent-text: var(--color-raspberry-deep);
+  --color-ring: var(--color-raspberry-ink);
+  --color-highlight: var(--color-butter);
+  --color-success: var(--color-leaf);
+  --color-error: var(--color-cherry);
 
-  --r-xs: 8px;
-  --r-sm: 12px;
-  --r-md: 18px;
-  --r-lg: 28px;
-  --r-xl: 40px;
-  --r-pill: 999px;
+  /* Rooms: the wall behind a drawn cake. The rest of each room is in tools/art/room.mjs. */
+  --color-room-butter: var(--color-butter);
+  --color-room-blush: var(--color-blush);
 
-  --lift-1: 0 1px 2px rgba(107, 58, 42, 0.05), 0 6px 20px -6px rgba(107, 58, 42, 0.1);
-  --lift-2: 0 2px 6px rgba(60, 30, 20, 0.06), 0 28px 64px -16px rgba(60, 30, 20, 0.24);
-  --lift-up: 0 -10px 28px -14px rgba(60, 30, 20, 0.22);
-  --scrim: rgba(26, 23, 20, 0.5);
+  /* Type */
+  --font-display: "Instrument Serif", "Instrument Serif fallback", Georgia, serif;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, monospace;
+  --font-hand: "Caveat", "Bradley Hand", cursive;
 
-  --ring: var(--berry-ink);
-  --press: 120ms ease-out;
-  --t-state: 200ms cubic-bezier(0.2, 0.7, 0.2, 1);
-  --t-enter: 240ms cubic-bezier(0.23, 1, 0.32, 1);
+  --text-caption: 13px;
+  --text-xs: 14px;
+  --text-sm: 15px;
+  --text-base: 16px;
+  --text-md: 17px;
+  --text-lg: 18px;
+  --text-xl: 21px;
+  /* A total keeps its size on phones, where --text-xl drops with the headings. */
+  --text-price: 21px;
+  --text-hand: 26px;
+  --text-display-sm: 30px;
+  --text-display-md: 38px;
+  --text-display-lg: 54px;
+  --text-display-xl: 74px;
+  --text-display-2xl: 104px;
+
+  --leading-caption: 16px;
+  --leading-xs: 20px;
+  --leading-sm: 22px;
+  --leading-base: 24px;
+  --leading-md: 27px;
+  --leading-lg: 26px;
+  --leading-hand: 28px;
+  --leading-xl: 32px;
+  --leading-display-sm: 36px;
+  --leading-display-md: 42px;
+  --leading-display-lg: 60px;
+  --leading-display-xl: 74px;
+  --leading-display-2xl: 98px;
+
+  --tracking-display: -0.025em;
+  --tracking-tight: -0.02em;
+  --tracking-snug: -0.01em;
+  --tracking-wide: 0.06em;
+  --tracking-wider: 0.1em;
+
+  /* Space, on a 4px rhythm */
+  --spacing-1: 4px;
+  --spacing-2: 8px;
+  --spacing-3: 12px;
+  --spacing-4: 16px;
+  --spacing-5: 20px;
+  --spacing-6: 24px;
+  --spacing-7: 28px;
+  --spacing-8: 32px;
+  --spacing-10: 40px;
+  --spacing-12: 48px;
+  --spacing-14: 56px;
+  --spacing-16: 64px;
+  --spacing-20: 80px;
+  --spacing-24: 96px;
+  --spacing-32: 128px;
+
+  --container-form: 560px;
+  --container-prose: 680px;
+  --container-wide: 1100px;
+  --container-page: 1312px;
+
+  /* Corners: the bigger the thing, the rounder */
+  --radius-xs: 6px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-2xl: 32px;
+  --radius-full: 999px;
+
+  /* Only things that float above the page cast a shadow: sheets, notes and the install card */
+  --shadow-lift: 0 2px 6px rgba(35, 27, 56, 0.06), 0 28px 64px -16px rgba(35, 27, 56, 0.24);
+  --color-scrim: rgba(35, 27, 56, 0.5);
+  --opacity-disabled: 0.4;
+
+  /* Motion */
+  --motion-press: 120ms ease-out;
+  --motion-state: 200ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --motion-enter: 240ms cubic-bezier(0.23, 1, 0.32, 1);
+  --motion-cover: 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --motion-reveal: 700ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Headlines step down on a phone; text to read doesn't. */
+@media (max-width: 640px) {
+  :root {
+    --text-xl: 18px;
+    --leading-xl: 28px;
+    --text-display-lg: 32px;
+    --leading-display-lg: 38px;
+    --text-display-xl: 40px;
+    --leading-display-xl: 42px;
+    --text-display-2xl: 48px;
+    --leading-display-2xl: 48px;
+    --text-display-md: 30px;
+    --leading-display-md: 36px;
+  }
 }

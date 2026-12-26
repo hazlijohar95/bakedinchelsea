@@ -13,8 +13,12 @@ async function keepOffline() {
   // The first visit isn't yet controlled by the worker, so the page saves itself.
   const files = [
     location.href,
-    ...Array.from(document.querySelectorAll('link[rel="stylesheet"][href^="/"], script[src^="/"]'), (el) =>
-      el instanceof HTMLLinkElement ? el.href : el instanceof HTMLScriptElement ? el.src : "",
+    ...Array.from(document.querySelectorAll('link[rel="stylesheet"][href^="/"], script[src^="/"], .pass img'), (el) =>
+      el instanceof HTMLLinkElement
+        ? el.href
+        : el instanceof HTMLScriptElement || el instanceof HTMLImageElement
+          ? el.src
+          : "",
     ).filter(Boolean),
   ];
   const cache = await caches.open(CACHE);

@@ -31,7 +31,7 @@ type Values = {
 function WaitlistFields({ v, values, submit }: { v: View; values: Values; submit: string }) {
   return (
     <>
-      <Field label="Name" name="title" hint="What the page calls the drop, such as Pop-up №2.">
+      <Field label="Name" name="title" hint="What the page calls the drop, such as Pop-up No. 2.">
         {(c) => <input type="text" maxLength={60} required autoComplete="off" {...c} defaultValue={values.title} />}
       </Field>
       <fieldset className="field">

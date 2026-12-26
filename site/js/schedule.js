@@ -51,7 +51,7 @@ const inMalaysia = (options) => new Intl.DateTimeFormat("en-GB", { timeZone: TIM
 
 export const format = {
   weekday: inMalaysia({ weekday: "long" }),
-  dayOfMonth: inMalaysia({ day: "2-digit" }),
+  dayOfMonth: inMalaysia({ day: "numeric" }),
   month: inMalaysia({ month: "long" }),
   date: inMalaysia({ day: "numeric", month: "short", year: "numeric" }),
   short: inMalaysia({ weekday: "short", day: "numeric", month: "short" }),

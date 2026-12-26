@@ -11,7 +11,7 @@ import {
   entryKeys,
   getWaitlist,
   joinWaitlist,
-  menuNames,
+  menuCakes,
 } from "../db/waitlist.js";
 import { flavourChoices, parseSignup, SHOW_COUNT_FROM, waitlistPhase } from "../domain/waitlist.js";
 import { shareUrl } from "../emails/waitlist.js";
@@ -67,8 +67,12 @@ async function stateApi(env) {
   });
 }
 
-/** The flavour choices on the form: Marina's for this waitlist, else the menu. @param {Env} env @param {Waitlist} w */
-const choicesFor = async (env, w) => flavourChoices(w.flavours, w.flavours.length ? [] : await menuNames(env.DB));
+/** The flavour choices on the form: Marina's for this waitlist, else the menu. @param {Waitlist} w @param {{ name: string }[]} menu */
+const choicesFor = (w, menu) =>
+  flavourChoices(
+    w.flavours,
+    menu.map((c) => c.name),
+  );
 
 /**
  * The page, as it stands now: before, open or closed. `refused` shows a no-JavaScript post's problem with its values;
@@ -81,9 +85,9 @@ async function showPage(env, url, refused, done, status = 200) {
   const w = await currentWaitlist(env.DB, now);
   if (!w) return null;
   const phase = waitlistPhase(w, now);
-  const [count, flavours, popup] = await Promise.all([
+  const [count, menu, popup] = await Promise.all([
     countEntries(env.DB, w.id),
-    choicesFor(env, w),
+    menuCakes(env.DB),
     w.popupId ? getPopup(env.DB, w.popupId) : null,
   ]);
   /** @type {Record<string, string>} */
@@ -96,7 +100,8 @@ async function showPage(env, url, refused, done, status = 200) {
     waitlist: w,
     phase,
     count,
-    flavours,
+    flavours: choicesFor(w, menu),
+    menu,
     popup: popup?.status === "published" ? { title: popup.title, url: `/popups/${popup.id}` } : null,
     turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? "",
     carry,
@@ -184,7 +189,7 @@ async function join(request, env, ctx, url) {
   }
 
   const parsed = parseSignup(input.read, input.readAll, {
-    flavours: await choicesFor(env, w),
+    flavours: choicesFor(w, w.flavours.length ? [] : await menuCakes(env.DB)),
     normalisePhone,
     isEmail,
   });

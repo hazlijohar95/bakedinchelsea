@@ -6,13 +6,13 @@
 <title>You’re offline · Baked in Chelsea</title>
 <meta name="description" content="You’re offline. Your box is saved.">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#FAF7F0">
+<meta name="theme-color" content="#FFFFFF">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="preload" href="/assets/fonts/dm-sans-opsz-latin.woff2?v=ab9f84d746" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/assets/fonts/fraunces-soft-latin.woff2?v=fea2ae34f1" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/instrument-serif-latin.woff2?v=60c06664b5" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/fonts.css">
 <link rel="stylesheet" href="/tokens.css">
 <link rel="stylesheet" href="/styles.css">
@@ -32,39 +32,23 @@
 <link rel="apple-touch-startup-image" href="/assets/icons/launch-375x812@3x.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
 <link rel="apple-touch-startup-image" href="/assets/icons/launch-375x667@2x.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
 <link rel="stylesheet" href="/app.css">
-<link rel="modulepreload" href="/js/illustrations.js">
+<link rel="modulepreload" href="/js/icons.js">
 <link rel="modulepreload" href="/js/shop/box.js">
 <script type="module" src="/js/app/chrome.js" blocking="render"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="nav">
-  <a class="nav__brand" href="/">
-    <picture>
-      <source media="(min-width: 900px)" srcset="/assets/brand/logo.svg" width="1064" height="96">
-      <img class="nav__logo" src="/assets/brand/wordmark.svg" width="656" height="96" alt="Baked in Chelsea, home">
-    </picture>
-  </a>
-  <nav aria-label="Main">
-    <ul class="nav__links">
-      <li><a href="/faq/">FAQ</a></li>
-      <li><a href="/contact/">Contact</a></li>
-      <li><a class="nav__cta" href="/shop">Order a cake</a></li>
-    </ul>
-  </nav>
-</header>
-
-<main id="main" class="page page--app offline">
-  <div class="offline__art" data-ill="mascot" data-pose="rest" data-face="sleep" aria-hidden="true"></div>
-  <h1 class="page__title">You’re <em>offline</em>.</h1>
-  <p class="lede">Your box is saved on this phone. These pages still open without a connection:</p>
+<main id="main" class="offline">
+  <img class="offline__logo" src="/assets/brand/logo.svg" width="163" height="39" alt="Baked in Chelsea">
+  <h1 class="h1">You’re <em>offline</em></h1>
+  <p class="muted">Your box is saved on this phone. These pages still open without a connection:</p>
   <ul class="offline__links" id="offline-pages">
-    <li><a href="/shop">The menu</a></li>
+    <li><a href="/shop">The cakes</a></li>
     <li><a href="/orders">My orders</a></li>
     <li><a href="/">Home</a></li>
   </ul>
-  <button class="btn btn--ink" type="button" id="offline-retry">Try again</button>
+  <button class="btn btn--ink btn--lg" type="button" id="offline-retry">Try again</button>
 </main>
 
 <script type="module" src="/js/pages.js"></script>

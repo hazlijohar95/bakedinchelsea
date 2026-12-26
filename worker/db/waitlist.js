@@ -127,10 +127,14 @@ export async function countEntries(db, waitlistId) {
   return num(row?.n);
 }
 
-/** The names of the cakes on the menu, for the flavour question when Marina hasn't set her own. @param {D1Database} db */
-export async function menuNames(db) {
-  const { results } = await db.prepare("SELECT name FROM products WHERE active = 1 ORDER BY sort, name").all();
-  return results.map((r) => text(r.name));
+/**
+ * The cakes on the menu, for the flavour question: their names when Marina hasn't set her own list, and their slugs,
+ * which say how each is drawn.
+ * @param {D1Database} db
+ */
+export async function menuCakes(db) {
+  const { results } = await db.prepare("SELECT slug, name FROM products WHERE active = 1 ORDER BY sort, name").all();
+  return results.map((r) => ({ slug: text(r.slug), name: text(r.name) }));
 }
 
 /**

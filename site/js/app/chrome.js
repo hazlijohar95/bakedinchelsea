@@ -3,13 +3,8 @@
 // names the shared cake photo for cross-page view transitions, and keeps Chromium's install prompt for later.
 // Everything else loads afterwards from app.js.
 
-import { glyphs } from "../illustrations.js";
+import { icon } from "../icons.js";
 import { boxTotals, browserStorage, loadBox } from "../shop/box.js";
-
-const INK = "#1A1714";
-
-/** A receipt, on the 32-unit glyph grid. */
-const RECEIPT = `<svg class="glyph glyph--receipt" viewBox="0 0 32 32" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><g transform="translate(1.3 1)"><path d="M8 5 h16 v22 l-2.7 -2 l-2.6 2 l-2.7 -2 l-2.7 2 l-2.6 -2 l-2.7 2 Z" fill="#FFF6EA"/><circle cx="16" cy="17" r="4.2" fill="#B9CDB0"/></g><g fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5 h16 v22 l-2.7 -2 l-2.6 2 l-2.7 -2 l-2.7 2 l-2.6 -2 l-2.7 2 Z"/><path d="M12 10 h8 M14 17.5 l1.6 1.6 l3 -3.4"/></g></svg>`;
 
 export const standalone =
   matchMedia("(display-mode: standalone)").matches ||
@@ -53,9 +48,9 @@ function tabBar() {
   nav.className = "tabbar";
   nav.setAttribute("aria-label", "App");
   nav.innerHTML = [
-    tab("menu", "/shop", glyphs.slice(), "Menu"),
-    tab("box", "/checkout", glyphs.box(), "Box", '<span class="tabbar__count" hidden></span>'),
-    tab("orders", "/orders", RECEIPT, "Orders"),
+    tab("menu", "/shop", icon("cake"), "Cakes"),
+    tab("box", "/checkout", icon("box"), "Box", '<span class="tabbar__count" hidden></span>'),
+    tab("orders", "/orders", icon("bag"), "Orders"),
   ].join("");
   return nav;
 }
@@ -86,6 +81,14 @@ if (standalone) {
     }
   });
 }
+
+/* ---------- the phone menu ---------- */
+
+// A link to a section of the page you're on doesn't leave it, so the menu has to close itself.
+document.getElementById("site-menu")?.addEventListener("click", (event) => {
+  const menu = /** @type {HTMLElement} */ (event.currentTarget);
+  if (/** @type {HTMLElement} */ (event.target).closest("a") && menu.matches(":popover-open")) menu.hidePopover();
+});
 
 /* ---------- cross-page view transitions: the cake photo morphs from its menu card to its page ---------- */
 

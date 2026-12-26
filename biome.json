@@ -10,7 +10,8 @@
       "!dist",
       "!.impeccable",
       "!.tanstack",
-      "!app/routeTree.gen.ts"
+      "!app/routeTree.gen.ts",
+      "!site/assets/art"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },

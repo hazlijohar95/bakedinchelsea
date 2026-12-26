@@ -220,7 +220,7 @@ test("everything a customer typed is escaped in HTML and Telegram, and kept as t
   assert.ok(request.html.includes("next &lt;b&gt;Friday&lt;/b&gt;"));
 });
 
-test("the layout is a 600px table with an Outlook wrapper, dark-mode styles and a matching plain-text twin", () => {
+test("the layout is a 560px table with an Outlook wrapper, dark-mode styles and a matching plain-text twin", () => {
   const email = renderEmail({
     siteUrl: "https://staging.example",
     subject: "Hello",
@@ -240,7 +240,7 @@ test("the layout is a 600px table with an Outlook wrapper, dark-mode styles and 
       { kind: "button", label: "Go", href: "https://example.com/?x=1&y=2" },
     ],
   });
-  assert.match(email.html, /max-width:600px/);
+  assert.match(email.html, /max-width:560px/);
   const logo = email.html.match(/<img[^>]+>/)?.[0] ?? "";
   assert.match(
     logo,
@@ -250,7 +250,7 @@ test("the layout is a 600px table with an Outlook wrapper, dark-mode styles and 
   assert.match(logo, /alt="Baked in Chelsea"/, "the name still reads with images off");
   assert.match(logo, /width="\d+" height="\d+"/);
   assert.ok(existsSync(new URL("../site/assets/brand/logo-email.png", import.meta.url)), "the logo file ships");
-  assert.match(email.html, /<!--\[if mso\]><table role="presentation" width="600"/);
+  assert.match(email.html, /<!--\[if mso\]><table role="presentation" width="560"/);
   assert.match(email.html, /prefers-color-scheme: dark/);
   assert.match(email.html, /href="https:\/\/example.com\/\?x=1&amp;y=2"/);
   assert.ok(!/<div[^>]*style="[^"]*display:\s*flex/.test(email.html), "no flexbox");

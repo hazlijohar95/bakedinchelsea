@@ -2,7 +2,7 @@
 // Loaded by chrome.js after first render: the service worker and its update note, the offline note, the install
 // offer, and the order page's ties to "My orders".
 
-import { scenes, spots } from "../illustrations.js";
+import { icon } from "../icons.js";
 import { browserStorage } from "../shop/box.js";
 import { installEvent, standalone, useInstallEvent } from "./chrome.js";
 import { countVisit, installOffer, installPlatform, loadMemory, updateMemory } from "./install.js";
@@ -85,8 +85,8 @@ async function install(kind) {
   return outcome === "accepted";
 }
 
-const SHARE = `<svg viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="#1A1714" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 13 h-3 v15 h16 v-15 h-3"/><path d="M16 20 v-16 M11 8.5 l5 -5 l5 5"/></g></svg>`;
-const ADD = `<svg viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="#1A1714" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="22" height="22" rx="6"/><path d="M16 11 v10 M11 16 h10"/></g></svg>`;
+const SHARE = `<svg viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 13 h-3 v15 h16 v-15 h-3"/><path d="M16 20 v-16 M11 8.5 l5 -5 l5 5"/></g></svg>`;
+const ADD = `<svg viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="22" height="22" rx="6"/><path d="M16 11 v10 M11 16 h10"/></g></svg>`;
 
 function iosSheet() {
   openSheet({
@@ -118,11 +118,11 @@ function installCard(offer, moment) {
       : "Your box and your orders, one tap away. It works offline too.";
   card.innerHTML = `<div class="app-card__art" aria-hidden="true"><img src="/assets/icons/icon-192.png" width="56" height="56" alt=""></div>
 <div class="app-card__main">
-  <h2 class="app-card__title" id="install-title">${title}</h2>
+  <h2 class="h4" id="install-title">${title}</h2>
   <p class="app-card__text">${body}</p>
   <div class="app-card__actions">
-    <button class="btn btn--ink" type="button" data-act="install">${offer === "ios" ? "Show me how" : "Add to home screen"}</button>
-    <button class="btn" type="button" data-act="dismiss">Not now</button>
+    <button class="btn btn--ink btn--sm" type="button" data-act="install">${offer === "ios" ? "Show me how" : "Add to home screen"}</button>
+    <button class="btn btn--sm" type="button" data-act="dismiss">Not now</button>
   </div>
 </div>`;
   // Floating over the page, the card closes with Escape like any other popover.
@@ -219,10 +219,10 @@ function myOrdersPage() {
     const today = todayInKL();
     if (!orders.length) {
       root.innerHTML = `<div class="orders-empty">
-  <div class="orders-empty__art" aria-hidden="true">${scenes.emptyBox()}</div>
-  <h2 class="h3" tabindex="-1">No orders on this device yet.</h2>
+  <img src="/assets/art/story/boxes.svg" width="260" height="200" alt="">
+  <h2 class="h3" tabindex="-1">No orders on this device yet</h2>
   <p>When you order here, it shows up on this page so you can follow it without searching your email.</p>
-  <a class="btn btn--ink" href="/shop">See the menu</a>
+  <a class="btn btn--ink" href="/shop">See the cakes</a>
 </div>`;
       return;
     }
@@ -231,19 +231,19 @@ function myOrdersPage() {
       const when = ended(o, today) ? "For" : o.date >= today ? "Collect" : "Collected";
       const status = unpaid ? "Not paid" : (STATUS_NOTE.get(o.status) ?? "");
       return `<li><a class="my-order" href="${esc(o.url)}">
-  <span class="my-order__art" aria-hidden="true">${spots.slice()}</span>
+  <span class="my-order__art" aria-hidden="true">${icon("bag")}</span>
   <span class="my-order__main">
     <span class="my-order__day">${when} ${esc(day(o.date))}${status ? ` <span class="my-order__status">${esc(status)}</span>` : ""}</span>
     <span class="my-order__summary">${esc(o.summary || "Your order")}</span>
     <span class="my-order__id">${esc(o.id)}</span>
   </span>
-  <span class="my-order__arrow" aria-hidden="true">→</span>
+  ${icon("arrow")}
 </a></li>`;
     };
     const upcoming = orders.filter((o) => o.date >= today && !ended(o, today)).reverse();
     const earlier = orders.filter((o) => o.date < today || ended(o, today));
-    root.innerHTML = `${upcoming.length ? `<h2 class="orders__group">Coming up</h2><ul class="orders__list">${upcoming.map(item).join("")}</ul>` : ""}
-${earlier.length ? `<h2 class="orders__group">Earlier</h2><ul class="orders__list">${earlier.map(item).join("")}</ul>` : ""}
+    root.innerHTML = `${upcoming.length ? `<h2 class="h4">Coming up</h2><ul class="orders__list">${upcoming.map(item).join("")}</ul>` : ""}
+${earlier.length ? `<h2 class="h4">Earlier</h2><ul class="orders__list">${earlier.map(item).join("")}</ul>` : ""}
 <div class="orders__forget">
   <p>Using a shared phone? Remove these orders from it. They stay booked, and the links in your emails still work.</p>
   <button class="btn" type="button" id="forget">Forget this device</button>

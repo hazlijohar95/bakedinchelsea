@@ -3,6 +3,7 @@
 // in the page; /api/days is asked again only to retry, recheck or refresh after a conflict.
 
 import { orderLink, saveOrder, summarise } from "../app/orders.js";
+import { icon } from "../icons.js";
 import { boxTotals, browserStorage, markPlaced, rm, toCartLines } from "./box.js";
 import { addMonths, longDate, monthGrid, monthLabel, monthsOf } from "./calendar.js";
 import { loadDraft, saveDraft, sessionStore } from "./details.js";
@@ -41,6 +42,10 @@ const state = { api: null, month: "", date: "", slot: "", submitting: false, off
 /** @param {string} s */
 const esc = (s) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
+
+const shortFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+/** "16 Jan" @param {string} date */
+const shortDate = (date) => shortFormat.format(new Date(`${date}T00:00:00Z`));
 
 /** @param {"loading" | "empty" | "paused" | "error" | "ready"} phase */
 function show(phase) {
@@ -94,7 +99,7 @@ function renderCalendar() {
           if (!cell) return "<td></td>";
           // One radio group for the month: a single Tab stop, and arrow keys that step over the days that can't be chosen.
           const attrs = `${cell.date === state.date ? " checked" : ""}${cell.status === "open" ? "" : " disabled"}`;
-          return `<td><label class="day day--${cell.status}"><input type="radio" name="date" value="${cell.date}" aria-label="${longDate(cell.date)}, ${STATUS_TEXT[cell.status]}"${attrs}><span aria-hidden="true">${cell.day}</span>${cell.status === "full" ? '<small aria-hidden="true">full</small>' : ""}</label></td>`;
+          return `<td><label class="day day--${cell.status}"><input type="radio" name="date" value="${cell.date}" aria-label="${longDate(cell.date)}, ${STATUS_TEXT[cell.status]}"${attrs}><span aria-hidden="true">${cell.day}</span></label></td>`;
         })
         .join("")}</tr>`,
   );
@@ -102,13 +107,12 @@ function renderCalendar() {
     $("cal"),
     `
   <div class="cal__head">
-    <button class="cal__nav" type="button" data-month="-1" aria-label="Previous month" ${index <= 0 ? "disabled" : ""}>←</button>
+    <button class="icon-btn" type="button" data-month="-1" aria-label="Previous month" ${index <= 0 ? "disabled" : ""}>${icon("back")}</button>
     <h3 class="cal__month">${monthLabel(state.month)}</h3>
-    <button class="cal__nav" type="button" data-month="1" aria-label="Next month" ${index >= months.length - 1 ? "disabled" : ""}>→</button>
+    <button class="icon-btn" type="button" data-month="1" aria-label="Next month" ${index >= months.length - 1 ? "disabled" : ""}>${icon("arrow")}</button>
   </div>
   <table class="cal__grid"><caption class="visually-hidden">Collection days in ${monthLabel(state.month)}</caption>
-    <thead><tr>${head.join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>
-  <p class="cal__key"><span class="key key--open">Available</span><span class="key key--full">Full</span><span class="key key--closed">Closed</span></p>`,
+    <thead><tr>${head.join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`,
   );
 }
 
@@ -120,7 +124,7 @@ function renderSlots() {
     api.slots
       .map(
         (s) =>
-          `<label class="slot"><input type="radio" name="slot" value="${esc(s.id)}" ${s.id === state.slot ? "checked" : ""}><span>${esc(s.label)}</span></label>`,
+          `<label class="pick"><input type="radio" name="slot" value="${esc(s.id)}" ${s.id === state.slot ? "checked" : ""}><span>${esc(s.label)}</span></label>`,
       )
       .join(""),
   );
@@ -134,7 +138,7 @@ function renderStrip() {
   $("strip-thumbs").innerHTML = lines
     .slice(0, 3)
     .map((l) =>
-      l.image ? `<img src="/assets/img/${esc(l.image)}_s.webp" width="44" height="44" alt="">` : "<span></span>",
+      l.image ? `<img src="/assets/img/${esc(l.image)}_s.webp" width="64" height="64" alt="">` : "<span></span>",
     )
     .join("");
   $("strip-text").innerHTML =
@@ -159,6 +163,7 @@ function renderSummary() {
   $("summary-where").textContent = api ? `${api.pickupArea}. We send the exact address once you’ve paid.` : "";
   $("summary-total").textContent = total;
   $("bar-total").textContent = total;
+  $("bar-when").textContent = state.date ? `${shortDate(state.date)}${slot ? `, ${slot}` : ""}` : "Total";
   const next = missing();
   pay.textContent = state.submitting
     ? "Taking you to payment…"
@@ -169,7 +174,6 @@ function renderSummary() {
       : (next?.label ?? `Pay ${total}`);
   pay.disabled = state.submitting || state.offline;
   $("pay-offline").hidden = !state.offline;
-  pay.classList.toggle("is-waiting", Boolean(next));
 }
 
 const LABELS = { name: "Add your name", email: "Add your email", phone: "Add your phone number" };

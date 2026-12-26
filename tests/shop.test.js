@@ -490,7 +490,7 @@ test("a cake page shows sizes and prices, and hidden or missing cakes are 404", 
   assert.ok(page.text.includes('data-price="48000"'));
   assert.ok(page.text.includes("Most popular"));
   assert.ok(page.text.includes(`maxlength="${catalog.MESSAGE_MAX}"`));
-  assert.ok(page.text.includes("Order 3 days ahead"));
+  assert.ok(page.text.includes("Order at least 3 days ahead"));
   assert.equal((await get("/shop/nope")).response?.status, 404);
   db.sqlite.exec("UPDATE products SET active = 0 WHERE slug = 'black-forest'");
   assert.equal((await get("/shop/black-forest")).response?.status, 404);

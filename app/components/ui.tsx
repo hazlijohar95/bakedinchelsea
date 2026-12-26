@@ -12,7 +12,7 @@ export function Brand() {
   return (
     <a className="brand" href="/admin" aria-label="Baked in Chelsea admin">
       <img className="brand__mark" src="/assets/brand/mark-small.svg" width="28" height="28" alt="" />
-      <img className="brand__word" src="/assets/brand/wordmark.svg" width="656" height="96" alt="" />
+      <img className="brand__word" src="/assets/brand/wordmark.svg" width="587" height="93" alt="" />
     </a>
   );
 }

@@ -138,7 +138,6 @@ if (form) {
     const next = missing();
     pay.disabled = submitting;
     pay.textContent = submitting ? "Taking you to payment…" : (next?.label ?? `Pay ${rm(n * price)}`);
-    pay.classList.toggle("is-waiting", Boolean(next));
     /** @type {HTMLElement} */ ($("pop-count")).textContent = `${n} slice${n === 1 ? "" : "s"}`;
     /** @type {HTMLElement} */ ($("pop-total")).textContent = rm(n * price);
   };

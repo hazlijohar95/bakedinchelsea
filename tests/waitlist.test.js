@@ -378,6 +378,22 @@ test("before it opens the page says when, and a join is refused", async () => {
   assert.equal(entryOf("aisha@example.com"), undefined);
 });
 
+test("a flavour is drawn as the menu's cake of that name, whatever Marina renames it to", async () => {
+  openWaitlist();
+  sql().prepare("UPDATE products SET name = 'The Forest' WHERE slug = 'black-forest'").run();
+  sql()
+    .prepare("UPDATE waitlists SET flavours = ?")
+    .run(JSON.stringify(["The Forest", "Pistachio"]));
+  const page = await get("/waitlist");
+  const tile = (/** @type {string} */ name) =>
+    page.text.slice(
+      page.text.indexOf(`value="${name}"`),
+      page.text.indexOf("</label>", page.text.indexOf(`value="${name}"`)),
+    );
+  assert.match(tile("The Forest"), /cakes\/black-forest\.svg/);
+  assert.doesNotMatch(tile("Pistachio"), /<img/, "a flavour that isn't on the menu has no drawing");
+});
+
 test("joining: stored once, a confirmation email, the count only once there are enough, and a bot gets nothing", async () => {
   openWaitlist();
   const page = await get("/waitlist?ref=ABC234&utm_source=ig");
@@ -385,12 +401,12 @@ test("joining: stored once, a confirmation email, the count only once there are 
   assert.match(page.text, /name="ref" value="ABC234"/, "the share code is carried into the form");
   assert.match(page.text, /Black Forest/);
   assert.match(page.text, /Surprise me/);
-  assert.doesNotMatch(page.text, /people have joined|already on the list/i, "no count below 25");
+  assert.doesNotMatch(page.text, /people are already waiting/, "no count below 25");
 
   const joined = await join({ why: "My sister's birthday, she loved the black forest at the first one." });
   assert.equal(joined.status, 200, JSON.stringify(joined.body));
   assert.equal(joined.body.ok, true);
-  assert.match(joined.body.html, /You're on the list, Aisha\./);
+  assert.match(joined.body.html, /You’re on the list,<br>Aisha\./);
   assert.match(joined.body.html, /aisha@example\.com/, "the address it went to, so a slip shows");
   assert.match(joined.body.html, /\/waitlist\?ref=[2-9A-HJKMNP-Z]{6}/);
 
@@ -452,7 +468,7 @@ test("a refused field comes back by name, and without JavaScript the page is dra
 
   const ok = await join({}, { json: false });
   assert.equal(ok.status, 200);
-  assert.match(ok.body, /You're on the list, Aisha\./);
+  assert.match(ok.body, /You’re on the list,<br>Aisha\./);
 });
 
 test("a friend's link counts once they confirm, and your own link never counts", async () => {
@@ -469,7 +485,7 @@ test("a friend's link counts once they confirm, and your own link never counts",
   const ben = entryOf("ben@example.com");
   const confirmed = await get(`/waitlist/confirm?w=${ben.id}&k=${ben.access_key}`);
   assert.equal(confirmed.status, 200);
-  assert.match(confirmed.text, /You're confirmed, Ben\./);
+  assert.match(confirmed.text, /You’re confirmed,<br>Ben\./);
   assert.match(confirmed.text, /data-confirmed="waitlist-01"/, "the script keeps this panel for when they come back");
   assert.doesNotMatch(confirmed.text, /Confirm my email/);
   assert.ok(entryOf("ben@example.com").confirmed_at);
@@ -599,12 +615,12 @@ test("an invitee buys in early access with their link; nobody else can, and the 
   const pageUrl = new URL(`${ORIGIN}${link}`);
   const page = await popupRoutes(new Request(pageUrl), env, ctx, pageUrl);
   const html = await page?.text();
-  assert.match(html ?? "", /You're invited, Cara\./);
+  assert.match(html ?? "", /You’re invited, Cara/);
   assert.match(html ?? "", /data-invitee=/);
   const forged = new URL(`${ORIGIN}/popups/popup-02?w=${cara.id}&k=wrong`);
   assert.doesNotMatch(
     (await (await popupRoutes(new Request(forged), env, ctx, forged))?.text()) ?? "",
-    /You're invited/,
+    /You’re invited/,
   );
 
   const stranger = await buy({ email: "first@example.com", phone: "011 1000 0001", name: "First In" });
@@ -635,7 +651,7 @@ test("an invitee buys in early access with their link; nobody else can, and the 
   // Opening the invitation again after paying leads to the pass, not to a second pre-order with her details filled in.
   const reopened = await popupRoutes(new Request(pageUrl), env, ctx, pageUrl);
   const paidHtml = (await reopened?.text()) ?? "";
-  assert.match(paidHtml, /You've pre-ordered, Cara\./);
+  assert.match(paidHtml, /You’ve pre-ordered, Cara/);
   assert.match(paidHtml, new RegExp(`/pass/${bought.body.orderId}\\?k=`));
   assert.doesNotMatch(paidHtml, /data-invitee=/);
 

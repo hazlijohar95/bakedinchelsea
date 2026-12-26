@@ -2,7 +2,7 @@
 
 import { CAKES, PRESS, SITE } from "../content.js";
 import { icsFor } from "./calendar.js";
-import { chapters, illustration } from "./illustrations.js";
+import { icon } from "./icons.js";
 import { createMusic } from "./music.js";
 import { countdown, format, schedule, shortTime, stateAt, timeRange } from "./schedule.js";
 
@@ -14,8 +14,6 @@ const escapeHtml = (value) =>
     /[&<>"']/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
-const pad = (n) => String(n).padStart(2, "0");
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const external = 'target="_blank" rel="noopener"';
 
 // ?now=2026-12-05T16:00:00%2B08:00 previews the page at another moment.
@@ -24,50 +22,36 @@ const previewAt = new Date(new URLSearchParams(location.search).get("now") ?? Nu
 const now = () =>
   Number.isNaN(previewAt.getTime()) ? new Date() : new Date(previewAt.getTime() + performance.now() - bootedAt);
 
-/* ---------- illustrations ---------- */
-
-function paintIllustrations(root = document) {
-  for (const el of root.querySelectorAll("[data-ill]")) {
-    el.innerHTML = illustration(el.dataset.ill ?? "", { pose: el.dataset.pose, face: el.dataset.face });
-  }
-}
-
 /* ---------- pop-ups ---------- */
 
 function renderAnnouncement({ next, phase }, waitlist) {
   const bar = $("#announce");
   // While the waitlist is open it leads, unless a pop-up is happening right now.
   if (waitlist?.phase === "open" && phase !== "live") {
-    bar.hidden = false;
     bar.href = waitlist.url;
-    bar.innerHTML = `<b>${escapeHtml(waitlist.title)} waitlist</b> · open until ${format.short.format(new Date(waitlist.closesAt))} · Join`;
-    return;
-  }
-  if (!next) return;
+    bar.innerHTML = `<span>${escapeHtml(waitlist.title)}</span> <b>Join the waitlist</b>`;
+  } else if (next) {
+    bar.innerHTML =
+      phase === "live"
+        ? `<span>${escapeHtml(next.venue)}</span> <b>Open now until ${shortTime(next.endAt)}</b>`
+        : `<span>${escapeHtml(next.title)}</span> <b>${format.short.format(next.startAt)}, ${timeRange(next)}</b>`;
+  } else return;
   bar.hidden = false;
-  bar.innerHTML =
-    phase === "live"
-      ? `<span class="dot"></span><b>Open now</b> · ${escapeHtml(next.venue)} until ${shortTime(next.endAt)}`
-      : `<b>${format.short.format(next.startAt)}</b> · ${timeRange(next)} · ${escapeHtml(next.venue)}`;
 }
 
 const mapsUrl = (popup) =>
   `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(popup.mapsQuery || `${popup.venue} ${popup.area}`)}`;
 
-const fact = (icon, body) =>
-  `<div class="fact"><span class="fact__ill" data-ill="${icon}" aria-hidden="true"></span><span>${body}</span></div>`;
+const fact = (name, body) => `<li class="row">${icon(name)}<span>${body}</span></li>`;
 
-function emptyState() {
-  return `
-    <div class="event empty">
-      <div data-ill="mascot" data-pose="rest" data-face="sleep" aria-hidden="true"></div>
-      <div>
-        <h3 class="h2">No pop-up on the calendar yet.</h3>
-        <p>You can still order a whole cake for any week.</p>
-        <div class="actions"><a class="btn btn--ink" href="/shop">Order a cake</a></div>
-      </div>
-    </div>`;
-}
+const emptyState = () => `
+  <div class="event event--quiet">
+    <div>
+      <h3 class="h3">No pop-up on the calendar yet</h3>
+      <p class="muted">You can still order a whole cake for any week.</p>
+    </div>
+    <a class="btn" href="/shop">Order a cake</a>
+  </div>`;
 
 const preorderLabel = (phase) =>
   phase === "open" || phase === "early"
@@ -104,63 +88,62 @@ async function loadWaitlist() {
   }
 }
 
+/** The waitlist's poster: the same room, cake and words as the top of its own page. */
 function renderWaitlist(waitlist) {
   const slot = $("#waitlist-slot");
   if (!waitlist || waitlist.phase === "closed") return;
   const open = waitlist.phase === "open";
   const when = open
-    ? `Open until ${format.date.format(new Date(waitlist.closesAt))}`
-    : `Opens ${format.date.format(new Date(waitlist.opensAt))}`;
-  const count = waitlist.count ? ` · ${waitlist.count.toLocaleString("en-MY")} on the list` : "";
+    ? `Open until ${format.date.format(new Date(waitlist.closesAt))}.`
+    : `Opens ${format.date.format(new Date(waitlist.opensAt))}.`;
   slot.innerHTML = `
-    <div class="waitlist-call__text">
-      <p class="label">${escapeHtml(waitlist.title)} waitlist</p>
-      <p class="waitlist-call__title">Slices are cut by hand, so we send invitations.</p>
-      <p class="muted">${when}${count}. Four quick questions. We read every answer.</p>
-    </div>
-    <a class="btn btn--ink" href="${escapeHtml(waitlist.url)}">${open ? "Join the waitlist" : "See the waitlist"}</a>`;
+    <div class="billboard">
+      <div class="scene scene--blush scene--post scene--wide">
+        <picture class="scene__room">
+          <source media="(min-width: 641px)" srcset="/assets/art/room-blush-hero.svg">
+          <img src="/assets/art/room-blush-post.svg" alt="" loading="lazy">
+        </picture>
+        <img class="scene__cake" src="/assets/art/cakes/red-velvet-rose-table.svg" width="310" height="326" alt="" loading="lazy">
+        <div class="scene__words">
+          <h3 class="scene__title">Save me<br>a slice.</h3>
+          <p class="scene__line">${escapeHtml(waitlist.title)}.</p>
+        </div>
+      </div>
+      <div class="billboard__actions">
+        <a class="btn btn--ink btn--lg" href="${escapeHtml(waitlist.url)}">${open ? "Join the waitlist" : "See the waitlist"}</a>
+        <p class="billboard__note">${when}</p>
+      </div>
+    </div>`;
   slot.hidden = false;
 }
 
 function popupCard(next, phase) {
   const live = phase === "live";
-  const notes = next.notes.map((n) => fact(escapeHtml(n.icon), escapeHtml(n.text))).join("");
+  const notes = next.notes.map((n) => fact(n.icon, escapeHtml(n.text))).join("");
   const partners = next.partners
-    .map(
-      (p) =>
-        `<a class="partner" href="${escapeHtml(p.url)}" ${external}><span class="partner__ill" data-ill="${escapeHtml(p.icon)}" aria-hidden="true"></span><span>${escapeHtml(p.label)} <strong>@${escapeHtml(p.handle)}</strong></span></a>`,
+    .map((p) =>
+      fact(
+        p.icon,
+        `${escapeHtml(p.label)} <a href="${escapeHtml(p.url)}" ${external}><strong>@${escapeHtml(p.handle)}</strong></a>`,
+      ),
     )
     .join("");
   return `
     <article class="event" aria-labelledby="event-title">
-      <div class="event__date">
-        <span class="event__day">${format.weekday.format(next.startAt)}</span>
-        <div><div class="event__big">${format.dayOfMonth.format(next.startAt)}</div><div class="event__month">${format.month.format(next.startAt)}</div></div>
-        <div class="event__mascot" data-ill="mascot" data-pose="point" data-face="${live ? "wow" : "happy"}" aria-hidden="true"></div>
-      </div>
+      <p class="event__date"><span>${format.weekday.format(next.startAt)}</span><b>${format.dayOfMonth.format(next.startAt)}</b><span>${format.month.format(next.startAt)}</span></p>
       <div class="event__body">
-        <div class="event__title">
-          <h3 class="h2" id="event-title">${escapeHtml(next.title)}</h3>
-          <span class="badge${live ? " badge--live" : ""}">${live ? "Open now" : "Upcoming"}</span>
-        </div>
-        <div class="event__facts">
-          ${fact("clock", `<span class="fact__k">When</span><span class="fact__v">${format.date.format(next.startAt)}, ${timeRange(next)}</span>`)}
-          ${fact("pin", `<span class="fact__k">Where</span><span class="fact__v">${escapeHtml(next.venue)}</span><br><span class="muted">${escapeHtml(next.area)}</span>`)}
-          ${notes}
-        </div>
         <div>
-          <p class="label" id="cd-label">${live ? "Ends in" : "Starts in"}</p>
-          <div class="countdown" role="timer" aria-labelledby="cd-label">
-            <div><b data-unit>--</b><span>days</span></div>
-            <div><b data-unit>--</b><span>hrs</span></div>
-            <div><b data-unit>--</b><span>min</span></div>
-            <div><b data-unit>--</b><span>sec</span></div>
-          </div>
+          <h3 class="h2" id="event-title">${escapeHtml(next.title)}</h3>
+          <p class="event__when" id="event-when"></p>
         </div>
-        ${partners ? `<div class="event__partners">${partners}</div>` : ""}
+        <ul class="rows">
+          ${fact("clock", timeRange(next))}
+          ${fact("pin", `${escapeHtml(next.venue)}<br><span class="muted">${escapeHtml(next.area)}</span>`)}
+          ${notes}${partners}
+        </ul>
         <div class="actions">
           ${next.preorders && next.url ? `<a class="btn btn--ink" href="${escapeHtml(next.url)}">${preorderLabel(next.phase)}</a>` : ""}
-          <a class="btn${next.preorders ? "" : " btn--ink"}" href="${mapsUrl(next)}" ${external}>Directions <span aria-hidden="true">↗</span><span class="visually-hidden"> (opens in a new tab)</span></a>
+          <a class="btn${next.preorders || live ? "" : " btn--ink"}" href="${mapsUrl(next)}" ${external}>Directions<span class="visually-hidden"> (opens in a new tab)</span></a>
           <button class="btn" type="button" id="add-cal">Add to calendar</button>
         </div>
       </div>
@@ -170,7 +153,8 @@ function popupCard(next, phase) {
 function renderPopups({ next, later, past, phase }) {
   const slot = $("#event-slot");
   slot.innerHTML = next ? popupCard(next, phase) : emptyState();
-  paintIllustrations(slot);
+  // The waitlist's poster already says what comes next.
+  slot.hidden = !next && !$("#waitlist-slot").hidden;
   if (next) {
     $("#add-cal").addEventListener("click", () => downloadCalendar(next));
     startCountdown(next, phase);
@@ -197,18 +181,23 @@ function renderPopups({ next, later, past, phase }) {
   }
 }
 
+/** "Starts in 3 days, 4 hours", kept right while the page is open; the page reloads when the moment comes. */
 function startCountdown(next, phase) {
   const target = phase === "live" ? next.endAt : next.startAt;
-  const units = [...document.querySelectorAll("[data-unit]")];
+  const unit = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const tick = () => {
     const at = now();
     if (at >= target) return location.reload();
-    countdown(at, target).forEach((value, i) => {
-      units[i].textContent = pad(value);
-    });
+    const [days, hours, minutes] = countdown(at, target);
+    const left = days
+      ? `${unit(days, "day")}${hours ? `, ${unit(hours, "hour")}` : ""}`
+      : hours
+        ? `${unit(hours, "hour")}${minutes ? `, ${unit(minutes, "minute")}` : ""}`
+        : unit(Math.max(1, minutes), "minute");
+    $("#event-when").textContent = phase === "live" ? `Open now, ${left} left` : `Starts in ${left}`;
   };
   tick();
-  setInterval(tick, 1000);
+  setInterval(tick, 10_000);
 }
 
 function downloadCalendar(popup) {
@@ -245,36 +234,15 @@ function addEventSchema({ next }) {
 
 /* ---------- cakes ---------- */
 
-// The first and fourth frames of every six are the wide ones, on desktop and on phones.
-const frameSizes = (i) =>
-  i % 3 === 0
-    ? "(max-width: 760px) 92vw, (max-width: 1240px) 56vw, 700px"
-    : "(max-width: 760px) 78vw, (max-width: 1240px) 40vw, 500px";
-
-function renderLookbook() {
-  const list = $("#lookbook");
-  list.innerHTML = CAKES.map((cake, i) => {
-    const src = `assets/img/${escapeHtml(cake.image)}`;
-    return `<li class="plate">
-      <a class="plate__link" href="/shop/${escapeHtml(cake.slug)}">
-        <span class="plate__frame"><img src="${src}_s.webp" srcset="${src}_s.webp 640w, ${src}.webp 1600w" sizes="${frameSizes(i)}" width="1600" height="2000" alt="" loading="lazy" decoding="async"></span>
-        <span class="plate__cap"><span class="plate__no" aria-hidden="true">${String(i + 1).padStart(2, "0")}</span><span class="plate__name">${escapeHtml(cake.name)}</span><span class="plate__line">${escapeHtml(cake.line)}</span></span>
-      </a>
-    </li>`;
+function renderCakes() {
+  $("#lookbook").innerHTML = CAKES.map((cake) => {
+    const src = `/assets/img/${escapeHtml(cake.image)}`;
+    return `<li class="card">
+        <div class="card__photo"><img src="${src}_s.webp" srcset="${src}_s.webp 520w, ${src}.webp 1200w" sizes="(max-width: 899px) 46vw, 320px" width="1200" height="1200" alt="" loading="lazy" decoding="async"></div>
+        <h3 class="card__name"><a class="card__link" href="/shop/${escapeHtml(cake.slug)}">${escapeHtml(cake.name)}</a></h3>
+        <p class="card__line">${escapeHtml(cake.line)}</p>
+      </li>`;
   }).join("");
-
-  if (reducedMotion) return;
-  const reveal = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        entry.target.classList.add("is-in");
-        reveal.unobserve(entry.target);
-      }
-    },
-    { rootMargin: "0px 0px -12% 0px" },
-  );
-  for (const plate of list.children) reveal.observe(plate);
 }
 
 /* ---------- press ---------- */
@@ -284,99 +252,27 @@ function renderPress() {
   $("#press").hidden = false;
   $("#press-list").innerHTML = PRESS.map((p) => {
     const source = p.url
-      ? `<a href="${escapeHtml(p.url)}" ${external}>${escapeHtml(p.outlet)} <span aria-hidden="true">↗</span><span class="visually-hidden"> (opens in a new tab)</span></a>`
+      ? `<a href="${escapeHtml(p.url)}" ${external}>${escapeHtml(p.outlet)}<span class="visually-hidden"> (opens in a new tab)</span></a>`
       : escapeHtml(p.outlet);
-    return `<li class="press__item"><div><p class="press__quote">“${escapeHtml(p.quote)}”</p><p class="press__src">${source} · ${escapeHtml(p.date)}</p></div></li>`;
+    return `<li><p class="press__quote">“${escapeHtml(p.quote)}”</p><p class="press__src">${source}, ${escapeHtml(p.date)}</p></li>`;
   }).join("");
-}
-
-/* ---------- the mascot ---------- */
-
-function bringMascotsToLife() {
-  const hero = $(".hero__mascot");
-  // With reduced motion there is no hop, so the mascot answers with a surprised face instead.
-  let faceTimer = 0;
-  const hop = () => {
-    if (!reducedMotion) return hero.classList.add("is-hopping");
-    clearTimeout(faceTimer);
-    hero.innerHTML = illustration("mascot", { pose: hero.dataset.pose, face: "wow" });
-    faceTimer = setTimeout(() => {
-      hero.innerHTML = illustration("mascot", { pose: hero.dataset.pose, face: hero.dataset.face });
-    }, 900);
-  };
-  hero.addEventListener("pointerdown", hop);
-  hero.addEventListener("click", (e) => {
-    if (e.detail === 0) hop();
-  });
-  hero.addEventListener("animationend", (e) => {
-    if (e.animationName === "hop") hero.classList.remove("is-hopping");
-  });
-
-  if (reducedMotion || !matchMedia("(pointer: fine)").matches) return;
-  let frame = 0;
-  addEventListener("pointermove", (e) => {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => {
-      for (const eyes of document.querySelectorAll(".mascot .m-eyes")) {
-        const r = eyes.getBoundingClientRect();
-        if (r.bottom < 0 || r.top > innerHeight) continue;
-        const dx = e.clientX - (r.left + r.width / 2);
-        const dy = e.clientY - (r.top + r.height / 2);
-        const d = Math.hypot(dx, dy) || 1;
-        eyes.style.translate = `${(dx / d) * 2.5}px ${(dy / d) * 2.5}px`;
-      }
-    });
-  });
-}
-
-// The status bar matches the dark announcement bar until it scrolls away, then the paper nav.
-function syncThemeColor() {
-  const meta = $('meta[name="theme-color"]');
-  const bar = $("#announce");
-  if (bar.hidden) return;
-  const paper = meta.content;
-  const sync = () => {
-    const color = bar.getBoundingClientRect().bottom > 0 ? "#1A1714" : paper;
-    if (meta.content !== color) meta.content = color;
-  };
-  sync();
-  addEventListener("scroll", sync, { passive: true });
 }
 
 /* ---------- the story ---------- */
 
-function startStory() {
-  const body = $("#story-body");
-  for (const figure of body.querySelectorAll("[data-scene]")) {
-    figure.insertAdjacentHTML("afterbegin", chapters[figure.dataset.scene]());
-    figure.querySelectorAll(".s-ink > *").forEach((stroke, i) => {
-      stroke.style.setProperty("--d", `${i * 0.09}s`);
-    });
-  }
-
+/** Each drawing rises into place the first time it's scrolled to. */
+function revealStory() {
   const reveal = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
-        entry.target.classList.add("is-drawn");
-        entry.target.closest(".chapter").classList.add("is-drawn");
+        entry.target.classList.add("is-in");
         reveal.unobserve(entry.target);
       }
     },
-    { threshold: 0.35 },
+    { threshold: 0.2 },
   );
-  for (const figure of body.querySelectorAll(".chapter__art")) reveal.observe(figure);
-
-  // The thread draws down the margin in step with the reader.
-  const thread = $("#thread");
-  const follow = () => {
-    const r = body.getBoundingClientRect();
-    const progress = Math.min(1, Math.max(0, (innerHeight * 0.6 - r.top) / r.height));
-    thread.style.setProperty("--thread", String(1 - progress));
-  };
-  follow();
-  addEventListener("scroll", follow, { passive: true });
-  addEventListener("resize", follow, { passive: true });
+  for (const art of document.querySelectorAll(".chapter__art")) reveal.observe(art);
 }
 
 function startMusic() {
@@ -400,7 +296,6 @@ function startMusic() {
 
 /* ---------- start ---------- */
 
-paintIllustrations();
 Promise.all([loadPopups(), loadWaitlist()]).then(([popups, waitlist]) => {
   renderWaitlist(waitlist);
   if (!popups) {
@@ -413,10 +308,8 @@ Promise.all([loadPopups(), loadWaitlist()]).then(([popups, waitlist]) => {
   renderPopups(state);
   addEventSchema(state);
 });
-renderLookbook();
+renderCakes();
 renderPress();
-bringMascotsToLife();
-syncThemeColor();
-startStory();
+revealStory();
 startMusic();
 $("#year").textContent = format.year.format(now());

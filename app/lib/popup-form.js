@@ -252,7 +252,7 @@ const moment = (iso) => `${format.short.format(new Date(iso))}, ${shortTime(new 
 /** "Saturday 9 January". @param {string} iso */
 const day = (iso) => {
   const d = new Date(iso);
-  return `${format.weekday.format(d)} ${Number(format.dayOfMonth.format(d))} ${format.month.format(d)}`;
+  return `${format.weekday.format(d)} ${format.dayOfMonth.format(d)} ${format.month.format(d)}`;
 };
 
 /** "3 hours", "1 hour 30 minutes". @param {number} minutes */

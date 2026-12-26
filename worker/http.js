@@ -42,7 +42,7 @@ export function html(strings, ...values) {
   return new Html(out);
 }
 
-/** Trusted markup, such as the SVG strings in site/js/illustrations.js. @param {string} s */
+/** Trusted markup, such as the SVG strings in site/js/icons.js. @param {string} s */
 export const raw = (s) => new Html(s);
 
 const SECURITY_HEADERS = {
