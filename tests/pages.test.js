@@ -16,7 +16,8 @@ const workerPaths = [...(config.match(/WORKER_PATHS = \[([^\]]*)\]/)?.[1] ?? "")
 );
 const servedByWorker = (path) =>
   workerPaths.some((p) => (p.endsWith("/*") ? path.startsWith(p.slice(0, -1)) : path === p));
-const fileFor = (path) => (path.endsWith("/") ? `${path.slice(1)}index.html` : path.slice(1));
+const fileFor = (path) =>
+  path.endsWith("/") ? `${path.slice(1)}index.html` : `${path.slice(1)}${/\.\w+$/.test(path) ? "" : ".html"}`;
 
 test("every internal link and anchor on the static pages resolves", () => {
   for (const page of pages) {

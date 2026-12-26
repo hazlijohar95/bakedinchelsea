@@ -3,53 +3,47 @@
 <head>
 <meta charset="utf-8">
 <title>Share card</title>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400&display=block" rel="stylesheet">
+<link rel="stylesheet" href="/site/tokens.css">
 <style>
-  html, body { margin: 0; background: #faf7f0; }
+  @font-face { font-family: "Instrument Serif"; src: url("/site/assets/fonts/instrument-serif-latin.woff2") format("woff2"); }
+  @font-face { font-family: "DM Mono"; font-weight: 500; src: url("/site/assets/fonts/dm-mono-500-latin.woff2") format("woff2"); }
+  html, body { margin: 0; }
   .card {
-    position: relative; width: 1200px; height: 630px; overflow: hidden;
-    display: grid; grid-template-columns: 1fr var(--photo, 504px);
-    background: #faf7f0; color: #1a1714;
+    width: 1200px; height: 630px; overflow: hidden;
+    display: grid; grid-template-columns: 1fr 600px;
+    background: var(--color-surface); color: var(--color-foreground);
   }
-  .copy { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 44px; }
-  .logo { display: block; width: 392px; height: auto; }
-  .tag { margin: 0; font: 400 25px/1.3 "DM Sans", sans-serif; letter-spacing: .005em; color: #5e564d; text-align: center; }
-  .photo { width: 100%; height: 630px; object-fit: cover; object-position: var(--focus, 50% 50%); display: block; }
-
-  /* shop: the hero photograph runs edge to edge and the cakes sit on its right, so the logo takes the open left */
-  .card--shop { display: block; }
-  .card--shop .photo { position: absolute; inset: 0; }
-  .card--shop .copy { position: absolute; z-index: 1; left: 0; top: 0; width: 430px; height: 630px; gap: 36px; }
-  .card--shop .logo { width: 300px; }
-  .card--shop .tag { max-width: 280px; color: #4a433c; }
+  .copy { display: flex; flex-direction: column; justify-content: space-between; padding: 64px 56px; }
+  .logo { display: block; width: 300px; height: auto; }
+  .line { margin: 0; font: 400 64px/66px var(--font-display); letter-spacing: var(--tracking-tight); }
+  .url { margin: 0; font: 500 20px/26px var(--font-mono); letter-spacing: var(--tracking-wide); text-transform: uppercase; color: var(--color-accent-text); }
+  .photo { width: 600px; height: 630px; object-fit: cover; display: block; }
 </style>
 </head>
 <body>
-<div class="card" id="card">
+<div class="card">
   <div class="copy">
-    <img class="logo" src="/site/assets/brand/logo-stacked.svg" alt="">
-    <p class="tag" id="tag"></p>
+    <img class="logo" src="/site/assets/brand/logo.svg" alt="">
+    <p class="line" id="line"></p>
+    <p class="url">bakedinchelsea.com</p>
   </div>
   <img class="photo" id="photo" alt="">
 </div>
 <script type="module">
   // ?card=site | shop | cake&cover=<studio stem>. tools/brand/og.mjs screenshots this page once per card.
   const q = new URLSearchParams(location.search);
+  const tag = "Layer cakes, baked by hand in Kuala Lumpur";
   const cards = {
-    site: { photo: "01_december01_editorial", width: "504px", focus: "50% 58%", tag: "Layer cakes, baked by hand in Kuala Lumpur" },
-    shop: { photo: "shop_hero", tag: "Order online, collect in Kuala Lumpur" },
-    cake: { photo: q.get("cover"), width: "630px", tag: "Layer cakes, baked by hand in Kuala Lumpur" },
+    site: { photo: "03_december01_editorial", line: tag },
+    shop: { photo: "11_november17_studio", line: "Order a cake, collect in Kuala Lumpur" },
+    cake: { photo: q.get("cover"), line: tag },
   };
-  const kind = q.get("card") ?? "site";
-  const card = cards[kind];
-  const root = document.getElementById("card");
+  const card = cards[q.get("card") ?? "site"];
+  document.getElementById("line").textContent = card.line;
   const photo = document.getElementById("photo");
-  root.classList.add(`card--${kind}`);
-  if (card.width) root.style.setProperty("--photo", card.width);
-  if (card.focus) root.style.setProperty("--focus", card.focus);
-  document.getElementById("tag").textContent = card.tag;
   photo.src = `/site/assets/img/${card.photo}.webp`;
-  await Promise.all([photo.decode(), document.querySelector(".logo").decode(), document.fonts.ready]);
+  await Promise.all([photo.decode(), document.querySelector(".logo").decode(), document.fonts.load('64px "Instrument Serif"'), document.fonts.load('500 20px "DM Mono"')]);
+  await document.fonts.ready;
   document.body.dataset.ready = "1";
 </script>
 </body>

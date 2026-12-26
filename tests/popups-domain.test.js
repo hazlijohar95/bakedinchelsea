@@ -1,7 +1,7 @@
 // Pop-ups without a database: the QR encoder, the rules in worker/domain/popup.js and parsing door taps.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { spots } from "../site/js/illustrations.js";
+import { icon as draw } from "../site/js/icons.js";
 import { encodeQr, formatBits, qrSvg, rsRemainder } from "../site/js/qr.js";
 import {
   defaultCutoff,
@@ -93,7 +93,7 @@ test("a QR code has its three finder patterns and a quiet zone", () => {
 });
 
 test("every pop-up icon has a drawing", () => {
-  for (const icon of ICONS) assert.ok(icon in spots, icon);
+  for (const icon of ICONS) assert.match(draw(icon), /<(path|circle|rect)/, icon);
 });
 
 test("people are matched by email however they type it", () => {

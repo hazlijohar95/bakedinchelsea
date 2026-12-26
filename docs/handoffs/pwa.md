@@ -55,7 +55,7 @@ The shop at bakedinchelsea.com now installs to a phone's home screen as "Chelsea
 - **`mark-small.svg` isn't used.** No manifest icon is smaller than 192px, and `build.py` already draws the favicons from it.
 - **Pycache files.** `tools/brand/__pycache__/*.pyc` are committed on `ordering`. I left them alone.
 - **Home-screen name.** The static pages had `apple-mobile-web-app-title` "Baked in Chelsea" from `ordering`. The PWA head replaces it with "Chelsea" to match the manifest's `short_name`, because the full name is cut off under an iPhone icon.
-- **Icon links.** Every static page, `orders.html`, `offline.html` and `shell()` carry the same three links (`favicon.ico`, `favicon.svg`, `/assets/apple-touch-icon.png`). `tools/pwa-head.mjs` writes them, and tests in `tests/pages.test.js` and `tests/pwa-client.test.js` keep the copies identical.
+- **Icon links.** Every static page, `orders.html`, `offline.html` and `shell()` carry the same three links (`favicon.ico`, `favicon.svg`, `/assets/apple-touch-icon.png`). `tools/page-frame.mjs` writes them, and tests in `tests/pages.test.js` and `tests/pwa-client.test.js` keep the copies identical.
 - **The page head grew beyond meta tags.** Every customer page's `<head>` now also loads `/app.css` and `/js/app/chrome.js`. The script is render-blocking so the tab bar and the page-transition listener exist before first paint.
 - **Edits outside this branch's files.** I kept each to the fewest lines:
   - `worker/shop/layout.js`: the `PWA_HEAD` import and one line.

@@ -3,7 +3,7 @@
 //
 //   node tools/pwa-icons.mjs [--mark path.svg] [--maskable path.svg] [--monochrome path.svg]
 //
-// Defaults are in site/assets/brand/: mark.svg (the ink disc) for the "any" icons and the launch screens,
+// Defaults are in site/assets/brand/: mark.svg (the label-black disc) for the "any" icons and the launch screens,
 // icon-maskable.svg (already inside the 80% safe zone on ink) full bleed for the maskable icons, and mark-ink.svg
 // for the monochrome icon, whose letter is cut out of the disc so the shape survives a launcher keeping only alpha.
 // The Apple touch icon and the favicons come from build.py. Needs rsvg-convert (brew install librsvg).
@@ -25,13 +25,13 @@ const { values } = parseArgs({
   },
 });
 
-const PAPER = "#FAF7F0";
+const PAPER = "#FFFFFF";
 const out = join(root, "site/assets/icons");
 const work = mkdtempSync(join(tmpdir(), "bic-icons-"));
 const read = (/** @type {string | undefined} */ path) => readFileSync(String(path), "utf8");
 const mark = read(values.mark);
 const maskable = read(values.maskable);
-const monochrome = read(values.monochrome).replaceAll('fill="#1a1714"', 'fill="#000"');
+const monochrome = read(values.monochrome).replaceAll('fill="#1a1622"', 'fill="#000"');
 
 /**
  * The source as a nested <svg> filling the given box, keeping its own viewBox and aspect ratio.

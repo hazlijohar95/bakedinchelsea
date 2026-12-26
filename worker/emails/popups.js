@@ -19,7 +19,7 @@ const at = (iso) => new Date(iso);
 
 /** "Saturday 9 January, 3–5pm". @param {Pick<Popup, "startsAt" | "endsAt">} p */
 export const whenText = (p) =>
-  `${format.weekday.format(at(p.startsAt))} ${format.dayOfMonth.format(at(p.startsAt)).replace(/^0/, "")} ${format.month.format(at(p.startsAt))}, ${timeRange({ startAt: at(p.startsAt), endAt: at(p.endsAt) })}`;
+  `${format.weekday.format(at(p.startsAt))} ${format.dayOfMonth.format(at(p.startsAt))} ${format.month.format(at(p.startsAt))}, ${timeRange({ startAt: at(p.startsAt), endAt: at(p.endsAt) })}`;
 
 /** The pass's collection window as text, or null when the pop-up has none. @param {Pick<Popup, "startsAt" | "endsAt" | "windowMinutes">} p @param {string} windowId */
 export function windowText(p, windowId) {

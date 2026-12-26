@@ -13,12 +13,6 @@
         "reason": "Claude verified: #photo src is set by the inline script from ?card=, per tools/brand/og.mjs"
       },
       {
-        "rule": "overused-font",
-        "value": "fraunces",
-        "createdAt": "2026-12-08T10:04:48.801Z",
-        "reason": "Claude verified: Fraunces is the incumbent site-wide display face (site/styles.css, Google Fonts link on every page); changing it is a rebrand"
-      },
-      {
         "rule": "flat-type-hierarchy",
         "value": "*",
         "files": [
@@ -85,28 +79,10 @@
         "rule": "cream-palette",
         "value": "*",
         "files": [
-          "site/**/*.html"
-        ],
-        "createdAt": "2026-12-08T10:04:53.387Z",
-        "reason": "Claude verified: incumbent brand token --paper (#faf7f0) in site/styles.css; no redesign requested"
-      },
-      {
-        "rule": "cream-palette",
-        "value": "*",
-        "files": [
           "tools/brand/og.html"
         ],
         "createdAt": "2026-12-08T10:04:53.401Z",
-        "reason": "Claude verified: incumbent brand token --paper (#faf7f0) in site/styles.css; no redesign requested"
-      },
-      {
-        "rule": "cream-palette",
-        "value": "*",
-        "files": [
-          "tools/illustrations.html"
-        ],
-        "createdAt": "2026-12-08T10:04:53.414Z",
-        "reason": "Claude verified: incumbent brand token --paper (#faf7f0) in site/styles.css; no redesign requested"
+        "reason": "The share card's ground is --color-surface (parchment), as drawn in the Paper file"
       }
     ]
   }

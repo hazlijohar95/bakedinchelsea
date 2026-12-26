@@ -1,6 +1,8 @@
 // @ts-check
 // The installed app's small pieces of interface: the dock of quiet notes along the bottom, and the bottom sheet.
 
+import { icon } from "../icons.js";
+
 /** @param {string} s */
 export const esc = (s) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
@@ -40,7 +42,7 @@ export function note({ id, text, action, dismissible = false }) {
     rememberEntry(el);
     dock().querySelector("#app-notes")?.append(el);
   }
-  el.innerHTML = `<p class="app-note__text">${esc(text)}</p>${action ? `<button class="app-note__action" type="button">${esc(action.label)}</button>` : ""}${dismissible ? '<button class="app-note__close" type="button" aria-label="Dismiss">×</button>' : ""}`;
+  el.innerHTML = `<p class="app-note__text">${esc(text)}</p>${action ? `<button class="app-note__action" type="button">${esc(action.label)}</button>` : ""}${dismissible ? '<button class="icon-btn app-note__close" type="button" aria-label="Dismiss">' + icon("close") + "</button>" : ""}`;
   const self = el;
   if (action) self.querySelector(".app-note__action")?.addEventListener("click", action.run);
   self.querySelector(".app-note__close")?.addEventListener("click", () => dismiss(self));
@@ -95,7 +97,7 @@ export function openSheet({ title, body, wire }) {
   sheet.className = "sheet";
   const titleId = `sheet-title-${Date.now()}`;
   sheet.setAttribute("aria-labelledby", titleId);
-  sheet.innerHTML = `<div class="sheet__head"><h2 class="sheet__title" id="${titleId}">${esc(title)}</h2><form method="dialog"><button class="sheet__close" type="submit" aria-label="Close">×</button></form></div><div class="sheet__body">${body}</div>`;
+  sheet.innerHTML = `<div class="sheet__head"><h2 class="h3" id="${titleId}">${esc(title)}</h2><form method="dialog"><button class="icon-btn" type="submit" aria-label="Close">${icon("close")}</button></form></div><div class="sheet__body">${body}</div>`;
   document.body.append(sheet);
   // A tap on the backdrop closes the sheet. The dialog's own padding is the dialog too, so check where it landed.
   sheet.addEventListener("click", (event) => {

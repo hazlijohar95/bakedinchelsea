@@ -15,7 +15,7 @@ import { cakePage, relatedTo } from "./cake.js";
 import { checkoutPage } from "./checkout.js";
 import { customPage, parseRequestForm } from "./custom.js";
 import { onSale, SHOP_SHARE_IMAGE, shareImage, shell } from "./layout.js";
-import { HERO_PRELOAD, menuPage } from "./menu.js";
+import { menuPage } from "./menu.js";
 import { orderPage, orderStage } from "./order.js";
 
 /** @typedef {import("../env.js").Env} Env */
@@ -90,7 +90,6 @@ export async function shopRoutes(request, env, ctx, url) {
             url: new URL("/shop", url),
             script: "menu.js",
             image: SHOP_SHARE_IMAGE,
-            preload: HERO_PRELOAD,
           }),
           { cache: MENU_CACHE },
         );

@@ -51,17 +51,12 @@ test("colours come from tokens.css, apart from the white and black that masks ne
   }
 });
 
-test("the public pages' fixed font sizes come from one scale; only clamp() headlines and em sizes are free", () => {
-  const SCALE = [13, 14, 15, 16, 17, 18, 20, 24, 28, 34, 56];
+test("the public pages' font sizes are the --text tokens; only clamp() and em sizes are free", () => {
   for (const { name, css } of sheets) {
-    if (name === "admin.css" || name === "tokens.css") continue;
-    const off = [...css.matchAll(/font(?:-size)?:\s*([^;]+);/g)]
+    if (["admin.css", "tokens.css", "fonts.css"].includes(name)) continue;
+    const fixed = [...css.matchAll(/font(?:-size)?:\s*([^;]+);/g)]
       .map((m) => m[1].split("/")[0])
-      .filter((size) => !size.includes("clamp("))
-      .flatMap((size) =>
-        [...size.matchAll(/(\d*\.?\d+)(px|rem)\b/g)].map(([, n, unit]) => Number(n) * (unit === "rem" ? 16 : 1)),
-      )
-      .filter((px) => !SCALE.includes(px));
-    assert.deepEqual(off, [], `${name}: font sizes come from ${SCALE.join(", ")}px`);
+      .filter((size) => !size.includes("clamp(") && /\d(?:px|rem)\b/.test(size));
+    assert.deepEqual(fixed, [], `${name}: use a --text token from tokens.css`);
   }
 });

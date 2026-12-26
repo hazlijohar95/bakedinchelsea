@@ -31,16 +31,16 @@ Everyone who has ordered, asked for a quote or joined a list is under **Customer
 
 ### Add a cake photo
 
-The "Cakes" section on the home page is a lookbook of finished, retouched photos. Each one links to its cake in the shop. Phone snapshots don't go here.
+The home page shows four cakes, and each links to its page in the shop. They use the menu's studio photos: the cake on a plain, warm background, with nothing else in the frame.
 
-Each photo is portrait, 4:5, and needs a large and a small WebP in `site/assets/img/`, with a name that ends in `_editorial`. From a retouched original, run:
+Each photo is square and needs a large and a small WebP in `site/assets/img/`, with a name that ends in `_studio`. From a retouched original, run:
 
 ```bash
-magick photo.jpg -auto-orient -resize "1600x2000^" -gravity center -extent 1600x2000 -strip -quality 82 site/assets/img/NAME_editorial.webp
+magick photo.jpg -auto-orient -resize "1200x1200^" -gravity center -extent 1200x1200 -strip -quality 82 site/assets/img/NAME_studio.webp
 ```
 
 ```bash
-magick photo.jpg -auto-orient -resize "640x800^" -gravity center -extent 640x800 -strip -quality 76 site/assets/img/NAME_editorial_s.webp
+magick photo.jpg -auto-orient -resize "520x520^" -gravity center -extent 520x520 -strip -quality 76 site/assets/img/NAME_studio_s.webp
 ```
 
 Then list the new files for the admin's photo picker:
@@ -51,15 +51,13 @@ node tools/photo-stems.mjs
 
 `npm run check` fails until the picker's list matches `site/assets/img/`.
 
-Then add an entry to `CAKES`:
+To put the cake on the home page, swap it for one of the four entries in `CAKES`:
 
 ```js
-{ image: "NAME_editorial", name: "Black Forest", line: "Chocolate, cherries, cream", slug: "black-forest" },
+{ image: "NAME_studio", name: "Black Forest", line: "Chocolate, cherries, cream", slug: "black-forest" },
 ```
 
 `line` is a few quiet words under the name. `slug` is the cake's address in the shop, the part after `/shop/`. The checks fail if the slug isn't on the menu.
-
-The layout repeats every six photos. The first of each six is the large frame, so put the strongest photo there.
 
 ## Run it locally
 
@@ -77,25 +75,26 @@ The admin is at <http://localhost:4173/admin>. Sign in with an address listed in
 
 ## Project layout
 
-| Path                       | Contents                                                                                                        |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `site/`                    | The deployed website. `index.html`, `styles.css`, `content.js` and the assets.                                  |
-| `site/js/main.js`          | Renders `content.js` into the page and starts the interactive parts.                                            |
-| `site/js/schedule.js`      | Pop-up timing and Malaysia-time formatting. No DOM, fully tested.                                               |
-| `site/js/calendar.js`      | The "Add to calendar" `.ics` file. No DOM, fully tested.                                                        |
-| `site/js/illustrations.js` | Every drawing on the site, including the mascot, as SVG strings.                                                |
-| `site/js/music.js`         | The music-box tune for the story, synthesised with Web Audio.                                                   |
-| `app/`                     | The admin app: React routes, components and server functions (TanStack Start).                                  |
-| `worker/`                  | The Worker: shop, checkout, pop-ups, the waitlist, the admin's data and actions, and the timed jobs. See below. |
-| `migrations/`              | D1 schema migrations, applied in order.                                                                         |
-| `tests/`                   | `node:test` suites, including ones that validate `content.js` and the Worker's layers.                          |
-| `tools/`                   | The local server, the share-image card and an illustration preview page.                                        |
-| `cloudflare.config.ts`     | Cloudflare account, Worker name and domains.                                                                    |
-| `originals/`               | Full-size source photos. Git ignores this folder, so it never deploys.                                          |
+| Path                   | Contents                                                                                                        |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `site/`                | The deployed website. `index.html`, `styles.css`, `content.js` and the assets.                                  |
+| `site/js/main.js`      | Renders `content.js` into the page and starts the interactive parts.                                            |
+| `site/js/schedule.js`  | Pop-up timing and Malaysia-time formatting. No DOM, fully tested.                                               |
+| `site/js/calendar.js`  | The "Add to calendar" `.ics` file. No DOM, fully tested.                                                        |
+| `site/js/icons.js`     | The line icons, as SVG strings.                                                                                 |
+| `site/assets/art/`     | The drawn rooms, cakes and story pictures. Generated by `tools/art/build.mjs`, never edited by hand.            |
+| `site/js/music.js`     | The music-box tune for the story, synthesised with Web Audio.                                                   |
+| `app/`                 | The admin app: React routes, components and server functions (TanStack Start).                                  |
+| `worker/`              | The Worker: shop, checkout, pop-ups, the waitlist, the admin's data and actions, and the timed jobs. See below. |
+| `migrations/`          | D1 schema migrations, applied in order.                                                                         |
+| `tests/`               | `node:test` suites, including ones that validate `content.js` and the Worker's layers.                          |
+| `tools/`               | The local server, and the scripts that draw the logo, art and share cards.                                      |
+| `cloudflare.config.ts` | Cloudflare account, Worker name and domains.                                                                    |
+| `originals/`           | Full-size source photos. Git ignores this folder, so it never deploys.                                          |
 
 ### The Worker
 
-`worker/index.js` sends each request through `guard.js`, then to the first section that answers its path, and runs the timed jobs from the cron. The code is in layers, lowest first. A module imports from its own layer or below, and one section's routes reach another's only through the admin's shared words and formats in `admin/ui.js` and the shop's page shell in `shop/layout.js`. The admin app's server functions in `app/server/` call the loaders and actions in `worker/admin/`, `worker/popups/admin.js` and `worker/waitlist/admin.js`. `tests/architecture.test.js` fails when a module breaks a rule, or when anything outside `worker/db/` runs SQL, `app/server/` included.
+`worker/index.js` sends each request through `guard.js`, then to the first section that answers its path, and runs the timed jobs from the cron. The code is in layers, lowest first. A module imports from its own layer or below, and one section's routes reach another's only through the admin's shared words and formats in `admin/ui.js` and the shop's page shell and drawn scenes in `shop/layout.js` and `shop/scene.js`. The admin app's server functions in `app/server/` call the loaders and actions in `worker/admin/`, `worker/popups/admin.js` and `worker/waitlist/admin.js`. `tests/architecture.test.js` fails when a module breaks a rule, or when anything outside `worker/db/` runs SQL, `app/server/` included.
 
 | Layer    | Where                                                                               | What it holds                                                                            |
 | -------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -123,6 +122,22 @@ Run `npm run format` to apply the formatting.
 ## Deploy
 
 The site runs as the Cloudflare Worker `bakedinchelsea`, with the static files in `site/` as its assets, the admin app built into the same Worker, and orders in a D1 database. It serves `bakedinchelsea.com` and `www.bakedinchelsea.com`. Deploys use the [`cf` CLI](https://developers.cloudflare.com/cf/). Sign in once with `cf auth login`. The account, domains, bindings and the cron live in `cloudflare.config.ts`, and day-to-day operation is in [docs/operations.md](docs/operations.md).
+
+## Design
+
+The brand and design system is the "Baked in Chelsea" file in Paper. `site/tokens.css` carries its colours, type, spacing, corners and motion under the same names, and every stylesheet reads them from there.
+
+| File                              | What it styles                                                                         |
+| --------------------------------- | -------------------------------------------------------------------------------------- |
+| `site/tokens.css`                 | The tokens. Shared with the admin.                                                     |
+| `site/styles.css`                 | Type, buttons, fields, chips, cards, the header and footer, scenes, and the home page. |
+| `site/shop.css`                   | The menu, cake pages, the box, checkout, order pages and custom requests.              |
+| `site/popups.css`, `waitlist.css` | The pop-up page and pass; the waitlist.                                                |
+| `site/pages.css`, `app.css`       | The information pages; the installed app, My orders and the offline page.              |
+
+A scene is a drawn room with a cake on its table and a headline on its wall. `scene()` in `worker/shop/scene.js` puts one together from the files in `site/assets/art/`. To draw a cake or repaint a room, edit `tools/art/` and run `node tools/art/build.mjs`.
+
+The header and footer live in `worker/shop/layout.js`. After changing them, run `node tools/page-frame.mjs` to copy them into the static pages.
 
 ## Logo, icons and share images
 

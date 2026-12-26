@@ -7,7 +7,7 @@ export const Route = createRootRoute({
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "robots", content: "noindex" },
       { name: "referrer", content: "same-origin" },
-      { name: "theme-color", content: "#faf7f0" },
+      { name: "theme-color", content: "#fbf6ee" },
       { title: "Baked in Chelsea" },
     ],
     links: [
@@ -23,14 +23,14 @@ export const Route = createRootRoute({
       },
       {
         rel: "preload",
-        href: "/assets/fonts/fraunces-latin.woff2?v=a1975d29d5",
+        href: "/assets/fonts/instrument-serif-latin.woff2?v=60c06664b5",
         as: "font",
         type: "font/woff2",
         crossOrigin: "anonymous",
       },
       { rel: "stylesheet", href: "/tokens.css" },
       // tools/asset-version.mjs keeps this ?v= in step with the file; _headers serves it immutable.
-      { rel: "stylesheet", href: "/admin.css?v=064728e4f3" },
+      { rel: "stylesheet", href: "/admin.css?v=6cbed0c4ff" },
     ],
   }),
   component: Document,

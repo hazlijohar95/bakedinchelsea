@@ -1,6 +1,6 @@
 # Brand files
 
-The Baked in Chelsea logo is a Fraunces wordmark whose i is dotted with a cherry, signed "by Marina Malek" in Fraunces italic. All lettering is converted to paths, so the logo needs no web font and looks the same in a browser tab, an email and a link preview.
+The Baked in Chelsea logo is the name in Great Vibes on a black label with a shine across it, like the label on a cake box. The lettering is converted to paths, so the logo needs no web font and looks the same in a browser tab, an email and a link preview. The proportions come from the Logo and Monogram components of the design system in Paper.
 
 ## Rebuild
 
@@ -11,45 +11,31 @@ node_modules/.cache/brand-venv/bin/python tools/brand/build.py   # logo, icons, 
 node tools/brand/og.mjs                                          # share cards
 ```
 
-`build.py` needs `rsvg-convert` and `magick` on the path. It downloads Fraunces (SIL Open Font License) once from `google/fonts` at a pinned commit and refuses a file whose hash differs. `og.mjs` screenshots `og.html` through the `browse` CLI, so Chrome must be running with the browse extension connected. Run `build.py` first, because the cards embed the stacked logo.
-
-To change the drawing, edit `build.py`. The three Fraunces cuts and every proportion are constants at the top of the file.
+`build.py` needs `rsvg-convert` and `magick` on the path. It downloads Great Vibes (SIL Open Font License) once from `google/fonts` at a pinned commit and refuses a file whose hash differs. `og.mjs` screenshots `og.html` through the `browse` CLI, so Chrome must be running with the browse extension connected. Run `build.py` first, because the cards embed the logo. After it, run `node tools/art/build.mjs` and `node tools/pwa-icons.mjs`, because the drawn rooms and the app icons carry it too.
 
 ## Files
 
 Everything is written to `site/assets/brand/` unless a path says otherwise.
 
-| File                                         | Use                                                                                |
-| -------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `logo.svg`                                   | Primary lockup of wordmark, hairline and byline. The site header from 900px up     |
-| `wordmark.svg`                               | The name alone. The header below 900px, and beside the mark in the admin           |
-| `logo-stacked.svg`                           | Two lines with the byline beneath. Footers and share cards                         |
-| `mark.svg`                                   | The B in a disc with the cherry. Avatars and anything from 48px up                 |
-| `mark-small.svg`                             | A heavier cut with no stalk, for 16 to 32px. The favicon and the admin             |
-| `icon-maskable.svg`                          | The mark's contents inside the 80% safe zone on solid ink, for a maskable app icon |
-| `mark-512.png`                               | The mark on paper. The `logo` in the home page's structured data                   |
-| `logo-email.png`                             | The primary lockup on a paper slab at twice 340 by 48. The email header            |
-| `site/favicon.svg`, `site/favicon.ico`       | Browser tab icon. The SVG swaps ink and paper on dark browser chrome               |
-| `site/assets/apple-touch-icon.png`           | 180px home-screen icon on solid ink                                                |
-| `site/assets/og.jpg`, `site/assets/og/*.jpg` | Share cards for the site, the shop, and each studio cover                          |
-
-Each of `logo`, `logo-stacked`, `wordmark` and `mark` comes in four colour versions.
-
-| Suffix      | Lettering       | Cherry          | Put it on                                      |
-| ----------- | --------------- | --------------- | ---------------------------------------------- |
-| none        | ink `#1a1714`   | berry `#ee6a8c` | Paper, card, oat, light photographs            |
-| `-ink`      | ink             | ink             | One-colour printing, stamps, faxes of receipts |
-| `-paper`    | paper `#faf7f0` | berry           | Ink and dark photographs                       |
-| `-on-berry` | ink             | paper           | The berry surface                              |
-
-Paper lettering on berry measures 2.77:1, so the berry surface always takes ink lettering (6.01:1).
+| File                                         | Use                                                                        |
+| -------------------------------------------- | -------------------------------------------------------------------------- |
+| `logo.svg`                                   | The label. The header, the offline page and share cards                    |
+| `wordmark.svg`                               | The lettering alone in blackberry `#231b38`. The admin                     |
+| `wordmark-icing.svg`                         | The lettering alone in icing `#fffaed`, on blackberry. The footer and pass |
+| `mark.svg`                                   | The B in a disc. Avatars and anything from 48px up                         |
+| `mark-ink.svg`                               | The disc with the B cut out, for one-colour use                            |
+| `mark-small.svg`                             | A heavier cut, for 16 to 32px. The admin                                   |
+| `icon-maskable.svg`                          | The B inside the 80% safe zone, for a maskable app icon                    |
+| `mark-512.png`                               | The mark on white. The `logo` in the home page's structured data           |
+| `logo-email.png`                             | The label at three times 164 by 39. The email header                       |
+| `site/favicon.svg`, `site/favicon.ico`       | Browser tab icon                                                           |
+| `site/assets/apple-touch-icon.png`           | 180px home-screen icon                                                     |
+| `site/assets/og.jpg`, `site/assets/og/*.jpg` | Share cards for the site, the shop, and each studio cover                  |
 
 ## Rules
 
-- **Clear space.** Keep a margin the height of the capital B on every side of a lockup, and a quarter of its diameter round the mark. The SVG files are cropped to the artwork, so the layout adds this margin.
-- **Minimum size.** `wordmark.svg` 18px tall. `logo.svg` 24px tall, which keeps the byline at about 11px. `logo-stacked.svg` 120px wide. `mark.svg` 48px, and `mark-small.svg` from 16px.
-- **Alignment.** `logo.svg` and `wordmark.svg` have a box centred on the middle of the capitals. Centre the box and the lettering sits level with text beside it.
-- **Do not** retype the name in a font, recolour the cherry outside the four versions, stretch a lockup, or place the full-colour version on a photograph busy enough to hide the cherry.
+- **Do not** recolour, tilt or stretch the logo, add a shadow, or retype the name in a font.
+- The label carries its own ground, so it goes on any colour or photograph as it is. The bare lettering goes on plain white or blackberry only.
 
 ## Share cards
 

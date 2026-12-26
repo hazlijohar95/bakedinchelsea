@@ -22,7 +22,7 @@ import {
   summarise,
   todayInKL,
 } from "../site/js/app/orders.js";
-import { STATIC_PAGES } from "../tools/pwa-head.mjs";
+import { STATIC_PAGES } from "../tools/page-frame.mjs";
 import { shell } from "../worker/shop/layout.js";
 
 const site = new URL("../site/", import.meta.url);
@@ -249,7 +249,8 @@ test("every customer page carries the same installed-app head, once", () => {
     assert.equal(head.match(/rel="manifest"/g)?.length, 1, `${name} manifest links`);
     assert.equal(head.match(/name="apple-mobile-web-app-title"/g)?.length, 1, `${name} home-screen titles`);
     assert.deepEqual(icons(head), icons(shop), `${name} icon links differ from the shop's`);
-    assert.equal(brand(html), brand(shop), `${name} header logo differs from the shop's`);
+    // The offline page has the logo alone: a menu there would mostly lead to pages that can't load.
+    if (name !== "offline.html") assert.equal(brand(html), brand(shop), `${name} header logo differs from the shop's`);
     assert.ok(head.lastIndexOf('rel="stylesheet"') < head.indexOf("/app.css") + 1, `${name}: app.css loads last`);
   }
 });

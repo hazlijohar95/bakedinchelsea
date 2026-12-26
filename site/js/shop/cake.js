@@ -12,7 +12,10 @@ const status = /** @type {HTMLElement} */ (document.getElementById("buy-status")
 const plaqueOn = /** @type {HTMLInputElement} */ (document.getElementById("plaque-on"));
 const message = /** @type {HTMLInputElement} */ (document.getElementById("message"));
 const used = /** @type {HTMLElement} */ (document.getElementById("message-used"));
+const preview = /** @type {HTMLElement} */ (document.getElementById("plaque-text"));
 const qty = /** @type {HTMLInputElement} */ (document.getElementById("qty"));
+const amount = /** @type {HTMLElement} */ (document.getElementById("buy-amount"));
+const detail = /** @type {HTMLElement} */ (document.getElementById("buy-detail"));
 const plaqueSen = Number(form.dataset.plaqueSen);
 const smooth = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -42,9 +45,14 @@ function state() {
 function render() {
   if (!form.dataset.open) return;
   const s = state();
-  cta.textContent = s.line ? `Add to box · ${rm(s.line.unitPriceSen * s.line.qty)}` : s.missing;
-  cta.classList.toggle("is-waiting", !s.line);
+  cta.textContent = s.line ? "Add to box" : s.missing;
+  if (s.line) {
+    amount.textContent = rm(s.line.unitPriceSen * s.line.qty);
+    detail.textContent = `${s.line.qty > 1 ? `${s.line.qty} × ` : ""}${s.line.sizeLabel}${s.line.message ? " and plaque" : ""}`;
+  }
   used.textContent = String(message.value.length);
+  preview.textContent = message.value.trim() || message.placeholder;
+  preview.classList.toggle("is-empty", !message.value.trim());
   const value = Number(qty.value);
   // aria-disabled, not disabled: disabling the button just pressed would throw away its focus.
   for (const b of form.querySelectorAll("[data-step]")) {

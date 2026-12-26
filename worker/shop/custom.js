@@ -1,7 +1,6 @@
 // @ts-check
 // GET and POST /custom: a request for a cake that isn't on the menu. Marina replies with a quote and a payment link.
 
-import { mascot, scenes } from "../../site/js/illustrations.js";
 import { addDays, isDate, todayInMalaysia } from "../domain/dates.js";
 import { field, html, isEmail, normalisePhone, raw } from "../http.js";
 
@@ -60,14 +59,11 @@ export function parseRequestForm(form, now) {
  */
 export function customPage({ now, sent = false, values, errors = {}, turnstileSiteKey = "" }) {
   if (sent) {
-    return html`<section class="custom custom--sent">
-  <div class="custom__art" aria-hidden="true">${raw(mascot({ pose: "cheer" }))}</div>
-  <div>
-    <p class="label">Request sent</p>
-    <h1 class="shop-title shop-title--sm">Thank you. Marina has your request.</h1>
-    <p class="shop-lede">She’ll reply by email with a quote and a payment link, usually within two days. Your collection day is confirmed once it’s paid.</p>
-    <div class="actions"><a class="btn btn--ink" href="/shop">See the menu</a></div>
-  </div>
+    return html`<section class="empty">
+  <img src="/assets/art/story/cloche.svg" width="260" height="200" alt="">
+  <h1 class="h1">Marina has your request</h1>
+  <p>She’ll reply by email with a quote and a payment link, usually within two days. Your collection day is confirmed once it’s paid.</p>
+  <a class="btn btn--ink" href="/shop">See the cakes</a>
 </section>`;
   }
   const v = values ?? {
@@ -104,11 +100,10 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
   return html`<section class="custom">
   <header class="custom__head">
     <div>
-      <p class="label">Custom cakes</p>
-      <h1 class="shop-title shop-title--sm">Something else in mind?</h1>
-      <p class="shop-lede">Tell Marina about the occasion, the flavours and the look you’re after. She’ll reply by email with a quote and a payment link.</p>
+      <h1 class="h1">A cake of your own</h1>
+      <p class="lede">Tell Marina about the occasion, the flavours and the look you’re after. She’ll reply by email with a quote and a payment link.</p>
     </div>
-    <div class="custom__sketch" aria-hidden="true">${raw(scenes.sketch())}</div>
+    <img src="/assets/art/story/naked.svg" width="260" height="200" alt="">
   </header>
   ${count ? html`<p class="notice notice--error" role="alert">Please fix ${count === 1 ? "the field" : `the ${count} fields`} marked below.</p>` : ""}
   <form class="custom__form" method="post" action="/custom">
@@ -124,7 +119,7 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
     </div>
     <div class="hp" aria-hidden="true"><label for="leave_empty">Leave this empty</label><input id="leave_empty" name="leave_empty" tabindex="-1" autocomplete="off"></div>
     ${turnstileSiteKey ? html`<div class="cf-turnstile" data-sitekey="${turnstileSiteKey}" data-theme="light"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : ""}
-    <button class="btn btn--ink" type="submit">Send request</button>
+    <button class="btn btn--ink btn--lg custom__send" type="submit">Send request</button>
     <p class="muted small">Sending this doesn’t book a date or take payment. Marina confirms availability in her reply.</p>
   </form>
 </section>`;

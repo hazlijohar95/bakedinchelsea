@@ -35,7 +35,7 @@ const dependsOn = (file) => [...importsOf(file), ...resolved(file, /import\("(\.
 /** The section a routes module belongs to: worker/<section>/. @param {string} file */
 const sectionOf = (file) => file.split("/")[1];
 /** What one section may use from another: the admin's shared words and formats, and the shop's page shell. */
-const SHARED_MARKUP = new Set(["worker/admin/ui.js", "worker/shop/layout.js"]);
+const SHARED_MARKUP = new Set(["worker/admin/ui.js", "worker/shop/layout.js", "worker/shop/scene.js"]);
 /** Dispatchers, which wire other sections' routes in. */
 const DISPATCHERS = new Set(["worker/admin/app.js", "worker/index.js"]);
 
@@ -71,7 +71,7 @@ test("the domain is pure: it imports only the domain and what the site shares wi
   assert.deepEqual(outside, []);
 });
 
-test("a section's routes use another section only through the shared admin words and the shop's page shell", () => {
+test("a section's routes use another section only through the shared admin words, the shop's page shell and its drawn scenes", () => {
   const routes = LAYERS.findIndex(([name]) => name === "routes");
   const across = files
     .filter((f) => layerOf(f) === routes && !DISPATCHERS.has(f))

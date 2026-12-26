@@ -10,10 +10,11 @@
 // - Social proof only when it helps: the count of people waiting shows once it is past SHOW_COUNT_FROM.
 // - A share link with a capped, stated reward, so referrals bring friends without letting anyone farm the list.
 
-import { glyphs, mascot, spots, steps } from "../../site/js/illustrations.js";
-import { shortMoment } from "../domain/dates.js";
+import { icon } from "../../site/js/icons.js";
+import { dayMonth, shortMoment } from "../domain/dates.js";
 import { BEEN, FLAVOURS_MAX, SHOW_COUNT_FROM, SLICES, SOURCES, WHY_MAX } from "../domain/waitlist.js";
 import { html, raw } from "../http.js";
+import { drawingFor, scene } from "../shop/scene.js";
 
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("../domain/waitlist.js").WaitlistPhase} WaitlistPhase */
@@ -62,7 +63,7 @@ const step = (
   body,
   hint,
 ) => html`<fieldset class="wl-step" data-step="${n}" ${hint ? html`aria-describedby="wl-hint-${n}"` : ""}>
-  <legend class="wl-step__q" tabindex="-1"><span class="wl-step__n" aria-hidden="true">${n}</span>${legend}</legend>
+  <legend class="wl-step__q h2" tabindex="-1"><span class="wl-step__n" aria-hidden="true">${n}</span>${legend}</legend>
   ${hint ? html`<p class="wl-hint" id="wl-hint-${n}">${hint}</p>` : ""}
   ${body}
 </fieldset>`;
@@ -78,7 +79,7 @@ function form(v) {
   const many = (/** @type {string} */ key) => new Set(answersFor(values, key));
   return html`<form class="wl-form" id="wl-form" method="post" action="/waitlist" novalidate data-waitlist="${v.waitlist.id}">
   <div class="wl-progress" id="wl-progress" hidden>
-    <p class="wl-progress__text" id="wl-progress-text" aria-live="polite">Question 1 of 4</p>
+    <p class="label" id="wl-progress-text" aria-live="polite">Step 1 of 4</p>
     <div class="wl-progress__bar" aria-hidden="true"><span id="wl-progress-bar"></span></div>
   </div>
   <p class="notice notice--error" id="wl-error" role="alert" ${v.refused && !v.refused.field ? "" : raw("hidden")}>${v.refused && !v.refused.field ? v.refused.error : ""}</p>
@@ -96,23 +97,23 @@ function form(v) {
 
   ${step(
     2,
-    "What would you come for?",
-    html`<div class="wl-chips" data-max="${FLAVOURS_MAX}">
-      ${v.flavours.map(
-        (f) =>
-          html`<label class="wl-chip"><input type="checkbox" name="flavours" value="${f}" ${checked(many("flavours").has(f))}><span>${f}</span></label>`,
-      )}
+    "Pick up to three",
+    html`<div class="wl-cakes" data-max="${FLAVOURS_MAX}">
+      ${v.flavours.map((f) => {
+        const art = drawingFor(f);
+        return html`<label class="wl-cake ${art ? "" : "wl-cake--plain"}"><input type="checkbox" name="flavours" value="${f}" ${checked(many("flavours").has(f))}><span>${art ? html`<img src="${art}" width="310" height="326" alt="">` : raw(icon("sparkle"))}${f}</span></label>`;
+      })}
     </div>
     ${fieldError("flavours", v.refused)}
-    <p class="wl-sub" id="wl-slices-q">How many slices would you want?</p>
-    <div class="wl-chips wl-chips--row" role="radiogroup" aria-labelledby="wl-slices-q">
+    <p class="field__label wl-sub" id="wl-slices-q">How many slices?</p>
+    <div class="wl-slices" role="radiogroup" aria-labelledby="wl-slices-q">
       ${SLICES.map(
         (n) =>
-          html`<label class="wl-chip wl-chip--num"><input type="radio" name="slices" value="${n}" required ${checked(one("slices") === String(n))}><span>${n === 4 ? "4+" : n}</span></label>`,
+          html`<label class="pick"><input type="radio" name="slices" value="${n}" required ${checked(one("slices") === String(n))}><span>${n === 4 ? "4+" : n}</span></label>`,
       )}
     </div>
     ${fieldError("slices", v.refused)}`,
-    `Choose up to ${FLAVOURS_MAX}. It helps us decide what to bake, and how much.`,
+    "What would you come for? It helps us decide what to bake, and how much.",
   )}
 
   ${step(
@@ -120,14 +121,14 @@ function form(v) {
     "Why should we save you a slice?",
     html`<div class="field">
       <label class="visually-hidden" for="why">Why should we save you a slice?</label>
-      <textarea class="input wl-why" id="why" name="why" rows="3" maxlength="${WHY_MAX}" placeholder="A birthday, a craving, a promise to a friend…" aria-describedby="wl-hint-3 why-count">${one("why")}</textarea>
-      <p class="wl-count" id="why-count" aria-live="polite">${WHY_MAX} characters left</p>
+      <textarea class="input" id="why" name="why" rows="3" maxlength="${WHY_MAX}" placeholder="A birthday, a craving, a promise to a friend…" aria-describedby="wl-hint-3 why-count">${one("why")}</textarea>
+      <p class="field__hint" id="why-count" aria-live="polite">${WHY_MAX} characters left</p>
     </div>
-    <p class="wl-sub" id="wl-source-q">How did you find us? <span class="muted">Optional</span></p>
+    <p class="field__label wl-sub" id="wl-source-q">How did you find us? <span class="muted">Optional</span></p>
     <div class="wl-chips" role="radiogroup" aria-labelledby="wl-source-q">
       ${Object.entries(SOURCES).map(
         ([code, label]) =>
-          html`<label class="wl-chip"><input type="radio" name="source" value="${code}" ${checked(one("source") === code)}><span>${label}</span></label>`,
+          html`<label class="pick"><input type="radio" name="source" value="${code}" ${checked(one("source") === code)}><span>${label}</span></label>`,
       )}
     </div>`,
     "Optional, and one line is plenty. It's the answer we read most closely.",
@@ -156,7 +157,7 @@ function form(v) {
         ${fieldError("phone", v.refused)}
       </div>
     </div>
-    <label class="wl-consent"><input type="checkbox" name="updates" value="1" ${checked(one("updates") === "1")}><span>Email me about future pop-ups too</span></label>
+    <label class="check"><input type="checkbox" name="updates" value="1" ${checked(one("updates") === "1")}><span>Email me about future pop-ups too</span></label>
     <p class="wl-fine">We use your details for this waitlist and your invitation, and delete them within a year of it closing. <a href="/privacy/">Privacy</a></p>
     <div class="wl-trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
     ${Object.entries(v.carry).map(([k, val]) => html`<input type="hidden" name="${k}" value="${val}">`)}
@@ -177,9 +178,16 @@ function form(v) {
  * @param {Done} done @param {Waitlist} w
  */
 export function joinedPanel(done, w) {
+  const news = done.confirmed ? "You’re confirmed" : "You’re on the list";
+  const first = done.name.split(" ")[0];
   return html`<div class="wl-done" id="wl-done" tabindex="-1">
-  <div class="wl-done__art" aria-hidden="true">${raw(mascot({ pose: "cheer", face: "wow" }))}</div>
-  <h2 class="wl-done__title">${done.confirmed ? html`You're confirmed` : html`You're on the list`}${done.name ? html`, ${done.name.split(" ")[0]}` : ""}.</h2>
+  ${scene({
+    room: "blush",
+    cake: "red-velvet-rose",
+    title: first ? [`${news},`, `${first}.`] : [`${news}.`],
+    wide: false,
+    heading: "h2",
+  })}
   ${
     done.confirmed
       ? html`<p>Your email is confirmed, so your invitation will reach you. Nothing else to do.</p>`
@@ -189,7 +197,7 @@ export function joinedPanel(done, w) {
   ${
     done.share
       ? html`<div class="wl-share">
-    <p class="wl-share__title">Bring a friend</p>
+    <h3 class="h3">Bring a friend</h3>
     <p>When a friend joins with your link and confirms their email, you move up our list. Up to three friends count.</p>
     <div class="wl-share__link">
       <label class="visually-hidden" for="wl-share-url">Your link</label>
@@ -203,69 +211,87 @@ export function joinedPanel(done, w) {
   </div>`
       : ""
   }
-  <ol class="wl-next-steps">
-    <li>The waitlist closes <strong>${shortMoment(w.closesAt)}</strong>.</li>
-    <li>We read every answer. It isn't first come, first served.</li>
-    <li>Invitations go out by email, with your own link to choose your slices before anyone else.</li>
-  </ol>
+  <ul class="rows">
+    <li class="row">${raw(icon("clock"))}<span>The waitlist closes <strong>${shortMoment(w.closesAt)}</strong>.</span></li>
+    <li class="row">${raw(icon("serves"))}<span>We read every answer. It isn’t first come, first served.</span></li>
+    <li class="row">${raw(icon("mail"))}<span>Invitations go out by email, with your own link to choose your slices before anyone else.</span></li>
+  </ul>
 </div>`;
 }
 
-/** @param {PageView} v */
+/** The date that matters now, beside the button. @param {PageView} v */
 function sideNote(v) {
-  if (v.phase === "before")
-    return html`<p class="wl-when"><span class="wl-when__k">Opens</span> <time datetime="${v.waitlist.opensAt}" data-countdown="${v.waitlist.opensAt}">${shortMoment(v.waitlist.opensAt)}</time></p>`;
-  if (v.phase === "open")
-    return html`<p class="wl-when"><span class="wl-when__k">Closes</span> <time datetime="${v.waitlist.closesAt}" data-countdown="${v.waitlist.closesAt}">${shortMoment(v.waitlist.closesAt)}</time></p>
-    ${v.count >= SHOW_COUNT_FROM ? html`<p class="wl-count-people"><strong>${v.count.toLocaleString("en-GB")}</strong> people are already waiting</p>` : ""}`;
-  return html`<p class="wl-when"><span class="wl-when__k">Closed</span> ${shortMoment(v.waitlist.closesAt)}</p>`;
+  const at = v.phase === "before" ? v.waitlist.opensAt : v.waitlist.closesAt;
+  const word = v.phase === "before" ? "Opening day" : v.phase === "open" ? "Last day" : "Closed";
+  return html`<p class="bar__amount"><strong><time datetime="${at}">${dayMonth(at)}</time></strong><span ${v.phase === "closed" ? "" : html`data-countdown="${at}"`}>${word}</span></p>`;
 }
 
 /** @param {PageView} v */
 function body(v) {
   if (v.phase === "before")
-    return html`<div class="wl-panel wl-panel--quiet">
-  <p class="wl-panel__title">The waitlist opens ${shortMoment(v.waitlist.opensAt)}.</p>
+    return html`<div class="wl-panel">
+  <h2 class="h2">The waitlist opens ${shortMoment(v.waitlist.opensAt)}</h2>
   <p>Come back then. It stays open until ${shortMoment(v.waitlist.closesAt)}, and joining on the last day counts the same as the first.</p>
 </div>`;
   if (v.phase === "closed")
-    return html`<div class="wl-panel wl-panel--quiet">
-  <p class="wl-panel__title">The waitlist is closed.</p>
+    return html`<div class="wl-panel">
+  <h2 class="h2">The waitlist is closed</h2>
   <p>Thank you to everyone who joined${v.count >= SHOW_COUNT_FROM ? html`, all ${v.count.toLocaleString("en-GB")} of you` : ""}. We're reading every answer, and invitations go out by email.</p>
   ${v.popup ? html`<p><a class="btn btn--ink" href="${v.popup.url}">See ${v.popup.title}</a></p>` : ""}
 </div>`;
   return html`<div class="wl-panel" id="wl-panel">${v.done ? joinedPanel(v.done, v.waitlist) : form(v)}</div>`;
 }
 
+/** @type {[string, string | Html][]} */
+const QUESTIONS = [
+  [
+    "Is it first come, first served?",
+    "No. Joining on the last day counts the same as the first. We read every answer, then invite people by email, a few at a time.",
+  ],
+  [
+    "Who gets invited?",
+    "People on our priority list from the last pop-up come first, then regulars and the answers that make us smile. Confirming your email, and friends who join with your link, help too.",
+  ],
+  [
+    "What does an invitation get me?",
+    "Your own link to choose your slices and pay before pre-orders open to everyone. Your pass comes by email; on the day, show it at the table and collect. Slices go in the order people pay, so don’t wait too long.",
+  ],
+  [
+    "What if I’m not invited?",
+    "If slices are left after invitations, pre-orders open to everyone, and walk-ins can buy what’s left at the table.",
+  ],
+  [
+    "What do you do with my details?",
+    html`We use them for this waitlist and your invitation, and delete them within a year of it closing. We only email you about future pop-ups if you tick the box. The <a href="/privacy/">privacy page</a> has the rest.`,
+  ],
+];
+
 /** @param {PageView} v */
 export function waitlistPage(v) {
   const w = v.waitlist;
   return html`<article class="wl" data-phase="${v.phase}">
-  <header class="wl-hero">
-    <div class="wl-hero__text">
-      <p class="label">${w.title} · Waitlist</p>
-      <h1 class="shop-title wl-title">Save me <em>a slice.</em></h1>
-      <p class="wl-lede">Every slice is cut by hand, so there are only so many. This time there's no race: join the waitlist, tell us a little about you, and we'll email personal invitations to pre-order before anyone else.</p>
-      <div class="wl-meta">${sideNote(v)}</div>
+  <header class="billboard">
+    ${scene({ room: "blush", cake: "red-velvet-rose", format: "story", title: ["Save me", "a slice."], line: html`${w.title}.<br>We read every answer.` })}
+    <div class="billboard__actions">
+      ${sideNote(v)}
+      ${v.phase === "open" ? html`<a class="btn btn--ink btn--lg" href="#join">Join the waitlist</a>` : ""}
     </div>
-    <div class="wl-hero__art" aria-hidden="true">${raw(mascot({ pose: "wave", face: "happy" }))}</div>
   </header>
 
-  <section class="wl-main" aria-label="Join the waitlist">${body(v)}</section>
+  <section class="wl-main" id="join" aria-label="Join the waitlist">
+    ${v.phase === "open" ? html`<p class="wl-lede">Every slice is cut by hand, so there are only so many. This time there’s no race: tell us a little about you, and we’ll email personal invitations to pre-order before anyone else.${v.count >= SHOW_COUNT_FROM ? html` <strong>${v.count.toLocaleString("en-GB")}</strong> people are already waiting.` : ""}</p>` : ""}
+    ${body(v)}
+  </section>
 
-  <ol class="wl-how" aria-label="How it works">
-    <li><span class="wl-how__art" aria-hidden="true">${raw(glyphs.heart())}</span><span><strong>Join</strong> by ${shortMoment(w.closesAt)}. Four quick steps.</span></li>
-    <li><span class="wl-how__art" aria-hidden="true">${raw(spots.slice())}</span><span><strong>We read every answer.</strong> Not first come, first served.</span></li>
-    <li><span class="wl-how__art" aria-hidden="true">${raw(steps.bag())}</span><span><strong>Invitations by email.</strong> Pick your slices, pay, and collect with your pass. No queue.</span></li>
+  <ol class="how wl-how" aria-label="How it works">
+    <li>${raw(icon("message"))}<p class="how__name">Join</p><p class="how__text">By ${shortMoment(w.closesAt)}. Four quick steps.</p></li>
+    <li>${raw(icon("mail"))}<p class="how__name">Get invited</p><p class="how__text">We read every answer, then send invitations by email. Not first come, first served.</p></li>
+    <li>${raw(icon("bag"))}<p class="how__name">Collect</p><p class="how__text">Pick your slices, pay, and collect with your pass. No queue.</p></li>
   </ol>
 
   <section class="wl-faq" aria-labelledby="wl-faq-title">
-    <h2 class="wl-faq__title" id="wl-faq-title">Good to know</h2>
-    <details><summary>Is it first come, first served?</summary><p>No. Joining on the last day counts the same as the first. We read every answer, then invite people by email, a few at a time.</p></details>
-    <details><summary>Who gets invited?</summary><p>People on our priority list from the last pop-up come first, then regulars and the answers that make us smile. Confirming your email, and friends who join with your link, help too.</p></details>
-    <details><summary>What does an invitation get me?</summary><p>Your own link to choose your slices and pay before pre-orders open to everyone. Your pass comes by email; on the day, show it at the table and collect. Slices go in the order people pay, so don't wait too long.</p></details>
-    <details><summary>What if I'm not invited?</summary><p>If slices are left after invitations, pre-orders open to everyone, and walk-ins can buy what's left at the table.</p></details>
-    <details><summary>What do you do with my details?</summary><p>We use them for this waitlist and your invitation, and delete them within a year of it closing. We only email you about future pop-ups if you tick the box. The <a href="/privacy/">privacy page</a> has the rest.</p></details>
+    <h2 class="h2" id="wl-faq-title">Good to know</h2>
+    ${QUESTIONS.map(([q, a]) => html`<details class="acc"><summary>${q}</summary><p>${a}</p></details>`)}
   </section>
 </article>`;
 }
@@ -276,8 +302,8 @@ export function waitlistPage(v) {
  */
 export function confirmPage(r, w) {
   if (!r.ok || !w)
-    return html`<article class="wl wl--slim"><div class="wl-panel wl-panel--quiet">
-  <h1 class="wl-panel__title">That link doesn't work.</h1>
+    return html`<article class="wl wl--slim"><div class="wl-panel">
+  <h1 class="h1">That link doesn’t work</h1>
   <p>It may have been copied only in part. Open it again from the email, or <a href="/waitlist">go to the waitlist</a>.</p>
 </div></article>`;
   return html`<article class="wl wl--slim">

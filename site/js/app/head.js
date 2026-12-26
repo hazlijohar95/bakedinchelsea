@@ -29,7 +29,7 @@ export const PWA_HEAD = [
   ...launch,
   '<link rel="stylesheet" href="/app.css">',
   // chrome.js holds up the first paint, so fetch its imports alongside it instead of after it.
-  '<link rel="modulepreload" href="/js/illustrations.js">',
+  '<link rel="modulepreload" href="/js/icons.js">',
   '<link rel="modulepreload" href="/js/shop/box.js">',
   '<script type="module" src="/js/app/chrome.js" blocking="render"></script>',
 ].join("\n");
