@@ -83,6 +83,7 @@ ${footer()}
 ${drawer()}
 <script type="module" src="/js/shop/shell.js"></script>
 ${script ? html`<script type="module" src="/js/shop/${script}"></script>` : ""}
+${String(body).includes('class="cf-turnstile"') ? raw(BOT_CHECK_SCRIPT) : ""}
 </body>
 </html>`;
 }
@@ -229,13 +230,18 @@ function drawer() {
  * Cloudflare Turnstile's check that a person is sending the form; guard.js verifies its answer. Nothing without a site
  * key. `quiet` shows it only when a box has to be ticked, for forms whose script waits for the answer
  * (site/js/shop/bot-check.js). A form the browser sends itself can't wait, so there it stays in view.
- * The script is `defer`, never `async`: it has to run after the page's own, because the waitlist's moves its form, and
- * moving a check that has started kills it.
+ * shell() adds Cloudflare's script to any page that has one.
  * @param {string} siteKey @param {{ quiet?: boolean }} [options]
  */
 export const botCheckWidget = (siteKey, { quiet = false } = {}) =>
   siteKey &&
-  html`<div class="cf-turnstile" data-sitekey="${siteKey}" data-theme="light"${quiet ? raw(' data-appearance="interaction-only"') : ""}></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>`;
+  html`<div class="cf-turnstile" data-sitekey="${siteKey}" data-theme="light"${quiet ? raw(' data-appearance="interaction-only"') : ""}></div>`;
+
+/**
+ * Last on the page and `defer`, so it runs after the page's own scripts. The waitlist's moves its form when it starts,
+ * and moving a check that has begun kills it, which would leave that visitor unable to join.
+ */
+const BOT_CHECK_SCRIPT = '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>';
 
 export const SHOP_SHARE_IMAGE = "/assets/og/shop.jpg";
 
