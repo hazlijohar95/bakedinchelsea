@@ -18,14 +18,14 @@ Server functions are served under `/admin/_fn/…`, behind the same gate. They r
 
 ## Where things live
 
-| Path                                                          | What it is                                                                                                                                                                                                      |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `worker/admin/*.js`, `worker/popups/{admin,priority,door}.js` | Each section's **loaders** (data for a screen) and **actions** (what a form does). Plain JS with JSDoc types, no markup, so `node --test` runs them against a real SQLite database (`tests/support/admin.js`).  |
-| `app/server/<section>.ts`                                     | One `createServerFn` per loader (GET) and per action (POST). Each is a thin call into the section module.                                                                                                       |
-| `app/routes/`                                                 | File-based routes. `__root.tsx` is the document; `login.tsx` and `auth.tsx` are the sign-in pages; `_shell.tsx` is the signed-in frame (nav and sign-out) and everything under `_shell/` is a screen inside it. |
-| `app/components/`                                             | Shared pieces: `forms.tsx` (ActionForm, Field, MoneyInput), `Page.tsx` (flash messages, titles, error and not-found pages), `ui.tsx` (Pill, Contact, A, Brand), `Icon.tsx`, and one file per section's parts.   |
-| `app/lib/*.js`                                                | Browser-side logic with no React in it, such as the door's offline queue, kept as JSDoc-typed JS so tests can import it.                                                                                        |
-| `site/admin.css`                                              | The admin's stylesheet, on the shop's design tokens (`site/tokens.css`). See **Look and layout** below.                                                                                                         |
+| Path                                                          | What it is                                                                                                                                                                                                       |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `worker/admin/*.js`, `worker/popups/{admin,priority,door}.js` | Each section's **loaders** (data for a screen) and **actions** (what a form does). Plain JS with JSDoc types, no markup, so `node --test` runs them against a real Postgres database (`tests/support/admin.js`). |
+| `app/server/<section>.ts`                                     | One `createServerFn` per loader (GET) and per action (POST). Each is a thin call into the section module.                                                                                                        |
+| `app/routes/`                                                 | File-based routes. `__root.tsx` is the document; `login.tsx` and `auth.tsx` are the sign-in pages; `_shell.tsx` is the signed-in frame (nav and sign-out) and everything under `_shell/` is a screen inside it.  |
+| `app/components/`                                             | Shared pieces: `forms.tsx` (ActionForm, Field, MoneyInput), `Page.tsx` (flash messages, titles, error and not-found pages), `ui.tsx` (Pill, Contact, A, Brand), `Icon.tsx`, and one file per section's parts.    |
+| `app/lib/*.js`                                                | Browser-side logic with no React in it, such as the door's offline queue, kept as JSDoc-typed JS so tests can import it.                                                                                         |
+| `site/admin.css`                                              | The admin's stylesheet, on the shop's design tokens (`site/tokens.css`). See **Look and layout** below.                                                                                                          |
 
 ## Conventions
 
@@ -57,7 +57,7 @@ A loader that finds nothing returns `null`, and its server function throws `notF
 
 **Links**: use `<Link to="/orders/$id" params={{ id }}>` when the route is known while writing the code, and `<A href={…}>` for an address a loader built. A breadcrumb or "Back to" link to a parent page needs `activeOptions={{ exact: true }}`, or the router marks it `aria-current="page"` on every page below it. Both start loading the page they lead to when a finger lands on them, the pointer rests on them or they take focus, and the nav's sections load in the background once the frame is up, so most taps find their page already there.
 
-**Speed**: nearly all of a screen's time is trips to the database, each about 90 ms from the edge, and every trip a loader waits on before starting the next adds that again. A loader reads everything it needs at once, by the id it was given, rather than reading a record first and then what hangs off it; see `loadPopup` and `loadToday`. The first page of a visit also waits for her session to be read, so the gate starts Today's reads and the nav's counts alongside that check and hands them over as `context.ahead`; it also gets a freshly started Worker ready to draw in the meantime (`warmUp`). The app still runs only once the session is confirmed. After an action, `ActionForm` reloads the page in one go and shows the message with the fresh page (`land` in `app/components/forms.tsx`).
+**Speed**: nearly all of a screen's time is trips to the database, each a few to a few dozen milliseconds from the edge, and every trip a loader waits on before starting the next adds that again. A loader reads everything it needs at once, by the id it was given, rather than reading a record first and then what hangs off it; see `loadPopup` and `loadToday`. The first page of a visit also waits for her session to be read, so the gate starts Today's reads and the nav's counts alongside that check and hands them over as `context.ahead`; it also gets a freshly started Worker ready to draw in the meantime (`warmUp`). The app still runs only once the session is confirmed. After an action, `ActionForm` reloads the page in one go and shows the message with the fresh page (`land` in `app/components/forms.tsx`).
 
 **Saving as she types**: a draft pop-up and a hidden cake save themselves (`useAutosave`, over `app/lib/autosave.js`); what customers can already see saves only when she says. Each save carries `base`, the version she was editing, and one over a newer version is refused. A save whose answer was lost isn't a newer version: a pop-up remembers which open editor saved it last (`savedBy`), and a cake's form also sends the versions it never heard back about. Typing not stored yet is kept on the device (`app/lib/kept.js`).
 
@@ -73,7 +73,7 @@ A loader that finds nothing returns `null`, and its server function throws `notF
 
 ```sh
 npm run dev                    # http://localhost:4173/admin
-node tools/admin-seed.mjs      # sample orders, requests and pop-ups in the local database
+node tools/admin-seed.mjs      # sample orders, requests and pop-ups, while npm run dev is running
 ```
 
 Sign in with an address listed in `ADMIN_EMAILS` in `.dev.vars`. In development, emails aren't sent; the sign-in link prints in the dev server's output.

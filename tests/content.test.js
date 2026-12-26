@@ -14,7 +14,7 @@ test("every cake photo exists in both sizes", () => {
 });
 
 test("the home page shows only studio photos, each with a caption and a cake on the menu", () => {
-  const seed = readFileSync(new URL("../migrations/0002_seed_menu.sql", import.meta.url), "utf8");
+  const seed = readFileSync(new URL("../tools/local-data.sql", import.meta.url), "utf8");
   for (const cake of CAKES) {
     assert.match(cake.image, /_studio$/, `"${cake.image}" is not a studio photo`);
     assert.ok(cake.name && cake.line, `"${cake.image}" needs a name and a line`);

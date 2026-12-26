@@ -43,7 +43,7 @@ A separate table would need its own copy of every one of those, and each copy is
 
 The cost is that code reading orders by collection day must not count passes as cakes. Three queries change: day capacity (`bookedByDay`, `insertOrderIfRoom`) and `listOrders` (admin order lists, the digest and collection reminders) skip `kind = 'popup'`.
 
-`kind` has a column `CHECK` that SQLite can't alter. Rebuilding `orders` would mean dropping it, and with foreign keys on, `DROP TABLE` cascades into `order_items`, `order_events` and any table another branch points at `orders`. Migration `0008_popups.sql` instead swaps the column: rename `kind` aside, add a new `kind` with the wider `CHECK`, copy, drop the old one. No table is dropped and nothing that references `orders` is touched. `tests/popups.test.js` applies the earlier migrations with foreign keys on, writes orders with items, events and a stand-in table that references `orders`, applies `0008` and checks every row survived and the new `CHECK` holds. The real D1 (`cf d1 migrations apply --local`) accepts the same migration.
+`kind` has a column `CHECK` that SQLite can't alter. Rebuilding `orders` would mean dropping it, and with foreign keys on, `DROP TABLE` cascades into `order_items`, `order_events` and any table another branch points at `orders`. Migration `0008_popups.sql` instead swaps the column: rename `kind` aside, add a new `kind` with the wider `CHECK`, copy, drop the old one. No table is dropped and nothing that references `orders` is touched. `tests/popups.test.js` applies the earlier migrations with foreign keys on, writes orders with items, events and a stand-in table that references `orders`, applies `0008` and checks every row survived and the new `CHECK` holds. That was D1. On Postgres, where the tables live now, changing a `CHECK` is an ordinary `ALTER TABLE`.
 
 ### Decision 2: stock is per flavour, the limit is per person
 
@@ -59,7 +59,7 @@ For each flavour f:
 
 **Invariant:** `left(f) ≥ 0` for every flavour, always.
 
-Every write that adds to `held` or `tally` is one SQL statement whose `WHERE` clause re-checks the invariant against the rows as they are at that moment. D1 runs a statement alone, so two writers can't both see the last slice:
+Every write that adds to `held` or `tally` is one SQL statement whose `WHERE` clause re-checks the invariant against the rows as they are at that moment. Writes run one at a time: each takes a lock first that the next one waits for (`worker/database.js`), so two writers can't both see the last slice:
 
 - A pre-order inserts its order only if, for each flavour on it, `left(f) ≥ qty(f)`, and the pre-order pool has room (`Σ stock − reserve − Σ held ≥ slices`), and the person is under the limit, and its collection window has room, and the pop-up is still published.
 - A walk-in or replacement slice inserts its tally row only if `left(f) ≥ 1`.

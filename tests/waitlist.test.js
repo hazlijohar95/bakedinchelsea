@@ -1,4 +1,4 @@
-// The waitlist end to end against a real SQLite: joining from the page, confirming, ranking, Marina inviting, the
+// The waitlist end to end against a real Postgres: joining from the page, confirming, ranking, Marina inviting, the
 // invitee buying in early access through the ordinary checkout, the emails the cron sends, and retention.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

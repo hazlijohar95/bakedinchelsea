@@ -1,5 +1,5 @@
 // Door mode: the screen's pure logic (app/lib/door-view.js, app/lib/door-queue.js) without a browser, and the JSON
-// endpoints and heading loader (worker/popups/door.js) against a real SQLite. The React frame isn't run here.
+// endpoints and heading loader (worker/popups/door.js) against a real Postgres. The React frame isn't run here.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BATCH, notesFor, outgoing, resultsIn, snapshotIn, syncLine } from "../app/lib/door-queue.js";
@@ -400,7 +400,7 @@ test("door: the server refuses walk-ins outside hand-over hours and sends the ho
   assert.ok(snapshotIn(reply), "the screen reads the reply as a guest list");
 });
 
-test("door: a long offline queue is applied in parts that fit D1's per-request limit, each tap once", async () => {
+test("door: a long offline queue is applied in parts that fit one request's limit, each tap once", async () => {
   const h = adminHarness();
   const start = Date.now() - 10 * MIN;
   await createPopup(h, "popup-02", {

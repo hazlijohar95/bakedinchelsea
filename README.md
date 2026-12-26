@@ -71,7 +71,7 @@ npm run dev
 
 The site opens at <http://127.0.0.1:4173/site/>. To preview the page at another moment, add `?now=` with an ISO time, for example `?now=2026-12-05T16:00:00%2B08:00`.
 
-The admin is at <http://localhost:4173/admin>. Sign in with an address listed in `ADMIN_EMAILS` in `.dev.vars` (copy `.dev.vars.example`); in development the sign-in link prints in the dev server's output instead of being emailed. `node tools/admin-seed.mjs` fills the local database with sample orders, requests and pop-ups.
+The admin is at <http://localhost:4173/admin>. Sign in with an address listed in `ADMIN_EMAILS` in `.dev.vars` (copy `.dev.vars.example`); in development the sign-in link prints in the dev server's output instead of being emailed. While it runs, `node tools/admin-seed.mjs` fills the local database with sample orders, requests and pop-ups. That database is a Postgres kept in `.cloudflare/postgres`, which `npm run dev` starts and `DATABASE_URL` in `.dev.vars` points at.
 
 ## Project layout
 
@@ -86,7 +86,8 @@ The admin is at <http://localhost:4173/admin>. Sign in with an address listed in
 | `site/js/music.js`     | The music-box tune for the story, synthesised with Web Audio.                                                   |
 | `app/`                 | The admin app: React routes, components and server functions (TanStack Start).                                  |
 | `worker/`              | The Worker: shop, checkout, pop-ups, the waitlist, the admin's data and actions, and the timed jobs. See below. |
-| `migrations/`          | D1 schema migrations, applied in order.                                                                         |
+| `postgres/`            | The database's migrations, applied in order by `tools/migrate.mjs`.                                             |
+| `migrations/`          | The old D1 database's migrations, kept while D1 is the way back. Nothing new goes here.                         |
 | `tests/`               | `node:test` suites, including ones that validate `content.js` and the Worker's layers.                          |
 | `tools/`               | The local server, and the scripts that draw the logo, art and share cards.                                      |
 | `cloudflare.config.ts` | Cloudflare account, Worker name and domains.                                                                    |
@@ -96,16 +97,16 @@ The admin is at <http://localhost:4173/admin>. Sign in with an address listed in
 
 `worker/index.js` sends each request through `guard.js`, then to the first section that answers its path, and runs the timed jobs from the cron. The code is in layers, lowest first. A module imports from its own layer or below, and one section's routes reach another's only through the admin's shared words and formats in `admin/ui.js` and the shop's page shell and drawn scenes in `shop/layout.js` and `shop/scene.js`. The admin app's server functions in `app/server/` call the loaders and actions in `worker/admin/`, `worker/popups/admin.js` and `worker/waitlist/admin.js`. `tests/architecture.test.js` fails when a module breaks a rule, or when anything outside `worker/db/` runs SQL, `app/server/` included.
 
-| Layer    | Where                                                                               | What it holds                                                                            |
-| -------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Domain   | `domain/`                                                                           | The rules, as plain functions: orders, pop-ups, the waitlist, the menu, money and dates. |
-| Shared   | `env.js`, `http.js`, `result.js`, `security/log.js`, `security/secrets.js`          | Bindings, HTML templating and responses, command results, logs and secrets.              |
-| Data     | `db/`                                                                               | Every D1 query, one module per group of tables. Nothing else runs SQL.                   |
-| Services | `chip.js`, `guard.js`, `emails/`                                                    | Payments, the request gate, and the words of every email and alert.                      |
-| Notify   | `notify.js`, `popups/notify.js`, `popups/live.js`, `waitlist/notify.js`             | Sending email and Telegram once, a pop-up's live stock, and the waitlist's emails.       |
-| Commands | `orders/commands.js`, `orders/availability.js`                                      | Everything that changes an order, and which days are bookable.                           |
-| Jobs     | `orders/jobs.js`, `popups/schedule.js`, `retention.js`                              | What the cron runs: payment checks, reminders, pop-up notices, retention.                |
-| Routes   | `shop/`, `popups/`, `waitlist/`, `admin/`, `orders/routes.js`, `security/health.js` | Pages, endpoints and the admin's loaders and actions.                                    |
+| Layer    | Where                                                                                     | What it holds                                                                                    |
+| -------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Domain   | `domain/`                                                                                 | The rules, as plain functions: orders, pop-ups, the waitlist, the menu, money and dates.         |
+| Shared   | `env.js`, `database.js`, `http.js`, `result.js`, `security/log.js`, `security/secrets.js` | Bindings, the database client, HTML templating and responses, command results, logs and secrets. |
+| Data     | `db/`                                                                                     | Every query, one module per group of tables. Nothing else runs SQL.                              |
+| Services | `chip.js`, `guard.js`, `emails/`                                                          | Payments, the request gate, and the words of every email and alert.                              |
+| Notify   | `notify.js`, `popups/notify.js`, `popups/live.js`, `waitlist/notify.js`                   | Sending email and Telegram once, a pop-up's live stock, and the waitlist's emails.               |
+| Commands | `orders/commands.js`, `orders/availability.js`                                            | Everything that changes an order, and which days are bookable.                                   |
+| Jobs     | `orders/jobs.js`, `popups/schedule.js`, `retention.js`                                    | What the cron runs: payment checks, reminders, pop-up notices, retention.                        |
+| Routes   | `shop/`, `popups/`, `waitlist/`, `admin/`, `orders/routes.js`, `security/health.js`       | Pages, endpoints and the admin's loaders and actions.                                            |
 
 The admin's sections take the order commands through `admin/routes.js`, so tests can run the admin without CHIP or email.
 
@@ -121,7 +122,7 @@ Run `npm run format` to apply the formatting.
 
 ## Deploy
 
-The site runs as the Cloudflare Worker `bakedinchelsea`, with the static files in `site/` as its assets, the admin app built into the same Worker, and orders in a D1 database. It serves `bakedinchelsea.com` and `www.bakedinchelsea.com`. Deploys use the [`cf` CLI](https://developers.cloudflare.com/cf/). Sign in once with `cf auth login`. The account, domains, bindings and the cron live in `cloudflare.config.ts`, and day-to-day operation is in [docs/operations.md](docs/operations.md).
+The site runs as the Cloudflare Worker `bakedinchelsea`, with the static files in `site/` as its assets, the admin app built into the same Worker, and orders in a Postgres database on Neon, in Singapore. It serves `bakedinchelsea.com` and `www.bakedinchelsea.com`. Deploys use the [`cf` CLI](https://developers.cloudflare.com/cf/). Sign in once with `cf auth login`. The account, domains, bindings and the cron live in `cloudflare.config.ts`, and day-to-day operation is in [docs/operations.md](docs/operations.md). A new file in `postgres/` has to run on the live database before the deploy that needs it: `DATABASE_URL=… node tools/migrate.mjs`.
 
 ## Design
 

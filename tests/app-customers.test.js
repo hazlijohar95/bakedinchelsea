@@ -1,5 +1,5 @@
 // Customers in the admin (worker/admin/customers.js): one person put together from their orders, passes, requests,
-// waitlist signups and priority-list entries, against a real SQLite.
+// waitlist signups and priority-list entries, against a real Postgres.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadCustomer, loadCustomers } from "../worker/admin/customers.js";

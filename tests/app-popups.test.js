@@ -1,5 +1,5 @@
 // The admin app's pop-up screens: the loaders and actions behind the list, the editor, a pop-up's page and its prep
-// list, and the editor's own logic (app/lib/popup-form.js), against a real SQLite.
+// list, and the editor's own logic (app/lib/popup-form.js), against a real Postgres.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import {

@@ -339,7 +339,7 @@ test("IPv6 clients are limited per /64, so rotating addresses doesn't help", asy
   assert.equal((await call("/custom", { ...form({}), ip: "2001:db8:0:1::99" })).status, 429);
 });
 
-test("GET /api/health checks D1 and reports the deployed version", async () => {
+test("GET /api/health checks the database and reports the deployed version", async () => {
   const healthEnv = {
     DB: localDb(),
     CF_VERSION_METADATA: { id: "v-1", tag: "abc123", timestamp: "2026-12-05T00:00:00Z" },

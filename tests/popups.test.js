@@ -1,4 +1,4 @@
-// Pop-ups end to end against a real SQLite: buying passes, paying, the door, cancelling and changing a pop-up, and
+// Pop-ups end to end against a real Postgres: buying passes, paying, the door, cancelling and changing a pop-up, and
 // the rules that have to hold whatever order things happen in.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
