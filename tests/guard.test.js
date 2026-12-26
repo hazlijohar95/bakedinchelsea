@@ -312,6 +312,15 @@ test("with Turnstile on, checkout needs a valid token in its JSON body", async (
   assert.deepEqual(JSON.parse(seen[0].body), { ...order, "cf-turnstile-response": "good" });
 });
 
+test("a script that posts to a page's own address is refused in JSON it can show", async () => {
+  env.TURNSTILE_SECRET = "secret";
+  env.TURNSTILE_SITE_KEY = "site-key";
+  const post = json({ name: "A" });
+  const blocked = await call("/waitlist", { ...post, headers: { ...post.headers, accept: "application/json" } });
+  assert.equal(blocked.status, 403);
+  assert.match((await blocked.json()).error, /not a robot/);
+});
+
 test("if Turnstile itself is down, custom requests go through and the outage is logged", async () => {
   env.TURNSTILE_SECRET = "secret";
   env.TURNSTILE_SITE_KEY = "site-key";

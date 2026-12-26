@@ -3,6 +3,7 @@
 // POST /api/popup-orders. The counts refresh from /api/popups/:id while the page is open, and the page reloads when
 // the phase changes, so what the buyer has chosen and typed is kept for this tab and put back.
 
+import { botCheck, newBotCheck } from "./bot-check.js";
 import { detailsError, loadPreorder, savePreorder, sessionStore } from "./details.js";
 import { detailsForm, goTo, pointerIntent } from "./details-form.js";
 
@@ -266,14 +267,6 @@ if (form) {
     if (!document.hidden) refresh();
   });
 
-  const token = () =>
-    /** @type {HTMLInputElement | null} */ (form.querySelector('input[name="cf-turnstile-response"]'))?.value ?? "";
-  const resetTurnstile = () => {
-    /** @type {unknown} */
-    const widget = Reflect.get(window, "turnstile");
-    if (widget && typeof widget === "object" && "reset" in widget && typeof widget.reset === "function") widget.reset();
-  };
-
   /** The error sits beside Pay, which on a phone is pinned in view. @param {string} message */
   const fail = (message) => {
     error.textContent = message;
@@ -302,7 +295,7 @@ if (form) {
           lines: [...qty].filter(([, q]) => q > 0).map(([slug, q]) => ({ slug, qty: q })),
           windowId: chosenWindow() || "any",
           ...details.values(),
-          "cf-turnstile-response": token(),
+          ...(await botCheck(form)),
         }),
       });
       const data = /** @type {{ url?: string, error?: string }} */ (await response.json().catch(() => ({})));
@@ -313,12 +306,12 @@ if (form) {
         return;
       }
       submitting = false;
-      resetTurnstile();
+      newBotCheck();
       fail(data.error ?? "Something went wrong. Please try again.");
       if (response.status === 409) refresh();
     } catch {
       submitting = false;
-      resetTurnstile();
+      newBotCheck();
       fail("We couldn't reach the shop. Check your connection and try again.");
     }
     render();

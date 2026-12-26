@@ -5,7 +5,7 @@
 
 // A hash of this file and every precached file. tests/pwa-sw.test.js fails until it matches; update it with
 // `node tools/sw-version.mjs`. A new value is what makes browsers install the new worker.
-const VERSION = "6118b5e5f1a6";
+const VERSION = "166c3e1317b9";
 
 // Pages are versioned with the shell so a saved page never runs against scripts from another release. Photos and
 // the days copy don't depend on the scripts, so they survive an update.
@@ -47,6 +47,7 @@ const PRECACHE = [
   "/js/calendar.js",
   "/js/music.js",
   "/js/shop/shell.js",
+  "/js/shop/bot-check.js",
   "/js/shop/box.js",
   "/js/shop/cake.js",
   "/js/shop/calendar.js",

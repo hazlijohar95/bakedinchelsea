@@ -9,7 +9,7 @@ import { rm } from "../domain/money.js";
 import { BEARER_NOTE, DOOR_GRACE_MS, NO_SHOW_POLICY, STAMPS_FOR_REWARD } from "../domain/popup.js";
 import { mapsUrl, whenText, windowText } from "../emails/popups.js";
 import { html, raw } from "../http.js";
-import { photo } from "../shop/layout.js";
+import { botCheckWidget, photo } from "../shop/layout.js";
 import { scene } from "../shop/scene.js";
 
 /** @typedef {import("../../site/js/icons.js").IconName} IconName */
@@ -115,7 +115,7 @@ function preorderForm(v, turnstileSiteKey, invite) {
     <li>${BEARER_NOTE}</li>
     <li>${NO_SHOW_POLICY}</li>
   </ul>
-  ${enabled && turnstileSiteKey ? html`<div class="cf-turnstile" data-sitekey="${turnstileSiteKey}" data-theme="light"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : ""}
+  ${enabled && botCheckWidget(turnstileSiteKey, { quiet: true })}
   <div class="bar pay-bar" ${enabled ? "" : raw("hidden")}>
     <p class="notice notice--error" id="pop-error" role="alert" hidden></p>
     <p class="visually-hidden" role="status" id="pop-status"></p>

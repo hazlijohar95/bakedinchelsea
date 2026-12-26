@@ -102,9 +102,14 @@ function withSecurityHeaders(response) {
   return out;
 }
 
-/** @param {URL} url @param {number} status @param {string} message @param {HeadersInit} [headers] */
-function refuse(url, status, message, headers) {
-  if (url.pathname.startsWith("/api/")) return json({ error: message }, { status, headers });
+/**
+ * A page for a browser, or JSON for a script to show beside its form. The waitlist's script posts to the page's own
+ * address, so what it asks for counts as well as the path.
+ * @param {Request} request @param {number} status @param {string} message @param {HeadersInit} [headers]
+ */
+function refuse(request, status, message, headers) {
+  const script = request.headers.get("accept")?.includes("application/json");
+  if (script || new URL(request.url).pathname.startsWith("/api/")) return json({ error: message }, { status, headers });
   return page(
     html`<html lang="en">
       <head>
@@ -165,11 +170,11 @@ function previewLock(request, path, env) {
 /**
  * While the database is closed, everything but the health check waits, reads included: some of them write, such as
  * confirming a waitlist email. 503 has CHIP send a payment's result again.
- * @param {URL} url @param {string} path @param {GuardEnv} env
+ * @param {Request} request @param {string} path @param {GuardEnv} env
  */
-function databaseClosed(url, path, env) {
+function databaseClosed(request, path, env) {
   if (!env.DATABASE_CLOSED || path === "/api/health") return null;
-  return refuse(url, 503, "We're doing a quick bit of upkeep. Please try again in a few minutes.", {
+  return refuse(request, 503, "We're doing a quick bit of upkeep. Please try again in a few minutes.", {
     "retry-after": "120",
     "cache-control": "no-store",
   });
@@ -335,12 +340,12 @@ async function screen(request, env, ctx, next) {
   const path = normalisePath(url.pathname);
   const locked = previewLock(request, path, env);
   if (locked) return locked;
-  const closed = databaseClosed(url, path, env);
+  const closed = databaseClosed(request, path, env);
   if (closed) return closed;
 
   const policy = POLICIES[path] ?? DEFAULT;
   if (!policy.methods.includes(method)) {
-    return refuse(url, 405, "That isn't something this page can do.", { allow: policy.methods.join(", ") });
+    return refuse(request, 405, "That isn't something this page can do.", { allow: policy.methods.join(", ") });
   }
 
   if (method === "HEAD") {
@@ -353,13 +358,13 @@ async function screen(request, env, ctx, next) {
   const ip = clientIp(request);
   if (post.limiter && !(await withinLimit(env, post.limiter, limitKey(ip)))) {
     logEvent("rate_limited", { limiter: post.limiter, path });
-    return refuse(url, 429, "Too many attempts in a short time. Please wait a minute and try again.", {
+    return refuse(request, 429, "Too many attempts in a short time. Please wait a minute and try again.", {
       "retry-after": "60",
     });
   }
 
   const body = await readCapped(request, post.maxBytes);
-  if (!body) return refuse(url, 413, "That's more than we can accept in one go. Please shorten it and try again.");
+  if (!body) return refuse(request, 413, "That's more than we can accept in one go. Please shorten it and try again.");
 
   // The site key is the switch: the form renders the widget only when it is set, so enforcing without it would
   // refuse every request. The secret alone can't be the switch because deploy requires it to exist.
@@ -369,7 +374,11 @@ async function screen(request, env, ctx, next) {
     if (verdict === "unavailable") logEvent("turnstile_unavailable", { path });
     if (verdict === "fail") {
       logEvent("turnstile_rejected", { path });
-      return refuse(url, 403, "We couldn't confirm you're not a robot. Please tick the check and try again.");
+      return refuse(
+        request,
+        403,
+        "We couldn't confirm you're not a robot. If there's a box to tick, tick it, then try again.",
+      );
     }
   }
 
@@ -398,6 +407,6 @@ export async function guard(request, env, ctx, next) {
     return withSecurityHeaders(await screen(request, env, ctx, next));
   } catch (error) {
     logEvent("request_failed", { path: url.pathname, error: errorName(error), where: errorFrames(error) });
-    return withSecurityHeaders(refuse(url, 500, "Something went wrong. Please try again."));
+    return withSecurityHeaders(refuse(request, 500, "Something went wrong. Please try again."));
   }
 }

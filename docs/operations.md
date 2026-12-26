@@ -49,8 +49,8 @@ Each event is one JSON line, such as `{"event":"order_placed","orderId":"BIC-7K2
 | `email_failed`            | An email or Telegram message didn't send. The order itself is fine. A failed customer confirmation or quote also alerts Marina.                                                   | `ref` (order id, request id or digest date), `error`  |
 | `rate_limited`            | One IP sent too many order, custom-request, sign-in or callback posts in a minute and got a 429.                                                                                  | `limiter`, `path`                                     |
 | `rate_limit_unavailable`  | The rate limiter was missing or failed, so the request went through unchecked.                                                                                                    | `limiter`, `error`                                    |
-| `turnstile_rejected`      | A custom request failed the Turnstile check and was refused.                                                                                                                      | `path`                                                |
-| `turnstile_unavailable`   | Cloudflare's Turnstile check didn't answer, so the custom request went through unchecked.                                                                                         | `path`                                                |
+| `turnstile_rejected`      | A form failed the bot check and was refused.                                                                                                                                      | `path`                                                |
+| `turnstile_unavailable`   | Cloudflare's Turnstile check didn't answer, so the form went through unchecked.                                                                                                   | `path`                                                |
 | `request_failed`          | Unhandled error. The visitor saw "Something went wrong".                                                                                                                          | `path`, `error`, `where`                              |
 | `health_failed`           | `/api/health` couldn't reach Neon.                                                                                                                                                | `error`                                               |
 | `payment_reconciled`      | The ten-minute payment check found an order paid at CHIP that we hadn't confirmed, usually because the callback was lost. It is confirmed next, as if the callback had arrived.   | `orderId`, `purchaseId`                               |
@@ -106,47 +106,17 @@ Cloudflare counts these per data centre, and the counts are approximate, so a bu
 
 Methods other than GET, HEAD and POST get a `405`. So does a GET to a POST-only endpoint.
 
-## Turnstile on the custom request form and checkout
+## The bot check
 
-The custom request form emails whatever address the visitor types in. Without a check, a bot can use the form to send mail from bakedinchelsea.com to strangers, and that damages the domain's reputation. Each checkout also holds cakes against a day until it is paid or expires. The per-email and per-network caps in `worker/orders/routes.js` stop one visitor from holding many days, but not a bot spread across many networks. Turnstile stops both, is free, and most visitors never see a challenge.
+Cloudflare Turnstile checks that a person is sending four forms: checkout, a pop-up pre-order, a custom request and the waitlist. Each either holds cakes until it is paid or emails the address typed in. Without the check, bots on many networks could fill the calendar or send strangers mail from bakedinchelsea.com, which the per-network limits don't stop.
 
-`TURNSTILE_SECRET` is declared in `cloudflare.config.ts`, so `cf deploy` refuses to run until it exists. Like the other secrets, set it before the first deploy. Both checks stay off until `TURNSTILE_SITE_KEY` is set too, and the site key is the one switch for both. To set it up:
+- **On the page.** `botCheckWidget()` in `worker/shop/layout.js` draws it. Most people see nothing, except on the custom request form, where it stays in view because the browser sends that form itself. The other three wait up to 8 seconds for its answer (`site/js/shop/bot-check.js`).
+- **On the server.** `worker/guard.js` verifies the answer before the route runs, and refuses with a 403 and `turnstile_rejected` in the logs. If Cloudflare's check is down, forms go through and `turnstile_unavailable` is logged.
+- **Without JavaScript** these forms are refused, because the check needs it.
 
-1. Create the widget, then copy the site key and secret it prints:
+`TURNSTILE_SITE_KEY` in `cloudflare.config.ts` is the switch. It isn't secret. Its other half is the Worker secret `TURNSTILE_SECRET`. **If real people are being refused,** set the site key to `""` and deploy: the check goes away on every form at once.
 
-   ```bash
-   npx cf turnstile widgets create --name "Custom requests and checkout" --domains bakedinchelsea.com --widget-mode managed
-   ```
-
-2. Set the secret. Run `npx cf workers secrets update --help` for the arguments. The secret's name is `TURNSTILE_SECRET`.
-3. Add the widget to the custom request form (`worker/shop/custom.js`) and to the checkout form (`worker/shop/checkout.js`), using the markup below. Render it only when `env.TURNSTILE_SITE_KEY` isn't empty, which means passing `env` through to both pages.
-4. Have `site/js/shop/checkout.js` send the token with the order, as described below.
-5. Put the site key in `TURNSTILE_SITE_KEY` in `cloudflare.config.ts` and deploy. This turns both checks on.
-6. Send a test custom request and a test order from the live site.
-
-Setting the site key before both forms render the widget blocks every custom request or every order.
-
-Each form needs this inside its `<form>`, and its page needs the script once in the `<head>`:
-
-```html
-<div class="cf-turnstile" data-sitekey="${env.TURNSTILE_SITE_KEY}"></div>
-```
-
-```html
-<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
-```
-
-The widget adds a hidden `cf-turnstile-response` field to the form. The custom request form posts it with the rest of the form, so it needs no other change.
-
-Checkout posts JSON, so `site/js/shop/checkout.js` must copy the token into the order under the same key:
-
-```js
-"cf-turnstile-response": form.elements.namedItem("cf-turnstile-response")?.value ?? "",
-```
-
-Each token works once. When checkout shows an error and the customer tries again (a full day, say), call `turnstile.reset()` before resending. Otherwise the retry carries a used token and gets a 403.
-
-`worker/guard.js` checks the token before either route runs, and answers a failed check with a 403. The form gets an HTML page. Checkout gets `{ "error": "…" }` JSON, which it already displays.
+It is off in development. To replace the secret, rotate it for the "Baked in Chelsea forms" widget (`npx cf turnstile widgets rotate-secret --help`), then set the new one with `npx cf workers secrets update TURNSTILE_SECRET`.
 
 ## www to apex
 

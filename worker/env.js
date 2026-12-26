@@ -25,7 +25,7 @@
  * @property {RateLimiter} [CHIP_LIMITER]
  * @property {RateLimiter} [WAITLIST_LIMITER]
  * @property {string} [TURNSTILE_SECRET]  Secret.
- * @property {string} [TURNSTILE_SITE_KEY]  Empty turns Turnstile off on the custom request form.
+ * @property {string} [TURNSTILE_SITE_KEY]  Empty turns the bot check off on every form.
  * @property {{ id: string, tag: string, timestamp: string }} [CF_VERSION_METADATA]
  * @property {string} [PREVIEW_LOCK]  "username:password" every page asks for while the site is tested; "" opens the site.
  * @property {string} [DATABASE_CLOSED]  "1" while the database is moved or restored: nothing may read or write it.

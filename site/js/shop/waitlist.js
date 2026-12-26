@@ -4,6 +4,7 @@
 // checking WhatsApp mid-way loses nothing. Also the copy button and the countdowns, which the confirmation page uses
 // too. Without this script every question shows below the poster and the form posts as it is.
 
+import { botCheck, newBotCheck } from "./bot-check.js";
 import { browserStorage } from "./box.js";
 import { detailsError, isEmail, loadDetails, sessionStore, suggestEmail } from "./details.js";
 import { COVER, cameraOn, createRoom, ENTER, hurry, play, REVEAL, STATE } from "./waitlist-room.js";
@@ -664,9 +665,7 @@ function start(flow, form) {
       go.disabled = false;
       go.textContent = "Join the waitlist";
     };
-    const body = { ...fields(), website: box("website").value };
-    const token = /** @type {HTMLInputElement | null} */ (form.querySelector('[name="cf-turnstile-response"]'));
-    if (token) Object.assign(body, { "cf-turnstile-response": token.value });
+    const body = { ...fields(), website: box("website").value, ...(await botCheck(form)) };
     try {
       const response = await fetch("/waitlist", {
         method: "POST",
@@ -693,10 +692,7 @@ function start(flow, form) {
       fail("We couldn’t reach the site. Check your connection and try again.");
     }
     layout(ENTER);
-    // A Turnstile token works once, so a refused send needs a fresh one.
-    /** @type {unknown} */
-    const widget = Reflect.get(window, "turnstile");
-    if (widget && typeof widget === "object" && "reset" in widget && typeof widget.reset === "function") widget.reset();
+    newBotCheck();
   };
 
   // ---- Wiring ----

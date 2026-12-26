@@ -146,6 +146,10 @@ The header and footer live in `worker/shop/layout.js`. After changing them, run 
 
 The logo, the favicons, the email logo and the share cards are generated, never edited by hand. [`tools/brand/README.md`](tools/brand/README.md) lists the files, the rules for using the logo, and the commands that rebuild them. The brand kit at `/brands` is made the same way, from the "Brand kit" page of the Paper file.
 
+## Licence
+
+The code is [MIT](LICENSE) and the drawings are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The name, the logo, the cake photos and Marina's story are not licensed: replace them if you build your own shop. [LICENSING.md](LICENSING.md) says which file is which.
+
 ## Credits
 
 - **Photos:** all cake photos are by Marina Malek.

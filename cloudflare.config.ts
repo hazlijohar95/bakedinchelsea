@@ -14,6 +14,10 @@ const PREVIEW_LOCK: string = "";
 // minutes, CHIP is told to try again, and the timed jobs wait. The home page stays up.
 const DATABASE_CLOSED: boolean = false;
 
+// The bot check on checkout, pop-up pre-orders, custom requests and the waitlist (docs/operations.md, "The bot check").
+// Not a secret: every page with a form shows it. "" turns the check off.
+const TURNSTILE_SITE_KEY: string = "0x4AAAAAAHChQ934M3XbB5xf";
+
 // Paths the Worker answers before the static assets. While PREVIEW_LOCK is set, it answers every path instead.
 const WORKER_PATHS = [
   "/api/*",
@@ -82,10 +86,8 @@ export default defineConfig(({ mode }) => {
         LOGIN_LIMITER: rateLimit(1003, 5),
         CHIP_LIMITER: rateLimit(1004, 300),
         WAITLIST_LIMITER: rateLimit(1005, 10),
-        // Deploy refuses to run until this secret exists. Turnstile stays off until TURNSTILE_SITE_KEY is also set.
         TURNSTILE_SECRET: bindings.secret(),
-        // Turnstile on the custom request form is off while this is "". See docs/operations.md before setting it.
-        TURNSTILE_SITE_KEY: bindings.text(""),
+        TURNSTILE_SITE_KEY: bindings.text(development ? "" : TURNSTILE_SITE_KEY),
         CF_VERSION_METADATA: bindings.versionMetadata(),
       },
     },
