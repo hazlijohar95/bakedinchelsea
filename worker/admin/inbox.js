@@ -1,5 +1,5 @@
 // @ts-check
-// "Needs you": the short list of things only Marina can sort out. Most rules clear themselves, by Marina acting on the
+// "To sort out" on Today: the short list of things only Marina can sort out. Most rules clear themselves, by Marina acting on the
 // order or by their window passing. A refund she owes stays until she marks it refunded, because money doesn't expire.
 
 import { failedEmailAlerts } from "../db/ledger.js";

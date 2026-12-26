@@ -27,7 +27,7 @@ function DayForm({ v }: { v: DayData }) {
   const { day } = v;
   const closed = day.closedBy !== null;
   return (
-    <section className="card no-print">
+    <section className="panel no-print">
       <h2>Change this day</h2>
       <ActionForm action={saveDay} hidden={{ date: v.date }} className="stack">
         {closed ? (
@@ -46,7 +46,7 @@ function DayForm({ v }: { v: DayData }) {
             {closed ? "Open this day" : "Save"}
           </button>
           {closed ? (
-            <button type="submit" className="btn soft" name="action" value="note" formNoValidate>
+            <button type="submit" className="btn" name="action" value="note" formNoValidate>
               Save note, keep closed
             </button>
           ) : (
@@ -55,7 +55,7 @@ function DayForm({ v }: { v: DayData }) {
             </button>
           )}
           {day.override ? (
-            <button type="submit" className="btn soft" name="action" value="reset" formNoValidate>
+            <button type="submit" className="btn" name="action" value="reset" formNoValidate>
               Back to usual ({v.usual})
             </button>
           ) : null}
@@ -87,43 +87,46 @@ function Day() {
         </p>
       ) : null}
 
-      <section className="card">
-        <div className="row spread">
-          <h2>{past ? "Baked" : "To bake"}</h2>
-          <PrintButton />
+      <div className="split">
+        <div className="split-main">
+          <section className="card">
+            <div className="row spread">
+              <h2>{past ? "Baked" : "To bake"}</h2>
+              <PrintButton />
+            </div>
+            {list.rows.length ? (
+              <BakingList list={list} settings={v.settings} />
+            ) : (
+              <Calm>
+                {past
+                  ? "No paid orders on this day."
+                  : made
+                    ? "Everything for this day is made."
+                    : "No paid orders for this day yet."}
+              </Calm>
+            )}
+            {made > 0 && list.rows.length > 0 ? <p className="muted">Already made: {count(made, "cake")}.</p> : null}
+            {unpaid > 0 && !past ? (
+              <p className="muted">Not counted: {count(unpaid, "order")} still waiting for payment.</p>
+            ) : null}
+          </section>
+          <PrintSheet orders={v.sheet} settings={v.settings} />
+          {v.orders.length ? (
+            <section className="card no-print">
+              <h2>Orders</h2>
+              <OrderRows orders={v.orders} settings={v.settings} extra={(o) => o.note || undefined} />
+            </section>
+          ) : null}
         </div>
-        {list.rows.length ? (
-          <BakingList list={list} settings={v.settings} />
-        ) : (
-          <Calm>
-            {past
-              ? "No paid orders on this day."
-              : made
-                ? "Everything for this day is made."
-                : "No paid orders for this day yet."}
-          </Calm>
-        )}
-        {made > 0 && list.rows.length > 0 ? <p className="muted">Already made: {count(made, "cake")}.</p> : null}
-        {unpaid > 0 && !past ? (
-          <p className="muted">Not counted: {count(unpaid, "order")} still waiting for payment.</p>
-        ) : null}
-      </section>
-
-      <PrintSheet orders={v.sheet} settings={v.settings} />
-
-      {v.orders.length ? (
-        <section className="no-print">
-          <h2 className="day-head">Orders</h2>
-          <OrderRows orders={v.orders} settings={v.settings} extra={(o) => o.note || undefined} />
-        </section>
-      ) : null}
-
-      {past ? (
-        <p className="calm no-print">This day has passed, so it can't be changed.</p>
-      ) : (
-        // A fresh form whenever the saved day changes, so the boxes show what is saved now.
-        <DayForm key={JSON.stringify([v.date, day.capacity, day.override ?? null])} v={v} />
-      )}
+        <div className="split-side">
+          {past ? (
+            <p className="panel muted no-print">This day has passed, so it can't be changed.</p>
+          ) : (
+            // A fresh form whenever the saved day changes, so the boxes show what is saved now.
+            <DayForm key={JSON.stringify([v.date, day.capacity, day.override ?? null])} v={v} />
+          )}
+        </div>
+      </div>
     </Page>
   );
 }

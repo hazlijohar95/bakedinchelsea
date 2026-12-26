@@ -34,7 +34,7 @@ function DeleteCake() {
             <button type="submit" className="btn danger solid">
               Delete cake
             </button>
-            <Link className="btn soft" to="/menu/$slug" params={{ slug }} activeOptions={{ exact: true }}>
+            <Link className="btn" to="/menu/$slug" params={{ slug }} activeOptions={{ exact: true }}>
               Keep it
             </Link>
           </ActionForm>
@@ -43,7 +43,7 @@ function DeleteCake() {
         <>
           <p>{removable.why}</p>
           <p>
-            <Link className="btn soft" to="/menu/$slug" params={{ slug }} activeOptions={{ exact: true }}>
+            <Link className="btn" to="/menu/$slug" params={{ slug }} activeOptions={{ exact: true }}>
               Back to {name}
             </Link>
           </p>

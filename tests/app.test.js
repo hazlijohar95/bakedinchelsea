@@ -412,7 +412,7 @@ test("today's timeline follows the day's slots, and Bake next leaves out cakes a
   );
 });
 
-test("Needs you lists problems first and folds a long queue of requests into one row", () => {
+test("To sort out lists problems first and folds a long queue of requests into one row", () => {
   const request = (id) => ({ id, name: `R${id}`, wantedDate: "2026-12-20", servings: "", flavour: "" });
   const items = needsYou({
     refunds: [
@@ -438,7 +438,7 @@ test("Needs you lists problems first and folds a long queue of requests into one
   assert.deepEqual(needsYou({ refunds: [], failedEmails: [], uncollected: [], requests: [], requestCount: 0 }), []);
 });
 
-test("Needs you folds a pop-up's refunds into one row that leads to its refund list", () => {
+test("To sort out folds a pop-up's refunds into one row that leads to its refund list", () => {
   /** @param {string} id @param {string} popupId */
   const pass = (id, popupId) => ({
     id,

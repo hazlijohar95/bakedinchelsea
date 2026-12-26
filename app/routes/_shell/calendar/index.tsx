@@ -40,6 +40,7 @@ function DayCell({ day, first }: { day: CalendarCell; first: boolean }) {
     day.closedBy ? (day.booked ? "warn" : "closed") : "",
     day.past ? "past" : "",
     day.today ? "today" : "",
+    day.booked ? "" : "empty",
   ]
     .filter(Boolean)
     .join(" ");
@@ -59,7 +60,7 @@ function DayCell({ day, first }: { day: CalendarCell; first: boolean }) {
           {day.status}
           {day.soon ? <span className="day-soon">Too soon for new orders</span> : null}
         </span>
-        {day.closedBy ? null : <Meter day={day} />}
+        {day.closedBy || !day.booked ? null : <Meter day={day} />}
       </Link>
     </li>
   );
@@ -72,7 +73,7 @@ function Calendar() {
     <Page>
       <header className="page-head">
         <h1>Calendar</h1>
-        <A className="btn small soft" href={v.pastHref}>
+        <A className="btn small" href={v.pastHref}>
           {v.past ? "Hide past week" : "Past week"}
         </A>
       </header>
@@ -88,7 +89,7 @@ function Calendar() {
         ))}
       </ul>
       <p className="after">
-        <A className="btn soft" href={v.weeksHref}>
+        <A className="btn small" href={v.weeksHref}>
           {v.long ? `Show ${WEEKS.short} weeks` : `Show ${WEEKS.long - WEEKS.short} more weeks`}
         </A>
       </p>

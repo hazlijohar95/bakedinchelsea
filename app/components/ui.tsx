@@ -52,19 +52,22 @@ export function Contact({
           </a>
         ) : null}
         {phone ? (
-          <a className="btn soft" href={`tel:${phone}`}>
+          <a className="btn" href={`tel:${phone}`}>
             <Icon name="phone" />
             Call
           </a>
         ) : null}
         {email ? (
-          <a className="btn soft" href={`mailto:${email}`}>
+          <a className="btn" href={`mailto:${email}`}>
             <Icon name="mail" />
             Email
           </a>
         ) : null}
       </div>
-      <p className="muted break">{[phone, email].filter(Boolean).join(" · ")}</p>
+      <p className="contact-details muted break">
+        {phone ? <span>{phone}</span> : null}
+        {email ? <span>{email}</span> : null}
+      </p>
       {person ? (
         <p>
           <A className="tap" href={`/admin/customers/${person}`}>

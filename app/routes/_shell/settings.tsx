@@ -104,7 +104,10 @@ function OrdersSwitch({ open, cakes, done }: { open: boolean; cakes: "soon" | "o
     };
   const soon = cakes === "soon";
   return (
-    <section className={`card setup-switch${open ? "" : " paused"}`} aria-label="Taking orders">
+    <section
+      className={`panel setup-switch ${!open ? "is-paused" : soon ? "is-soon" : "is-open"}`}
+      aria-label="Taking orders"
+    >
       <p className="setup-state">
         {!open ? (
           <>
@@ -126,7 +129,7 @@ function OrdersSwitch({ open, cakes, done }: { open: boolean; cakes: "soon" | "o
           <ActionForm action={then(setCakeOrders)} hidden={{ cakes: soon ? "open" : "soon" }}>
             <button
               type="submit"
-              className={`btn${soon ? " primary" : " soft"}`}
+              className={`btn${soon ? " primary" : ""}`}
               data-confirm={soon ? "Open cake orders now? Customers can pay straight away." : undefined}
             >
               {soon ? "Open cake orders" : "Back to opening soon"}
@@ -134,7 +137,7 @@ function OrdersSwitch({ open, cakes, done }: { open: boolean; cakes: "soon" | "o
           </ActionForm>
         ) : null}
         <ActionForm action={then(setOrdersOpen)} hidden={{ open: open ? "0" : "1" }}>
-          <button type="submit" className={`btn${open ? " soft" : " primary"}`}>
+          <button type="submit" className={`btn${open ? "" : " primary"}`}>
             {open ? "Pause everything" : "Resume"}
           </button>
         </ActionForm>
@@ -312,7 +315,7 @@ function SettingsForm({
                     <span className="setup-moves">
                       <button
                         type="button"
-                        className="btn small soft"
+                        className="btn small"
                         aria-label={`Move ${label} earlier`}
                         disabled={i === 0}
                         onClick={(e) => change(e, `up:${i}`)}
@@ -321,7 +324,7 @@ function SettingsForm({
                       </button>
                       <button
                         type="button"
-                        className="btn small soft"
+                        className="btn small"
                         aria-label={`Move ${label} later`}
                         disabled={i === last}
                         onClick={(e) => change(e, `down:${i}`)}
@@ -369,7 +372,7 @@ function SettingsForm({
                 );
               })}
             </ol>
-            <button type="button" className="btn small soft setup-add" onClick={(e) => change(e, "add")}>
+            <button type="button" className="btn small setup-add" onClick={(e) => change(e, "add")}>
               Add another time
             </button>
           </fieldset>
@@ -413,9 +416,9 @@ function SettingsForm({
           </div>
         </details>
         <div className="save-bar">
-          {unsaved ? <p>Not saved yet.</p> : null}
+          <p className="save-line">{unsaved ? "Not saved yet." : ""}</p>
           {/* The server checks every field and lists every problem at once, so the browser doesn't stop at one. */}
-          <button type="submit" className="btn primary big" formNoValidate>
+          <button type="submit" className="btn primary" formNoValidate>
             Save settings
           </button>
         </div>
@@ -429,7 +432,9 @@ function Settings() {
   const [quiet, setQuiet] = useState(false);
   return (
     <Page flash={quiet ? null : undefined}>
-      <h1>Settings</h1>
+      <header className="page-head">
+        <h1>Settings</h1>
+      </header>
       <OrdersSwitch open={v.ordersOpen} cakes={v.cakeOrders} done={() => setQuiet(false)} />
       {v.notices.map((n) => (
         <p className="notice" key={n}>

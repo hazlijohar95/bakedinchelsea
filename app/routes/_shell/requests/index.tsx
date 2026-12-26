@@ -15,25 +15,25 @@ export const Route = createFileRoute("/_shell/requests/")({
 
 function RequestRows({ rows }: { rows: RequestRow[] }) {
   return (
-    <ul className="rows card">
+    <ul className="rows table requests-table">
       {rows.map((r) => (
         <li key={r.id}>
           <Link className="row-link" to="/requests/$id" params={{ id: r.id }}>
-            <span className="row-text">
-              <strong>{r.name}</strong>
-              <span className="muted">
+            <span className="cell-name">{r.name}</span>
+            <span className="row-meta">
+              <span className="cell-when">
                 For {r.wanted}
-                {r.servings ? ` · ${r.servings}` : ""}
                 {r.passed ? (
                   <>
-                    {" "}
-                    · <span className="date-passed">date passed</span>
+                    , <span className="date-passed">date passed</span>
                   </>
                 ) : null}
               </span>
-              {r.flavour ? <span className="muted">{r.flavour}</span> : null}
+              {r.servings ? <span className="sep"> · </span> : null}
+              <span>{r.servings}</span>
             </span>
-            {r.state === "to_quote" ? null : <StatePill state={r.state} />}
+            <span className="cell-extra">{r.flavour}</span>
+            <span className="cell-status">{r.state === "to_quote" ? null : <StatePill state={r.state} />}</span>
             <Icon name="chevron" />
           </Link>
         </li>
@@ -46,13 +46,15 @@ function Requests() {
   const v = Route.useLoaderData();
   return (
     <Page>
-      <h1>Custom requests</h1>
+      <header className="page-head">
+        <h1>Custom requests</h1>
+      </header>
       <h2 className="section-head">
         To quote
         {v.toQuote.length ? (
           <>
             {" "}
-            <span className="count">{v.toQuote.length}</span>
+            <span className="count is-waiting">{v.toQuote.length}</span>
           </>
         ) : null}
       </h2>

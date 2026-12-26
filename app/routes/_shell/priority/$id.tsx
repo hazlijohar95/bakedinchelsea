@@ -40,20 +40,28 @@ function PriorityEntry() {
         )}{" "}
         Added {dateTime(e.createdAt)}.
       </p>
-      <ActionForm action={savePriority} hidden={{ id: e.id }} className="card stack">
-        <EntryFields entry={e} submit="Save" />
-      </ActionForm>
-      <ActionForm action={removePriority} hidden={{ id: e.id }} className="card stack no-print">
-        <h2>Remove</h2>
-        <p className="hint">
-          {used ? "Their pass stays as it is." : "They lose their early access."} This can't be undone.
-        </p>
-        <div>
-          <button type="submit" className="btn danger" data-confirm={`Remove ${e.name} from the priority list?`}>
-            Remove from the list
-          </button>
+      <div className="split">
+        <div className="split-main">
+          <ActionForm action={savePriority} hidden={{ id: e.id }} className="card stack">
+            <EntryFields entry={e} submit="Save" />
+          </ActionForm>
         </div>
-      </ActionForm>
+        <div className="split-side">
+          <ActionForm action={removePriority} hidden={{ id: e.id }} className="panel no-print">
+            <h2>Remove from the list</h2>
+            <p className="hint">
+              {used ? "Their pass stays as it is." : "They lose their early access."} This can't be undone.
+            </p>
+            <button
+              type="submit"
+              className="btn small danger"
+              data-confirm={`Remove ${e.name} from the priority list?`}
+            >
+              Remove
+            </button>
+          </ActionForm>
+        </div>
+      </div>
     </Page>
   );
 }

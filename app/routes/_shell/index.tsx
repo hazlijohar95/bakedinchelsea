@@ -86,7 +86,7 @@ const STAGES = ["paid", "baking", "ready", "collected"] as const;
 /** How far along the day is: how many orders stand at each step, in the words the rows below use. */
 function Stages({ orders }: { orders: TodayData["collecting"] }) {
   return (
-    <ul className="stages">
+    <ul className="figures">
       {STAGES.map((stage) => {
         const n = orders.filter((o) => o.status === stage).length;
         return (
@@ -103,7 +103,7 @@ function Stages({ orders }: { orders: TodayData["collecting"] }) {
 function DayBanner({ v }: { v: TodayData }) {
   const next = v.nextDay ? dayName(v.nextDay, v.today) : null;
   return (
-    <header className="day-banner">
+    <header className="room">
       <ShopStatus settings={v.settings} />
       <h1>{longDate(v.today)}</h1>
       {v.collecting.length ? (

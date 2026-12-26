@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Icon } from "../../../components/Icon";
 import { Page, title } from "../../../components/Page";
 import { PhasePill } from "../../../components/popups";
-import { A } from "../../../components/ui";
+import { A, Calm } from "../../../components/ui";
 import { getPopupList } from "../../../server/popups";
 
 export const Route = createFileRoute("/_shell/popups/")({
@@ -19,19 +19,18 @@ export const Route = createFileRoute("/_shell/popups/")({
 
 type Row = { id: string; title: string; when: string; venue: string; phase: Parameters<typeof PhasePill>[0]["phase"] };
 
-function PopupRow({ p, extra }: { p: Row; extra?: React.ReactNode }) {
+function PopupRow({ p, sold }: { p: Row; sold?: { held: number; of: number } | null }) {
   return (
     <li>
       <A className="row-link" href={`/admin/popups/${p.id}`}>
-        <span className="row-icon">
-          <Icon name="popups" />
+        <span className="cell-name">{p.title}</span>
+        <span className="row-meta">
+          <span>{p.when}</span>
+          <span className="sep"> · </span>
+          <span>{p.venue}</span>
         </span>
-        <span className="row-text">
-          <strong>{p.title}</strong>
-          <span className="muted">
-            {p.when} · {p.venue}
-          </span>
-          {extra}
+        <span className="cell-extra">{sold ? `${sold.held} of ${sold.of} pre-ordered` : ""}</span>
+        <span className="cell-status">
           <PhasePill phase={p.phase} />
         </span>
         <Icon name="chevron" />
@@ -51,28 +50,18 @@ function PopupList() {
         </Link>
       </header>
       {v.current.length ? (
-        <ul className="rows card">
+        <ul className="rows table popups-table">
           {v.current.map((p) => (
-            <PopupRow
-              key={p.id}
-              p={p}
-              extra={
-                p.preordered ? (
-                  <span className="muted">
-                    {p.preordered.held} of {p.preordered.of} pre-ordered
-                  </span>
-                ) : null
-              }
-            />
+            <PopupRow key={p.id} p={p} sold={p.preordered} />
           ))}
         </ul>
       ) : (
-        <p className="muted">Nothing coming up. Start a new pop-up as a draft.</p>
+        <Calm>Nothing coming up. Start a new pop-up as a draft.</Calm>
       )}
       {v.past.length ? (
         <>
           <h2 className="section-head">Past</h2>
-          <ul className="rows card">
+          <ul className="rows table popups-table">
             {v.past.map((p) => (
               <PopupRow key={p.id} p={p} />
             ))}

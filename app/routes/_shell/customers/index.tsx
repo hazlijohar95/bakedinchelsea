@@ -50,28 +50,28 @@ function Customers() {
   }
   return (
     <Page>
-      <h1>Customers {v.total ? <span className="count">{v.total}</span> : null}</h1>
-      {/* biome-ignore lint/a11y/useSemanticElements: the form itself is the search landmark admin.css styles as .search */}
-      <form className="search" role="search" method="get" action="/admin/customers" onSubmit={search}>
-        <label className="sr-only" htmlFor="f-q">
-          Search customers
-        </label>
-        <input
-          key={v.query}
-          type="search"
-          id="f-q"
-          name="q"
-          defaultValue={v.query}
-          placeholder="Name, phone or email"
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          enterKeyHint="search"
-        />
-        <button type="submit" className="btn soft">
-          Search
-        </button>
-      </form>
+      <header className="page-head">
+        <h1>Customers {v.total ? <span className="count">{v.total}</span> : null}</h1>
+        {/* biome-ignore lint/a11y/useSemanticElements: the form itself is the search landmark admin.css styles as .search */}
+        <form className="search" role="search" method="get" action="/admin/customers" onSubmit={search}>
+          <label className="sr-only" htmlFor="f-q">
+            Search customers
+          </label>
+          <Icon name="search" />
+          <input
+            key={v.query}
+            type="search"
+            id="f-q"
+            name="q"
+            defaultValue={v.query}
+            placeholder="Name, phone or email"
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            enterKeyHint="search"
+          />
+        </form>
+      </header>
       <nav className="chips" aria-label="Which customers">
         {Object.entries(FILTERS).map(([id, label]) => (
           <A key={id} href={address(id, v.query)} aria-current={id === v.filter ? "page" : undefined}>
@@ -80,16 +80,16 @@ function Customers() {
         ))}
       </nav>
       {v.customers.length ? (
-        <ul className="rows card">
+        <ul className="rows table customers-table">
           {v.customers.map((p) => (
             <li key={p.id}>
               <A className="row-link" href={`/admin/customers/${p.id}`}>
-                <span className="row-text">
-                  <strong>{p.name || p.contact}</strong>
+                <span className="cell-name">{p.name || p.contact}</span>
+                <span className="row-meta">
                   <span>{p.summary}</span>
-                  <span className="muted break">{p.contact}</span>
                 </span>
-                {p.regular ? <span className="pill go">Regular</span> : null}
+                <span className="cell-extra">{p.name ? p.contact : ""}</span>
+                <span className="cell-status">{p.regular ? <span className="pill go">Regular</span> : null}</span>
                 <Icon name="chevron" />
               </A>
             </li>

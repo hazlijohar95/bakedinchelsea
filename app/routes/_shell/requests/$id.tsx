@@ -113,7 +113,7 @@ function RequestPage() {
       <p className="crumb">
         <A href="/admin/requests">Custom requests</A>
       </p>
-      <header className="page-head">
+      <header className="page-head is-named">
         <h1>{r.name}</h1>
         <StatePill state={v.state} />
       </header>
@@ -126,65 +126,74 @@ function RequestPage() {
           </>
         ) : null}
       </p>
-      <Contact phone={r.phone} email={r.email} person={r.id} />
-      <section className="card">
-        <h2>What they asked for</h2>
-        <p className="prewrap">{r.design || "No design notes."}</p>
-        <dl className="facts">
-          <Fact label="Servings" value={r.servings} />
-          <Fact label="Flavour" value={r.flavour} />
-          <Fact label="Budget" value={r.budget} />
-          <Fact label="Sent" value={v.sent} />
-        </dl>
-      </section>
-      {v.quote ? (
-        <section className="card stack">
-          <div className="row spread">
-            <h2>Quote</h2>
-            <StatePill state={v.state} />
-          </div>
-          <p>{v.quote.text}</p>
-          {v.quote.what ? <p className="muted">{v.quote.what}</p> : null}
-          <p>
-            <Link className="tap" to="/orders/$id" params={{ id: v.quote.orderId }}>
-              Open the order
-            </Link>
-          </p>
-        </section>
-      ) : null}
-      {v.decline ? (
-        <section className="card stack">
-          <h2>Let them know</h2>
-          <p className="hint">Declining doesn't email them. Send this, or change it first.</p>
-          <p className="quote-text">{v.decline.text}</p>
-          <div className="contact">
-            {v.decline.whatsapp ? (
-              <a className="btn wa" href={v.decline.whatsapp} target="_blank" rel="noopener">
-                <Icon name="whatsapp" />
-                WhatsApp
-              </a>
-            ) : null}
-            {v.decline.email ? (
-              <a className="btn soft" href={v.decline.email}>
-                <Icon name="mail" />
-                Email
-              </a>
-            ) : null}
-          </div>
-        </section>
-      ) : null}
-      {v.canQuote ? <QuoteForm key={`${r.id}|${v.state}`} v={v} /> : null}
-      {v.canDecline ? (
-        <ActionForm action={declineRequest} hidden={{ id: r.id }} className="other-actions">
-          <button
-            type="submit"
-            className="btn danger"
-            data-confirm={`Decline ${r.name}'s request? You'll get a message to send them next.`}
-          >
-            Decline request
-          </button>
-        </ActionForm>
-      ) : null}
+      <div className="split">
+        <div className="split-side">
+          <section className="panel" aria-labelledby="contact-h">
+            <h2 id="contact-h">Contact</h2>
+            <Contact phone={r.phone} email={r.email} person={r.id} />
+          </section>
+        </div>
+        <div className="split-main">
+          <section className="card">
+            <h2>What they asked for</h2>
+            <p className="prewrap">{r.design || "No design notes."}</p>
+            <dl className="facts">
+              <Fact label="Servings" value={r.servings} />
+              <Fact label="Flavour" value={r.flavour} />
+              <Fact label="Budget" value={r.budget} />
+              <Fact label="Sent" value={v.sent} />
+            </dl>
+          </section>
+          {v.quote ? (
+            <section className="card stack">
+              <div className="row spread">
+                <h2>Quote</h2>
+                <StatePill state={v.state} />
+              </div>
+              <p>{v.quote.text}</p>
+              {v.quote.what ? <p className="muted">{v.quote.what}</p> : null}
+              <p>
+                <Link className="tap" to="/orders/$id" params={{ id: v.quote.orderId }}>
+                  Open the order
+                </Link>
+              </p>
+            </section>
+          ) : null}
+          {v.decline ? (
+            <section className="card stack">
+              <h2>Let them know</h2>
+              <p className="hint">Declining doesn't email them. Send this, or change it first.</p>
+              <p className="quote-text">{v.decline.text}</p>
+              <div className="contact">
+                {v.decline.whatsapp ? (
+                  <a className="btn wa" href={v.decline.whatsapp} target="_blank" rel="noopener">
+                    <Icon name="whatsapp" />
+                    WhatsApp
+                  </a>
+                ) : null}
+                {v.decline.email ? (
+                  <a className="btn" href={v.decline.email}>
+                    <Icon name="mail" />
+                    Email
+                  </a>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+          {v.canQuote ? <QuoteForm key={`${r.id}|${v.state}`} v={v} /> : null}
+          {v.canDecline ? (
+            <ActionForm action={declineRequest} hidden={{ id: r.id }} className="card other-actions">
+              <button
+                type="submit"
+                className="btn small danger"
+                data-confirm={`Decline ${r.name}'s request? You'll get a message to send them next.`}
+              >
+                Decline request
+              </button>
+            </ActionForm>
+          ) : null}
+        </div>
+      </div>
     </Page>
   );
 }

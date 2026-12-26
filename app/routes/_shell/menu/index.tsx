@@ -17,7 +17,7 @@ export const Route = createFileRoute("/_shell/menu/")({
 /** Shown or hidden cakes, each with arrows that swap it with its neighbour. */
 function Rows({ rows }: { rows: MenuRow[] }) {
   return (
-    <ul className="rows card">
+    <ul className="rows">
       {rows.map((p, i) => (
         <li className="setup-menu-row" id={`p-${p.slug}`} key={p.slug}>
           <Link className="row-link" to="/menu/$slug" params={{ slug: p.slug }}>
@@ -36,7 +36,7 @@ function Rows({ rows }: { rows: MenuRow[] }) {
             <ActionForm action={moveCake} hidden={{ slug: p.slug }} className="setup-moves">
               <button
                 type="submit"
-                className="btn small soft"
+                className="btn small quiet"
                 name="dir"
                 value="up"
                 aria-label={`Move ${p.name} up`}
@@ -46,7 +46,7 @@ function Rows({ rows }: { rows: MenuRow[] }) {
               </button>
               <button
                 type="submit"
-                className="btn small soft"
+                className="btn small quiet"
                 name="dir"
                 value="down"
                 aria-label={`Move ${p.name} down`}
@@ -77,7 +77,7 @@ function Menu() {
       ) : (
         <>
           <h2 className="section-head">
-            On the menu <span className="muted">{shown.length}</span>
+            On the menu <span className="count">{shown.length}</span>
           </h2>
           {shown.length ? (
             <>
@@ -90,7 +90,7 @@ function Menu() {
           {hidden.length ? (
             <>
               <h2 className="section-head">
-                Hidden <span className="muted">{hidden.length}</span>
+                Hidden <span className="count">{hidden.length}</span>
               </h2>
               <Rows rows={hidden} />
             </>

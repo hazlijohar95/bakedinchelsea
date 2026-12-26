@@ -393,7 +393,7 @@ export function ProductForm({ draft, title, action, settings, slug, removable, c
         <section className="card stack no-print">
           <h2>More</h2>
           <p>
-            <A className="btn soft" href={`/admin/menu/new?from=${slug}`}>
+            <A className="btn" href={`/admin/menu/new?from=${slug}`}>
               Duplicate
             </A>{" "}
             <span className="hint">Starts a new hidden cake with this one's copy, prices and photos.</span>

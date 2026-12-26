@@ -25,9 +25,20 @@ Server functions are served under `/admin/_fn/…`, behind the same gate. They r
 | `app/routes/`                                                 | File-based routes. `__root.tsx` is the document; `login.tsx` and `auth.tsx` are the sign-in pages; `_shell.tsx` is the signed-in frame (nav and sign-out) and everything under `_shell/` is a screen inside it. |
 | `app/components/`                                             | Shared pieces: `forms.tsx` (ActionForm, Field, MoneyInput), `Page.tsx` (flash messages, titles, error and not-found pages), `ui.tsx` (Pill, Contact, A, Brand), `Icon.tsx`, and one file per section's parts.   |
 | `app/lib/*.js`                                                | Browser-side logic with no React in it, such as the door's offline queue, kept as JSDoc-typed JS so tests can import it.                                                                                        |
-| `site/admin.css`                                              | The admin's stylesheet. The React screens keep the class names the server-rendered admin used.                                                                                                                  |
+| `site/admin.css`                                              | The admin's stylesheet, on the shop's design tokens (`site/tokens.css`). See **Look and layout** below.                                                                                                         |
 
 ## Conventions
+
+**Look and layout**: a screen is built from the same few parts, so a new one should need no new CSS.
+
+- `.room` is a block of the shop's colour at the top of a screen, once: yellow for Today, pink (`.is-blush`) for a pop-up and its waitlist. `.figures` are the big numbers inside it.
+- `.split` is a main column (`.split-main`) with a narrower one beside it (`.split-side`) from 1100px. On a phone they stack in the order they are written, so put first what she needs first.
+- `.card` is a section under a hairline; `.panel` is a filled box in the side column. `.panel.is-next` is yellow and holds the one next step.
+- `.rows` is a list of things to open. Add `.table` and a `--lanes` rule to make each row one line on a wide screen.
+- `.pill` says where something stands, in the colours of `TONE`. Give a screen one `.btn.primary`, and label buttons with what they do ("Mark ready"), not with a status.
+- Colours, text sizes and corners come from the tokens. After changing `admin.css`, run `node tools/asset-version.mjs`.
+
+The sidebar's groups are `NAV_GROUPS` in `worker/admin/ui.js`.
 
 **Loaders** take the signed-in admin and return plain data: `loadOrder(c, id)`. Anything the screen needs that depends on data, such as the nav section an order page lights up, comes back in that data (`section: "today"`).
 

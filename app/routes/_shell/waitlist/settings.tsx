@@ -120,7 +120,7 @@ function WaitlistSettings() {
       {w ? (
         // Folded away: she is here to change this one, and two of the same form in a row are easy to mix up.
         <details className="wl-next">
-          <summary className="btn soft">Start the next waitlist</summary>
+          <summary className="btn">Start the next waitlist</summary>
           <p className="muted">
             For the drop after this one. The page keeps showing the current waitlist until the new one opens.
           </p>
@@ -132,7 +132,7 @@ function WaitlistSettings() {
       {v.waitlists.length > 1 ? (
         <>
           <h2 className="section-head">All waitlists</h2>
-          <ul className="rows card">
+          <ul className="rows">
             {v.waitlists.map((x) => (
               <li key={x.id}>
                 <A className="row-link" href={`/admin/waitlist/settings?w=${x.id}`}>
