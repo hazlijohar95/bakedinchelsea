@@ -18,6 +18,13 @@ export const ICON_LINKS = `<link rel="icon" href="/favicon.ico" sizes="48x48">
 export const FONT_LINKS = `<link rel="preload" href="/assets/fonts/dm-sans-opsz-latin.woff2?v=ab9f84d746" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/instrument-serif-latin.woff2?v=60c06664b5" as="font" type="font/woff2" crossorigin>`;
 
+const LIGHT_HEAD = `<meta name="theme-color" content="#FFFFFF">
+<meta name="color-scheme" content="light">`;
+/** The browser's own bars, controls and scrollbars go dark with the page. The colours are --color-background's. */
+const DARK_HEAD = `<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1A1622" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">`;
+
 /**
  * @param {object} p
  * @param {string} p.title
@@ -31,6 +38,7 @@ export const FONT_LINKS = `<link rel="preload" href="/assets/fonts/dm-sans-opsz-
  * @param {string} [p.bodyClass]
  * @param {Html} [p.bodyAttrs]
  * @param {string} [p.stylesheet]  An extra stylesheet at the site root for this page.
+ * @param {boolean} [p.dark]  The page has a dark design, so it follows the phone's dark mode (site/dark.css).
  */
 export function shell({
   title,
@@ -44,6 +52,7 @@ export function shell({
   bodyClass = "",
   bodyAttrs,
   stylesheet,
+  dark = false,
 }) {
   const canonical = `${url.origin}${url.pathname}`;
   return html`<html lang="en">
@@ -52,8 +61,7 @@ export function shell({
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${title}</title>
 <meta name="description" content="${description}">
-<meta name="theme-color" content="#FFFFFF">
-<meta name="color-scheme" content="light">
+${dark ? raw(DARK_HEAD) : raw(LIGHT_HEAD)}
 ${noindex ? raw('<meta name="robots" content="noindex">') : html`<link rel="canonical" href="${canonical}">`}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Baked in Chelsea">
@@ -69,6 +77,7 @@ ${raw(FONT_LINKS)}
 <link rel="stylesheet" href="/tokens.css">
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/shop.css">
+${dark ? raw('<link rel="stylesheet" href="/dark.css" media="(prefers-color-scheme: dark)">') : ""}
 ${preload.map((p) => html`<link rel="preload" as="image" href="${p.href}" media="${p.media}" fetchpriority="high">`)}
 ${raw(PWA_HEAD)}
 ${stylesheet ? html`<link rel="stylesheet" href="/${stylesheet}">` : ""}
@@ -230,12 +239,12 @@ function drawer() {
  * Cloudflare Turnstile's check that a person is sending the form; guard.js verifies its answer. Nothing without a site
  * key. `quiet` shows it only when a box has to be ticked, for forms whose script waits for the answer
  * (site/js/shop/bot-check.js). A form the browser sends itself can't wait, so there it stays in view.
- * shell() adds Cloudflare's script to any page that has one.
- * @param {string} siteKey @param {{ quiet?: boolean }} [options]
+ * shell() adds Cloudflare's script to any page that has one. `dark` lets it follow the phone, on a page that does.
+ * @param {string} siteKey @param {{ quiet?: boolean, dark?: boolean }} [options]
  */
-export const botCheckWidget = (siteKey, { quiet = false } = {}) =>
+export const botCheckWidget = (siteKey, { quiet = false, dark = false } = {}) =>
   siteKey &&
-  html`<div class="cf-turnstile" data-sitekey="${siteKey}" data-theme="light"${quiet ? raw(' data-appearance="interaction-only"') : ""}></div>`;
+  html`<div class="cf-turnstile" data-sitekey="${siteKey}" data-theme="${dark ? "auto" : "light"}"${quiet ? raw(' data-appearance="interaction-only"') : ""}></div>`;
 
 /**
  * Last on the page and `defer`, so it runs after the page's own scripts. The waitlist's moves its form when it starts,

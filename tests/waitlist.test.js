@@ -1,7 +1,7 @@
 // The waitlist end to end against a real Postgres: joining from the page, confirming, ranking, Marina inviting, the
 // invitee buying in early access through the ordinary checkout, the emails the cron sends, and retention.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
 import { localDb } from "../tools/local-db.mjs";
 import { getOrder } from "../worker/db/orders.js";
@@ -9,7 +9,7 @@ import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { insertPriorityEntry, listPriority } from "../worker/db/priority.js";
 import { declinesToSend, waitlistDigest } from "../worker/db/waitlist.js";
 import { emailKey } from "../worker/domain/popup.js";
-import { BUILDS, HOME_WINDOW, notesOf } from "../worker/domain/rooms.js";
+import { BUILDS, coloursOf, HOME_WINDOW, notesOf } from "../worker/domain/rooms.js";
 import { byRank, inviteSuggestion, parseSignup, scoreOf, waitlistPhase } from "../worker/domain/waitlist.js";
 import { morningDigest, morningDigestTelegram } from "../worker/emails/messages.js";
 import { sendEmail } from "../worker/notify.js";
@@ -430,6 +430,23 @@ test("every cake the page can draw has its pieces, their heights and a note for 
     // The page's script reads these as XML, where an attribute without a value is an error that loses the whole cake.
     assert.doesNotMatch(pieces, /\sdata-[a-z]+[\s>]/, cake);
   }
+});
+
+test("the page follows the phone's dark mode, with an evening for every room it can show", async () => {
+  await openWaitlist();
+  const page = await get("/waitlist", { cookie: "waitlist_cake=mango-cream" });
+  assert.match(page.text, /<meta name="color-scheme" content="light dark">/);
+  assert.match(page.text, /href="\/dark\.css" media="\(prefers-color-scheme: dark\)"/);
+  assert.match(page.text, /room-sky-tall-evening\.svg/);
+  assert.match(page.text, new RegExp(`--day-wall:${coloursOf("sky").wall};`));
+  assert.match(page.text, new RegExp(`--evening-wall:${coloursOf("sky", "evening").wall};`));
+  const css = readFileSync(new URL("../site/waitlist.css", import.meta.url), "utf8");
+  for (const part of Object.keys(coloursOf("sky")))
+    for (const time of ["day", "evening"])
+      assert.ok(css.includes(`--room-${part}: var(--${time}-${part})`), `waitlist.css picks ${time}-${part}`);
+  for (const room of Object.keys(HOME_WINDOW))
+    for (const format of ["tall", "hero"])
+      assert.ok(existsSync(new URL(`../site/assets/art/room-${room}-${format}-evening.svg`, import.meta.url)), room);
 });
 
 test("joining: stored once, a confirmation email, the count only once there are enough, and a bot gets nothing", async () => {

@@ -39,6 +39,9 @@ const ROOMS = [
   ]),
 ];
 
+/** The rooms on the pages that have a dark design, again after dark: the waitlist's poster and a pop-up's. */
+const EVENINGS = ROOMS.filter((r) => r.format !== "post" || r.room === "blush");
+
 /** @param {string} path @param {string} svg */
 function write(path, svg) {
   const file = new URL(path, out);
@@ -53,6 +56,7 @@ const file = (drawing) =>
 
 rmSync(out, { recursive: true, force: true });
 for (const r of ROOMS) write(`room-${r.room}-${r.format}.svg`, drawRoom({ ...r, logo }));
+for (const r of EVENINGS) write(`room-${r.room}-${r.format}-evening.svg`, drawRoom({ ...r, logo, time: "evening" }));
 for (const slug of CAKES) {
   write(`cakes/${slug}.svg`, file(drawCake(slug)));
   write(`cakes/${slug}-table.svg`, file(drawCake(slug, "own")));

@@ -132,6 +132,7 @@ The brand and design system is the "Baked in Chelsea" file in Paper. `site/token
 | File                              | What it styles                                                                         |
 | --------------------------------- | -------------------------------------------------------------------------------------- |
 | `site/tokens.css`                 | The tokens. Shared with the admin.                                                     |
+| `site/dark.css`                   | The tokens after dark, for the waitlist, a pop-up and its pass (`dark` in `shell()`).  |
 | `site/styles.css`                 | Type, buttons, fields, chips, cards, the header and footer, scenes, and the home page. |
 | `site/shop.css`                   | The menu, cake pages, the box, checkout, order pages and custom requests.              |
 | `site/popups.css`, `waitlist.css` | The pop-up page and pass; the waitlist.                                                |

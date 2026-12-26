@@ -220,7 +220,7 @@
 .pass__when {
   color: color-mix(in srgb, var(--color-icing) 76%, var(--color-blackberry));
 }
-/* The part that tears off: white, for the scanner, with a perforated line above and below. */
+/* The part that tears off: white in dark mode too, for the scanner, with a perforated line above and below. */
 .pass__stub {
   --holes: radial-gradient(circle, var(--color-blackberry) 3px, transparent 3.5px);
   display: grid;
@@ -230,8 +230,8 @@
   background:
     var(--holes) 0 -5px / 10px 10px repeat-x,
     var(--holes) 0 calc(100% + 5px) / 10px 10px repeat-x,
-    var(--color-background);
-  color: var(--color-foreground);
+    var(--color-paper);
+  color: var(--color-blackberry);
 }
 .pass__head img {
   width: 150px;

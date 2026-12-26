@@ -17,18 +17,24 @@ The first one, `waitlist-01` "Pop-up №2", comes with migration `0011_waitlist.
 
 ## The page
 
-**Join the waitlist** opens the questions over the page, one to a screen. They sit in the poster's room, and each answer adds a piece to the cake on the stand:
+The poster says what joining gets you, and **How it works** under it gives the three steps: join, we choose, you order early. **Join the waitlist** opens the questions over the page, one to a screen. They sit in the poster's room, and each answer adds a piece to the cake on the stand:
 
-1. Had our cake before? (at a pop-up, a whole cake, both, not yet)
-2. What would you come for? (up to three flavours)
-3. How many slices? (1, 2, 3, 4+)
-4. Why should we save you a slice? (optional, 280 characters)
-5. How did you find us? (optional)
-6. Name
-7. Email
-8. Phone, and an unticked box for emails about later pop-ups
+1. Have you tried our cakes before? (at a pop-up, ordered a whole cake, both, not yet)
+2. Which cakes do you want? (up to three)
+3. How many slices would you like? (1, 2, 3, 4+)
+4. Why would you love a slice? (optional, 280 characters)
+5. How did you hear about us? (optional)
+6. What's your name?
+7. What's your email?
+8. And your phone number? With an unticked box for emails about later pop-ups
+
+A question asks one plain thing, and the line under it says what the answer is for: that naming slices isn't buying them, that the email is where the link goes. Keep it to one line where you can, so the answers and the cake fit a small phone.
 
 Questions 1, 3 and 5 move on with one tap. On a computer, letters and numbers pick an answer, Enter goes on and Escape closes. Back, the browser's own Back button and a reload keep every answer. The design is the "Waitlist" page of the design system in Paper.
+
+**On a phone.** The keyboard stays up from the name to the email to the phone number: the cursor moves to the next field before the last one goes, and tapping the button doesn't take it away. The room is laid out in the space the keyboard leaves. When the answers don't all fit, they fade out above the button to show there are more, and the cake sinks behind the button rather than cover them.
+
+**Dark mode.** The page follows the phone. The same room stands in moonlight, and the cake keeps its own colours. `EVENINGS` and the cloth and table colours beside it in `worker/domain/rooms.js` set the evening rooms, for both the poster's files and the room that moves. `site/dark.css` sets everything else, with the same dark colours as the emails. The pop-up page and the pass have it too, so an invitee stays in one design from the invitation to the pass. The rest of the site is light only.
 
 On a phone the poster takes only the height the browser leaves, so the button is on the first screen without scrolling (`.scene--tall` in `site/waitlist.css`).
 
@@ -107,5 +113,6 @@ Each cron run sends at most `EMAIL_BATCH` (40) across all kinds, so 1,000 invita
 | `app/routes/_shell/waitlist/`                            | The admin screens                                                           |
 | `site/waitlist.css`, `site/js/shop/waitlist.js`          | The page's look and its questions                                           |
 | `site/js/shop/waitlist-room.js`                          | The room and the cake as they move                                          |
-| `worker/domain/rooms.js`, `worker/shop/scene.js`         | The rooms, and how each cake is built                                       |
+| `worker/domain/rooms.js`, `worker/shop/scene.js`         | The rooms by day and after dark, and how each cake is built                 |
+| `site/dark.css`                                          | The colours in dark mode                                                    |
 | `tests/waitlist.test.js`                                 | Join to invite to purchase, emails, retention                               |

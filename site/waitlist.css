@@ -84,6 +84,7 @@
   }
 }
 .wl-main,
+.wl-how,
 .wl-faq {
   width: 100%;
   max-width: var(--container-prose);
@@ -102,6 +103,41 @@
 }
 .wl-faq .h2 {
   margin-bottom: 12px;
+}
+.wl-how ol {
+  display: grid;
+  gap: 24px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: how;
+}
+.wl-how li {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 0 16px;
+  counter-increment: how;
+}
+.wl-how li::before {
+  content: counter(how);
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--color-blush);
+  font: 400 var(--text-xl) / 1 var(--font-display);
+}
+.wl-how .h4 {
+  align-self: center;
+  min-height: 40px;
+  align-content: center;
+}
+.wl-how p {
+  grid-column: 2;
+  margin: 0;
+  color: var(--color-muted);
 }
 /* The box people never see. Bots fill it in. */
 .wl-trap {
@@ -123,6 +159,36 @@
 .room__lit--near {
   display: none;
 }
+/* What holds a room has both sets of its colours (roomStyle in worker/shop/scene.js), and the phone picks one. */
+.wl-room {
+  --room-wall: var(--day-wall);
+  --room-light: var(--day-light);
+  --room-shade: var(--day-shade);
+  --room-top: var(--day-top);
+  --room-lit: var(--day-lit);
+  --room-front: var(--day-front);
+  --room-cloth: var(--day-cloth);
+  --room-fold: var(--day-fold);
+  --room-turn: var(--day-turn);
+  --room-under: var(--day-under);
+  --room-drop: var(--day-drop);
+  background: var(--room-wall);
+}
+@media (prefers-color-scheme: dark) {
+  .wl-room {
+    --room-wall: var(--evening-wall);
+    --room-light: var(--evening-light);
+    --room-shade: var(--evening-shade);
+    --room-top: var(--evening-top);
+    --room-lit: var(--evening-lit);
+    --room-front: var(--evening-front);
+    --room-cloth: var(--evening-cloth);
+    --room-fold: var(--evening-fold);
+    --room-turn: var(--evening-turn);
+    --room-under: var(--evening-under);
+    --room-drop: var(--evening-drop);
+  }
+}
 /* ---------- the questions ---------- */
 .wlq {
   /* One pixel of the design, which is 1440 by 900 when wide. --h is the height the keyboard leaves (waitlist.js). */
@@ -131,6 +197,15 @@
   --line: 26px;
   --slice: 48px;
   --note: 25px;
+  /* An answer: paper by day, and the wall with some light on it after dark. */
+  --tile: var(--color-paper);
+  --tile-press: var(--color-icing);
+}
+@media (prefers-color-scheme: dark) {
+  .wlq {
+    --tile: color-mix(in srgb, var(--room-wall) 84%, var(--color-paper));
+    --tile-press: color-mix(in srgb, var(--room-wall) 72%, var(--color-paper));
+  }
 }
 /* Without JavaScript the questions follow the poster in one long form, and the script's parts stay away. */
 .wlq__stage,
@@ -214,7 +289,7 @@
   align-items: center;
   height: 100%;
   border-radius: var(--radius-md);
-  background: var(--color-paper);
+  background: var(--tile);
   font-weight: 600;
   transition:
     background-color var(--motion-state),
@@ -223,6 +298,9 @@
 }
 .wlq-answer input:active + span {
   transform: scale(0.98);
+}
+.wlq-answer input:active:not(:checked, :disabled) + span {
+  background: var(--tile-press);
 }
 .wlq-answer input:checked + span {
   background: var(--color-primary);
@@ -240,7 +318,7 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .wlq-answer input:not(:checked, :disabled):hover + span {
-    background: var(--color-icing);
+    background: var(--tile-press);
   }
 }
 .wlq-tick {
@@ -267,7 +345,7 @@
   font: 500 var(--text-xs) / 1 var(--font-mono);
 }
 .wlq-answer input:checked + span .wlq-key {
-  border-color: var(--color-icing);
+  border-color: var(--color-on-primary);
 }
 
 .wlq-row > span {
@@ -294,6 +372,22 @@
 }
 .wlq-rows--two span:has(> svg) {
   padding-right: 44px;
+}
+@media (max-width: 389px) {
+  .wlq-rows--two .wlq-row > span {
+    padding-inline: 14px 10px;
+  }
+  .wlq-rows--two :is(.wlq-tick, svg) {
+    right: 9px;
+  }
+  .wlq-rows--two .wlq-row > span:has(> svg) {
+    padding-right: 34px;
+  }
+}
+@media (max-width: 340px) {
+  .wlq-rows--two .wlq-row > span {
+    padding-right: 34px;
+  }
 }
 
 .wlq-cakes {
@@ -401,6 +495,7 @@
   line-height: var(--leading-sm);
 }
 .wlq-help--error {
+  text-wrap: balance;
   color: var(--color-error);
   font-weight: 600;
 }
@@ -523,6 +618,10 @@
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
+}
+.is-live .wlq__steps.has-more {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 48px), transparent);
 }
 .is-live .wlq-step {
   grid-area: 1 / 1;
@@ -754,8 +853,8 @@
 }
 
 /* ---------- joined ----------
-   The finished cake, filling the page's width. The poster steps aside. */
-.wl:has(.wl-done) > .billboard {
+   The finished cake, filling the page's width. The poster and what joining leads to step aside. */
+.wl:has(.wl-done) > :is(.billboard, .wl-how) {
   display: none;
 }
 body:has(.wl-done__room) .shop-main {
@@ -834,19 +933,32 @@ body:has(.wl-done__room) .wl-faq {
   position: fixed;
   z-index: 15;
   inset: auto 0 var(--bar-bottom);
+  display: flex;
+  gap: 10px;
   padding: 14px var(--gutter-r) max(14px, var(--bar-safe)) var(--gutter-l);
   border-top: 1px solid var(--color-border);
   background: var(--color-background);
 }
 .wl-done__actions .btn {
-  width: 100%;
+  flex: 1;
+  padding-inline: 18px;
+  white-space: nowrap;
 }
 .wl-done__actions svg {
   width: 22px;
   height: 22px;
 }
 .wl-done__actions .wl-done__copy {
+  flex: none;
+  width: auto;
+}
+.wl-done__actions .wl-done__copy svg {
   display: none;
+}
+@media (max-width: 374px) {
+  .wl-done__actions .wl-done__copy {
+    display: none;
+  }
 }
 @media not ((min-width: 640px) and (min-aspect-ratio: 8 / 7)) {
   .wl-done .room__lit {
@@ -920,7 +1032,8 @@ body:has(.wl-done__room) .wl-faq {
   .wl-done__share {
     position: absolute;
     left: var(--side);
-    top: calc(var(--tall) * 0.669);
+    top: calc(var(--tall) * 0.655);
+    width: calc(600 * var(--u));
   }
   .wl-done__share > p {
     padding: 0;
@@ -936,13 +1049,13 @@ body:has(.wl-done__room) .wl-faq {
     background: none;
   }
   .wl-done__actions .btn {
-    width: auto;
+    flex: none;
     min-height: max(48px, calc(60 * var(--u)));
     padding-inline: calc(34 * var(--u));
     font-size: clamp(15px, calc(19 * var(--u)), 24px);
   }
-  .wl-done__actions .wl-done__copy {
-    display: inline-flex;
+  .wl-done__actions .wl-done__copy svg {
+    display: block;
   }
 }
 /* "Not you?", when someone comes back */
@@ -963,6 +1076,17 @@ body:has(.wl-done__room) .wl-other {
 }
 .wl-done:not([data-room]) > p {
   margin: 0;
+}
+/* And one from before the page had a dark design has the day's room, so its words stay dark on it. */
+@media (prefers-color-scheme: dark) {
+  .wl-done[data-room]:not(:has(.wl-room)) .wl-done__title {
+    color: var(--color-blackberry);
+  }
+}
+@media (prefers-color-scheme: dark) and (min-width: 640px) and (min-aspect-ratio: 8 / 7) {
+  .wl-done[data-room]:not(:has(.wl-room)) {
+    color: var(--color-blackberry);
+  }
 }
 .wl-done__art {
   display: none;

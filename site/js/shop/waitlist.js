@@ -109,8 +109,9 @@ function start(flow, form) {
   const panel = /** @type {HTMLElement} */ ($("wl-panel"));
   const opener = $("wl-open");
   const poster = document.querySelector(".billboard .scene__cake");
-  const chrome = /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="theme-color"]'));
-  const paper = chrome?.content ?? "";
+  /** The browser's own bars: one colour for a light phone and one for a dark one. */
+  const bars = /** @type {HTMLMetaElement[]} */ (Array.from(document.querySelectorAll('meta[name="theme-color"]')));
+  const paper = bars.map((bar) => bar.content);
   const maxFlavours = Number(form.querySelector(".wlq-cakes")?.getAttribute("data-max") ?? 3);
   /** @type {string[]} */
   const notes = JSON.parse(flow.dataset.notes ?? "[]");
@@ -171,7 +172,7 @@ function start(flow, form) {
     const email = text("email");
     if (!email || isEmail(email)) return detailsError("email", email);
     if (!email.includes("@")) return "That address needs an @, like you@example.com.";
-    if (/@[^.\s]+$/.test(email)) return "That address needs a dot, like you@example.com.";
+    if (/@[^.\s]+$/.test(email)) return "That address looks unfinished. It should end like .com or .my.";
     return "Check that address, for example you@example.com.";
   };
 
@@ -292,15 +293,22 @@ function start(flow, form) {
     const grow = Math.max(1, Math.min(width / 390, height / 780, 1.7));
     let k = typing ? 0.55 : 0.95 * grow;
     let y = footTop - (typing ? 27 : 146 * grow);
-    // Too close to the words: the table comes down first, then everything gets smaller.
+    // Too close to the words: the table comes down first, then everything gets smaller, and on the shortest screens the
+    // cake sinks behind the button rather than cover an answer.
     const lowest = footTop + (typing ? 24 : -60);
     y = Math.max(y, Math.min(lowest, words + 12 + tall * k));
     if (tall && y - tall * k < words - 6) k = Math.max(typing ? 0.34 : 0.6, (y - words) / tall);
+    if (tall) y = Math.max(y, words + 6 + tall * k);
     const camera = { k, x: typing ? width - 94 : width / 2, y };
     const glow = typing
       ? { x: 20, y: y - 108, size: 80 }
       : { x: camera.x - 181 * grow, y: y - 158 * grow, size: 116 * grow };
     return { camera, glow, words: typing ? height : words, gap: 42 * grow };
+  };
+
+  /** Answers that go on below the button fade out there, so it shows there is more to scroll to. */
+  const more = () => {
+    area.classList.toggle("has-more", area.scrollHeight - area.clientHeight - area.scrollTop > 8);
   };
 
   /** Fit the screen as it is now. @param {import("./waitlist-room.js").Motion & { delay?: number }} [motion] */
@@ -311,6 +319,7 @@ function start(flow, form) {
     flow.classList.toggle("is-tight", typing && height < 470);
     const { camera, glow, words, gap } = frame();
     room.move(camera, glow, motion);
+    more();
     const top = current ? room.topAt(current) : 262;
     const y = camera.y - (268 - top) * camera.k - gap;
     note.hidden = y < words + 4;
@@ -321,25 +330,28 @@ function start(flow, form) {
   const dress = () => {
     const name = NAMES[current];
     const answered = Boolean(chosen(name).length);
+    const pass = (name === "source" && !answered) || (name === "why" && !text(name));
     // One tap moves on, so there is a button only to pass, or to go on with the answer already there.
-    const action =
-      current === last ? "Join the waitlist" : name === "source" && !answered ? "Skip this one" : "Continue";
+    const action = current === last ? "Join the waitlist" : pass ? "Skip this one" : "Continue";
     flow.classList.toggle("has-go", !oneTap(current) || name === "source" || answered);
     flow.classList.toggle("is-first", current === 0);
     go.textContent = action;
-    go.classList.toggle("btn--ink", action !== "Skip this one");
+    go.classList.toggle("btn--ink", !pass);
     count.textContent = `${current + 1} of ${steps.length}`;
     keys.textContent = steps[current].dataset.keys ?? "";
     note.textContent = notes[current] ?? "";
   };
 
-  /** Put the cursor where the answer goes. On a phone that opens the keyboard, so only for the name and the address. */
+  /**
+   * Put the cursor where the answer goes. On a phone that opens the keyboard, so only for the details at the end, where
+   * it then stays up from one to the next.
+   */
   const focusAnswer = () => {
     const step = steps[current];
     const field = /** @type {HTMLElement | null} */ (
       step.querySelector(".wlq-line, input:checked") ?? step.querySelector("input:not(:disabled)")
     );
-    const types = NAMES[current] === "name" || NAMES[current] === "email";
+    const types = ["name", "email", "phone"].includes(NAMES[current]);
     const target = pointer === "touch" && !types ? step.querySelector("legend") : field;
     /** @type {HTMLElement | null} */ (target)?.focus({ preventScroll: true });
   };
@@ -368,6 +380,8 @@ function start(flow, form) {
     const enter = back ? { ...ENTER, duration: 140, delay: 100 } : { ...ENTER, delay: wait + ENTER.duration };
     current = to;
     next.hidden = false;
+    // Before the old question goes quiet: a phone's keyboard closes the moment nothing it can type in has focus.
+    focusAnswer();
     old.inert = true;
     play(old, back ? [...rise].reverse() : leave, out, () => {
       old.hidden = true;
@@ -381,7 +395,6 @@ function start(flow, form) {
     area.scrollTop = 0;
     if (NAMES[to] === "why") countWhy();
     room.build(to, back ? ENTER : { ...COVER, delay: wait + 120 });
-    focusAnswer();
     keep();
   };
 
@@ -437,8 +450,17 @@ function start(flow, form) {
   const cover = (on) => {
     document.documentElement.classList.toggle("wl-open", on);
     for (const el of document.body.children) if (el !== flow && el instanceof HTMLElement) el.inert = on;
-    if (chrome) chrome.content = on ? getComputedStyle(flow).backgroundColor : paper;
+    tint();
   };
+  /** The browser's bars take the wall's colour while the questions are open. */
+  const tint = () => {
+    const wall = getComputedStyle(flow).backgroundColor;
+    bars.forEach((bar, i) => {
+      bar.content = open ? wall : paper[i];
+    });
+  };
+  // The phone can go dark while the questions are open, at sunset for one.
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", tint);
 
   /** Open at a question. `moving`: from a tap, so the poster's room becomes this one. @param {number} step @param {boolean} [moving] */
   const openAt = (step, moving = false) => {
@@ -632,7 +654,7 @@ function start(flow, form) {
     slip.replaceChildren();
     if (!meant) return;
     const ask = document.createElement("p");
-    ask.textContent = "Did you mean this one?";
+    ask.textContent = "Did you mean this address?";
     const chip = Object.assign(document.createElement("button"), {
       type: "button",
       className: "chip",
@@ -714,6 +736,13 @@ function start(flow, form) {
     },
     true,
   );
+  area.addEventListener("scroll", more, { passive: true });
+  // Safari shows a tile or a button pressed only on a page that listens for touches.
+  flow.addEventListener("touchstart", () => {}, { passive: true });
+  // Tapping the button while typing leaves the cursor where it is, so the keyboard doesn't drop between questions.
+  go.addEventListener("mousedown", (event) => {
+    if (document.activeElement?.matches(".wlq-line")) event.preventDefault();
+  });
   $("wlq-close")?.addEventListener("click", close);
   for (const button of flow.querySelectorAll("[data-back]")) button.addEventListener("click", goBack);
   form.addEventListener("submit", (event) => {
@@ -745,6 +774,7 @@ function start(flow, form) {
     if (target.id === "why") {
       const tall = why.offsetHeight;
       countWhy();
+      dress();
       if (why.offsetHeight !== tall) layout(ENTER);
     }
     if (target.id === "email" && !slip.hidden) offer();

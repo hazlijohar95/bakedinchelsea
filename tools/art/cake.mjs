@@ -1148,7 +1148,8 @@ function paths(cake, beside) {
     ];
   };
 
-  const shadow = (x, y, a) => ({ ...p("#C9B590", "", 0, oval(x, y, a, 6)), still: true });
+  // See-through, so it is a shadow on the evening's cloth as well as the day's.
+  const shadow = (x, y, a) => ({ ...p("#5E30004D", "", 0, oval(x, y, a, 6)), still: true });
   const flame = (x, y, s) => [
     p(
       "#F7A827",
