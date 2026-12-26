@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { botCheck, newBotCheck } from "../site/js/shop/bot-check.js";
 import { botCheckWidget } from "../worker/shop/layout.js";
 
-/** A form whose check answers `token()`. @param {(() => string) | null} token */
-const form = (token) => ({
-  querySelector: (/** @type {string} */ q) => (token ? (q === ".cf-turnstile" ? {} : { value: token() }) : null),
+/** A form whose check answers `token()`. @param {(() => string) | null} token @param {object} [box] */
+const form = (token, box = { offsetHeight: 0 }) => ({
+  querySelector: (/** @type {string} */ q) => (token ? (q === ".cf-turnstile" ? box : { value: token() }) : null),
 });
 
 test("a form without the check is sent at once, with nothing added", async () => {
@@ -31,6 +31,19 @@ test("a check that never finishes doesn't hold the form for ever", async (t) => 
     await Promise.resolve();
   }
   assert.deepEqual(await sent, { "cf-turnstile-response": "" });
+});
+
+test("a box that needs ticking is brought into view once", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const scrollIntoView = t.mock.fn();
+  let token = "";
+  const sent = botCheck(form(() => token, { offsetHeight: 65, scrollIntoView }));
+  t.mock.timers.tick(150);
+  await Promise.resolve();
+  token = "ticked";
+  t.mock.timers.tick(150);
+  assert.deepEqual(await sent, { "cf-turnstile-response": "ticked" });
+  assert.equal(scrollIntoView.mock.callCount(), 1);
 });
 
 test("asking for a new check is safe before Cloudflare's script has loaded", () => {

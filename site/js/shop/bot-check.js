@@ -7,16 +7,23 @@ const LOOK_EVERY_MS = 150;
 const NAME = "cf-turnstile-response";
 
 /**
- * The check's answer, under the name the server reads it by. Empty when the page has no check. After WAIT_MS it gives
- * up and sends none, and the server says what to do.
+ * The check's answer, under the name the server reads it by. Empty when the page has no check. A box that needs ticking
+ * is brought into view, since the pay button can be far from it. After WAIT_MS it gives up and sends no answer, and the
+ * server says what to do.
  * @param {{ querySelector: (selector: string) => unknown }} form @returns {Promise<Record<string, string>>}
  */
 export async function botCheck(form) {
-  if (!form.querySelector(".cf-turnstile")) return {};
+  const box = /** @type {HTMLElement | null} */ (form.querySelector(".cf-turnstile"));
+  if (!box) return {};
+  let shown = false;
   const until = Date.now() + WAIT_MS;
   for (;;) {
     const token = /** @type {HTMLInputElement | null} */ (form.querySelector(`[name="${NAME}"]`))?.value ?? "";
     if (token || Date.now() >= until) return { [NAME]: token };
+    if (!shown && box.offsetHeight) {
+      shown = true;
+      box.scrollIntoView({ block: "center" });
+    }
     await new Promise((resolve) => setTimeout(resolve, LOOK_EVERY_MS));
   }
 }

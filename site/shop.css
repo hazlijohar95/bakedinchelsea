@@ -1066,6 +1066,9 @@ html:has(.chips) {
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
 }
+.summary .cf-turnstile {
+  margin-top: 12px;
+}
 @media (min-width: 900px) {
   .checkout__head {
     margin: 32px 0 40px;
