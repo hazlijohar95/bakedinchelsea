@@ -272,7 +272,7 @@ test("menu rows carry their cover photo and their prices", async () => {
   assert.ok(shown.length > 0);
   const bf = shown.find((p) => p.slug === "black-forest");
   assert.equal(bf.cover, (await getProduct(h.db, "black-forest")).images[0]);
-  assert.equal(bf.prices, '8" RM300 · 9" RM480');
+  assert.equal(bf.prices, '8" RM300, 9" RM480');
 });
 
 test("unticking the cover takes that photo off the cake, even one missing from disk", async () => {

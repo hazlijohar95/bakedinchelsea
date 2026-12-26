@@ -83,9 +83,7 @@ function EditForm({ v }: { v: EditView }) {
           key={i}
           label={`Plaque on ${item.qty}× ${item.name} ${item.sizeLabel}`}
           name={`message-${i}`}
-          hint={
-            i === 0 ? `Up to ${MESSAGE_MAX} characters. Leave empty for no plaque. Prices stay as paid.` : undefined
-          }
+          help={i === 0 ? "Leave it empty for no plaque. The price stays as paid." : undefined}
         >
           {(control) => (
             <input type="text" maxLength={MESSAGE_MAX} autoComplete="off" defaultValue={item.message} {...control} />

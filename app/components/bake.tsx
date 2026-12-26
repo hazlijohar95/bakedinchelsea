@@ -26,7 +26,7 @@ export function BakingList({ list, settings }: { list: ReturnType<typeof bakingL
                 <mark>{p.message}</mark>{" "}
                 <span className="muted">
                   {p.qty > 1 ? `${p.qty}× ` : ""}
-                  {p.cake} {p.sizeLabel} · {p.customer} · {slotText(settings, p)}
+                  {p.cake} {p.sizeLabel} for {p.customer}, {slotText(settings, p)}
                 </span>
               </li>
             ))}
@@ -57,7 +57,7 @@ export function PrintSheet({ orders, settings }: { orders: ListedOrder[]; settin
       {orders.map((o) => (
         <article key={o.id}>
           <h3>
-            {slotText(settings, o)} · {o.name}
+            {slotText(settings, o)}, {o.name}
           </h3>
           <ul>
             {o.items.map((i, n) => (
@@ -67,7 +67,7 @@ export function PrintSheet({ orders, settings }: { orders: ListedOrder[]; settin
                 {i.message ? (
                   <>
                     {" "}
-                    · plaque: <mark>{i.message}</mark>
+                    with plaque <mark>{i.message}</mark>
                   </>
                 ) : null}
               </li>

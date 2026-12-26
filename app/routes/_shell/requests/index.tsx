@@ -29,7 +29,6 @@ function RequestRows({ rows }: { rows: RequestRow[] }) {
                   </>
                 ) : null}
               </span>
-              {r.servings ? <span className="sep"> · </span> : null}
               <span>{r.servings}</span>
             </span>
             <span className="cell-extra">{r.flavour}</span>

@@ -23,7 +23,7 @@ Server functions are served under `/admin/_fn/…`, behind the same gate. They r
 | `worker/admin/*.js`, `worker/popups/{admin,priority,door}.js` | Each section's **loaders** (data for a screen) and **actions** (what a form does). Plain JS with JSDoc types, no markup, so `node --test` runs them against a real Postgres database (`tests/support/admin.js`). |
 | `app/server/<section>.ts`                                     | One `createServerFn` per loader (GET) and per action (POST). Each is a thin call into the section module.                                                                                                        |
 | `app/routes/`                                                 | File-based routes. `__root.tsx` is the document; `login.tsx` and `auth.tsx` are the sign-in pages; `_shell.tsx` is the signed-in frame (nav and sign-out) and everything under `_shell/` is a screen inside it.  |
-| `app/components/`                                             | Shared pieces: `forms.tsx` (ActionForm, Field, MoneyInput), `Page.tsx` (flash messages, titles, error and not-found pages), `ui.tsx` (Pill, Contact, A, Brand), `Icon.tsx`, and one file per section's parts.    |
+| `app/components/`                                             | Shared pieces: `forms.tsx` (ActionForm, Field, MoneyInput), `Page.tsx` (flash messages, titles, error and not-found pages), `ui.tsx` (Pill, Contact, A, Help), `Icon.tsx`, and one file per section's parts.    |
 | `app/lib/*.js`                                                | Browser-side logic with no React in it, such as the door's offline queue, kept as JSDoc-typed JS so tests can import it.                                                                                         |
 | `site/admin.css`                                              | The admin's stylesheet, on the shop's design tokens (`site/tokens.css`). See **Look and layout** below.                                                                                                          |
 
@@ -35,10 +35,13 @@ Server functions are served under `/admin/_fn/…`, behind the same gate. They r
 - `.split` is a main column (`.split-main`) with a narrower one beside it (`.split-side`) from 1100px. On a phone they stack in the order they are written, so put first what she needs first.
 - `.card` is a section under a hairline; `.panel` is a filled box in the side column. `.panel.is-next` is yellow and holds the one next step.
 - `.rows` is a list of things to open. Add `.table` and a `--lanes` rule to make each row one line on a wide screen.
-- `.pill` says where something stands, in the colours of `TONE`. Give a screen one `.btn.primary`, and label buttons with what they do ("Mark ready"), not with a status.
+- `.pill` says where something stands, in the colours of `TONE`. Show one only when it isn't what the list already implies: Upcoming leaves out "To bake", Past leaves out "Collected". Give a screen one `.btn.primary`, and label buttons with what they do ("Mark ready"), not with a status.
+- Say each thing once, and only if she needs it to act. Facts on one line are separated by space (`.spaced`), not by dots or bars, and icons come from `Icon.tsx`, not from characters such as ★ or ↑.
+- A field has a label. `hint` is for a live fact or a consequence ("3 cakes booked so far"), and always shows. `help` is for an explanation, and waits behind the question mark beside the label (`Help` in `ui.tsx`).
+- Every row that opens has the chevron, on a wide screen too, and so does every `<details>`.
 - Colours, text sizes and corners come from the tokens. After changing `admin.css`, run `node tools/asset-version.mjs`.
 
-The sidebar's groups are `NAV_GROUPS` in `worker/admin/ui.js`.
+The sidebar's groups, set apart by space, are `NAV_GROUPS` in `worker/admin/ui.js`.
 
 **Loaders** take the signed-in admin and return plain data: `loadOrder(c, id)`. Anything the screen needs that depends on data, such as the nav section an order page lights up, comes back in that data (`section: "today"`).
 

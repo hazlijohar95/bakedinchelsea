@@ -26,12 +26,12 @@ function PopupRow({ p, sold }: { p: Row; sold?: { held: number; of: number } | n
         <span className="cell-name">{p.title}</span>
         <span className="row-meta">
           <span>{p.when}</span>
-          <span className="sep"> · </span>
           <span>{p.venue}</span>
         </span>
         <span className="cell-extra">{sold ? `${sold.held} of ${sold.of} pre-ordered` : ""}</span>
         <span className="cell-status">
-          <PhasePill phase={p.phase} />
+          {/* Everything under Past is done unless it says otherwise. */}
+          {p.phase === "done" ? null : <PhasePill phase={p.phase} />}
         </span>
         <Icon name="chevron" />
       </A>

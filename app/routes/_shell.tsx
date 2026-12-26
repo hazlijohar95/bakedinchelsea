@@ -119,7 +119,6 @@ function Nav({ section, badges }: { section: Section | null; badges: Badges }) {
     <nav className="nav" aria-label="Main">
       {NAV_GROUPS.map((group) => (
         <div className="nav-group" key={group}>
-          <p className="nav-label">{group}</p>
           {NAV.filter((n) => n.group === group).map((n) => (
             <NavLink key={n.id} item={n} section={section} badges={badges} />
           ))}

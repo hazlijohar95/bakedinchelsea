@@ -71,7 +71,7 @@ function QuoteForm({ v }: { v: RequestData }) {
   return (
     <section className="card">
       <h2>{v.again ? "Send the quote again" : "Send a quote"}</h2>
-      <p className="hint">The customer gets an email with a payment link. Paying confirms the order.</p>
+      <p className="hint">The customer gets an email with a payment link.</p>
       <ActionForm action={quoteRequest} hidden={{ id: v.request.id }} className="stack">
         <Field label="Price" name="amount" className="narrow">
           {(c) => (
@@ -94,7 +94,7 @@ function QuoteForm({ v }: { v: RequestData }) {
           )}
         </Field>
         <SlotChoices slots={v.settings.slots} chosen={v.draft.pickupSlot} />
-        <Field label="What you're making" name="description" hint="One line. The customer sees it on the quote.">
+        <Field label="Cake description on the quote" name="description">
           {(c) => <input type="text" maxLength={200} required {...c} defaultValue={v.draft.description} />}
         </Field>
         <button type="submit" className="btn primary big">
@@ -115,7 +115,7 @@ function RequestPage() {
       </p>
       <header className="page-head is-named">
         <h1>{r.name}</h1>
-        <StatePill state={v.state} />
+        {v.state === "to_quote" ? null : <StatePill state={v.state} />}
       </header>
       <p className="lede">
         Wants a cake for <strong>{v.wanted}</strong>
@@ -146,10 +146,7 @@ function RequestPage() {
           </section>
           {v.quote ? (
             <section className="card stack">
-              <div className="row spread">
-                <h2>Quote</h2>
-                <StatePill state={v.state} />
-              </div>
+              <h2>Quote</h2>
               <p>{v.quote.text}</p>
               {v.quote.what ? <p className="muted">{v.quote.what}</p> : null}
               <p>
@@ -162,7 +159,7 @@ function RequestPage() {
           {v.decline ? (
             <section className="card stack">
               <h2>Let them know</h2>
-              <p className="hint">Declining doesn't email them. Send this, or change it first.</p>
+              <p className="hint">They haven't been emailed. Send them this.</p>
               <p className="quote-text">{v.decline.text}</p>
               <div className="contact">
                 {v.decline.whatsapp ? (

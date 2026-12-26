@@ -1,12 +1,13 @@
 import { createFileRoute, Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { count } from "../../../../worker/admin/ui.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import { SHOWS, type Show } from "../../../../worker/waitlist/admin.js";
 import { ActionForm, Field } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
 import { Page, title } from "../../../components/Page";
-import { A, Calm } from "../../../components/ui";
-import { Bars, InviteOne, Known, type Pick, PickButtons } from "../../../components/waitlist";
+import { A, Calm, Help } from "../../../components/ui";
+import { Bars, InviteOne, Known, type Pick, PickButtons, recordOf } from "../../../components/waitlist";
 import { actOnTicked, declineRest, getWaitlist, invite, pickEntry } from "../../../server/waitlist";
 
 type Search = { w?: string; show?: string; q?: string; page?: string };
@@ -74,24 +75,13 @@ function Stats({ v }: { v: Ready }) {
   );
 }
 
-/** How far the invitation emails have got, and how many invitees have paid. */
+/** How far the invitation emails have got, until they have all gone. */
 function Sending({ v }: { v: Ready }) {
   const s = v.stats;
-  if (!s.invited) return null;
+  if (s.inviteSent >= s.invited) return null;
   return (
-    <p className="wl-progress-line">
-      <strong>
-        {s.inviteSent} of {s.invited}
-      </strong>{" "}
-      invitation emails sent
-      {s.inviteSent < s.invited ? `, the rest at ${v.plan.emailBatch} every 10 minutes` : ""}.{" "}
-      <strong>{s.bought}</strong> pre-ordered
-      {s.paying ? (
-        <>
-          , <strong>{s.paying}</strong> paying now
-        </>
-      ) : null}
-      .
+    <p>
+      {s.inviteSent} of {s.invited} invitation emails sent. The rest are on their way.
     </p>
   );
 }
@@ -100,9 +90,9 @@ function Plan({ v }: { v: Ready }) {
   const { plan, popup } = v;
   const back = href(v, {});
   const start = String(Math.max(1, Math.min(plan.suggestion || 10, plan.left)));
-  const [count, setCount] = useState(start);
+  const [size, setSize] = useState(start);
   // After a wave goes, the box offers the next suggestion.
-  useEffect(() => setCount(start), [start]);
+  useEffect(() => setSize(start), [start]);
   if (plan.problem)
     return (
       <section className="card stack" aria-labelledby="plan-h">
@@ -129,27 +119,26 @@ function Plan({ v }: { v: Ready }) {
       <h2 id="plan-h">Invite to {popup.title}</h2>
       <p>
         Invitees can pre-order from <strong>{popup.earlyFrom ? dateTime(popup.earlyFrom) : "now"}</strong> until{" "}
-        <strong>{popup.opensAt ? dateTime(popup.opensAt) : "the cut-off"}</strong>, when any slices left go on sale to
-        everyone. <strong>{popup.poolLeft}</strong> slices are left to pre-order, up to {popup.perPersonMax} a person.
+        <strong>{popup.opensAt ? dateTime(popup.opensAt) : "the cut-off"}</strong>. <strong>{popup.poolLeft}</strong>{" "}
+        slices are left, up to {popup.perPersonMax} a person.
       </p>
       <Sending v={v} />
-      {plan.outstanding ? (
-        <p className="muted">
-          {plan.outstanding} invited {plan.outstanding === 1 ? "hasn't" : "haven't"} pre-ordered yet, wanting about{" "}
-          {plan.expectedOutstanding} slices between them.
-        </p>
-      ) : null}
       {plan.left ? (
         <>
           <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, back }} className="stack">
             <Field
-              label="How many of the next people to invite"
+              label="People to invite"
               name="count"
               className="narrow"
-              hint={
-                plan.suggestion
-                  ? `${plan.suggestion} would cover the ${plan.unclaimed} slices not yet spoken for, by what each asked for.`
-                  : "The slices left are already covered by people invited. Invite more if some don't buy."
+              hint={plan.suggestion ? undefined : "The slices left are already covered by people invited."}
+              help={
+                <>
+                  Invitations go in ranking order and skip anyone set aside.{" "}
+                  {plan.suggestion
+                    ? `${plan.suggestion} would cover the ${plan.unclaimed} slices not yet spoken for. `
+                    : ""}
+                  Inviting a few more is safe: slices go to whoever pays first.
+                </>
               }
             >
               {(c) => (
@@ -160,8 +149,8 @@ function Plan({ v }: { v: Ready }) {
                   max={plan.left}
                   required
                   {...c}
-                  value={count}
-                  onChange={(event) => setCount(event.target.value)}
+                  value={size}
+                  onChange={(event) => setSize(event.target.value)}
                 />
               )}
             </Field>
@@ -169,15 +158,11 @@ function Plan({ v }: { v: Ready }) {
               <button
                 type="submit"
                 className="btn primary"
-                data-confirm={`Invite the next ${count === "1" ? "person" : `${count} people`} now? Each gets an email with their own link.`}
+                data-confirm={`Invite the next ${size === "1" ? "person" : `${size} people`} now? Each gets an email with their own link.`}
               >
-                Invite the next {count || "…"}
+                Invite the next {size || "…"}
               </button>
             </div>
-            <p className="hint">
-              In ranking order, skipping anyone set aside. Inviting a few more than the slices cover is safe: slices go
-              to whoever pays first, and nobody can buy more than the limit.
-            </p>
           </ActionForm>
           {plan.shortlisted ? (
             <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, which: "shortlist", back }}>
@@ -201,16 +186,11 @@ function Plan({ v }: { v: Ready }) {
 function Demand({ v }: { v: Ready }) {
   if (!v.stats.joined) return null;
   const top = v.demand.flavours[0];
-  const s = v.stats;
   return (
     <details className="panel wl-more">
       <summary>
         <h2>What they want</h2>
-        {top ? (
-          <span className="muted">
-            {top.label} leads, {top.share}%
-          </span>
-        ) : null}
+        {top ? <span className="muted">{top.label} leads</span> : null}
       </summary>
       <div className="wl-demand">
         <div>
@@ -224,9 +204,6 @@ function Demand({ v }: { v: Ready }) {
           <Bars items={v.demand.sources} label="How they found us" />
         </div>
       </div>
-      <p className="muted">
-        {s.referred} came with a friend's link. {s.updates} want to hear about later pop-ups.
-      </p>
     </details>
   );
 }
@@ -327,8 +304,13 @@ function EntryRow({ e, v, back, onPicked }: { e: Row; v: Ready; back: string; on
           <Known e={e} />
         </div>
         {e.why ? <blockquote className="wl-row__why">{e.why}</blockquote> : null}
-        <p className="wl-row__meta muted">
-          {e.been} · {e.flavours.join(", ")} · {e.slices === 4 ? "4+" : e.slices} slice{e.slices === 1 ? "" : "s"}
+        <p className="wl-row__meta spaced muted">
+          <span>{e.been}</span>
+          <span>{e.flavours.join(", ")}</span>
+          <span>{e.slices === 4 ? "4 or more slices" : count(e.slices, "slice")}</span>
+          {recordOf(e).map((fact) => (
+            <span key={fact}>{fact}</span>
+          ))}
         </p>
       </div>
       <div className="wl-row__actions">
@@ -380,14 +362,15 @@ function Entries({ v, onPicked, onTick }: { v: Ready; onPicked: (p: Picked) => v
         >
           <span className="wl-ticked__n">{ticked} ticked</span>
           <button type="submit" name="do" value="shortlist" className="btn" disabled={!ticked}>
-            ☆ Shortlist
+            <Icon name="star" />
+            Shortlist
           </button>
           {v.plan.problem ? null : (
             <button
               type="submit"
               name="do"
               value="invite"
-              className="btn primary"
+              className="btn"
               disabled={!ticked}
               data-confirm={`Invite the ${ticked} ticked? Each gets an email with their own link.`}
             >
@@ -404,7 +387,7 @@ function Entries({ v, onPicked, onTick }: { v: Ready; onPicked: (p: Picked) => v
             </A>
           ) : null}
           <span className="muted">
-            Page {v.page} of {v.pages} · {v.total} people
+            Page {v.page} of {v.pages}
           </span>
           {v.page < v.pages ? (
             <A className="btn" href={href(v, { page: String(v.page + 1) })}>
@@ -431,8 +414,8 @@ function Decline({ v }: { v: Ready }) {
       {waiting > 0 ? (
         <ActionForm action={declineRest} hidden={{ waitlistId: v.waitlist.id }}>
           <p className="hint">
-            Sends a kind “not this time” email to the {waiting === 1 ? "one person" : `${waiting} people`} not invited,
-            saying when any slices left go on sale to everyone. Send it once you've finished inviting.
+            Emails the {waiting === 1 ? "one person" : `${waiting} people`} not invited, saying when any slices left go
+            on sale. Finish inviting first.
           </p>
           <div>
             <button
@@ -478,11 +461,12 @@ function Waitlist() {
             Settings
           </Link>
           <a className="btn small quiet" href="/waitlist" target="_blank" rel="noopener">
-            Open the page
+            View on site
+            <Icon name="external" />
           </a>
           {v.stats.joined ? (
             <a className="btn small quiet" href={`/admin/waitlist/${v.waitlist.id}/export.csv`} download>
-              Download everyone (CSV)
+              Download CSV
             </a>
           ) : null}
         </div>
@@ -507,9 +491,11 @@ function Waitlist() {
       {v.stats.joined ? (
         <>
           <div className="section-bar">
-            <div>
-              <h2 id="people">People, best first</h2>
-              <p className="hint">Your shortlist, then the score, then who joined first. Tap a name for the reasons.</p>
+            <div className="with-help">
+              <h2 id="people">People</h2>
+              <Help id="help-people">
+                Ranked by your shortlist, then their score, then who joined first. Open someone to see their score.
+              </Help>
             </div>
             <SearchForm v={v} />
           </div>

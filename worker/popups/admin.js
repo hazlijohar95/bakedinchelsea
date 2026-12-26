@@ -822,7 +822,7 @@ export async function loadPrep(c, id) {
           return [
             {
               label: rangeOf(w),
-              flavours: flavours.map((f) => `${f.qty} ${f.name}`).join(" · "),
+              flavours: flavours.map((f) => `${f.qty} ${f.name}`).join(", "),
               passes: xs.map(prepRow),
             },
           ];

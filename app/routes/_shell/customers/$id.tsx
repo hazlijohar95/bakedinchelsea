@@ -1,4 +1,5 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
+import { count } from "../../../../worker/admin/ui.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import { rm } from "../../../../worker/domain/money.js";
 import { ActionForm } from "../../../components/forms";
@@ -21,15 +22,20 @@ export const Route = createFileRoute("/_shell/customers/$id")({
 
 function Customer() {
   const v = Route.useLoaderData();
+  const bought = [
+    v.cakes ? count(v.cakes, "cake order") : "",
+    v.passes ? count(v.passes, "pop-up pass", "pop-up passes") : "",
+    v.spentSen ? `${rm(v.spentSen)} spent` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
     <Page>
       <p className="crumb">
         <A href="/admin/customers">Customers</A>
       </p>
-      <header className="page-head is-named">
-        <h1>{v.name}</h1>
-        {v.cakes + v.passes >= 2 ? <span className="pill go">Regular</span> : null}
-      </header>
+      <h1>{v.name}</h1>
+      {bought ? <p className="lede">{bought}</p> : null}
       <div className="split">
         <div className="split-side">
           <section className="panel" aria-labelledby="contact-h">
@@ -48,42 +54,16 @@ function Customer() {
               </p>
             ) : null}
           </section>
-          <section className="panel" aria-labelledby="sofar-h">
-            <h2 id="sofar-h">In numbers</h2>
-            <dl className="facts">
-              <div>
-                <dt>Cake orders</dt>
-                <dd>{v.cakes}</dd>
-              </div>
-              <div>
-                <dt>Pop-up passes</dt>
-                <dd>{v.passes}</dd>
-              </div>
-              <div>
-                <dt>Spent</dt>
-                <dd>{rm(v.spentSen)}</dd>
-              </div>
-              <div>
-                <dt>First heard from</dt>
-                <dd>{v.since}</dd>
-              </div>
-            </dl>
-          </section>
           {v.onPriorityList ? null : (
-            <ActionForm
-              action={addPriority}
-              hidden={{ name: v.name, phone: v.phone, email: v.email, note: "" }}
-              className="panel"
-            >
+            <ActionForm action={addPriority} hidden={{ name: v.name, phone: v.phone, email: v.email, note: "" }}>
               <button type="submit" className="btn small">
                 Add to the priority list
               </button>
-              <p className="hint">They can pre-order first at the next pop-up.</p>
             </ActionForm>
           )}
         </div>
         <div className="split-main">
-          <h2>Everything so far</h2>
+          <h2>History</h2>
           <ul className="rows">
             {v.deeds.map((d) => (
               <li key={d.id}>
@@ -91,7 +71,7 @@ function Customer() {
                   <span className="row-text">
                     <strong>{d.title}</strong>
                     {d.detail ? <span>{d.detail}</span> : null}
-                    {d.note ? <span className="break">Your note: {d.note}</span> : null}
+                    {d.note ? <span className="break">Private note: {d.note}</span> : null}
                     <span className="muted">{dateTime(d.at)}</span>
                   </span>
                   {d.pill ? <span className={`pill ${d.pill.tone}`}>{d.pill.label}</span> : null}

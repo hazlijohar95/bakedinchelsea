@@ -18,7 +18,7 @@ export function EntryFields({ entry, submit }: { entry: PriorityFields; submit: 
           {(c) => <input type="email" maxLength={254} autoComplete="off" {...c} defaultValue={entry.email} />}
         </Field>
       </div>
-      <Field label="Note" name="note" hint="Only you see this. Clear it once you've checked the details.">
+      <Field label="Private note" name="note">
         {(c) => <input type="text" maxLength={200} autoComplete="off" {...c} defaultValue={entry.note} />}
       </Field>
       <div>

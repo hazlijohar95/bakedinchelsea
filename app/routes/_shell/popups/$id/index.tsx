@@ -6,6 +6,7 @@ import { rm } from "../../../../../worker/domain/money.js";
 import { slicesText } from "../../../../../worker/domain/popup.js";
 import type { loadPopup, PassRow } from "../../../../../worker/popups/admin.js";
 import { type Action, ActionForm, FormAlert } from "../../../../components/forms";
+import { Icon } from "../../../../components/Icon";
 import { Page, title } from "../../../../components/Page";
 import { PassStatus, PhasePill, PopupEditor, TableScroll, useEditorGuard } from "../../../../components/popups";
 import { A, Calm, Contact } from "../../../../components/ui";
@@ -84,7 +85,8 @@ function Actions({ v, onError, guard }: { v: View; onError: OnError; guard: Guar
       ) : null}
       {p.status !== "draft" ? (
         <a className="btn quiet" href={`/popups/${p.id}`} target="_blank" rel="noopener">
-          View on site <span aria-hidden="true">↗</span>
+          View on site
+          <Icon name="external" />
           <span className="sr-only"> (opens in a new tab)</span>
         </a>
       ) : null}
@@ -184,9 +186,16 @@ function Sales({ v }: { v: View }) {
         <p className="muted">Walk-in only: no flavours listed.</p>
       )}
       {s.windows.length ? (
-        <p className="muted">
-          Passes per window: {s.windows.map((w) => `${w.label} ${w.passes}/${s.capacity}`).join(" · ")}
-        </p>
+        <dl className="facts">
+          {s.windows.map((w) => (
+            <div key={w.label}>
+              <dt>{w.label}</dt>
+              <dd>
+                {w.passes} of {s.capacity} passes
+              </dd>
+            </div>
+          ))}
+        </dl>
       ) : null}
     </section>
   );
@@ -216,8 +225,7 @@ function Refunds({ v, onError, guard }: { v: View; onError: OnError; guard: Guar
       {r.toDo.length ? (
         <>
           <p className="muted">
-            Refund each one through CHIP here. If you refunded one in the CHIP portal instead, mark it refunded.
-            Customers have been emailed.
+            Customers have been emailed. If you already refunded one in the CHIP portal, mark it refunded.
           </p>
           <TableScroll label="Refunds to make">
             <table className="popup-table block-table">
@@ -251,7 +259,7 @@ function Refunds({ v, onError, guard }: { v: View; onError: OnError; guard: Guar
                             id={id}
                             order={x.id}
                             label={`Refund ${rm(x.totalSen)}`}
-                            className="small primary"
+                            className="small"
                             confirm={`Refund ${rm(x.totalSen)} to ${x.name} through CHIP? It goes back to the card or account they paid with.`}
                             onError={onError}
                             guard={guard}
@@ -332,9 +340,11 @@ function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard
     <section className="card stack" id="passes">
       <div className="row spread">
         <h2>Passes</h2>
-        <span className="muted">
-          {list.shown.length} of {list.total}
-        </span>
+        {list.shown.length < list.total ? (
+          <span className="muted">
+            {list.shown.length} of {list.total}
+          </span>
+        ) : null}
       </div>
       {/* biome-ignore lint/a11y/useSemanticElements: the form itself is the search landmark admin.css styles */}
       <form
@@ -483,7 +493,10 @@ function Banner({ v, name, children }: { v: View; name: string; children: ReactN
     <header className={`room is-blush${p.status === "published" ? "" : " is-quiet"}`}>
       <PhasePill phase={v.phase} />
       <h1>{name}</h1>
-      <p>{[v.when, p.venue].filter(Boolean).join(" · ")}</p>
+      <p className="spaced">
+        <span>{v.when}</span>
+        <span>{p.venue}</span>
+      </p>
       {s ? (
         <ul className="figures">
           <li>
@@ -547,11 +560,7 @@ function OtherActions({ v, onError, guard }: { v: View; onError: OnError; guard:
           guard={guard}
         />
       ) : null}
-      {open && v.holding ? (
-        <p className="hint">
-          It can't be unpublished now that passes are sold. Cancelling emails everyone and lists their refunds.
-        </p>
-      ) : null}
+      {open && v.holding ? <p className="hint">It can't be unpublished now that passes are sold.</p> : null}
     </div>
   );
 }

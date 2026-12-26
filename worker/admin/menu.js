@@ -170,11 +170,11 @@ export function productFromDraft(d, slug, sort) {
   };
 }
 
-/** "8" RM248 · 9" RM320". @param {Product} p */
+/** "8" RM248, 9" RM320". @param {Product} p */
 const priceLine = (p) =>
   SIZE_IDS.filter((id) => p.prices[id] !== undefined)
     .map((id) => `${SIZES[id].label} ${rm(/** @type {number} */ (p.prices[id]))}`)
-    .join(" · ") || "No prices yet";
+    .join(", ") || "No prices yet";
 
 /**
  * A row of the menu list. `cover` is a photo stem, or "" for a cake without photos. `unsold` is a cake that is shown

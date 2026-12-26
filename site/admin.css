@@ -141,6 +141,12 @@ strong {
 [hidden] {
   display: none !important;
 }
+/* Short facts on one line, told apart by the space between them. */
+.spaced {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
 
 /* ---- The frame: a top strip and bottom bar on a phone, a sidebar from 900px ---- */
 
@@ -195,9 +201,6 @@ strong {
 .nav-group {
   display: contents;
 }
-.nav-label {
-  display: none;
-}
 .nav a {
   position: relative;
   display: flex;
@@ -216,7 +219,6 @@ strong {
 }
 .nav a[aria-current="page"] {
   color: var(--color-foreground);
-  font-weight: 600;
 }
 .nav a[aria-current="page"] svg {
   color: var(--color-raspberry-ink);
@@ -314,14 +316,6 @@ strong {
   .nav-group {
     display: grid;
     gap: 2px;
-  }
-  .nav-label {
-    display: block;
-    margin: 0 12px 4px;
-    color: color-mix(in srgb, var(--color-icing) 62%, var(--color-blackberry));
-    font-size: var(--text-caption);
-    font-weight: 500;
-    line-height: var(--leading-caption);
   }
   .nav a,
   .nav .nav-rare {
@@ -734,7 +728,8 @@ form[aria-busy] :is(button, .btn) {
   color: var(--color-on-primary);
 }
 .btn.quiet {
-  padding-inline: 4px;
+  padding-inline: 0;
+  border-inline: 0;
   border-color: transparent;
   background: transparent;
   text-decoration: underline;
@@ -743,7 +738,10 @@ form[aria-busy] :is(button, .btn) {
   text-underline-offset: 6px;
 }
 .btn.quiet.small {
-  padding-inline: 4px;
+  padding-inline: 0;
+}
+.btn[aria-pressed="true"] svg {
+  fill: currentColor;
 }
 .btn.wa svg {
   color: var(--color-success);
@@ -861,9 +859,6 @@ form[aria-busy] :is(button, .btn) {
   font: 500 var(--text-sm) / var(--leading-xs) var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
-h1 .count {
-  letter-spacing: 0;
-}
 .count.is-waiting {
   min-width: 22px;
   padding: 1px 7px;
@@ -957,6 +952,11 @@ h1 .count {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.table .row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
 .table .row-meta,
 .table .cell-extra {
   flex: 1 0 100%;
@@ -986,7 +986,8 @@ h1 .count {
   .table .row-link,
   .table-head {
     display: grid;
-    grid-template-columns: var(--lanes);
+    /* The last lane is the arrow that says the row opens. */
+    grid-template-columns: var(--lanes) 18px;
     align-items: center;
     gap: 0 20px;
   }
@@ -999,14 +1000,11 @@ h1 .count {
   .table .row-meta {
     display: contents;
   }
-  .table .row-meta > :not(.sep),
+  .table .row-meta > *,
   .table .cell-extra {
     font-size: var(--text-sm);
     line-height: var(--leading-xs);
     color: var(--color-muted);
-  }
-  .table .sep {
-    display: none;
   }
   .table .cell-one-line {
     overflow: hidden;
@@ -1020,7 +1018,8 @@ h1 .count {
     order: 3;
   }
   .table .row-link > svg {
-    display: none;
+    order: 4;
+    grid-column: -2 / -1;
   }
 }
 .orders-table {
@@ -1036,7 +1035,7 @@ h1 .count {
   order: 0;
 }
 .customers-table {
-  --lanes: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.5fr) 90px;
+  --lanes: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.5fr);
 }
 .popups-table {
   --lanes: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1.1fr) 146px 172px;
@@ -1101,7 +1100,6 @@ h1 .count {
 .chips a[aria-current="page"] {
   border-color: var(--color-accent);
   color: var(--color-foreground);
-  font-weight: 600;
 }
 /* The tabs' own hairline is the list's top one. */
 .chips:has(+ .rows) {
@@ -1199,20 +1197,6 @@ h1 .count {
   font-weight: 600;
   text-decoration: none;
 }
-/* A light: green while customers can pay, yellow until they can, red while everything is paused. */
-.shop-status::before {
-  content: "";
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--color-success);
-}
-.shop-status.is-soon::before {
-  background: var(--color-yolk);
-}
-.shop-status.is-paused::before {
-  background: var(--color-error);
-}
 .shop-status svg {
   width: 14px;
   height: 14px;
@@ -1279,9 +1263,6 @@ h1 .count {
 .today-sort .rows,
 .today-sort .rows li + li {
   border-color: var(--color-blush);
-}
-.today-sort .count.is-waiting {
-  align-self: center;
 }
 @media (min-width: 1100px) {
   .today {
@@ -1569,6 +1550,28 @@ mark {
 .other-actions form {
   margin: 0;
 }
+/* A line that opens to show more, with an arrow that turns. */
+:is(.fold, .wl-more, .setup-library, .popup-more, .refunded, .door-swap) > summary {
+  display: flex;
+  align-items: center;
+  list-style: none;
+}
+:is(.fold, .wl-more, .setup-library, .popup-more, .refunded, .door-swap) > summary::-webkit-details-marker {
+  display: none;
+}
+:is(.fold, .wl-more, .setup-library, .popup-more, .refunded, .door-swap) > summary::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 12px 0 2px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+:is(.fold, .wl-more, .setup-library, .popup-more, .refunded, .door-swap)[open] > summary::before {
+  transform: rotate(45deg);
+}
 .fold {
   padding-block: 8px;
 }
@@ -1653,14 +1656,14 @@ mark {
   border-color: var(--color-butter);
   background: var(--color-butter);
 }
-.day-cell.today :is(.day-month, .day-soon) {
+.day-cell.today .day-month {
   color: inherit;
 }
 .day-cell.today .tag {
   background: var(--color-background);
 }
-.day-cell.today .meter {
-  background: color-mix(in srgb, var(--color-background) 60%, transparent);
+.day-cell.full .day-status {
+  font-weight: 600;
 }
 .day-date {
   font-weight: 700;
@@ -1672,21 +1675,15 @@ mark {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+/* How often an answer was given, against everyone who answered. */
 .meter {
-  grid-column: 2;
   height: 6px;
-  border-radius: var(--radius-full);
-  background: var(--color-surface);
-  overflow: hidden;
+  background: var(--color-background);
 }
 .meter span {
   display: block;
   height: 100%;
-  border-radius: var(--radius-full);
   background: var(--color-raspberry-ink);
-}
-.meter.full span {
-  background: var(--color-foreground);
 }
 /* Seven columns need about 110px each, which the sidebar leaves from 1180px. */
 @media (min-width: 1180px) {
@@ -1754,10 +1751,6 @@ mark {
   .day-status {
     font-size: var(--text-xs);
   }
-  .meter {
-    width: 100%;
-    margin-top: auto;
-  }
 }
 .plaques li {
   padding: 6px 0;
@@ -1818,6 +1811,56 @@ form.stack {
   flex: 1;
   min-width: 130px;
   max-width: 220px;
+}
+.with-help {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.with-help > label {
+  font-weight: 500;
+}
+.with-help > h2 {
+  margin: 0;
+}
+/* A finger's width to press, without pushing its line apart. */
+.help {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -12px 0 -12px -8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+.help svg {
+  width: 18px;
+  height: 18px;
+}
+/* Beside its button where the browser can place it, and in the middle of the screen where it can't. */
+.help-text {
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 12px 16px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font: 400 var(--text-sm) / var(--leading-sm) var(--font-sans);
+}
+@supports (position-area: bottom) {
+  .help-text {
+    inset: auto;
+    margin: 0;
+    position-area: bottom span-right;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
 }
 .hint {
   margin: 0;
@@ -1925,7 +1968,6 @@ input[type="radio"] {
 .choice:has(input:checked) {
   border-color: var(--color-foreground);
   background: var(--color-surface);
-  font-weight: 500;
 }
 .choice:has(:focus-visible) {
   outline: 2.5px solid var(--color-ring);
@@ -2175,6 +2217,10 @@ input[type="radio"] {
   border-bottom: 1px solid var(--color-border);
   vertical-align: top;
 }
+/* What follows a table brings its own line. */
+.popup-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
 .popup-table th {
   font-weight: 500;
   color: var(--color-muted);
@@ -2210,10 +2256,6 @@ body:has(.door) .main {
 .door > .door-find {
   border: 0;
   background: var(--color-room-blush);
-}
-.door-head h1 .muted {
-  font: 400 var(--text-base) / var(--leading-base) var(--font-sans);
-  letter-spacing: 0;
 }
 .door-head__sync {
   display: flex;
@@ -2376,20 +2418,6 @@ body:has(.door) .main {
   display: flex;
   align-items: center;
 }
-/* Flex drops the summary's own marker, so it gets one back to show it opens. */
-.door-swap summary::before {
-  content: "";
-  flex: none;
-  width: 7px;
-  height: 7px;
-  margin: 0 12px 0 2px;
-  border: solid currentColor;
-  border-width: 0 2px 2px 0;
-  transform: rotate(-45deg);
-}
-.door-swap[open] summary::before {
-  transform: rotate(45deg);
-}
 .door-swap .field {
   margin-top: 8px;
 }
@@ -2452,6 +2480,7 @@ body:has(.door) .main {
   display: flex;
   gap: 8px;
   overflow-x: auto;
+  scrollbar-width: none;
 }
 .door-walkins__row .btn {
   flex: 1 0 auto;
@@ -2518,6 +2547,8 @@ body:has(.door) .main {
 .table-scroll {
   position: relative;
   overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
 }
 /* On a phone each refund or pass is a block with its buttons on their own line, not a row wider than the screen. */
 @media (max-width: 599px) {
@@ -2804,6 +2835,7 @@ body:has(.door) .main {
 /* ---- Setup lane: settings, calendar and menu ---- */
 
 .setup-switch {
+  max-width: var(--form-w);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2920,11 +2952,6 @@ body:has(.door) .main {
 .day-cell.past:not(.warn) {
   background: transparent;
 }
-.day-soon {
-  display: block;
-  font-size: var(--text-xs);
-  color: var(--color-muted);
-}
 .plaques li,
 .setup-sheet {
   overflow-wrap: anywhere;
@@ -3029,12 +3056,11 @@ body:has(.door) .main {
 
 .wl-more summary {
   min-height: 44px;
-  align-content: center;
+  flex-wrap: wrap;
   cursor: pointer;
 }
 .wl-more summary h2 {
-  display: inline;
-  margin-right: 8px;
+  margin: 0 8px 0 0;
 }
 .wl-demand {
   display: grid;

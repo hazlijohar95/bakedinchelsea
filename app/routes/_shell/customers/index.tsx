@@ -51,7 +51,7 @@ function Customers() {
   return (
     <Page>
       <header className="page-head">
-        <h1>Customers {v.total ? <span className="count">{v.total}</span> : null}</h1>
+        <h1>Customers</h1>
         {/* biome-ignore lint/a11y/useSemanticElements: the form itself is the search landmark admin.css styles as .search */}
         <form className="search" role="search" method="get" action="/admin/customers" onSubmit={search}>
           <label className="sr-only" htmlFor="f-q">
@@ -84,12 +84,14 @@ function Customers() {
           {v.customers.map((p) => (
             <li key={p.id}>
               <A className="row-link" href={`/admin/customers/${p.id}`}>
-                <span className="cell-name">{p.name || p.contact}</span>
+                <span className="cell-name">{p.name || p.phone || p.email}</span>
                 <span className="row-meta">
                   <span>{p.summary}</span>
                 </span>
-                <span className="cell-extra">{p.name ? p.contact : ""}</span>
-                <span className="cell-status">{p.regular ? <span className="pill go">Regular</span> : null}</span>
+                <span className="cell-extra spaced">
+                  {p.phone ? <span>{p.phone}</span> : null}
+                  {p.email ? <span>{p.email}</span> : null}
+                </span>
                 <Icon name="chevron" />
               </A>
             </li>
