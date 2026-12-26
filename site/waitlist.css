@@ -1077,7 +1077,13 @@ body:has(.wl-done__room) .wl-other {
 .wl-done:not([data-room]) > p {
   margin: 0;
 }
-/* And one from before the page had a dark design has the day's room, so its words stay dark on it. */
+/* One from before the page had a dark design has a longer "Copy your link", which a phone has no room for. */
+@media not ((min-width: 640px) and (min-aspect-ratio: 8 / 7)) {
+  .wl-done[data-room]:not(:has(.wl-room)) .wl-done__copy {
+    display: none;
+  }
+}
+/* It also has the day's room, so its words stay dark on it. */
 @media (prefers-color-scheme: dark) {
   .wl-done[data-room]:not(:has(.wl-room)) .wl-done__title {
     color: var(--color-blackberry);
