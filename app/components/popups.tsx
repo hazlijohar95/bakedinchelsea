@@ -18,6 +18,7 @@ import { photoLabel } from "../../worker/admin/ui.js";
 import type { Status } from "../../worker/domain/order.js";
 import { ICONS, type Icon, mytParts, type Phase, type Usage } from "../../worker/domain/popup.js";
 import { POSTERS } from "../../worker/domain/posters.js";
+import type { PopupWaitlist } from "../../worker/domain/waitlist.js";
 import { forget, keep, readKept } from "../lib/kept.js";
 import {
   beforePublishing,
@@ -436,6 +437,8 @@ export type EditorProps = {
   saved: (Stored & { published: boolean; publishedAt: string | null; title: string }) | null;
   /** What passes and the table hold, for what the preview shows left. */
   usage?: Usage;
+  /** The waitlist whose invitations are for this pop-up, as its page shows it. */
+  waitlist?: (PopupWaitlist & { title: string }) | null;
   /** People with a paid pass, who are emailed when the time or place changes. */
   holders?: number;
   /** The loader's clock, so the first summaries are the same on the server and in the browser. */
@@ -719,7 +722,8 @@ export function PopupEditor(props: EditorProps) {
 
   const listed = new Set(d.flavours.map((f) => f.name.trim().toLowerCase()));
   const toAdd = props.onMenu.filter((name) => !listed.has(name.toLowerCase()));
-  const todo = isDraft ? beforePublishing(d, sum) : [];
+  const waitlist = props.waitlist ?? null;
+  const todo = isDraft ? beforePublishing(d, sum, waitlist?.phase === "closed" ? null : waitlist) : [];
   const blocked = todo.find((t) => t.must);
   const tells = published && props.holders && saved ? movesTheDay(props.draft, d) : false;
 
@@ -1173,7 +1177,12 @@ export function PopupEditor(props: EditorProps) {
       of={d}
       stylesheet="popups.css"
       draw={(lib, d) =>
-        lib.popupPreview(d, { usage: props.usage ?? null, publishedAt: saved?.publishedAt ?? null, now: clock })
+        lib.popupPreview(d, {
+          usage: props.usage ?? null,
+          publishedAt: saved?.publishedAt ?? null,
+          now: clock,
+          waitlist,
+        })
       }
     >
       {form}

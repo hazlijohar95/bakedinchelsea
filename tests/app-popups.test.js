@@ -1200,6 +1200,15 @@ test("before publishing: what must be done is told apart from what's worth a loo
     ["cutoff"],
     "as publishing would refuse",
   );
+  const waitlist = { title: "Pop-up №2", closesAt: "2027-01-05T23:59:00+08:00" };
+  const opening = (/** @type {Partial<import("../app/lib/popup-form.js").PopupDraft>} */ over) => {
+    const d = { ...draft, ...whole, cover: "poster_next", ...over };
+    const sum = summarise(valuesOfDraft(d, { isNew: false, published: false, saved: null }), NOW);
+    return beforePublishing(d, sum, waitlist).map((t) => [t.field, t.must]);
+  };
+  assert.deepEqual(opening({}), [["opens", true]], "would open before the waitlist closes");
+  assert.deepEqual(opening({ opensDate: "2027-01-07", opensTime: "20:00", earlyHours: "48" }), []);
+  assert.deepEqual(opening({ opensDate: "2027-01-07", opensTime: "20:00", earlyHours: "0" }), [["earlyHours", false]]);
   assert.equal(movesTheDay({ ...draft, ...whole }, { ...draft, ...whole, title: "New name" }), false);
   assert.equal(movesTheDay({ ...draft, ...whole }, { ...draft, ...whole, venue: "Elsewhere" }), true);
 });
@@ -1208,5 +1217,8 @@ test("a pop-up's page says which waitlist invites to it", async () => {
   await createPopup("popup-02");
   assert.equal((await page("popup-02")).waitlist, null);
   await h.db.prepare("UPDATE waitlists SET popup_id = 'popup-02'").run();
-  assert.deepEqual(Object.keys((await page("popup-02")).waitlist ?? {}), ["id", "title", "total", "invited"]);
+  const linked = await page("popup-02");
+  assert.equal(linked.waitlist?.id, "waitlist-01");
+  assert.equal(linked.waitlist?.total, 0);
+  assert.equal(linked.editor?.waitlist?.url, "/waitlist", "the preview shows Join the waitlist");
 });

@@ -74,7 +74,39 @@
   color: var(--color-success);
 }
 .pop-actions {
-  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+/* Join the waitlist: the shop's pinned bar on a phone, and a button beside Directions on a wide screen, with the
+   closing date on a line under them. */
+@media (max-width: 899px) {
+  .join-bar .bar__amount span::first-letter {
+    text-transform: uppercase;
+  }
+}
+@media (min-width: 900px) {
+  .join-bar {
+    display: contents;
+  }
+  .join-bar .btn {
+    width: auto;
+    padding-inline: 28px;
+  }
+  .join-bar .bar__amount {
+    display: flex;
+    flex-basis: 100%;
+    order: 1;
+    gap: 0.3em;
+    max-width: none;
+    font-size: var(--text-sm);
+    line-height: var(--leading-sm);
+  }
+  .join-bar .bar__amount strong {
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+  }
 }
 
 .pop-sale {
@@ -191,6 +223,61 @@
   font-size: var(--text-caption);
   font-weight: 400;
   line-height: var(--leading-caption);
+}
+/* Before a visitor can choose slices: the flavours by name, then who goes first and when. */
+.pop-soon {
+  display: grid;
+  gap: 28px;
+}
+.pop-flavours--names li {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--color-border);
+  font-weight: 600;
+}
+.pop-steps {
+  margin: -8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pop-step {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 0 0 28px 36px;
+}
+.pop-step:last-child {
+  padding-bottom: 0;
+}
+.pop-step span {
+  color: var(--color-muted);
+}
+/* A dot for each step, filled for the one happening now, on a line that joins them. */
+.pop-step::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+}
+.pop-step[aria-current]::before {
+  border-color: var(--color-accent-text);
+  background: var(--color-accent-text);
+}
+.pop-step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 25px;
+  bottom: -1px;
+  left: 7px;
+  width: 2px;
+  background: var(--color-border);
+}
+.pop-soon__early {
+  margin: 0;
+  color: var(--color-muted);
 }
 .pop-terms {
   display: grid;

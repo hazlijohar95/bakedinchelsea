@@ -54,11 +54,19 @@ const emptyState = () => `
   </div>`;
 
 const preorderLabel = (phase) =>
-  phase === "open" || phase === "early"
+  phase === "open"
     ? "Pre-order slices"
-    : phase === "upcoming"
+    : phase === "upcoming" || phase === "early"
       ? "See the flavours"
       : "See what's left";
+
+/** The waitlist a pop-up's card should lead with: its own, until it closes. */
+const joinable = (popup) => (popup?.waitlist && popup.waitlist.phase !== "closed" ? popup.waitlist : null);
+const waitlistLabel = (waitlist) => (waitlist.phase === "open" ? "Join the waitlist" : "See the waitlist");
+const waitlistWhen = (waitlist) =>
+  waitlist.phase === "open"
+    ? `Open until ${format.date.format(new Date(waitlist.closesAt))}`
+    : `Opens ${format.date.format(new Date(waitlist.opensAt))}`;
 
 function unavailableState() {
   return `<p class="muted">We couldn't load the pop-up calendar just now. <a href="${escapeHtml(SITE.links.instagram)}" ${external}>Instagram</a> has the latest.</p>`;
@@ -92,10 +100,6 @@ async function loadWaitlist() {
 function renderWaitlist(waitlist) {
   const slot = $("#waitlist-slot");
   if (!waitlist || waitlist.phase === "closed") return;
-  const open = waitlist.phase === "open";
-  const when = open
-    ? `Open until ${format.date.format(new Date(waitlist.closesAt))}.`
-    : `Opens ${format.date.format(new Date(waitlist.opensAt))}.`;
   slot.innerHTML = `
     <div class="billboard">
       <div class="scene scene--blush scene--post scene--wide">
@@ -110,8 +114,8 @@ function renderWaitlist(waitlist) {
         </div>
       </div>
       <div class="billboard__actions">
-        <a class="btn btn--ink btn--lg" href="${escapeHtml(waitlist.url)}">${open ? "Join the waitlist" : "See the waitlist"}</a>
-        <p class="billboard__note">${when}</p>
+        <a class="btn btn--ink btn--lg" href="${escapeHtml(waitlist.url)}">${waitlistLabel(waitlist)}</a>
+        <p class="billboard__note">${waitlistWhen(waitlist)}.</p>
       </div>
     </div>`;
   slot.hidden = false;
@@ -128,22 +132,35 @@ function popupCard(next, phase) {
       ),
     )
     .join("");
+  const waitlist = joinable(next);
+  const day = [format.weekday, format.dayOfMonth, format.month].map((f) => f.format(next.startAt));
+  // The cover takes the date's place, so the date moves in with the time.
+  const cover = next.cover ? `/assets/img/${escapeHtml(next.cover)}` : "";
+  const early = next.phase === "upcoming" || next.phase === "early";
+  const opens = early && next.preorders && next.opensAt ? new Date(next.opensAt) : null;
   return `
     <article class="event" aria-labelledby="event-title">
-      <p class="event__date"><span>${format.weekday.format(next.startAt)}</span><b>${format.dayOfMonth.format(next.startAt)}</b><span>${format.month.format(next.startAt)}</span></p>
+      ${
+        cover
+          ? `<a class="event__cover" href="${escapeHtml(next.url)}" tabindex="-1" aria-hidden="true"><img src="${cover}.webp" alt="" loading="lazy" decoding="async"></a>`
+          : `<p class="event__date"><span>${day[0]}</span><b>${day[1]}</b><span>${day[2]}</span></p>`
+      }
       <div class="event__body">
         <div>
           <h3 class="h2" id="event-title">${escapeHtml(next.title)}</h3>
           <p class="event__when" id="event-when"></p>
         </div>
         <ul class="rows">
-          ${fact("clock", timeRange(next))}
+          ${fact("clock", cover ? `${day.join(" ")}, ${timeRange(next)}` : timeRange(next))}
           ${fact("pin", `${escapeHtml(next.venue)}<br><span class="muted">${escapeHtml(next.area)}</span>`)}
           ${notes}${partners}
+          ${waitlist ? fact("mail", `Waitlist<br><span class="muted">${waitlistWhen(waitlist)}. Invited guests choose first.</span>`) : ""}
+          ${opens ? fact("slice", `Pre-orders open to everyone<br><span class="muted">${format.short.format(opens)}, ${shortTime(opens)}</span>`) : ""}
         </ul>
         <div class="actions">
-          ${next.preorders && next.url ? `<a class="btn btn--ink" href="${escapeHtml(next.url)}">${preorderLabel(next.phase)}</a>` : ""}
-          <a class="btn${next.preorders || live ? "" : " btn--ink"}" href="${mapsUrl(next)}" ${external}>Directions<span class="visually-hidden"> (opens in a new tab)</span></a>
+          ${waitlist ? `<a class="btn btn--ink" href="${escapeHtml(waitlist.url)}">${waitlistLabel(waitlist)}</a>` : ""}
+          ${next.url && (next.preorders || waitlist) ? `<a class="btn${waitlist ? "" : " btn--ink"}" href="${escapeHtml(next.url)}">${next.preorders ? preorderLabel(next.phase) : "See the pop-up"}</a>` : ""}
+          ${waitlist ? "" : `<a class="btn${next.preorders || live ? "" : " btn--ink"}" href="${mapsUrl(next)}" ${external}>Directions<span class="visually-hidden"> (opens in a new tab)</span></a>`}
           <button class="btn" type="button" id="add-cal">Add to calendar</button>
         </div>
       </div>
@@ -153,7 +170,9 @@ function popupCard(next, phase) {
 function renderPopups({ next, later, past, phase }) {
   const slot = $("#event-slot");
   slot.innerHTML = next ? popupCard(next, phase) : emptyState();
-  // The waitlist's poster already says what comes next.
+  // One card, one button: the pop-up's card carries its own waitlist, and without a pop-up the waitlist's poster
+  // already says what comes next.
+  if (joinable(next)) $("#waitlist-slot").hidden = true;
   slot.hidden = !next && !$("#waitlist-slot").hidden;
   if (next) {
     $("#add-cal").addEventListener("click", () => downloadCalendar(next));

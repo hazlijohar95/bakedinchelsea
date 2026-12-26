@@ -15,6 +15,7 @@ import { morningDigest, morningDigestTelegram } from "../worker/emails/messages.
 import { sendEmail } from "../worker/notify.js";
 import * as orders from "../worker/orders/commands.js";
 import { reconcilePayments } from "../worker/orders/jobs.js";
+import { publishPopup } from "../worker/popups/admin.js";
 import { popupRoutes } from "../worker/popups/public.js";
 import { removePersonalData } from "../worker/retention.js";
 import {
@@ -629,7 +630,7 @@ test("invitations: refused until the pop-up can take early pre-orders", async ()
     title: "Pop-up №2",
     opensDate: new Date(Date.now() - DAY + 8 * HOUR).toISOString().slice(0, 10),
     opensTime: "00:00",
-    closesDate: new Date(Date.now() + 5 * DAY + 8 * HOUR).toISOString().slice(0, 10),
+    closesDate: new Date(Date.now() + 8 * HOUR).toISOString().slice(0, 10),
     closesTime: "23:59",
     popupId: "popup-02",
     flavours: "Black Forest\nMango & Cream",
@@ -1009,7 +1010,7 @@ test("an invitation email that goes late promises no head start, and none goes a
 test("the waitlist's pop-up can't be swapped while people hold invitations to it, and saving keeps one that's over", async () => {
   await earlyPopup("popup-02");
   await earlyPopup("popup-03", { title: "Pop-up №3" });
-  await openWaitlist({ popupId: "popup-02" });
+  await openWaitlist({ popupId: "popup-02", closesIn: 12 * HOUR });
   await threeSignups();
   await run(invite, { waitlistId: "waitlist-01", count: "2" });
   const settings = await loadWaitlistSettings(signedIn(), "waitlist-01");
@@ -1076,4 +1077,120 @@ test("actions on a signup that's gone say so, and taking an invitation back twic
   await sql().prepare("DELETE FROM waitlist_entries WHERE id = ?").bind(id).run();
   assert.match((await run(pickEntry, { waitlistId: "waitlist-01", id, pick: "1" })).error ?? "", /no longer/);
   assert.match((await run(saveEntryNote, { waitlistId: "waitlist-01", id, note: "hi" })).error ?? "", /no longer/);
+});
+
+// ---- The pop-up's page before pre-orders open to everyone ----
+
+/** A pop-up's page as text. @param {string} path */
+async function popupHtml(path) {
+  const url = new URL(`${ORIGIN}${path}`);
+  const response = await popupRoutes(new Request(url), env, ctx, url);
+  assert.ok(response, path);
+  return response.text();
+}
+/** @param {string} id */
+const popupState = async (id) => JSON.parse(await popupHtml(`/api/popups/${id}`));
+
+/** The pop-up published for information: early access in 6 days, everyone in 8. */
+const announced = (over = {}) =>
+  earlyPopup("popup-02", {
+    startsAt: myt(hourFrom(Date.now() + 30 * DAY)),
+    endsAt: myt(hourFrom(Date.now() + 30 * DAY) + 3 * HOUR),
+    opensAt: myt(hourFrom(Date.now() + 8 * DAY)),
+    ...over,
+  });
+
+test("while its waitlist is open, a pop-up's page asks people to join, and nobody can choose slices", async () => {
+  await announced({
+    flavours: [
+      { slug: "black-forest", name: "Black Forest", stock: 32 },
+      { slug: "mango", name: "Mango & Cream", stock: 31 },
+    ],
+  });
+  await openWaitlist({ popupId: "popup-02" });
+  const page = await popupHtml("/popups/popup-02");
+  assert.match(page, /href="\/waitlist">Join the waitlist</);
+  assert.match(page, /About 60 slices, up to 4 each/);
+  assert.match(page, /aria-current="step"[^>]*><strong>Join the waitlist/);
+  assert.match(page, /Invited guests choose first/);
+  assert.match(page, /class="[^"]*has-bar/);
+  assert.doesNotMatch(page, /id="pop-form"|data-step|\d+ left/);
+  assert.equal((await popupState("popup-02")).waitlist.phase, "open");
+
+  await openWaitlist({ popupId: "popup-02", opensIn: DAY });
+  const before = await popupHtml("/popups/popup-02");
+  assert.match(before, /See the waitlist/);
+  assert.doesNotMatch(before, /Join the waitlist<\/a>/);
+});
+
+test("a waitlist for another pop-up, or none, stays off the page", async () => {
+  await announced();
+  await openWaitlist({ popupId: null });
+  const page = await popupHtml("/popups/popup-02");
+  assert.doesNotMatch(page, /Join the waitlist/);
+  assert.match(page, /<strong>Open to everyone/);
+  assert.equal((await popupState("popup-02")).waitlist, null);
+});
+
+test("once invitations are out, invitees get the form and everyone else sees when it opens to them", async () => {
+  await earlyPopup("popup-02");
+  await openWaitlist({ popupId: "popup-02" });
+  await threeSignups();
+  await run(invite, { waitlistId: "waitlist-01", count: "2" });
+  await openWaitlist({ popupId: "popup-02", closesIn: -MIN });
+
+  const page = await popupHtml("/popups/popup-02");
+  assert.match(page, /aria-current="step"[^>]*><strong>Invited guests choose first/);
+  assert.doesNotMatch(page, /id="pop-form"|Join the waitlist<\/a>|has-bar/);
+
+  const cara = await entryOf("cara@example.com");
+  const theirs = await popupHtml(`/popups/popup-02?w=${cara.id}&k=${cara.access_key}`);
+  assert.match(theirs, /You’re invited, Cara/);
+  assert.match(theirs, /id="pop-form"/);
+
+  // The priority list and passport holders have no link, so they say so. Checkout still checks.
+  assert.match(page, /href="\/popups\/popup-02\?early#sale-title"/);
+  assert.match(await popupHtml("/popups/popup-02?early"), /id="pop-form"/);
+});
+
+test("open to everyone, the page is the shop again and the waitlist is gone from it", async () => {
+  await earlyPopup("popup-02", { opensAt: myt(Date.now() - 2 * MIN) });
+  await openWaitlist({ popupId: "popup-02", closesIn: -MIN });
+  const page = await popupHtml("/popups/popup-02");
+  assert.match(page, /id="pop-form"/);
+  assert.doesNotMatch(page, /pop-soon|data-waitlist="[a-z]/);
+});
+
+test("announced before its flavours are listed, a pop-up still leads to the waitlist", async () => {
+  await announced({ flavours: [], opensAt: null });
+  await openWaitlist({ popupId: "popup-02" });
+  const page = await popupHtml("/popups/popup-02");
+  assert.match(page, /Join the waitlist<\/a>/);
+  assert.match(page, /After the waitlist, while slices last/);
+  assert.doesNotMatch(page, /No pre-orders for this one/);
+  await openWaitlist({ popupId: "popup-02", closesIn: -MIN });
+  assert.match(await popupHtml("/popups/popup-02"), /No pre-orders for this one/);
+});
+
+test("pre-orders can't open to everyone while the waitlist is open, from the pop-up or the waitlist", async () => {
+  await earlyPopup("popup-02");
+  await openWaitlist({ popupId: "popup-02" });
+  await setPopupStatus(env.DB, "popup-02", ["published"], "draft", new Date());
+  const refused = await run(publishPopup, { id: "popup-02" });
+  assert.match(refused.error ?? "", /waitlist is open until .*Open pre-orders after it closes/);
+  assert.equal(refused.field, "opens");
+
+  await openWaitlist({ popupId: "popup-02", closesIn: 12 * HOUR });
+  assert.ok("to" in (await run(publishPopup, { id: "popup-02" })));
+
+  const settings = await loadWaitlistSettings(signedIn(), "waitlist-01");
+  assert.ok(settings.waitlist);
+  const { title, opens, closes, flavours } = settings.waitlist;
+  const fields = { waitlistId: "waitlist-01", title, opensDate: opens.date, opensTime: opens.time, flavours };
+  const later = new Date(Date.now() + 3 * DAY).toISOString().slice(0, 10);
+  const longer = await run(saveWaitlist, { ...fields, closesDate: later, closesTime: "23:59", popupId: "popup-02" });
+  assert.match(longer.error ?? "", /open to everyone .* before this waitlist closes/);
+  assert.equal(longer.field, "closesDate");
+  const same = { ...fields, closesDate: closes.date, closesTime: closes.time, popupId: "popup-02" };
+  assert.ok("to" in (await run(saveWaitlist, { ...same, title: "Renamed" })));
 });

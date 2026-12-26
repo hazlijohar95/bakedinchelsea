@@ -600,6 +600,7 @@ function PopupPage() {
         cutoffAt: p.cutoffAt,
       }}
       usage={v.editor.usage}
+      waitlist={v.editor.waitlist}
       holders={v.editor.holders}
       now={v.now}
       outside={problem?.field ? problem : undefined}

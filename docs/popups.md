@@ -87,6 +87,16 @@ Marina stores three states. The phase shown everywhere is derived:
 | `done`      | It has ended                          |
 | `cancelled` | Marina cancelled it                   |
 
+**Announcing it first.** A pop-up can be published while its waitlist is still open, as information. Until pre-orders open to everyone the page has no order form. It shows the flavours, the price and roughly how many slices there will be (`aboutSlices()`, to the nearest ten), then **How to get yours**: join the waitlist, invited guests choose first, open to everyone, with the step happening now marked. One page and one link serve every stage, so a link shared early stays right:
+
+| Stage                     | Main button           | Who can order                                                                                                                                      |
+| ------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upcoming`, waitlist open | **Join the waitlist** | Nobody                                                                                                                                             |
+| `early`                   | None                  | Invitees, by the link in their email. The priority list and passport holders press **Choose your slices now** (`?early`), and checkout checks them |
+| `open`                    | **Pay**               | Everyone                                                                                                                                           |
+
+The waitlist shown is the one at `/waitlist`, and only when its invitations are for this pop-up (`popupWaitlist()`). The home page shows the two as one card, with the same button. The admin refuses to publish, or to save, a pop-up whose pre-orders would open to everyone before its waitlist closes, and the waitlist's settings refuse the same from their side (`opensBeforeWaitlistCloses()`), because an invitation would then be worth nothing.
+
 Pre-orders open at the opening time Marina sets, or when she publishes. They close at the cut-off, or when the pool is empty. A new pop-up left without a cut-off gets 8pm the evening before (`defaultCutoff()`), so the prep list reaches her the night before rather than as she opens; she can clear it to take pre-orders until the start. While the cut-off is still that default, moving the date, earlier or later, moves it too (`cutoffFollowsDate()`); a duplicate of a pop-up with none gets the default. Publishing is refused once the cut-off has passed, because the sale would open already closed. A checkout's hold never runs past the cut-off, so nobody can pay after it.
 
 The pop-up page polls its counts and reloads when the phase changes, which happens whenever unpaid checkouts take the last slices or let them go. The slices, collection time and details the buyer has chosen are kept in `sessionStorage` for that pop-up and put back after the reload.

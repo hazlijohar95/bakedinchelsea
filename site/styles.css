@@ -1192,6 +1192,16 @@ textarea.input {
   gap: 12px;
   font: 400 var(--text-display-sm) / 1 var(--font-display);
 }
+.event__cover {
+  align-self: start;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+}
+.event__cover img {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+}
 .event__date b {
   font-weight: 400;
   font-size: var(--text-display-2xl);

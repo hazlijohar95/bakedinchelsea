@@ -1,7 +1,8 @@
 // @ts-check
 // The pop-up page: choose slices within the per-person limit, pick a collection time, then pay through
 // POST /api/popup-orders. The counts refresh from /api/popups/:id while the page is open, and the page reloads when
-// the phase changes, so what the buyer has chosen and typed is kept for this tab and put back.
+// the phase changes, so what the buyer has chosen and typed is kept for this tab and put back. Before a visitor can
+// choose slices there is no form, and the page only waits for the waitlist or the pop-up to move on.
 
 import { botCheck, newBotCheck } from "./bot-check.js";
 import { detailsError, loadPreorder, savePreorder, sessionStore } from "./details.js";
@@ -17,7 +18,32 @@ const form = /** @type {HTMLFormElement | null} */ ($("pop-form"));
  * @property {{ slug: string, left: number, atTable: number }[]} flavours
  * @property {{ id: string, left: number }[]} windows
  * @property {number} atTable
+ * @property {{ phase: string } | null} waitlist
  */
+
+const REFRESH_MS = 20_000;
+/** @param {string} popupId @returns {Promise<Live | null>} */
+const loadLive = async (popupId) => {
+  try {
+    const response = await fetch(`/api/popups/${popupId}`, { headers: { accept: "application/json" } });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+};
+/** Run it now and then while the page is in view, and as it comes back into view. @param {() => void} refresh */
+const whileShown = (refresh) => {
+  setInterval(() => !document.hidden && refresh(), REFRESH_MS);
+  document.addEventListener("visibilitychange", () => !document.hidden && refresh());
+};
+
+const article = /** @type {HTMLElement | null} */ (document.querySelector(".pop"));
+if (article && !form && article.querySelector(".pop-soon"))
+  whileShown(async () => {
+    const live = await loadLive(article.dataset.popup ?? "");
+    if (live && (live.phase !== article.dataset.phase || (live.waitlist?.phase ?? "") !== article.dataset.waitlist))
+      location.reload();
+  });
 
 if (form) {
   const popupId = form.dataset.popup ?? "";
@@ -82,7 +108,7 @@ if (form) {
    * @type {{ key: string, state: "" | "checking" | "yes" | "no", message: string }}
    */
   const early = { key: "", state: "", message: "" };
-  const isEarly = form.closest(".pop")?.getAttribute("data-phase") === "early";
+  const isEarly = article?.dataset.phase === "early";
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let earlyTimer;
   const checkEarly = () => {
@@ -246,8 +272,7 @@ if (form) {
       count.textContent = String(live.atTable);
       table.hidden = live.atTable === 0;
     }
-    const article = form.closest(".pop");
-    if (article instanceof HTMLElement && article.dataset.phase !== live.phase) {
+    if (article && article.dataset.phase !== live.phase) {
       // The page's notice and form are drawn for one phase; a new phase (sold out, closed) needs the server's version.
       if (!submitting) location.reload();
       return;
@@ -256,16 +281,11 @@ if (form) {
   };
 
   const refresh = async () => {
-    if (document.hidden || submitting) return;
-    try {
-      const response = await fetch(`/api/popups/${popupId}`, { headers: { accept: "application/json" } });
-      if (response.ok) apply(/** @type {Live} */ (await response.json()));
-    } catch {}
+    if (submitting) return;
+    const live = await loadLive(popupId);
+    if (live) apply(live);
   };
-  setInterval(refresh, 20_000);
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) refresh();
-  });
+  whileShown(refresh);
 
   /** The error sits beside Pay, which on a phone is pinned in view. @param {string} message */
   const fail = (message) => {

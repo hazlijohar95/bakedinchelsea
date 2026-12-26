@@ -43,6 +43,7 @@ import {
   slugify,
   windowsOf,
 } from "../domain/popup.js";
+import { opensBeforeWaitlistCloses, waitlistPhase } from "../domain/waitlist.js";
 import { whenText, windowText } from "../emails/popups.js";
 import { field } from "../http.js";
 import { cancelUnpaid } from "../orders/commands.js";
@@ -447,6 +448,14 @@ export async function loadPopup(c, id, { q = "", show = "" } = {}) {
             ...choices,
             /** What passes and the table hold, so the preview shows what buyers see left. */
             usage: l.usage,
+            /** Its waitlist, so the preview shows Join the waitlist and the checks know when it closes. */
+            waitlist: waitlist && {
+              title: waitlist.title,
+              phase: waitlistPhase(waitlist, c.now),
+              opensAt: waitlist.opensAt,
+              closesAt: waitlist.closesAt,
+              url: "/waitlist",
+            },
             /** People emailed if its time or place changes. */
             holders: passes.filter((x) => x.status === "paid").length,
           },
@@ -566,7 +575,10 @@ export async function savePopup(c, form) {
   const { id, popup } = await namedPopup(c, form);
   if (!popup) return gone(id);
   if (popup.status === "cancelled") return { to: `/admin/popups/${popup.id}` };
-  const saved = await store(c, popup, form);
+  // On the website, a save can't open pre-orders ahead of the waitlist either, unless they already were.
+  const waitlist = popup.status === "published" ? await waitlistForPopup(c.env.DB, popup.id) : null;
+  const guarded = waitlist && !waitlistProblem(c, popup, waitlist);
+  const saved = await store(c, popup, form, (fields) => (guarded ? waitlistProblem(c, fields, waitlist) : null));
   return saved.ok ? { to: withFlash(`/admin/popups/${popup.id}`, "saved") } : saved.refused;
 }
 
@@ -591,8 +603,11 @@ export async function autosavePopup(c, form) {
   return { saved: { updatedAt: saved.updatedAt, title, startsAt, cutoffAt } };
 }
 
-/** Why these fields can't go on the website, naming the editor's field to change. @param {AdminCtx} c @param {PopupFields} f */
-function publishProblem(c, f) {
+/**
+ * Why these fields can't go on the website, naming the editor's field to change.
+ * @param {AdminCtx} c @param {PopupFields} f @param {Awaited<ReturnType<typeof waitlistForPopup>>} waitlist
+ */
+function publishProblem(c, f, waitlist) {
   if (Date.parse(f.endsAt) <= c.now.getTime())
     return { error: "That pop-up's time has passed. Change the date, then publish.", field: "date" };
   if (offersPreorders(f) && Date.parse(cutoffAt(f)) <= c.now.getTime())
@@ -600,8 +615,20 @@ function publishProblem(c, f) {
       error: `The cut-off, ${dateTime(cutoffAt(f))}, has passed, so pre-orders would open already closed. Move it later or clear it, then publish.`,
       field: "cutoff",
     };
-  return null;
+  return waitlistProblem(c, f, waitlist);
 }
+
+/**
+ * Why a pop-up can't be on the website while its waitlist is still open: anyone could buy before invitations go out.
+ * @param {AdminCtx} c @param {PopupFields} f @param {Awaited<ReturnType<typeof waitlistForPopup>>} waitlist
+ */
+const waitlistProblem = (c, f, waitlist) =>
+  waitlist && opensBeforeWaitlistCloses(f, waitlist, c.now)
+    ? {
+        error: `The ${waitlist.title} waitlist is open until ${dateTime(waitlist.closesAt)}, and anyone could pre-order before then. Open pre-orders after it closes.`,
+        field: "opens",
+      }
+    : null;
 
 /**
  * Put a draft on the website, unless its time or its cut-off has passed. The editor sends what is on her screen with
@@ -611,13 +638,14 @@ function publishProblem(c, f) {
 export async function publishPopup(c, form) {
   const { id, popup } = await namedPopup(c, form);
   if (!popup) return gone(id);
+  const waitlist = await waitlistForPopup(c.env.DB, popup.id);
   if (form.has("title")) {
     // Published or cancelled in another tab: what she typed here isn't what would be up.
     if (popup.status !== "draft") return { error: STALE };
-    const saved = await store(c, popup, form, (fields) => publishProblem(c, fields));
+    const saved = await store(c, popup, form, (fields) => publishProblem(c, fields, waitlist));
     if (!saved.ok) return saved.refused;
   } else {
-    const problem = publishProblem(c, popup);
+    const problem = publishProblem(c, popup, waitlist);
     if (problem) return problem;
   }
   // Already published in another tab is what she asked for; cancelled there isn't.

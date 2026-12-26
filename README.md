@@ -21,7 +21,7 @@ npm run deploy
 
 ### Add a pop-up
 
-Pop-ups are managed in the admin under **Pop-ups**: create a draft, which saves as you type with a live preview beside it, then publish. A published pop-up shows on the home page and gets its own page at `/popups/<id>`, where people pre-order slices and get a pass. On the day, open **Door** on the pop-up to scan passes and count walk-ins. How it all works, and the rules behind it, are in [docs/popups.md](docs/popups.md).
+Pop-ups are managed in the admin under **Pop-ups**: create a draft, which saves as you type with a live preview beside it, then publish. A published pop-up shows on the home page and gets its own page at `/popups/<id>`, where people pre-order slices and get a pass. While its waitlist is open, the page asks people to join instead. On the day, open **Door** on the pop-up to scan passes and count walk-ins. How it all works, and the rules behind it, are in [docs/popups.md](docs/popups.md).
 
 ### Run a waitlist
 
