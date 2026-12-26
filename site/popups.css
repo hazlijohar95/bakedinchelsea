@@ -69,15 +69,6 @@
   max-width: var(--container-prose);
   margin-inline: auto;
 }
-.pop-sale .how {
-  gap: 20px;
-}
-@media (min-width: 900px) {
-  .pop-sale .how {
-    padding: 32px;
-    border-radius: var(--radius-xl);
-  }
-}
 #pop-note:empty {
   display: none;
 }
@@ -92,9 +83,6 @@
 }
 .pop-invite p {
   margin: 0;
-}
-.pop-invite .label {
-  color: var(--color-foreground);
 }
 .pop-invite .btn {
   margin-top: 8px;
@@ -175,9 +163,6 @@
 }
 .pop-form .slots {
   margin: 0;
-}
-.pop-hint {
-  margin: 0 0 12px;
 }
 .pop-form .pick span {
   flex-direction: column;

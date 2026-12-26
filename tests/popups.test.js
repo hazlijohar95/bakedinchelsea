@@ -566,7 +566,7 @@ test("after the cut-off, or once sold out, the API refuses and the page says wal
   assert.equal(closed.body.error, "Pre-orders are closed. Walk-ins are welcome while slices last.");
   const url = new URL(`${ORIGIN}/popups/popup-02`);
   const page = await (await popupRoutes(new Request(url), env, ctx, url)).text();
-  assert.match(page, /Pre-orders closed\.<\/strong> Walk-ins welcome while slices last\./);
+  assert.match(page, /Pre-orders are closed\.<\/strong> Walk-ins are welcome while slices last\./);
 
   await createPopup("popup-03", { flavours: [{ slug: "mango", name: "Mango", stock: 1 }] });
   await buyAndPay({ popupId: "popup-03", lines: [{ slug: "mango", qty: 1 }] });
