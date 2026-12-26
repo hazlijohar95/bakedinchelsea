@@ -14,7 +14,7 @@ import {
   useState,
 } from "react";
 import type { ActionResult, FormError } from "../../worker/admin/app.js";
-import { preloadSections } from "./ui";
+import { Help, preloadSections } from "./ui";
 
 /** A server function that takes a form, as every action does. */
 export type Action = (opts: { data: FormData }) => Promise<ActionResult>;
@@ -247,26 +247,33 @@ export type ControlProps = {
   autoFocus?: boolean;
 };
 
-/** A labelled control with its hint and its error. */
+/**
+ * A labelled control with its error. A `hint` is a live fact she needs while filling it in; `help` explains the field
+ * and waits behind a button beside the label.
+ */
 export function Field({
   label,
   name,
   hint,
+  help,
   className = "",
   children,
 }: {
   label: ReactNode;
   name: string;
   hint?: ReactNode;
+  help?: ReactNode;
   className?: string;
   children: (control: ControlProps) => ReactNode;
 }) {
   const error = useFormError();
   const bad = error?.field === name;
-  const describedBy = [hint ? `h-${name}` : "", bad ? `e-${name}` : ""].filter(Boolean).join(" ");
+  const describedBy = [hint ? `h-${name}` : "", help ? `help-${name}` : "", bad ? `e-${name}` : ""]
+    .filter(Boolean)
+    .join(" ");
   return (
     <div className={`field ${className}`.trim()}>
-      <label htmlFor={`f-${name}`}>{label}</label>
+      <FieldLabel label={label} name={name} help={help} />
       {hint ? (
         <p className="hint" id={`h-${name}`}>
           {hint}
@@ -283,6 +290,18 @@ export function Field({
   );
 }
 
+/** A field's label, with its help beside it when it has any. */
+export function FieldLabel({ label, name, help }: { label: ReactNode; name: string; help?: ReactNode }) {
+  const text = <label htmlFor={`f-${name}`}>{label}</label>;
+  if (!help) return text;
+  return (
+    <div className="with-help">
+      {text}
+      <Help id={`help-${name}`}>{help}</Help>
+    </div>
+  );
+}
+
 /** The complaint under a field, when it is about this one. */
 export function FieldError({ name }: { name: string }) {
   const error = useFormError();
@@ -294,11 +313,26 @@ export function FieldError({ name }: { name: string }) {
 }
 
 /** An amount in ringgit, with the currency beside the box so the label doesn't have to say it. */
-export function MoneyInput({ control, defaultValue }: { control: ControlProps; defaultValue: string }) {
+export function MoneyInput({
+  control,
+  defaultValue,
+  placeholder,
+}: {
+  control: ControlProps;
+  defaultValue: string;
+  placeholder?: string;
+}) {
   return (
     <span className="money">
       <span aria-hidden="true">RM</span>
-      <input type="text" inputMode="decimal" autoComplete="off" {...control} defaultValue={defaultValue} />
+      <input
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        placeholder={placeholder}
+        {...control}
+        defaultValue={defaultValue}
+      />
     </span>
   );
 }

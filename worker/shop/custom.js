@@ -78,26 +78,22 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
     budget: "",
   };
   const count = Object.keys(errors).length;
-  /** @param {FieldName} name @param {string} label @param {Html} control @param {string} [hint] */
+  /** @param {FieldName} name @param {string} label @param {Html} control */
   const row = (
     name,
     label,
     control,
-    hint,
   ) => html`<div class="field ${name === "flavour" || name === "design" ? "field--wide" : ""}">
     <label class="field__label" for="${name}">${label}</label>
     ${control}
-    ${hint ? html`<p class="field__hint" id="${name}-hint">${hint}</p>` : ""}
     ${errors[name] ? html`<p class="field__error" id="${name}-error">${errors[name]}</p>` : ""}
   </div>`;
   const firstInvalid = /** @type {FieldName[]} */ (Object.keys(LIMITS)).find((name) => errors[name]);
   /** Field names are constants, so these attributes are safe as raw markup. @param {FieldName} name */
-  const a11y = (name, hint = false) => {
-    const ids = [hint ? `${name}-hint` : "", errors[name] ? `${name}-error` : ""].filter(Boolean).join(" ");
-    return raw(
-      `${ids ? ` aria-describedby="${ids}"` : ""}${errors[name] ? ' aria-invalid="true"' : ""}${name === firstInvalid ? " autofocus" : ""}`,
+  const a11y = (name) =>
+    raw(
+      `${errors[name] ? ` aria-describedby="${name}-error" aria-invalid="true"` : ""}${name === firstInvalid ? " autofocus" : ""}`,
     );
-  };
   return html`<section class="custom">
   <header class="custom__head">
     <div>
@@ -114,9 +110,9 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
       ${row("phone", "Phone", html`<input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="next" required maxlength="${LIMITS.phone}" placeholder="012 345 6789" value="${v.phone}"${a11y("phone")}>`)}
       ${row("wantedDate", "Date wanted", html`<input class="input" id="wantedDate" name="wantedDate" type="date" required min="${addDays(todayInMalaysia(now), 1)}" value="${v.wantedDate}"${a11y("wantedDate")}>`)}
       ${row("servings", "Servings", html`<input class="input" id="servings" name="servings" enterkeyhint="next" required maxlength="${LIMITS.servings}" placeholder="About 20 people" value="${v.servings}"${a11y("servings")}>`)}
-      ${row("budget", "Budget", html`<input class="input" id="budget" name="budget" enterkeyhint="next" maxlength="${LIMITS.budget}" placeholder="Around RM300" value="${v.budget}"${a11y("budget", true)}>`, "Optional, but it helps Marina suggest the right cake.")}
-      ${row("flavour", "Flavour ideas", html`<textarea class="input" id="flavour" name="flavour" rows="4" maxlength="${LIMITS.flavour}" placeholder="Dark chocolate and raspberry, not too sweet"${a11y("flavour", true)}>${v.flavour}</textarea>`, "Fill in flavour ideas, design ideas or both.")}
-      ${row("design", "Design ideas", html`<textarea class="input" id="design" name="design" rows="4" maxlength="${LIMITS.design}" placeholder="Two tiers, fresh flowers, a gold plaque"${a11y("design", true)}>${v.design}</textarea>`, "Colours, a theme, or an Instagram post you love.")}
+      ${row("budget", "Budget (optional)", html`<input class="input" id="budget" name="budget" enterkeyhint="next" maxlength="${LIMITS.budget}" placeholder="Around RM300" value="${v.budget}"${a11y("budget")}>`)}
+      ${row("flavour", "Flavour ideas", html`<textarea class="input" id="flavour" name="flavour" rows="4" maxlength="${LIMITS.flavour}" placeholder="Dark chocolate and raspberry, not too sweet"${a11y("flavour")}>${v.flavour}</textarea>`)}
+      ${row("design", "Design ideas", html`<textarea class="input" id="design" name="design" rows="4" maxlength="${LIMITS.design}" placeholder="Two tiers, fresh flowers, or a link to an Instagram post you love"${a11y("design")}>${v.design}</textarea>`)}
     </div>
     <div class="hp" aria-hidden="true"><label for="leave_empty">Leave this empty</label><input id="leave_empty" name="leave_empty" tabindex="-1" autocomplete="off"></div>
     ${botCheckWidget(turnstileSiteKey)}

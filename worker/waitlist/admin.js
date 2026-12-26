@@ -36,7 +36,7 @@ import {
 import { inviteUrl } from "../emails/waitlist.js";
 import { field } from "../http.js";
 import { livePopup } from "../popups/live.js";
-import { EMAIL_BATCH, runWaitlistSchedules, sendInvitations } from "./notify.js";
+import { runWaitlistSchedules, sendInvitations } from "./notify.js";
 
 /** @typedef {import("../admin/app.js").AdminCtx} AdminCtx */
 /** @typedef {import("../admin/app.js").ActionResult} ActionResult */
@@ -245,13 +245,9 @@ export async function loadWaitlist(c, query) {
       joined: ranked.length,
       today: ranked.filter((e) => now - Date.parse(e.createdAt) < 24 * 60 * 60_000).length,
       confirmed: ranked.filter((e) => e.confirmedAt).length,
-      shortlisted: ranked.filter((e) => e.pick === 1).length,
       invited: ranked.filter((e) => e.inviteId).length,
       inviteSent: ranked.filter((e) => e.inviteId && e.inviteSent).length,
       bought: ranked.filter((e) => passState(e) === "bought").length,
-      paying: ranked.filter((e) => passState(e) === "paying").length,
-      referred: ranked.filter((e) => e.referredBy).length,
-      updates: ranked.filter((e) => e.updates).length,
       declined: ranked.filter((e) => e.declinedAt).length,
       declineSent: ranked.filter((e) => e.declinedAt && e.declineSent).length,
       /** Who "not this time" would go to now. */
@@ -272,13 +268,9 @@ export async function loadWaitlist(c, query) {
       : null,
     plan: {
       problem: inviteProblem(live, c.now),
-      outstanding: outstanding.length,
-      expectedOutstanding,
       unclaimed,
       left: next.length,
       shortlisted: shortlisted.length,
-      /** Emails the cron sends a run, every 10 minutes. */
-      emailBatch: EMAIL_BATCH,
       suggestion: inviteSuggestion(
         next.map((e) => e.slices),
         unclaimed,

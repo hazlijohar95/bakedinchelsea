@@ -36,7 +36,7 @@ function WaitlistEntry() {
         <Known e={known} />
       </header>
       <p className="lede">
-        Number {e.rank} of {v.of}, with a score of {e.score}. Joined {dateTime(e.createdAt)}.
+        Number {e.rank} of {v.of}. Joined {dateTime(e.createdAt)}.
       </p>
 
       <div className="split">
@@ -102,7 +102,7 @@ function WaitlistEntry() {
                 ))}
               </ul>
             ) : (
-              <p className="muted">Nothing the data knows adds to their score yet.</p>
+              <p className="muted">Nothing adds to their score yet.</p>
             )}
             {v.referrer ? (
               <p>
@@ -141,7 +141,7 @@ function WaitlistEntry() {
           </section>
 
           <ActionForm action={saveEntryNote} hidden={{ id: e.id, waitlistId: v.waitlist.id }} className="card stack">
-            <Field label="Your note" name="note" hint="Only you see this.">
+            <Field label="Private note" name="note">
               {(c) => <input type="text" maxLength={300} autoComplete="off" {...c} defaultValue={e.note} />}
             </Field>
             <div>
@@ -167,7 +167,7 @@ function WaitlistEntry() {
               <>
                 <p>
                   Invited {e.invitedAt ? dateTime(e.invitedAt) : ""}.{" "}
-                  {e.inviteSent ? "The email has gone." : "The email goes out within a few minutes."}
+                  {e.inviteSent ? "Email sent." : "The email goes out within a few minutes."}
                 </p>
                 {v.invite && !e.passState ? (
                   <SendInvite url={v.invite.url} message={v.invite.message} phone={e.phone} />
@@ -198,7 +198,7 @@ function WaitlistEntry() {
                     {v.inviteProblem}
                   </p>
                 ) : (
-                  <InviteOne id={e.id} waitlistId={v.waitlist.id} back={back} />
+                  <InviteOne id={e.id} waitlistId={v.waitlist.id} back={back} primary />
                 )}
               </>
             ) : e.pick === -1 ? (

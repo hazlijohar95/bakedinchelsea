@@ -38,7 +38,7 @@ function DayForm({ v }: { v: DayData }) {
         <Field label="Cakes you can take" name="capacity" className="narrow" hint={v.bookedHint}>
           {(c) => <input type="number" min="0" max="100" inputMode="numeric" {...c} defaultValue={v.capacity} />}
         </Field>
-        <Field label="Note to yourself (optional)" name="note" hint="Customers don't see it.">
+        <Field label="Private note" name="note">
           {(c) => <input type="text" maxLength={100} {...c} defaultValue={day.override?.note ?? ""} />}
         </Field>
         <div className="row">
@@ -60,11 +60,7 @@ function DayForm({ v }: { v: DayData }) {
             </button>
           ) : null}
         </div>
-        {closed ? null : (
-          <p className="hint">
-            Closing stops new orders for this day. Booked cakes stay booked, and you can reopen it here.
-          </p>
-        )}
+        {closed ? null : <p className="hint">Closing stops new orders. Booked cakes stay booked.</p>}
       </ActionForm>
     </section>
   );
@@ -87,7 +83,7 @@ function Day() {
         </p>
       ) : null}
 
-      <div className="split">
+      <div className={past ? undefined : "split"}>
         <div className="split-main">
           <section className="card">
             <div className="row spread">
@@ -114,18 +110,21 @@ function Day() {
           {v.orders.length ? (
             <section className="card no-print">
               <h2>Orders</h2>
-              <OrderRows orders={v.orders} settings={v.settings} extra={(o) => o.note || undefined} />
+              <OrderRows
+                orders={v.orders}
+                settings={v.settings}
+                usual={past ? "collected" : "paid"}
+                extra={(o) => o.note || undefined}
+              />
             </section>
           ) : null}
         </div>
-        <div className="split-side">
-          {past ? (
-            <p className="panel muted no-print">This day has passed, so it can't be changed.</p>
-          ) : (
-            // A fresh form whenever the saved day changes, so the boxes show what is saved now.
+        {past ? null : (
+          <div className="split-side">
+            {/* A fresh form whenever the saved day changes, so the boxes show what is saved now. */}
             <DayForm key={JSON.stringify([v.date, day.capacity, day.override ?? null])} v={v} />
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </Page>
   );

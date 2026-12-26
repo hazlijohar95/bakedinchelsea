@@ -114,10 +114,10 @@ test("calendar days say why they're closed and still show what's booked", () => 
   const saturday = "2026-12-12";
   const monday = "2026-12-14";
   assert.equal(dayStatus(calendarDay(settings, saturday, undefined, 4)), "4 of 6 cakes");
-  assert.equal(dayStatus(calendarDay(settings, monday, undefined, 0)), "Closed · Mondays");
+  assert.equal(dayStatus(calendarDay(settings, monday, undefined, 0)), "Closed");
   assert.equal(
     dayStatus(calendarDay(settings, saturday, { capacity: 0, note: "Wedding" }, 2)),
-    "Closed · Wedding · 2 cakes booked",
+    "Closed, 2 cakes booked. Wedding",
   );
   assert.equal(dayStatus(calendarDay(settings, monday, { capacity: 3, note: "" }, 1)), "1 of 3 cakes");
 });
@@ -204,7 +204,7 @@ test("a note saved at the usual number doesn't pin the day, and clearing it leav
   await saveDay(h.ctx(), form({ date, action: "save", capacity: "6", note: "Van booked" }));
   assert.deepEqual(await rows(h.db, date), [{ capacity: null, note: "Van booked" }]);
   await saveSettings(h.db, { ...(await getSettings(h.db)), dailyCapacity: 9 });
-  assert.equal((await loadDay(h.ctx(), date))?.status, "0 of 9 cakes · Van booked");
+  assert.equal((await loadDay(h.ctx(), date))?.status, "0 of 9 cakes. Van booked");
   await saveDay(h.ctx(), form({ date, action: "save", capacity: "9", note: "" }));
   assert.deepEqual(await rows(h.db, date), []);
   await saveDay(h.ctx(), form({ date, action: "save", capacity: "4", note: "" }));
@@ -230,7 +230,7 @@ test("a closed day's note changes without opening the day", async () => {
   const noted = await saveDay(h.ctx(), form({ date, action: "note", capacity: "6", note: "Wedding, Sat too" }));
   assert.equal(landed(noted).searchParams.get("m"), "day_note");
   const day = await loadDay(h.ctx(), date);
-  assert.equal(day?.status, "Closed · Wedding, Sat too");
+  assert.equal(day?.status, "Closed. Wedding, Sat too");
   assert.equal(day?.usual, "6 cakes", "Back to usual says what usual is");
 });
 
@@ -280,10 +280,10 @@ test("a closed day with bookings still counts them", async () => {
   await saveDay(h.ctx(), form({ date, action: "close", note: "" }));
   const day = await loadDay(h.ctx(), date);
   assert.equal(day?.day.booked, 2, "the page warns they're still booked");
-  assert.equal(day?.status, "Closed · 2 cakes booked");
+  assert.equal(day?.status, "Closed, 2 cakes booked");
 });
 
-test("the calendar marks closed days that still have bookings, days too soon to book, and can show last week", async () => {
+test("the calendar marks closed days that still have bookings, and can show last week", async () => {
   const h = adminHarness();
   const closed = openDay(5);
   await book(h.db, { id: "BIC-AAA234", date: closed, slot: "11-13", cakes: 3 });
@@ -292,12 +292,7 @@ test("the calendar marks closed days that still have bookings, days too soon to 
   const cell = (/** @type {string} */ date) => v.days.find((d) => d.date === date);
   assert.equal(cell(closed)?.closedBy, "override", "a closed cell with bookings is drawn as a warning");
   assert.equal(cell(closed)?.booked, 3);
-  assert.equal(cell(closed)?.status, "Closed · Wedding · 3 cakes booked");
-  // The default week never leaves a gap longer than the default notice, so an open day always falls inside it.
-  const soon = openDay(0);
-  assert.ok(soon < addDays(today(), DEFAULT_SETTINGS.leadDays));
-  assert.equal(cell(soon)?.soon, true);
-  assert.equal(cell(openDay(DEFAULT_SETTINGS.leadDays))?.soon, false, "the first bookable day isn't tagged");
+  assert.equal(cell(closed)?.status, "Closed, 3 cakes booked. Wedding");
   assert.equal(cell(today())?.today, true);
 
   assert.equal(v.days[0].date, today());

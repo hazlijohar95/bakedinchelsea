@@ -44,7 +44,7 @@ export function AdminNote({ note }: { note: string }) {
   if (!note) return null;
   return (
     <p className="note admin-note">
-      <span className="note-label">Your note</span>
+      <span className="note-label">Private note</span>
       {note}
     </p>
   );
@@ -169,11 +169,11 @@ export function PickupCard({
         </h4>
         {done ? null : <ItemList items={order.items} />}
       </div>
-      <Pill status={standing} />
+      {standing === "paid" ? null : <Pill status={standing} />}
       {done ? null : (
         <div className="pickup-actions">
           {next ? (
-            <MoveForm id={order.id} from={standing} to={next.to} back={here} label={next.label} cls="small primary" />
+            <MoveForm id={order.id} from={standing} to={next.to} back={here} label={next.label} cls="small" />
           ) : null}
           {standing === "ready" && order.phone ? (
             <a
@@ -200,8 +200,8 @@ type RowOptions = {
   extra?: (o: ListedOrder) => string | undefined;
   /** Say the day on each row, for lists not grouped by day. */
   dated?: boolean;
-  /** Show each row's status; off where every row has the same one. */
-  pills?: boolean;
+  /** The status that goes without saying in this list; only the others are shown. */
+  usual?: Standing;
 };
 
 /** Orders as tappable rows: who, when, what, and where each stands. A table's lanes on a wide screen (site/admin.css). */
@@ -210,7 +210,7 @@ export function OrderRows({
   settings,
   extra,
   dated = false,
-  pills = true,
+  usual,
 }: { orders: ListedOrder[]; settings: Settings } & RowOptions) {
   return (
     <ul className="rows table orders-table">
@@ -235,10 +235,9 @@ export function OrderRows({
                   {dated ? `${shortDate(o.pickupDate)}, ` : ""}
                   {slotText(settings, o)}
                 </span>
-                <span className="sep"> · </span>
                 <span>{itemSummary(o.items)}</span>
               </span>
-              {pills ? (
+              {standingOf(o) !== usual ? (
                 <span className="cell-status">
                   <Pill status={standingOf(o)} />
                 </span>

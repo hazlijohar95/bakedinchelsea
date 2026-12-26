@@ -27,7 +27,6 @@ const SHAPES = {
     '<path d="M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9a1.5 1.5 0 0 1-1.5 1.5h-9L5 20.5v-4A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5zM8 9h8M8 12h5"/>',
   camera:
     '<rect x="3" y="7" width="18" height="13" rx="2.5"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8.5 7 10 4.5h4L15.5 7"/>',
-  pass: '<path d="M3.5 7.5a1 1 0 0 1 1-1h15a1 1 0 0 1 1 1V10a2 2 0 0 0 0 4v2.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1V14a2 2 0 0 0 0-4zM15 6.5v1.6M15 11.2v1.6M15 15.9v1.6"/>',
   stamp:
     '<circle cx="12" cy="5.5" r="2.5"/><rect x="4.5" y="11" width="15" height="4.5" rx="1"/><path d="M10.5 8v3h3V8M5 19.5h14"/>',
   coffee:

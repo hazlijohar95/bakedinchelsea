@@ -259,7 +259,7 @@ function renderHint() {
   const anyOpen = api.days.some((d) => d.status === "open");
   $("day-hint").innerHTML =
     fits || !anyOpen
-      ? `Orders need ${api.leadDays} days’ notice. Collect in ${esc(api.pickupArea)}.`
+      ? `Orders need ${api.leadDays} days’ notice.`
       : `<strong>Your box has ${cakes()} cakes, more than we can bake for any open day.</strong> <button class="link-btn" type="button" data-edit-box>Edit your box</button> or <a href="/custom">send a custom request</a>.`;
 }
 

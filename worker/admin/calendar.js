@@ -88,9 +88,9 @@ export function dayStatus(day) {
     return day.booked > day.capacity
       ? `${day.booked} booked, takes ${day.capacity}`
       : `${day.booked} of ${day.capacity} cakes`;
-  const why = day.closedBy === "weekday" ? `${WEEKDAYS[weekday(day.date)]}s` : day.override?.note;
-  const booked = day.booked ? ` · ${count(day.booked, "cake")} booked` : "";
-  return `Closed${why ? ` · ${why}` : ""}${booked}`;
+  const why = day.closedBy === "override" ? day.override?.note : "";
+  const booked = day.booked ? `, ${count(day.booked, "cake")} booked` : "";
+  return `Closed${booked}${why ? `. ${why}` : ""}`;
 }
 
 /** A note that isn't already part of the status line. @param {CalendarDay} day */
@@ -99,7 +99,7 @@ const extraNote = (day) => (day.override?.note && day.closedBy !== "override" ? 
 /** The day's line: how full or why closed, then any note not already in it. @param {CalendarDay} day */
 const statusLine = (day) => {
   const note = extraNote(day);
-  return `${dayStatus(day)}${note ? ` · ${note}` : ""}`;
+  return `${dayStatus(day)}${note ? `. ${note}` : ""}`;
 };
 
 /** @param {{ long: boolean, past: boolean }} view */
@@ -113,7 +113,7 @@ const calendarHref = ({ long, past }) => {
 
 /**
  * A day on the calendar, with what its cell says.
- * @typedef {CalendarDay & { weekday: number, status: string, past: boolean, today: boolean, soon: boolean }} CalendarCell
+ * @typedef {CalendarDay & { weekday: number, status: string, past: boolean, today: boolean }} CalendarCell
  */
 
 /**
@@ -136,19 +136,16 @@ export async function loadCalendar(c, query) {
     bookedByDay(db, first, last, c.now),
   ]);
   const overrideOn = new Map(overrides.map((o) => [o.date, o]));
-  const firstBookable = addDays(today, settings.leadDays);
   /** @type {CalendarCell[]} */
   const days = [];
   for (let date = first; date <= last; date = addDays(date, 1)) {
     const day = calendarDay(settings, date, overrideOn.get(date), booked.get(date) ?? 0);
-    const isPast = date < today;
     days.push({
       ...day,
       weekday: weekday(date),
       status: statusLine(day),
-      past: isPast,
+      past: date < today,
       today: date === today,
-      soon: !isPast && !day.closedBy && date < firstBookable,
     });
   }
   return {

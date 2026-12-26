@@ -17,14 +17,11 @@ export function WithPreview<T>({
   of,
   draw,
   stylesheet,
-  note,
   children,
 }: {
   of: T;
   draw: (lib: Lib, of: T) => Drawn;
   stylesheet?: string;
-  /** What the preview is of, above it. */
-  note: string;
   children: (open: ReactNode) => ReactNode;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -97,7 +94,7 @@ export function WithPreview<T>({
       >
         <div className="preview__head">
           <p>
-            <strong>Preview</strong> <span className="muted">{note}</span>
+            <strong>Preview</strong>
           </p>
           <button type="button" className="btn small preview__close" onClick={close}>
             Close

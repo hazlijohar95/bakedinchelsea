@@ -22,16 +22,6 @@ export const Route = createFileRoute("/_shell/calendar/")({
 /** Monday first, to match the grid on a wide screen. */
 const COLUMNS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/** How full a day is, as a bar. */
-function Meter({ day }: { day: CalendarCell }) {
-  const share = day.capacity ? Math.min(1, day.booked / day.capacity) : 0;
-  return (
-    <span className={`meter${day.booked >= day.capacity ? " full" : ""}`} aria-hidden="true">
-      <span style={{ width: `${Math.round(share * 100)}%` }} />
-    </span>
-  );
-}
-
 function DayCell({ day, first }: { day: CalendarCell; first: boolean }) {
   const [dow, num, month] = shortDate(day.date).split(" ");
   const place = [first ? `col-${day.weekday}` : "", day.weekday === 1 ? "week-start" : ""].filter(Boolean).join(" ");
@@ -41,6 +31,7 @@ function DayCell({ day, first }: { day: CalendarCell; first: boolean }) {
     day.past ? "past" : "",
     day.today ? "today" : "",
     day.booked ? "" : "empty",
+    !day.closedBy && day.booked >= day.capacity ? "full" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -56,11 +47,7 @@ function DayCell({ day, first }: { day: CalendarCell; first: boolean }) {
             </>
           ) : null}
         </span>
-        <span className="day-status">
-          {day.status}
-          {day.soon ? <span className="day-soon">Too soon for new orders</span> : null}
-        </span>
-        {day.closedBy || !day.booked ? null : <Meter day={day} />}
+        <span className="day-status">{day.status}</span>
       </Link>
     </li>
   );
@@ -77,7 +64,6 @@ function Calendar() {
           {v.past ? "Hide past week" : "Past week"}
         </A>
       </header>
-      <p className="lede">Tap a day to see what to bake, close it, or change how many cakes you can take.</p>
       <ol className="cal-head" aria-hidden="true">
         {COLUMNS.map((d) => (
           <li key={d}>{d}</li>

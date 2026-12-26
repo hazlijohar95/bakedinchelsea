@@ -55,8 +55,8 @@ function PopupRow({ popup }: { popup: PopupDay }) {
         </p>
       </div>
       <div className="pickup-actions">
-        <A className="btn small primary" href={`/admin/popups/${popup.id}/door`}>
-          Open door mode
+        <A className="btn small" href={`/admin/popups/${popup.id}/door`}>
+          Door mode
         </A>
       </div>
     </article>
@@ -65,16 +65,12 @@ function PopupRow({ popup }: { popup: PopupDay }) {
 
 type TodayData = Awaited<ReturnType<typeof getToday>>;
 
-/** Whether customers can buy, always in the same place, and the way to change it. */
-function ShopStatus({ settings }: { settings: TodayData["settings"] }) {
-  const [state, words] = !settings.ordersOpen
-    ? ["is-paused", "Everything is paused"]
-    : settings.cakeOrders === "soon"
-      ? ["is-soon", "Cake orders open soon"]
-      : ["is-open", "Taking orders"];
+/** Cake orders not open yet, with the way to open them. A shop taking orders needs no saying, and a pause has its own notice. */
+function OpeningSoon({ settings }: { settings: TodayData["settings"] }) {
+  if (!settings.ordersOpen || settings.cakeOrders !== "soon") return null;
   return (
-    <A className={`shop-status ${state}`} href="/admin/settings">
-      {words}
+    <A className="shop-status" href="/admin/settings">
+      Cake orders open soon
       <Icon name="chevron" />
     </A>
   );
@@ -104,7 +100,7 @@ function DayBanner({ v }: { v: TodayData }) {
   const next = v.nextDay ? dayName(v.nextDay, v.today) : null;
   return (
     <header className="room">
-      <ShopStatus settings={v.settings} />
+      <OpeningSoon settings={v.settings} />
       <h1>{longDate(v.today)}</h1>
       {v.collecting.length ? (
         <Stages orders={v.collecting} />
@@ -124,7 +120,7 @@ function ToSortOut({ inbox }: { inbox: InboxItem[] }) {
   return (
     <section className={inbox.length ? "today-sort is-waiting" : "today-sort"} aria-labelledby="needs">
       <h2 className="section-head" id="needs">
-        To sort out{inbox.length ? <span className="count is-waiting">{inbox.length}</span> : null}
+        To sort out
       </h2>
       {inbox.length ? (
         <ul className="rows">

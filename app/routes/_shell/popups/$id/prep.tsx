@@ -58,8 +58,10 @@ function Prep() {
           Print
         </button>
       </header>
-      <p className="lede">
-        {v.popup.title} · {v.when} · {v.popup.venue}
+      <p className="lede spaced">
+        <span>{v.popup.title}</span>
+        <span>{v.when}</span>
+        <span>{v.popup.venue}</span>
       </p>
       <section className="card stack prep">
         <h2>By flavour</h2>

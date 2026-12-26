@@ -84,8 +84,6 @@ test("Marina keeps the list in the admin: add, check, correct and remove", async
     list.entries.map((e) => `${e.position}. ${e.name}`),
     ["1. Ben"],
   );
-  assert.equal(list.waiting, 1, "still to use their early access");
-  assert.equal(list.toCheck, 1, "1 with a note to check");
 
   const page = await loadPriorityEntry(h.ctx(), entry.id);
   assert.equal(page?.name, "Ben");

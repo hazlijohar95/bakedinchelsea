@@ -60,17 +60,6 @@ export const NAV = [
 /** The sidebar's groups, in order. "More" is in none of them. @type {NavGroup[]} */
 export const NAV_GROUPS = ["Daily", "People", "Shop"];
 
-/** What each of the rarer screens is for, in a line, on the phone's More screen. @type {Record<string, string>} */
-export const ABOUT = {
-  requests: "Quote or decline one-off cakes",
-  customers: "Who they are, what they've bought, every list they're on",
-  popups: "Plan a pop-up, take slice pre-orders, run the door",
-  waitlist: "Who wants in, ranked: read answers, send invitations",
-  priority: "People who pre-order first at the next pop-up",
-  menu: "Prices, photos, show or hide a cake",
-  settings: "Open or pause orders, collection days and times, pickup address",
-};
-
 /** The sections a phone reaches through "More". */
 export const RARE = NAV.filter((n) => n.place === "rare");
 

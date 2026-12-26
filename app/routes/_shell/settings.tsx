@@ -11,8 +11,10 @@ import {
 } from "../../../worker/admin/settings.js";
 import { count } from "../../../worker/admin/ui.js";
 import { BOUNDS } from "../../../worker/domain/settings.js";
-import { type Action, ActionForm, type ControlProps, FormAlert, MoneyInput } from "../../components/forms";
+import { type Action, ActionForm, type ControlProps, FieldLabel, FormAlert, MoneyInput } from "../../components/forms";
+import { Icon } from "../../components/Icon";
 import { Page, title } from "../../components/Page";
+import { Help } from "../../components/ui";
 import { getSettings, saveSettings, setCakeOrders, setOrdersOpen } from "../../server/settings";
 
 export const Route = createFileRoute("/_shell/settings")({
@@ -29,31 +31,29 @@ const ErrorsContext = createContext<FormError[]>([]);
 
 const isSettingsError = (error: FormError): error is SettingsError => "errors" in error;
 
-/** A labelled control with its hint and, out of all the problems, its own. */
+/** A labelled control with its help and, out of all the problems, its own. */
 function SettingsField({
   label,
   name,
-  hint,
+  help,
   className = "",
   children,
 }: {
   label: string;
   name: string;
-  hint: string;
+  help?: string;
   className?: string;
   children: (control: ControlProps) => ReactNode;
 }) {
   const error = useContext(ErrorsContext).find((e) => e.field === name);
+  const describedBy = [help ? `help-${name}` : "", error ? `e-${name}` : ""].filter(Boolean).join(" ");
   return (
     <div className={`field ${className}`.trim()}>
-      <label htmlFor={`f-${name}`}>{label}</label>
-      <p className="hint" id={`h-${name}`}>
-        {hint}
-      </p>
+      <FieldLabel label={label} name={name} help={help} />
       {children({
         id: `f-${name}`,
         name,
-        "aria-describedby": error ? `h-${name} e-${name}` : `h-${name}`,
+        "aria-describedby": describedBy || undefined,
         ...(error ? { "aria-invalid": true } : {}),
       })}
       {error ? (
@@ -68,16 +68,16 @@ function SettingsField({
 function NumberField({
   label,
   name,
-  hint,
+  help,
   draft,
 }: {
   label: string;
   name: keyof typeof BOUNDS;
-  hint: string;
+  help: string;
   draft: SettingsDraft;
 }) {
   return (
-    <SettingsField label={label} name={name} hint={hint} className="narrow">
+    <SettingsField label={label} name={name} help={help} className="narrow">
       {(control) => (
         <input
           type="number"
@@ -111,12 +111,11 @@ function OrdersSwitch({ open, cakes, done }: { open: boolean; cakes: "soon" | "o
       <p className="setup-state">
         {!open ? (
           <>
-            <strong>Everything is paused.</strong> The menu stays up, but nobody can pay for cakes or pop-up slices.
+            <strong>Everything is paused.</strong> Nobody can pay for cakes or pop-up slices.
           </>
         ) : soon ? (
           <>
-            <strong>Cake orders open soon.</strong> Customers can fill a box and choose a day. When they press Pay,
-            they're told orders open soon and their box is kept. Pop-up slices sell as normal.
+            <strong>Cake orders open soon.</strong> Customers can fill a box but not pay. Pop-up slices sell as normal.
           </>
         ) : (
           <>
@@ -129,7 +128,7 @@ function OrdersSwitch({ open, cakes, done }: { open: boolean; cakes: "soon" | "o
           <ActionForm action={then(setCakeOrders)} hidden={{ cakes: soon ? "open" : "soon" }}>
             <button
               type="submit"
-              className={`btn${soon ? " primary" : ""}`}
+              className="btn"
               data-confirm={soon ? "Open cake orders now? Customers can pay straight away." : undefined}
             >
               {soon ? "Open cake orders" : "Back to opening soon"}
@@ -137,7 +136,7 @@ function OrdersSwitch({ open, cakes, done }: { open: boolean; cakes: "soon" | "o
           </ActionForm>
         ) : null}
         <ActionForm action={then(setOrdersOpen)} hidden={{ open: open ? "0" : "1" }}>
-          <button type="submit" className={`btn${open ? "" : " primary"}`}>
+          <button type="submit" className="btn">
             {open ? "Pause everything" : "Resume"}
           </button>
         </ActionForm>
@@ -266,10 +265,10 @@ function SettingsForm({
             <NumberField
               label="Cakes a day"
               name="dailyCapacity"
-              hint="Change a single day in the Calendar."
+              help="Change a single day in the Calendar."
               draft={d}
             />
-            <NumberField label="Days' notice" name="leadDays" hint="The soonest a customer can collect." draft={d} />
+            <NumberField label="Days' notice" name="leadDays" help="The soonest a customer can collect." draft={d} />
           </div>
         </section>
         <section className="card stack">
@@ -286,10 +285,9 @@ function SettingsForm({
             </div>
           </fieldset>
           <fieldset className="field" id="times">
-            <legend>Times</legend>
-            <p className="hint">
-              Written the way customers read them, in the order of the day. Clear a box to remove that time.
-            </p>
+            <legend className="with-help">
+              Times <Help id="help-times">Customers see these as you type them. Clear a box to remove that time.</Help>
+            </legend>
             <ol className="setup-slots">
               {times.slots.map((s, i) => {
                 const name = `slot-${i}`;
@@ -320,7 +318,7 @@ function SettingsForm({
                         disabled={i === 0}
                         onClick={(e) => change(e, `up:${i}`)}
                       >
-                        ↑
+                        <Icon name="up" />
                       </button>
                       <button
                         type="button"
@@ -329,7 +327,7 @@ function SettingsForm({
                         disabled={i === last}
                         onClick={(e) => change(e, `down:${i}`)}
                       >
-                        ↓
+                        <Icon name="down" />
                       </button>
                     </span>
                     {booked ? (
@@ -379,16 +377,16 @@ function SettingsForm({
         </section>
         <section className="card stack">
           <h2>Where customers collect</h2>
-          <SettingsField label="Area" name="pickupArea" hint="Shown before paying.">
+          <SettingsField label="Area shown before paying" name="pickupArea">
             {(control) => <input type="text" maxLength={80} required {...control} defaultValue={d.pickupArea} />}
           </SettingsField>
-          <SettingsField label="Full address" name="pickupAddress" hint="Sent only once the customer has paid.">
+          <SettingsField label="Full address sent after paying" name="pickupAddress">
             {(control) => <textarea rows={3} maxLength={300} {...control} defaultValue={d.pickupAddress} />}
           </SettingsField>
         </section>
         <section className="card stack">
           <h2>Chocolate plaque</h2>
-          <SettingsField label="Price" name="plaquePrice" className="narrow" hint="Use 0 to make it free.">
+          <SettingsField label="Price" name="plaquePrice" className="narrow" help="Use 0 to make it free.">
             {(control) => <MoneyInput control={control} defaultValue={d.plaquePrice} />}
           </SettingsField>
         </section>
@@ -398,19 +396,19 @@ function SettingsForm({
             <NumberField
               label="Booking window, in days"
               name="windowDays"
-              hint="How far ahead customers can book."
+              help="How far ahead customers can book."
               draft={d}
             />
             <NumberField
               label="Checkout hold, in minutes"
               name="holdMinutes"
-              hint="How long an unpaid checkout keeps its cakes counted against the day."
+              help="How long an unpaid checkout keeps its cakes counted against the day."
               draft={d}
             />
             <NumberField
               label="Quote lasts, in days"
               name="quoteDays"
-              hint="How long a custom-cake quote stays payable."
+              help="How long a custom-cake quote stays payable."
               draft={d}
             />
           </div>

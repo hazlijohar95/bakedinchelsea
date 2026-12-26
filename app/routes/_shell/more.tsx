@@ -1,5 +1,5 @@
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
-import { ABOUT, RARE } from "../../../worker/admin/ui.js";
+import { RARE } from "../../../worker/admin/ui.js";
 import { Icon } from "../../components/Icon";
 import { Page, title } from "../../components/Page";
 import { A } from "../../components/ui";
@@ -30,7 +30,6 @@ function More() {
               </span>
               <span className="row-text">
                 <strong>{n.label}</strong>
-                <span className="muted">{ABOUT[n.id]}</span>
               </span>
               {n.id === "requests" && waiting ? <span className="count is-waiting">{waiting}</span> : null}
               <Icon name="chevron" />

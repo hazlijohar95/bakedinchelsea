@@ -42,7 +42,7 @@ function Rows({ rows }: { rows: MenuRow[] }) {
                 aria-label={`Move ${p.name} up`}
                 disabled={i === 0}
               >
-                ↑
+                <Icon name="up" />
               </button>
               <button
                 type="submit"
@@ -52,7 +52,7 @@ function Rows({ rows }: { rows: MenuRow[] }) {
                 aria-label={`Move ${p.name} down`}
                 disabled={i === rows.length - 1}
               >
-                ↓
+                <Icon name="down" />
               </button>
             </ActionForm>
           ) : null}
@@ -76,22 +76,11 @@ function Menu() {
         <Calm>No cakes yet. Add the first one to open the shop.</Calm>
       ) : (
         <>
-          <h2 className="section-head">
-            On the menu <span className="count">{shown.length}</span>
-          </h2>
-          {shown.length ? (
-            <>
-              <p className="hint">In the order customers see them. Use the arrows to move a cake.</p>
-              <Rows rows={shown} />
-            </>
-          ) : (
-            <Calm>Every cake is hidden, so customers see an empty menu.</Calm>
-          )}
+          <h2 className="section-head">On the menu</h2>
+          {shown.length ? <Rows rows={shown} /> : <Calm>Every cake is hidden, so customers see an empty menu.</Calm>}
           {hidden.length ? (
             <>
-              <h2 className="section-head">
-                Hidden <span className="count">{hidden.length}</span>
-              </h2>
+              <h2 className="section-head">Hidden</h2>
               <Rows rows={hidden} />
             </>
           ) : null}

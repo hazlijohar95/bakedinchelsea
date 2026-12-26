@@ -62,10 +62,6 @@ export async function loadPriorityList(c) {
   return {
     entries,
     next: next ? { id: next.id, title: next.title, earlyFrom: earlyFrom(next), opensAt: next.opensAt } : null,
-    /** Entries yet to use their early access. */
-    waiting: entries.filter((e) => !e.usedBy).length,
-    /** Entries with a note, which is what Marina left herself to check. */
-    toCheck: entries.filter((e) => e.note).length,
   };
 }
 

@@ -73,7 +73,6 @@ function EntryRow({ e }: { e: Entry }) {
         <span className="cell-name">{e.name}</span>
         <span className="row-meta">
           <span>{e.phone}</span>
-          {e.phone && e.email ? <span className="sep"> · </span> : null}
           <span className="cell-one-line">{e.email}</span>
         </span>
         <span className="cell-extra cell-note">{e.note}</span>
@@ -141,7 +140,7 @@ function PriorityList() {
   return (
     <Page>
       <header className="page-head">
-        <h1>Priority list {v.entries.length ? <span className="count">{v.entries.length}</span> : null}</h1>
+        <h1>Priority list</h1>
         <button
           type="button"
           className={adding ? "btn" : "btn primary"}
@@ -152,12 +151,6 @@ function PriorityList() {
           {adding ? "Done adding" : "Add someone"}
         </button>
       </header>
-      <p className="lede">
-        They pre-order first at the next pop-up, once each, with the phone number or email here.
-        {v.entries.length ? ` ${v.waiting} still to use it` : ""}
-        {v.toCheck ? `, ${v.toCheck} with a note to check` : ""}
-        {v.entries.length ? "." : ""}
-      </p>
       <section id="add" className="add-panel" aria-label="Add someone" hidden={!adding}>
         {/* A new form after each one added, so the boxes are empty for the next person. */}
         <ActionForm action={addPriority} className="card stack" key={v.entries.map((e) => e.id).join()}>

@@ -199,7 +199,7 @@ export const sameDraft = (a, b) => JSON.stringify(keptDraft(a)) === JSON.stringi
 /**
  * @typedef {object} Summary
  * @property {string | null} address  The web address the pop-up will get, or null before there is a title.
- * @property {string | null} when  "Saturday 9 January 2027, 3–6pm · 3 hours", or null until the date and times are in.
+ * @property {string | null} when  "Saturday 9 January 2027, 3–6pm, 3 hours", or null until the date and times are in.
  * @property {string | null} overnight  When an end before the start means it finishes the next day.
  * @property {string | null} passed  A date already gone, for a new pop-up or one being moved.
  * @property {{ text: string, warn: boolean }} slices
@@ -356,7 +356,7 @@ export function summarise(v, now) {
   return {
     address: slug ? `bakedinchelsea.com/popups/${slug}` : null,
     when: times
-      ? `${day(times.startsAt)} ${format.year.format(new Date(times.startsAt))}, ${timeRange({ startAt: new Date(times.startsAt), endAt: new Date(times.endsAt) })} · ${length(minutes)}`
+      ? `${day(times.startsAt)} ${format.year.format(new Date(times.startsAt))}, ${timeRange({ startAt: new Date(times.startsAt), endAt: new Date(times.endsAt) })}, ${length(minutes)}`
       : null,
     overnight:
       times && day(times.endsAt) !== day(times.startsAt) ? `Ends after midnight, on ${day(times.endsAt)}.` : null,
