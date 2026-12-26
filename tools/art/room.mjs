@@ -3,7 +3,7 @@
 // one room serves ten cakes. The shapes and colours are in worker/domain/rooms.js, which the waitlist page draws from
 // too. site/tokens.css and .scene in site/styles.css hold the matching colours and positions.
 
-import { INK, LABEL, LINEN, ROOMS, WINDOWS } from "../../worker/domain/rooms.js";
+import { coloursOf, INK, LABEL, linen, WINDOWS } from "../../worker/domain/rooms.js";
 
 /** The camera: view x, y, width, height, then where the light falls: x, y, scale. */
 export const CAMERAS = {
@@ -16,14 +16,14 @@ export const CAMERAS = {
 };
 
 /**
- * @param {{ room: keyof typeof ROOMS, window: keyof typeof WINDOWS, format: keyof typeof CAMERAS, logo: string }} p
+ * @param {{ room: keyof typeof import("../../worker/domain/rooms.js").ROOMS, window: keyof typeof WINDOWS, format: keyof typeof CAMERAS, logo: string, time?: import("../../worker/domain/rooms.js").Time }} p
  *   `logo` is the label's SVG file, set level on the front of the linen.
  */
-export function drawRoom({ room, window, format, logo }) {
-  const [wall, light, shade, dark] = ROOMS[room];
+export function drawRoom({ room, window, format, logo, time }) {
+  const colours = coloursOf(room, time);
+  const { wall, light, shade, top, lit, front } = colours;
   const [vx, vy, vw, vh, wx, wy, ws] = CAMERAS[format];
   const [panes, bars] = WINDOWS[window];
-  const [top, lit, front] = dark ? ["#8F4B27", "#A75E36", "#6B3218"] : ["#C97B45", "#D9925C", "#8F4B27"];
   const x0 = vx - 10;
   const x1 = vx + vw + 10;
   const wide = format === "share" || format === "hero" || format === "email";
@@ -38,7 +38,7 @@ export function drawRoom({ room, window, format, logo }) {
 <path d="M${x0} 402V${wide ? 368 : format === "tall" ? 362 : 298}L${wide ? -160 : 52} ${wide ? 336 : 286}L120 330L40 364L-40 402Z" fill="${lit}"/>
 <path d="M${x0} 402H${x1}V${vy + vh + 10}H${x0}Z" fill="${front}"/>
 <path d="M${x0} 268H${x1}M${x0} 402H${x1}" fill="none" stroke="${INK}" stroke-width="2.4"/>
-${LINEN}
+${linen((part) => `fill="${colours[part]}"`)}
 ${inner.trim()}
 </svg>
 `;

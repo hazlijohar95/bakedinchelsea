@@ -21,8 +21,8 @@ import { emailKey } from "./popup.js";
 /** Have they had the cake? A known customer is also found from past orders, so this is what they say, not proof. */
 export const BEEN = /** @type {const} */ ({
   popup: "Yes, at a pop-up",
-  cake: "Yes, a whole cake",
-  both: "Both",
+  cake: "Yes, I ordered a whole cake",
+  both: "Yes, both",
   new: "Not yet",
 });
 
@@ -30,9 +30,9 @@ export const BEEN = /** @type {const} */ ({
 export const SOURCES = /** @type {const} */ ({
   instagram: "Instagram",
   threads: "Threads",
-  friend: "A friend told me",
+  friend: "From a friend",
   popup: "At a pop-up",
-  press: "Press or a blog",
+  press: "News or a blog",
   other: "Somewhere else",
 });
 
@@ -109,24 +109,26 @@ export function parseSignup(read, readAll, rules) {
   const str = (/** @type {unknown} */ v, /** @type {number} */ max) =>
     typeof v === "string" ? v.trim().slice(0, max) : typeof v === "number" ? String(v) : "";
   const been = str(read("been"), 10);
-  if (!isBeen(been)) return { ok: false, error: "Tell us if you've had our cake before.", field: "been" };
+  if (!isBeen(been)) return { ok: false, error: "Tell us if you've tried our cakes before.", field: "been" };
   const offered = new Set(rules.flavours);
   const flavours = [...new Set(readAll("flavours").map((f) => str(f, 80)))].filter((f) => f);
   if (flavours.some((f) => !offered.has(f)))
     return {
       ok: false,
-      error: "One of those flavours isn't on the list any more. Please choose again.",
+      error: "One of those cakes isn't on the list any more. Please choose again.",
       field: "flavours",
     };
-  if (flavours.length === 0) return { ok: false, error: "Choose at least one flavour.", field: "flavours" };
+  if (flavours.length === 0)
+    return { ok: false, error: "Choose at least one cake, or Surprise me.", field: "flavours" };
   if (flavours.length > FLAVOURS_MAX)
-    return { ok: false, error: `Choose up to ${FLAVOURS_MAX} flavours.`, field: "flavours" };
+    return { ok: false, error: `Choose up to ${FLAVOURS_MAX} cakes.`, field: "flavours" };
   const slices = Number(str(read("slices"), 2));
   if (!(/** @type {readonly number[]} */ (SLICES).includes(slices)))
-    return { ok: false, error: "Choose how many slices you'd want.", field: "slices" };
+    return { ok: false, error: "Choose how many slices you'd like.", field: "slices" };
   const why = tidy(str(read("why"), WHY_MAX * 2)).slice(0, WHY_MAX);
   const typedSource = str(read("source"), 20);
-  if (typedSource && !isSource(typedSource)) return { ok: false, error: "Choose how you found us.", field: "source" };
+  if (typedSource && !isSource(typedSource))
+    return { ok: false, error: "Choose how you heard about us.", field: "source" };
   const source = isSource(typedSource) ? typedSource : "";
   const name = tidy(str(read("name"), 100)).replace(/\n/g, " ");
   if (!name) return { ok: false, error: "Add your name.", field: "name" };

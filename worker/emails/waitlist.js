@@ -34,11 +34,11 @@ export function joined(e, w, siteUrl) {
   const share = shareUrl(siteUrl, e);
   return renderEmail({
     siteUrl,
-    subject: `You're on the ${w.title} waitlist. One tap left`,
-    preheader: "Confirm your email, so your invitation can find you.",
+    subject: `Confirm your email for the ${w.title} waitlist`,
+    preheader: "You're on the list. One tap, so we know an invitation will reach you.",
     art: ART,
     heading: `You're on the waitlist, ${e.name}.`,
-    lede: "One tap left: confirm this is your email, so your invitation can find you. It counts in your favour when we choose, too.",
+    lede: "One last step: confirm this is your email, so we know an invitation will reach you. It counts in your favour when we choose, too.",
     blocks: [
       { kind: "button", label: "Confirm my email", href: confirmUrl(siteUrl, e) },
       { kind: "section", text: "What happens next" },
@@ -46,14 +46,14 @@ export function joined(e, w, siteUrl) {
         kind: "list",
         items: [
           `The waitlist closes ${moment(w.closesAt)}. It isn't first come, first served: we read every answer.`,
-          "If you're invited, we'll email you your own link.",
+          "If you're invited, we'll email you a link to order.",
           "Use it to choose your slices and pay before pre-orders open to everyone.",
         ],
       },
       { kind: "section", text: "Bring a friend" },
       {
         kind: "text",
-        text: "Cake is better shared. When a friend joins with your link and confirms their email, you move up our list. Up to three friends count.",
+        text: "Want a better chance? Each friend who joins with your link and confirms their email moves you up our list, for up to three friends.",
       },
       { kind: "link", label: "Share my link on WhatsApp", href: shareOnWhatsApp(w, share) },
       { kind: "link", label: share.replace(/^https?:\/\//, ""), href: share },

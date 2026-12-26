@@ -115,7 +115,7 @@ function preorderForm(v, turnstileSiteKey, invite) {
     <li>${BEARER_NOTE}</li>
     <li>${NO_SHOW_POLICY}</li>
   </ul>
-  ${enabled && botCheckWidget(turnstileSiteKey, { quiet: true })}
+  ${enabled && botCheckWidget(turnstileSiteKey, { quiet: true, dark: true })}
   <div class="bar pay-bar" ${enabled ? "" : raw("hidden")}>
     <p class="notice notice--error" id="pop-error" role="alert" hidden></p>
     <p class="visually-hidden" role="status" id="pop-status"></p>
@@ -165,7 +165,7 @@ export function popupPage(v, { turnstileSiteKey, cancelled, invite = null }) {
   return html`<article class="pop" data-phase="${v.phase}">
   <header class="pop-hero">
     <div class="pop-hero__art">
-      ${v.cover ? photo(v.cover, "", "(max-width: 899px) 100vw, 620px", { eager: true }) : scene({ room: "blush", cake: "red-velvet-rose", title: [`${format.weekday.format(start)},`, `${format.dayOfMonth.format(start)} ${format.month.format(start)}.`], wide: false, heading: "p" })}
+      ${v.cover ? photo(v.cover, "", "(max-width: 899px) 100vw, 620px", { eager: true }) : scene({ room: "blush", cake: "red-velvet-rose", title: [`${format.weekday.format(start)},`, `${format.dayOfMonth.format(start)} ${format.month.format(start)}.`], wide: false, heading: "p", evening: true })}
     </div>
     <div class="pop-hero__text">
       ${state ? html`<p class="tag ${live ? "tag--live" : ""}">${state}</p>` : ""}

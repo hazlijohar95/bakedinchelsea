@@ -18,6 +18,49 @@ export const ROOMS = {
   night: ["#2F2850", "#4C4378", "#231B38", true],
 };
 
+/** The day rooms after dark, for the pages that follow the phone's dark mode: [wall, light, shade]. The window's light
+ *  is the moon's. Pale words read on each wall, and the cakes keep their own colours, so they are the brightest thing
+ *  in the room. */
+export const EVENINGS = {
+  butter: ["#4A3823", "#6A5231", "#382918"],
+  blush: ["#4C2A43", "#6B3F5E", "#3A1E33"],
+  sky: ["#2B3558", "#3F4C78", "#202843"],
+  sage: ["#2A4038", "#3D594E", "#1E3029"],
+};
+
+/** The table and its cloth by day and after dark. A festive room has the day's cloth on deeper wood. */
+const TABLES = {
+  day: { top: "#C97B45", lit: "#D9925C", front: "#8F4B27" },
+  festive: { top: "#8F4B27", lit: "#A75E36", front: "#6B3218" },
+  evening: { top: "#5E3831", lit: "#75483C", front: "#412528" },
+};
+const CLOTHS = {
+  day: { cloth: "#EBDDC4", fold: "#F7EEDC", turn: "#CFBC9A", under: "#C9B590", drop: "#E2D2B2" },
+  evening: { cloth: "#7F7292", fold: "#9789AA", turn: "#5D5172", under: "#5B4F6F", drop: "#6F6283" },
+};
+
+/** @typedef {"day" | "evening"} Time */
+/** @typedef {"wall" | "light" | "shade" | "top" | "lit" | "front" | "cloth" | "fold" | "turn" | "under" | "drop"} Part */
+
+/**
+ * Every colour a room is painted with. Only the day rooms have an evening.
+ * @param {keyof typeof ROOMS} room @param {Time} [time] @returns {Record<Part, string>}
+ */
+export function coloursOf(room, time = "day") {
+  if (time === "evening") {
+    const [wall, light, shade] = EVENINGS[/** @type {keyof typeof EVENINGS} */ (room)];
+    return { wall, light, shade, ...TABLES.evening, ...CLOTHS.evening };
+  }
+  const [wall, light, shade, festive] = ROOMS[room];
+  return {
+    wall: String(wall),
+    light: String(light),
+    shade: String(shade),
+    ...TABLES[festive ? "festive" : "day"],
+    ...CLOTHS.day,
+  };
+}
+
 /** [panes, bars] */
 export const WINDOWS = {
   casement: ["M0 0H46V62H0Z M54 0H100V62H54Z M0 69H46V131H0Z M54 69H100V131H54Z", ""],
@@ -48,13 +91,16 @@ export const HOME_WINDOW = /** @type {const} */ ({
   sage: "casement",
 });
 
-/** The cloth over the front of the table, and the shadow the stand throws on it. */
-export const LINEN = `<path d="M16 330q54-12 134-8 80-6 144 8l12 72H8q-1-40 8-72" fill="#EBDDC4"/>
-<path d="M16 330q54-12 110-9l-14 53q-52 8-102 6-1-28 6-50" fill="#F7EEDC"/>
-<path d="M232 320q34 2 62 10l12 72h-44q-10-46-30-82" fill="#CFBC9A"/>
-<path d="M107 357a60 10 0 1 0 120 0 60 10 0 1 0-120 0" fill="#C9B590"/>
-<path d="M8 402H306L314 640H0Z" fill="#E2D2B2"/>
-<path d="M262 402H306L314 640H274Z" fill="#CFBC9A"/>
+/**
+ * The cloth over the front of the table, and the shadow the stand throws on it.
+ * @param {(part: Part) => string} paint  The attribute that fills a shape: a colour in a file, a variable on a page.
+ */
+export const linen = (paint) => `<path d="M16 330q54-12 134-8 80-6 144 8l12 72H8q-1-40 8-72" ${paint("cloth")}/>
+<path d="M16 330q54-12 110-9l-14 53q-52 8-102 6-1-28 6-50" ${paint("fold")}/>
+<path d="M232 320q34 2 62 10l12 72h-44q-10-46-30-82" ${paint("turn")}/>
+<path d="M107 357a60 10 0 1 0 120 0 60 10 0 1 0-120 0" ${paint("under")}/>
+<path d="M8 402H306L314 640H0Z" ${paint("drop")}/>
+<path d="M262 402H306L314 640H274Z" ${paint("turn")}/>
 <path d="M96 322q8 30 3 80M232 320q20 36 30 82M262 402L274 640" fill="none" stroke="${INK}" stroke-width="1.5" stroke-linecap="round"/>
 <path d="M16 330q54-12 134-8 80-6 144 8l12 72L314 640H0L8 402q-1-40 8-72ZM8 402H306" fill="none" stroke="${INK}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
 

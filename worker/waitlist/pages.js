@@ -7,6 +7,7 @@
 // - One question at a time, easy ones first and contact details last: by then people have a cake half built, so fewer
 //   drop off (the "foot in the door" and the endowed progress of something visibly growing).
 // - Real scarcity and a real deadline only. Slices are limited and the close date is true; no invented numbers.
+// - Each question says what it is for, in words that need no second reading, and nothing asks for money or a promise.
 // - It says plainly it isn't first come, first served, which takes away the rush and asks for a considered answer.
 // - Social proof only when it helps: the count of people waiting shows once it is past SHOW_COUNT_FROM.
 // - A share link with a capped, stated reward, so referrals bring friends without letting anyone farm the list.
@@ -14,12 +15,12 @@
 import { icon } from "../../site/js/icons.js";
 import { DRAWN } from "../domain/catalog.js";
 import { dayMonth, shortMoment } from "../domain/dates.js";
-import { BUILDS, notesOf, ROOMS } from "../domain/rooms.js";
+import { BUILDS, notesOf } from "../domain/rooms.js";
 import { BEEN, FLAVOURS_MAX, SHOW_COUNT_FROM, SLICES, SOURCES, WHY_MAX } from "../domain/waitlist.js";
 import { shareOnWhatsApp } from "../emails/waitlist.js";
 import { html, raw } from "../http.js";
 import { botCheckWidget, logo } from "../shop/layout.js";
-import { cakeArt, room, scene } from "../shop/scene.js";
+import { cakeArt, room, roomStyle, scene } from "../shop/scene.js";
 
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("../domain/waitlist.js").WaitlistPhase} WaitlistPhase */
@@ -95,15 +96,15 @@ function questions(v) {
   const keys = been.map((_, i) => keyOf(i));
   return [
     {
-      ask: ["Have you had", "our cake before?"],
+      ask: ["Have you tried", "our cakes before?"],
       keys: `Press ${keys.slice(0, -1).join(", ")} or ${keys.at(-1)}`,
       body: html`<div class="wlq-rows">
     ${been.map(([code, label], i) => html`<label class="wlq-answer wlq-row"><input type="radio" name="been" value="${code}" required ${checked(one("been") === code)}><span>${keyBox(keyOf(i))}${label}${TICK}</span></label>`)}
   </div>${fieldError("been", v.refused)}`,
     },
     {
-      ask: ["What would you come for?"],
-      hint: "Pick up to three. It helps us plan the bake.",
+      ask: ["Which cakes do you want?"],
+      hint: `Choose up to ${FLAVOURS_MAX}, to help us plan what to bake.`,
       keys: "or press Enter",
       body: html`<div class="wlq-cakes" data-max="${FLAVOURS_MAX}">
     ${v.flavours.map((f, i) => {
@@ -114,61 +115,60 @@ function questions(v) {
   </div>${fieldError("flavours", v.refused)}`,
     },
     {
-      ask: ["How many slices?"],
-      hint: "It tells us how much to bake.",
+      ask: ["How many slices", "would you like?"],
+      hint: "If you’re invited. You’re not buying anything yet.",
       keys: `Press ${SLICES.slice(0, -1).join(", ")} or ${SLICES.at(-1)}`,
       body: html`<div class="wlq-slices">
     ${SLICES.map((n) => html`<label class="wlq-answer wlq-slice"><input type="radio" name="slices" value="${n}" required ${checked(one("slices") === String(n))}><span>${n === 4 ? html`4+<span class="visually-hidden"> or more</span>` : n}</span></label>`)}
   </div>${fieldError("slices", v.refused)}`,
     },
     {
-      ask: ["Why should we", "save you a slice?"],
-      hint: "Optional, and one line is plenty. It’s the answer we read most closely.",
+      ask: ["Why would you", "love a slice?"],
+      hint: "Optional, and one line is plenty. We read every answer when we choose who to invite.",
       keys: "or press Enter",
-      body: html`<textarea class="wlq-line" id="why" name="why" rows="1" maxlength="${WHY_MAX}" enterkeyhint="next" placeholder="A birthday, a craving…" aria-labelledby="wlq-ask-4" aria-describedby="wlq-hint-4 why-count">${one("why")}</textarea>
+      body: html`<textarea class="wlq-line" id="why" name="why" rows="1" maxlength="${WHY_MAX}" enterkeyhint="next" placeholder="It’s my mum’s birthday" aria-labelledby="wlq-ask-4" aria-describedby="wlq-hint-4 why-count">${one("why")}</textarea>
   <p class="wlq-help" id="why-count">${WHY_MAX} characters left</p>`,
     },
     {
-      ask: ["How did you", "find us?"],
+      ask: ["How did you hear", "about us?"],
       keys: `or press ${keyOf(0)} to ${keyOf(sources.length - 1)}`,
       body: html`<div class="wlq-rows wlq-rows--two">
     ${sources.map(([code, label], i) => html`<label class="wlq-answer wlq-row"><input type="radio" name="source" value="${code}" ${checked(one("source") === code)}><span>${keyBox(keyOf(i))}${label}${code === "instagram" || code === "threads" ? logo(code) : ""}${TICK}</span></label>`)}
   </div>`,
     },
     {
-      ask: ["Who are we saving", "it for?"],
+      ask: ["What’s your name?"],
+      hint: "It goes on your invitation.",
       keys: "or press Enter",
-      body: html`<input class="wlq-line" id="name" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="next" required maxlength="100" placeholder="Your name" value="${one("name")}" aria-labelledby="wlq-ask-6" aria-describedby="name-error">
+      body: html`<input class="wlq-line" id="name" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="next" required maxlength="100" placeholder="Your name" value="${one("name")}" aria-labelledby="wlq-ask-6" aria-describedby="wlq-hint-6 name-error">
   ${fieldError("name", v.refused)}`,
     },
     {
-      ask: ["Where should your", "invitation go?"],
+      ask: ["What’s your email?"],
+      hint: "If you’re invited, we’ll send your link here.",
       keys: "or press Enter",
-      body: html`<input class="wlq-line" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required maxlength="254" placeholder="you@example.com" value="${one("email")}" aria-labelledby="wlq-ask-7" aria-describedby="email-error email-suggest">
+      body: html`<input class="wlq-line" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required maxlength="254" placeholder="you@example.com" value="${one("email")}" aria-labelledby="wlq-ask-7" aria-describedby="wlq-hint-7 email-error email-suggest">
   ${fieldError("email", v.refused)}
   <div class="wlq-slip" id="email-suggest" role="status" hidden></div>`,
     },
     {
-      ask: ["Last one. What’s", "your number?"],
+      ask: ["And your phone number?"],
+      hint: "Use it to pre-order, so we know it’s you.",
       keys: "or press Enter",
-      body: html`<input class="wlq-line" id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" enterkeyhint="go" required maxlength="30" placeholder="012 345 6789" value="${one("phone")}" aria-labelledby="wlq-ask-8" aria-describedby="phone-error phone-help">
+      body: html`<input class="wlq-line" id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" enterkeyhint="go" required maxlength="30" placeholder="012 345 6789" value="${one("phone")}" aria-labelledby="wlq-ask-8" aria-describedby="wlq-hint-8 phone-error">
   ${fieldError("phone", v.refused)}
-  <p class="wlq-help" id="phone-help">The one you’d pre-order with.</p>
   <label class="check wlq-updates"><input type="checkbox" name="updates" value="1" ${checked(one("updates") === "1")}><span>Email me about future pop-ups too</span></label>
   <p class="wlq-fine">We delete your details within a year of the waitlist closing. <a href="/privacy/" target="_blank">Privacy</a></p>
-  ${botCheckWidget(v.turnstileSiteKey, { quiet: true })}
+  ${botCheckWidget(v.turnstileSiteKey, { quiet: true, dark: true })}
   <p class="wlq-help wlq-help--error" id="wl-error" role="alert" ${v.refused && !v.refused.field ? "" : raw("hidden")}>${v.refused && !v.refused.field ? v.refused.error : ""}</p>`,
     },
   ];
 }
 
-/** A cake's wall, on whatever holds its room. @param {string} cake */
-const wall = (cake) => `background-color: ${ROOMS[BUILDS[cake].room][0]}`;
-
 /** @param {PageView} v */
 function flow(v) {
   const all = questions(v);
-  return html`<div class="wlq" id="wl-flow" style="${wall(v.cake)}" data-cake="${v.cake}" data-tops="${BUILDS[v.cake].tops.join(" ")}" data-notes="${JSON.stringify(notesOf(v.cake))}">
+  return html`<div class="wlq wl-room" id="wl-flow" style="${roomStyle(v.cake)}" data-cake="${v.cake}" data-tops="${BUILDS[v.cake].tops.join(" ")}" data-notes="${JSON.stringify(notesOf(v.cake))}">
   <div class="wlq__stage" aria-hidden="true">${room(v.cake, false)}<p class="wlq__note" id="wlq-note"></p></div>
   <form class="wlq__view" id="wl-form" method="post" action="/waitlist" novalidate data-waitlist="${v.waitlist.id}">
     <div class="wlq__bar">
@@ -202,23 +202,23 @@ export function joinedPanel(done, w, cake) {
   const thanks = done.name ? `Thank you, ${done.name}.` : "Thank you.";
   return html`<div class="wl-done" id="wl-done" tabindex="-1" data-room>
   <a class="wl-done__logo" href="/"><img src="/assets/brand/logo.svg" width="196" height="46" alt="Baked in Chelsea, home"></a>
-  <div class="wl-done__room" style="${wall(cake)}">${room(cake, true)}</div>
+  <div class="wl-done__room wl-room" style="${roomStyle(cake)}">${room(cake, true)}</div>
   <h2 class="wl-done__title">${done.confirmed ? html`You’re <br>confirmed.` : html`You’re on <br>the waitlist.`}</h2>
   <div class="wl-done__words">
-    <p><strong>${thanks}${done.confirmed ? "" : " One thing left."}</strong></p>
+    <p><strong>${thanks}${done.confirmed ? "" : " One last step."}</strong></p>
     ${
       done.confirmed
-        ? html`<p>We’ve got the right address, so your invitation will reach you. Nothing else to do.</p>`
-        : html`<p>Open the link we sent${done.email ? html` to <span class="wl-done__email">${done.email}</span>` : ""}, so we know we can reach you. <button class="wl-done__change" type="button" data-change hidden>Change it</button></p>`
+        ? html`<p>That’s everything for now. If you’re invited, we’ll email you a link to order before pre-orders open to everyone.</p>`
+        : html`<p>Tap the link we emailed${done.email ? html` to <span class="wl-done__email">${done.email}</span>` : " you"}, so we know an invitation will reach you. <button class="wl-done__change" type="button" data-change hidden>Use a different email</button></p>`
     }
   </div>
   ${
     done.share
       ? html`<div class="wl-done__share">
-    <p>Up to three friends who join and confirm their email move you up.</p>
+    <p>Want a better chance? Share your link. Each friend who joins with it and confirms their email moves you up, for up to three friends.</p>
     <div class="wl-done__actions">
       <a class="btn btn--ink" href="${shareOnWhatsApp(w, done.share)}" target="_blank" rel="noopener">${logo("whatsapp")}Share on WhatsApp</a>
-      <button class="btn wl-done__copy" type="button" data-copy="${done.share}">${logo("link")}<span>Copy your link</span></button>
+      <button class="btn wl-done__copy" type="button" data-copy="${done.share}">${logo("link")}<span>Copy link</span></button>
     </div>
   </div>`
       : ""
@@ -249,15 +249,25 @@ function body(v) {
   return html`<div class="wl-panel" id="wl-panel">${v.done ? joinedPanel(v.done, v.waitlist, v.cake) : flow(v)}</div>`;
 }
 
+/** What joining leads to, in order. */
+const STEPS = [
+  ["Join the waitlist", "Eight quick questions. There’s nothing to pay."],
+  ["We choose who to invite", "We read every answer, then email invitations, a few at a time."],
+  [
+    "You order early",
+    "Your invitation has a link to choose your slices and pay before pre-orders open to everyone. Slices go in the order people pay.",
+  ],
+];
+
 /** @type {[string, string | Html][]} */
 const QUESTIONS = [
   [
-    "How do I get a slice?",
-    "We read every answer, then email invitations, a few at a time. Yours has a link to choose your slices and pay before anyone else. Slices go in the order people pay.",
-  ],
-  [
     "Is it first come, first served?",
     "No. The last day counts the same as the first. People on our priority list come first, then regulars and the answers that make us smile.",
+  ],
+  [
+    "How can I improve my chances?",
+    "Confirm your email, and share the link you get after joining. Each friend who joins with it and confirms their email moves you up, for up to three friends.",
   ],
   ["What if I’m not invited?", "Any slices left go on sale to everyone, and to walk-ins at the table."],
   [
@@ -277,7 +287,7 @@ export function waitlistPage(v) {
       : ""
   }<article class="wl" data-phase="${v.phase}">
   <header class="billboard">
-    ${scene({ room: BUILDS[v.cake].room, cake: v.cake, format: "tall", title: ["Save me", "a slice."], line: html`${w.title}.<br>We read every answer.` })}
+    ${scene({ room: BUILDS[v.cake].room, cake: v.cake, format: "tall", title: ["Save me", "a slice."], line: html`${w.title} waitlist.<br>If you’re invited, you order early.`, evening: true })}
     <div class="billboard__actions">
       ${sideNote(v)}
       ${v.phase === "open" ? html`<a class="btn btn--ink btn--lg" href="#join" id="wl-open">Join the waitlist</a>` : ""}
@@ -285,6 +295,15 @@ export function waitlistPage(v) {
   </header>
 
   <section class="wl-main" id="join" aria-label="Join the waitlist">${body(v)}</section>
+
+  ${
+    v.phase === "closed" || v.done
+      ? ""
+      : html`<section class="wl-how" aria-labelledby="wl-how-title">
+    <h2 class="h2" id="wl-how-title">How it works</h2>
+    <ol>${STEPS.map(([what, how]) => html`<li><h3 class="h4">${what}</h3><p>${how}</p></li>`)}</ol>
+  </section>`
+  }
 
   <section class="wl-faq" aria-labelledby="wl-faq-title">
     <h2 class="h2" id="wl-faq-title">Good to know</h2>
