@@ -601,9 +601,7 @@ const Frame = memo(function Frame({ id, title }: { id: string; title: string }) 
           <p className="crumb">
             <A href={`/admin/popups/${id}`}>Exit door mode</A>
           </p>
-          <h1>
-            Door <span className="muted">· {title}</span>
-          </h1>
+          <h1>{title}</h1>
         </div>
         <div className="door-head__sync">
           <p className="door-sync" id="door-sync" role="status" aria-live="polite">
@@ -651,10 +649,7 @@ const Frame = memo(function Frame({ id, title }: { id: string; title: string }) 
       <p className="sr-only" role="alert" id="door-alert" />
       <section className="card" aria-labelledby="tally-title">
         <h2 id="tally-title">Tally</h2>
-        <p className="muted">
-          Tap a flavour in the bar below for each slice you sell to a walk-in. Slices on passes not yet collected are
-          never counted as free.
-        </p>
+        <p className="muted">Tap a flavour in the bar below for each slice you sell to a walk-in.</p>
         <div id="door-tally" tabIndex={-1} />
       </section>
       <p className="muted door-note">

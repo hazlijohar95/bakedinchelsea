@@ -37,15 +37,15 @@ import {
 } from "../lib/popup-form.js";
 import { autosavePopup } from "../server/popups";
 import { SaveLine, useAutosave } from "./autosave";
-import { type Action, ActionForm, type ControlProps } from "./forms";
+import { type Action, ActionForm, type ControlProps, FieldLabel } from "./forms";
 import { WithPreview } from "./preview";
 
 // ---- Pills ----
 
 const PHASES: Record<Phase, { label: string; tone: string }> = {
   draft: { label: "Draft", tone: "wait" },
-  upcoming: { label: "Published, pre-orders not open", tone: "go" },
-  early: { label: "Early access ordering", tone: "go" },
+  upcoming: { label: "Pre-orders not open yet", tone: "go" },
+  early: { label: "Early access", tone: "go" },
   open: { label: "Pre-orders open", tone: "go" },
   sold_out: { label: "Sold out", tone: "ready" },
   closed: { label: "Pre-orders closed", tone: "ready" },
@@ -58,7 +58,7 @@ export function PhasePill({ phase }: { phase: Phase }) {
   return <span className={`pill ${PHASES[phase].tone}`}>{PHASES[phase].label}</span>;
 }
 
-/** Where a pass stands. Two hand-overs means two phones handed it over offline. */
+/** Where a pass stands, unless it is simply paid. Two hand-overs means two phones handed it over offline. */
 export function PassStatus({ pass }: { pass: { status: Status; handovers: number } }) {
   if (pass.status === "collected")
     return pass.handovers > 1 ? (
@@ -66,7 +66,7 @@ export function PassStatus({ pass }: { pass: { status: Status; handovers: number
     ) : (
       <span className="pill done">Collected</span>
     );
-  if (pass.status === "paid") return <span className="pill go">Paid</span>;
+  if (pass.status === "paid") return null;
   if (pass.status === "pending_payment") return <span className="pill wait">Paying</span>;
   return <span className="pill off">Cancelled</span>;
 }
@@ -272,9 +272,9 @@ const folded = (d: PopupDraft): Shown => ({
   partners: { shown: foldRows(d.partners), full: false },
 });
 
-/** The attributes that tie a control to its hint and its error. */
-function controlOf(name: string, errors: Errors, hint: boolean): ControlProps {
-  const describedBy = [hint ? `h-${name}` : "", errors[name] ? `e-${name}` : ""].filter(Boolean).join(" ");
+/** The attributes that tie a control to its help and its error. */
+function controlOf(name: string, errors: Errors, help: boolean): ControlProps {
+  const describedBy = [help ? `help-${name}` : "", errors[name] ? `e-${name}` : ""].filter(Boolean).join(" ");
   return {
     id: `f-${name}`,
     name,
@@ -291,31 +291,26 @@ function ErrorText({ name, errors }: { name: string; errors: Errors }) {
   ) : null;
 }
 
-/** A labelled field with its hint and its own complaint, which may be one of several. */
+/** A labelled field with its help and its own complaint, which may be one of several. */
 function EditorField({
   label,
   name,
-  hint,
+  help,
   className = "",
   errors,
   children,
 }: {
   label: string;
   name: string;
-  hint?: string;
+  help?: string;
   className?: string;
   errors: Errors;
   children: (control: ControlProps) => ReactNode;
 }) {
   return (
     <div className={`field ${className}`.trim()}>
-      <label htmlFor={`f-${name}`}>{label}</label>
-      {hint ? (
-        <p className="hint" id={`h-${name}`}>
-          {hint}
-        </p>
-      ) : null}
-      {children(controlOf(name, errors, Boolean(hint)))}
+      <FieldLabel label={label} name={name} help={help} />
+      {children(controlOf(name, errors, Boolean(help)))}
       <ErrorText name={name} errors={errors} />
     </div>
   );
@@ -643,8 +638,8 @@ export function PopupEditor(props: EditorProps) {
     }
   }
 
-  const text = (key: Scalar, label: string, extra: InputHTMLAttributes<HTMLInputElement>, hint?: string) => (
-    <EditorField label={label} name={key} hint={hint} errors={errors}>
+  const text = (key: Scalar, label: string, extra: InputHTMLAttributes<HTMLInputElement>, help?: string) => (
+    <EditorField label={label} name={key} help={help} errors={errors}>
       {(c) => <input type="text" {...c} {...extra} value={d[key]} onChange={(e) => set(key)(e.currentTarget.value)} />}
     </EditorField>
   );
@@ -665,15 +660,12 @@ export function PopupEditor(props: EditorProps) {
       )}
     </EditorField>
   );
-  const moment = (key: "opens" | "cutoff", label: string, hint: string) => {
+  const moment = (key: "opens" | "cutoff", label: string) => {
     const date = key === "opens" ? "opensDate" : "cutoffDate";
     const time = key === "opens" ? "opensTime" : "cutoffTime";
     return (
       <div className="field">
         <label htmlFor={`f-${key}`}>{label}</label>
-        <p className="hint" id={`h-${key}`}>
-          {hint}
-        </p>
         <span className="popup-datetime">
           <input
             type="date"
@@ -681,7 +673,7 @@ export function PopupEditor(props: EditorProps) {
             name={date}
             value={d[date]}
             onChange={(e) => set(date)(e.currentTarget.value)}
-            aria-describedby={`h-${key}${errors[key] ? ` e-${key}` : ""}`}
+            aria-describedby={errors[key] ? `e-${key}` : undefined}
             aria-invalid={errors[key] ? true : undefined}
           />
           <input
@@ -790,12 +782,7 @@ export function PopupEditor(props: EditorProps) {
                 <Live out="address" text={sum.address} className="popup-live--note" />
               </>
             ) : null}
-            {text(
-              "mapsQuery",
-              "What to search on Google Maps",
-              { maxLength: 200 },
-              "Leave it empty to search for the venue and area.",
-            )}
+            {text("mapsQuery", "Google Maps search", { maxLength: 200, placeholder: "The venue and area" })}
           </div>
         </details>
       </fieldset>
@@ -828,7 +815,6 @@ export function PopupEditor(props: EditorProps) {
         <Live out="when" text={sum.when} />
         <Live out="passed" text={sum.passed} className="popup-live--warn" />
         <Live out="overnight" text={sum.overnight} className="popup-live--note" />
-        <p className="hint">Malaysia time. An end time earlier than the start means it ends after midnight.</p>
       </fieldset>
 
       <fieldset className="card stack">
@@ -891,7 +877,6 @@ export function PopupEditor(props: EditorProps) {
         </details>
         <fieldset className="field">
           <legend>Notes</legend>
-          <p className="hint">Short lines with an icon, like “Slices only, no whole cakes”.</p>
           <Rows state={shown.notes} add="Add a note" onAdd={(el) => add("notes", el)}>
             {d.notes.map((n: NoteRow, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: rows are fixed in number and posted in this order.
@@ -917,9 +902,6 @@ export function PopupEditor(props: EditorProps) {
         </fieldset>
         <fieldset className="field" id="f-partners" {...invalid("partners")}>
           <legend>Partners</legend>
-          <p className="hint" id="h-partners">
-            Who's there with you: what they bring, their Instagram handle, and a link if you like.
-          </p>
           <Rows state={shown.partners} add="Add a partner" onAdd={(el) => add("partners", el)}>
             {d.partners.map((x: PartnerRow, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: rows are fixed in number and posted in this order.
@@ -938,7 +920,6 @@ export function PopupEditor(props: EditorProps) {
                   value={x.label}
                   onChange={(e) => setRow("partners", i, { label: e.currentTarget.value })}
                   aria-label={`Partner ${i + 1}: what they bring`}
-                  aria-describedby="h-partners"
                 />
                 <input
                   type="text"
@@ -972,10 +953,6 @@ export function PopupEditor(props: EditorProps) {
 
       <fieldset className="card stack">
         <legend className="popup-legend">Slices</legend>
-        <p className="hint">
-          The slices you'll cut of each flavour. Leave them all empty for a walk-in-only pop-up. A flavour with slices
-          sold keeps its name.
-        </p>
         <div className="popup-flavours">
           <div className="popup-flavour popup-flavour--head" aria-hidden="true">
             <span>Flavour</span>
@@ -1064,20 +1041,14 @@ export function PopupEditor(props: EditorProps) {
       <fieldset className="card stack">
         <legend className="popup-legend">Ordering</legend>
         <div className="popup-pair">
-          {moment("opens", "Pre-orders open", "Leave empty to open them when you publish.")}
-          {moment(
-            "cutoff",
-            "Pre-orders close",
-            published
-              ? "Leave empty to close them at the start."
-              : "Leave empty to close them at 8pm the evening before.",
-          )}
+          {moment("opens", "Pre-orders open")}
+          {moment("cutoff", "Pre-orders close")}
         </div>
         <EditorField
           label="Early access, in hours"
           name="earlyHours"
           className="narrow"
-          hint="The priority list and five-stamp passport holders can order this long before everyone else. 0 turns it off."
+          help="The priority list and five-stamp passport holders can order this long before everyone else. 0 turns it off."
           errors={errors}
         >
           {(c) => (
@@ -1099,7 +1070,7 @@ export function PopupEditor(props: EditorProps) {
           <EditorField
             label="Collection windows"
             name="windowMinutes"
-            hint={published ? "Fixed once passes are sold: each pass is booked into its window." : undefined}
+            help={published ? "Fixed once passes are sold: each pass is booked into its window." : undefined}
             errors={errors}
           >
             {(c) => (
@@ -1140,7 +1111,7 @@ export function PopupEditor(props: EditorProps) {
               ))}
             </ul>
           ) : (
-            <p>Everything is filled in. Check the preview, then publish.</p>
+            <p>Everything is filled in.</p>
           )}
         </section>
       ) : null}
@@ -1185,7 +1156,6 @@ export function PopupEditor(props: EditorProps) {
     <WithPreview
       of={d}
       stylesheet="popups.css"
-      note={published ? "with your changes" : "as it will be once published"}
       draw={(lib, d) =>
         lib.popupPreview(d, { usage: props.usage ?? null, publishedAt: saved?.publishedAt ?? null, now: clock })
       }

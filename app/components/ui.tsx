@@ -71,10 +71,24 @@ export function Contact({
       {person ? (
         <p>
           <A className="tap" href={`/admin/customers/${person}`}>
-            Everything they've ordered and joined
+            Customer history
           </A>
         </p>
       ) : null}
+    </>
+  );
+}
+
+/** An explanation that isn't needed every time, opened from a small button beside what it explains. */
+export function Help({ id, children }: { id: string; children: React.ReactNode }) {
+  return (
+    <>
+      <button type="button" className="help no-print" popoverTarget={id} aria-label="What this means">
+        <Icon name="help" />
+      </button>
+      <span className="help-text" id={id} popover="auto">
+        {children}
+      </span>
     </>
   );
 }

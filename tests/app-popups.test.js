@@ -953,10 +953,10 @@ test("summary: the web address comes from the title until one is typed, and only
 
 test("summary: the time reads as a day and a length, and an end before the start runs past midnight", () => {
   const day = summarise(values(), NOW);
-  assert.equal(day.when, "Saturday 9 January 2027, 3–6pm · 3 hours");
+  assert.equal(day.when, "Saturday 9 January 2027, 3–6pm, 3 hours");
   assert.equal(day.overnight, null);
   const late = summarise(values({ start: "22:30", end: "01:00" }), NOW);
-  assert.equal(late.when, "Saturday 9 January 2027, 10:30pm–1am · 2 hours 30 minutes");
+  assert.equal(late.when, "Saturday 9 January 2027, 10:30pm–1am, 2 hours 30 minutes");
   assert.equal(late.overnight, "Ends after midnight, on Sunday 10 January.");
   assert.equal(summarise(values({ end: "" }), NOW).when, null);
 });
@@ -1016,7 +1016,7 @@ test("summary: a saved cut-off still at its default moves with a new date, as th
 
 test("summary: a date already gone is pointed out, with its year, while it can still be fixed", () => {
   const past = summarise(values({ date: "2026-01-31", start: "18:00", end: "20:24" }), NOW);
-  assert.equal(past.when, "Saturday 31 January 2026, 6–8:24pm · 2 hours 24 minutes");
+  assert.equal(past.when, "Saturday 31 January 2026, 6–8:24pm, 2 hours 24 minutes");
   assert.equal(past.passed, "Saturday 31 January 2026 has passed. Check the date and year.");
   const yearWrong = summarise(
     values({ date: "2026-01-31", start: "18:00", end: "20:24", cutoffDate: "2026-12-31", cutoffTime: "18:30" }),

@@ -87,12 +87,7 @@ test("one person is every record with their email, however it was typed", async 
   const v = await loadCustomers(h.ctx(), {});
   assert.equal(v.total, 2, "Mia once, Ben once");
   const mia = v.customers[0];
-  assert.equal(
-    mia.summary,
-    "2 cake orders · RM780 · 1 request · waitlist · priority list",
-    "an unpaid order isn't one",
-  );
-  assert.equal(mia.regular, true);
+  assert.equal(mia.summary, "2 cake orders, RM780, 1 request, waitlist, priority list", "an unpaid order isn't one");
   assert.equal(v.customers[1].name, "Ben");
 
   for (const id of ["BIC-AAAAAA", "REQ-ABC234", "11111111-aaaa", mia.id]) {
@@ -110,7 +105,6 @@ test("one person is every record with their email, however it was typed", async 
     "newest first",
   );
   assert.equal(p?.deeds[0].note, "front row");
-  assert.equal(p?.since, "1 November 2026");
 });
 
 test("a shared phone doesn't make two people one, but is pointed out", async () => {
@@ -184,7 +178,7 @@ test("filters and pages: regulars bought twice, and a waitlist signup is on a wa
   assert.deepEqual([first.total, first.customers.length, first.older], [56, 50, true]);
   const second = await loadCustomers(h.ctx(), { page: "2" });
   assert.deepEqual([second.customers.length, second.older], [6, false]);
-  const seen = new Set([...first.customers, ...second.customers].map((p) => p.contact));
+  const seen = new Set([...first.customers, ...second.customers].map((p) => p.email));
   assert.equal(seen.size, 56, "nobody twice across pages");
   assert.equal((await loadCustomers(h.ctx(), { show: "regulars" })).total, 1);
   const waiting = await loadCustomers(h.ctx(), { show: "waitlist" });

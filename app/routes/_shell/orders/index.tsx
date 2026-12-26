@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import type { ListedOrder, OrdersView, Show } from "../../../../worker/admin/orders.js";
 import { EMPTY, SHOWS } from "../../../../worker/admin/orders.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
+import type { Standing } from "../../../../worker/domain/order.js";
 import { Icon } from "../../../components/Icon";
 import { OrderRows, OrdersByDay } from "../../../components/order";
 import { Page, title } from "../../../components/Page";
@@ -80,6 +81,14 @@ function SearchResults({ v }: { v: OrdersView }) {
   );
 }
 
+/** The status each list takes for granted. Cancelled holds a mix, so it says each one. */
+const USUAL: Partial<Record<Show, Standing>> = {
+  upcoming: "paid",
+  new: "paid",
+  waiting: "pending_payment",
+  past: "collected",
+};
+
 const held = (o: ListedOrder) =>
   o.status === "pending_payment" && o.holdUntil ? `Held until ${dateTime(o.holdUntil)}` : undefined;
 
@@ -90,13 +99,7 @@ function ShowList({ v }: { v: OrdersView }) {
       {v.show === "cancelled" ? (
         <OrderRows orders={v.orders} settings={v.settings} dated />
       ) : (
-        <OrdersByDay
-          orders={v.orders}
-          settings={v.settings}
-          today={v.today}
-          extra={held}
-          pills={v.show !== "waiting"}
-        />
+        <OrdersByDay orders={v.orders} settings={v.settings} today={v.today} extra={held} usual={USUAL[v.show]} />
       )}
       {v.older ? (
         <p className="after">

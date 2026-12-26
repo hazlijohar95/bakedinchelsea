@@ -4,7 +4,7 @@
 // (app/routes/_shell/customers).
 
 import { contactOf, listCustomers, recordsOf } from "../db/customers.js";
-import { longDate, todayInMalaysia } from "../domain/dates.js";
+import { longDate } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { count, STATUS_LABEL, TONE } from "./ui.js";
 
@@ -20,7 +20,7 @@ const PAGE = 50;
 /** Any record's id: an order's or a request's code, or a UUID. */
 const RECORD = /^[A-Za-z0-9-]{4,40}$/;
 
-/** What someone has done, in a line: "3 cake orders · 1 pass · RM1,440". @param {Customer} p */
+/** What someone has done, in a line: "3 cake orders, 1 pass, RM1,440". @param {Customer} p */
 function summaryOf(p) {
   const did = [
     p.cakes ? count(p.cakes, "cake order") : "",
@@ -30,7 +30,7 @@ function summaryOf(p) {
     p.waitlist ? "waitlist" : "",
     p.priority ? "priority list" : "",
   ].filter(Boolean);
-  const line = did.join(" · ") || "started an order but didn't pay";
+  const line = did.join(", ") || "started an order but didn't pay";
   return line[0].toUpperCase() + line.slice(1);
 }
 
@@ -57,9 +57,9 @@ export async function loadCustomers(c, { show = "", q = "", page = "" }) {
     customers: customers.map((p) => ({
       id: p.id,
       name: p.name,
-      contact: [p.phone, p.email].filter(Boolean).join(" · "),
+      phone: p.phone,
+      email: p.email,
       summary: summaryOf(p),
-      regular: p.cakes + p.passes >= 2,
     })),
   };
 }
@@ -102,15 +102,14 @@ export async function loadCustomer(c, id) {
       href: `/admin/orders/${o.id}`,
       at: o.at,
       title: o.kind === "popup" ? `Pass for ${o.popupTitle ?? "a pop-up"}` : o.what || "Cake order",
-      detail: [o.kind === "popup" ? o.what : `For ${longDate(o.day)}`, rm(o.totalSen)].filter(Boolean).join(" · "),
+      detail: [o.kind === "popup" ? o.what : `For ${longDate(o.day)}`, rm(o.totalSen)].filter(Boolean).join(", "),
       note: o.note,
       pill: o.refundOwed
         ? { label: "Refund owed", tone: "wait" }
-        : // A paid pass has nothing to bake for it.
-          {
-            label: o.kind === "popup" && o.standing === "paid" ? "Paid" : STATUS_LABEL[o.standing],
-            tone: TONE[o.standing],
-          },
+        : // A paid pass has nothing to bake for it, so it has no status worth saying.
+          o.kind === "popup" && o.standing === "paid"
+          ? null
+          : { label: STATUS_LABEL[o.standing], tone: TONE[o.standing] },
     })),
     ...r.requests.map((q) => ({
       id: q.id,
@@ -146,7 +145,6 @@ export async function loadCustomer(c, id) {
     (a, b) => Date.parse(b.at) - Date.parse(a.at),
   );
   const newest = (/** @type {"name" | "email" | "phone"} */ key) => latest.find((x) => x[key])?.[key] ?? who[key];
-  const first = deeds.length ? todayInMalaysia(new Date(deeds[deeds.length - 1].at)) : "";
   return {
     id,
     name: newest("name"),
@@ -155,7 +153,6 @@ export async function loadCustomer(c, id) {
     cakes: kept.filter((o) => o.kind !== "popup").length,
     passes: kept.filter((o) => o.kind === "popup").length,
     spentSen: kept.reduce((n, o) => n + o.totalSen, 0),
-    since: first ? `${longDate(first).replace(/^\S+ /, "")} ${first.slice(0, 4)}` : "",
     onPriorityList: r.priority.length > 0,
     samePhone: r.samePhone,
     deeds,

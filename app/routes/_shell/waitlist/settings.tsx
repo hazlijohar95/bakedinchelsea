@@ -31,8 +31,18 @@ type Values = {
 function WaitlistFields({ v, values, submit }: { v: View; values: Values; submit: string }) {
   return (
     <>
-      <Field label="Name" name="title" hint="What the page calls the drop, such as Pop-up No. 2.">
-        {(c) => <input type="text" maxLength={60} required autoComplete="off" {...c} defaultValue={values.title} />}
+      <Field label="Name" name="title">
+        {(c) => (
+          <input
+            type="text"
+            maxLength={60}
+            required
+            autoComplete="off"
+            placeholder="Pop-up No. 2"
+            {...c}
+            defaultValue={values.title}
+          />
+        )}
       </Field>
       <fieldset className="field">
         <legend>Opens</legend>
@@ -59,7 +69,7 @@ function WaitlistFields({ v, values, submit }: { v: View; values: Values; submit
       <Field
         label="Invitations are for"
         name="popupId"
-        hint="The pop-up invitees pre-order at. It needs an opening time and early access hours: invitees buy in that early window."
+        help="The pop-up invitees pre-order at. It needs an opening time and early access hours: invitees buy in that early window."
       >
         {(c) => (
           <select {...c} defaultValue={values.popupId}>
@@ -76,7 +86,7 @@ function WaitlistFields({ v, values, submit }: { v: View; values: Values; submit
       <Field
         label="Flavour choices"
         name="flavours"
-        hint={`One per line, up to 20. Leave empty to offer the menu: ${v.menu.slice(0, -1).join(", ")}. “Surprise me” is always added.`}
+        help={`One per line, up to 20. Leave empty to offer the menu: ${v.menu.slice(0, -1).join(", ")}. “Surprise me” is always added.`}
       >
         {(c) => <textarea rows={5} {...c} defaultValue={values.flavours} />}
       </Field>
@@ -121,9 +131,7 @@ function WaitlistSettings() {
         // Folded away: she is here to change this one, and two of the same form in a row are easy to mix up.
         <details className="wl-next">
           <summary className="btn">Start the next waitlist</summary>
-          <p className="muted">
-            For the drop after this one. The page keeps showing the current waitlist until the new one opens.
-          </p>
+          <p className="muted">The page keeps showing the current waitlist until the new one opens.</p>
           {create}
         </details>
       ) : (

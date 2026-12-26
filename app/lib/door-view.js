@@ -267,7 +267,7 @@ export function guestPanel({ selection, view: v, popup, now, handedHere, checkin
     // Handed over just now on this phone is good news, so it isn't drawn in the warning colour of "already collected".
     status: g.status === "collected" && handedHere && g.handovers <= 1 ? "handed" : g.status,
     html: `<div class="door-guest__head"><div><p class="door-code-text">${esc(g.id)}</p><h2 tabindex="-1">${esc(g.name)}</h2>
-    <p class="muted">${esc(g.phone)}${g.window ? ` · ${esc(g.window)}` : ""}</p></div>
+    <p class="muted spaced"><span>${esc(g.phone)}</span>${g.window ? `<span>${esc(g.window)}</span>` : ""}</p></div>
     <button class="btn small" type="button" data-close>Close pass</button></div>
   ${statusLine(g, handedHere)}
   <ul class="door-lines">${linesList(g.lines, [], popup.flavours)}</ul>
@@ -287,7 +287,7 @@ export function resultsList(query, v) {
     ? hits
         .map(
           (g) =>
-            `<li><button type="button" data-guest="${esc(g.id)}"><b>${esc(g.name)}</b> <span class="muted">${esc(g.id)} · ${slices(g.slices)} · ${g.status}</span></button></li>`,
+            `<li><button type="button" data-guest="${esc(g.id)}"><b>${esc(g.name)}</b> <span class="muted spaced"><span>${esc(g.id)}</span> <span>${slices(g.slices)}</span> <span>${g.status}</span></span></button></li>`,
         )
         .join("")
     : `<li class="muted">No pass matches. Check the spelling, or try the last four digits of their phone.</li>`;
@@ -303,7 +303,7 @@ export function walkinBar(v, popup, now) {
   return `${hours.open ? "" : `<p class="door-hours">${esc(hours.message)}</p>`}<div class="door-walkins__row">${v.stock
     .map(
       (s) =>
-        `<button class="btn primary" type="button" data-walkin="${esc(s.slug)}" ${s.left > 0 && hours.open ? "" : "disabled"}><span>+1 ${esc(s.name)}<span class="sr-only"> walk-in slice, </span></span><small>${s.left === 0 ? "None free" : `${s.left} free`}</small></button>`,
+        `<button class="btn" type="button" data-walkin="${esc(s.slug)}" ${s.left > 0 && hours.open ? "" : "disabled"}><span>+1 ${esc(s.name)}<span class="sr-only"> walk-in slice, </span></span><small>${s.left === 0 ? "None free" : `${s.left} free`}</small></button>`,
     )
     .join("")}</div>`;
 }
@@ -321,7 +321,7 @@ export function tally(v, myWalkins) {
   <ul class="door-stock">${v.stock
     .map(
       (s) => `<li>
-      <div><strong>${esc(s.name)}</strong><span class="muted small">${s.held} on passes · ${s.walkins} walk-in${s.replacements ? ` · ${s.replacements} swapped` : ""}</span></div>
+      <div><strong>${esc(s.name)}</strong><span class="muted small">${s.held} on passes, ${s.walkins} walk-in${s.replacements ? `, ${s.replacements} swapped` : ""}</span></div>
       <span class="door-left ${s.left === 0 ? "is-out" : ""}">${s.left === 0 ? "None free" : `${s.left} free`}</span>
       <button class="btn small" type="button" data-unwalkin="${esc(s.slug)}" ${myWalkins.some((w) => w.slug === s.slug) ? "" : "disabled"}>Undo last walk-in<span class="sr-only"> of ${esc(s.name)}</span></button>
     </li>`,

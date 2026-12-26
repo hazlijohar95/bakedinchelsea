@@ -130,7 +130,7 @@ function PrintButton() {
 function NoteForm({ order }: { order: Order }) {
   return (
     <ActionForm action={saveOrderNote} hidden={{ id: order.id }} className="card stack note-form">
-      <Field label="Your note" name="note" hint="Only you see this. It shows on the order's card and in lists.">
+      <Field label="Private note" name="note">
         {(control) => (
           // Keyed by the saved note, so the box shows it again after a save or someone else's change.
           <textarea key={order.adminNote} rows={2} maxLength={NOTE_MAX} {...control} defaultValue={order.adminNote} />
@@ -213,7 +213,7 @@ function OrderPage() {
               {v.noShow ? (
                 <>
                   <MoveForm id={id} from={standing} to="no_show" back={here} label="Didn't collect" cls="big" />
-                  <p className="hint">For a cake nobody came for. The customer isn't emailed.</p>
+                  <p className="hint">The customer isn't emailed.</p>
                 </>
               ) : null}
             </section>
@@ -279,7 +279,7 @@ function OrderPage() {
                   <span>{e.what}</span>{" "}
                   <span className="muted">
                     {dateTime(e.at)}
-                    {e.by ? ` · ${e.by}` : ""}
+                    {e.by ? ` by ${e.by}` : ""}
                   </span>
                 </li>
               ))}

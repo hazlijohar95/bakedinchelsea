@@ -91,11 +91,8 @@ function PhotoPicker({ start }: { start: string[] }) {
     );
   };
   return (
-    <fieldset className="field" aria-describedby={`h-images${bad ? " e-images" : ""}`}>
+    <fieldset className="field" aria-describedby={bad ? "e-images" : undefined}>
       <legend>Photos</legend>
-      <p className="hint" id="h-images">
-        Tick the photos to use and choose one as the cover.
-      </p>
       {bad ? (
         <p className="field-error" id="e-images">
           {error.error}
@@ -103,9 +100,7 @@ function PhotoPicker({ start }: { start: string[] }) {
       ) : null}
       {start.length ? <ul className="setup-photos">{start.map((s, i) => tile(s, i === 0))}</ul> : null}
       <details className="setup-library" open={start.length === 0 || undefined}>
-        <summary>
-          {start.length ? "More photos" : "Choose photos"} <span className="muted">{rest.length}</span>
-        </summary>
+        <summary>{start.length ? "More photos" : "Choose photos"}</summary>
         <ul className="setup-photos">{rest.map((s, i) => tile(s, i === 0 && start.length === 0))}</ul>
       </details>
     </fieldset>
@@ -289,11 +284,11 @@ export function ProductForm({ draft, title, action, settings, slug, removable, c
             <Field
               label="Name"
               name="name"
-              hint={isNew ? "The web address is made from the name and can't change later." : undefined}
+              help={isNew ? "The web address is made from the name and can't change later." : undefined}
             >
               {(control) => <input type="text" maxLength={80} required {...control} defaultValue={at.name} />}
             </Field>
-            <Field label="Collection" name="collection" className="narrow" hint="Which group it sits in on the menu.">
+            <Field label="Menu collection" name="collection" className="narrow">
               {(control) => (
                 <select required {...control} defaultValue={at.collection}>
                   {at.collection ? null : <option value="">Choose…</option>}
@@ -308,26 +303,23 @@ export function ProductForm({ draft, title, action, settings, slug, removable, c
             {hidden ? null : (
               <label className="toggle">
                 <input type="checkbox" name="active" defaultChecked={at.active} />
-                <span>
-                  Show on the menu <span className="hint">Turn off to hide it without deleting anything.</span>
-                </span>
+                <span>Show on the menu</span>
               </label>
             )}
           </section>
           <section className="card stack">
             <h2>Prices</h2>
-            <p className="hint">Leave a size empty if you don't sell it.</p>
             <div className="row top">
               {SIZE_IDS.map((id) => (
                 <Field key={id} label={SIZES[id].label} name={`price_${id}`} className="price">
-                  {(control) => <MoneyInput control={control} defaultValue={at.prices[id]} />}
+                  {(control) => <MoneyInput control={control} defaultValue={at.prices[id]} placeholder="Not sold" />}
                 </Field>
               ))}
             </div>
           </section>
           <section className="card stack">
             <h2>On the cake's page</h2>
-            <Field label="Tagline" name="tagline" hint="One line under the name.">
+            <Field label="Tagline" name="tagline">
               {(control) => <input type="text" maxLength={160} {...control} defaultValue={at.tagline} />}
             </Field>
             <Field label="Description" name="description">
@@ -382,31 +374,22 @@ export function ProductForm({ draft, title, action, settings, slug, removable, c
       {copiedFrom ? (
         <p className="lede">Copied from {copiedFrom}. Give it its own name; it stays hidden until you turn it on.</p>
       ) : null}
-      <WithPreview
-        of={typed}
-        note={draft.active ? "with your changes" : "as it will be on the menu"}
-        draw={(lib, d) => lib.cakePreview(d, settings)}
-      >
+      <WithPreview of={typed} draw={(lib, d) => lib.cakePreview(d, settings)}>
         {form}
       </WithPreview>
       {slug ? (
         <section className="card stack no-print">
-          <h2>More</h2>
-          <p>
+          <div className="row">
             <A className="btn" href={`/admin/menu/new?from=${slug}`}>
               Duplicate
-            </A>{" "}
-            <span className="hint">Starts a new hidden cake with this one's copy, prices and photos.</span>
-          </p>
-          {removable && "slug" in removable ? (
-            <p>
+            </A>
+            {removable && "slug" in removable ? (
               <Link className="btn danger" to="/menu/$slug/delete" params={{ slug: removable.slug }}>
                 Delete this cake
               </Link>
-            </p>
-          ) : removable ? (
-            <p className="hint">{removable.why}</p>
-          ) : null}
+            ) : null}
+          </div>
+          {removable && !("slug" in removable) ? <p className="hint">{removable.why}</p> : null}
         </section>
       ) : null}
     </Page>
