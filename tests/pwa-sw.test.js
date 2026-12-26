@@ -66,6 +66,8 @@ test("order pages, admin, dev, payments and posts are never cached", () => {
     "/checkout",
     "/custom",
     "/custom?sent=1",
+    "/brands/",
+    "/assets/brand-kit/logo/baked-in-chelsea-logo-label.svg",
     "/sw.js",
     "/manifest.webmanifest",
     "/shop?now=2026-12-05",
@@ -106,7 +108,8 @@ test("the precache holds every script and stylesheet the pages load, and every m
     "offline.html",
     ...readdirSync(site, { recursive: true })
       .map(String)
-      .filter((f) => f.endsWith("/index.html")),
+      // The brand kit is a page of downloads, so it isn't kept offline and its files would only slow every install.
+      .filter((f) => f.endsWith("/index.html") && f !== "brands/index.html"),
   ];
   const entries = new Set();
   for (const html of [shop, ...pages.map(read)]) {
