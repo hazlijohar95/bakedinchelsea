@@ -33,7 +33,7 @@ import {
   scoreOf,
   waitlistPhase,
 } from "../domain/waitlist.js";
-import { firstName, inviteUrl } from "../emails/waitlist.js";
+import { inviteUrl } from "../emails/waitlist.js";
 import { field } from "../http.js";
 import { livePopup } from "../popups/live.js";
 import { EMAIL_BATCH, runWaitlistSchedules, sendInvitations } from "./notify.js";
@@ -327,7 +327,7 @@ export async function loadWaitlistEntry(c, id) {
     invite: link
       ? {
           url: link,
-          message: `Hi ${firstName(e.name)}, here's your invitation to pre-order at ${live?.popup.title ?? "our pop-up"}: ${link} Use the email or phone number you joined the waitlist with.`,
+          message: `Hi ${e.name}, here's your invitation to pre-order at ${live?.popup.title ?? "our pop-up"}: ${link} Use the email or phone number you joined the waitlist with.`,
         }
       : null,
   };

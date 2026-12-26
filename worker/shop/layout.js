@@ -194,7 +194,7 @@ export function footer() {
       ${FOOT_LINKS.map((column) => html`<ul>${column.map((l) => html`<li>${link(l)}</li>`)}</ul>`)}
     </nav>
     <div class="foot__legal">
-      <p>© <span id="year">${new Date().getFullYear()}</span> Baked in Chelsea · SSM No. <mark class="tbc">[Marina to confirm]</mark></p>
+      <p>© <span id="year">${new Date().getFullYear()}</span> Baked in Chelsea</p>
       ${LEGAL_LINKS.map(link)}
     </div>
   </div>

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { localD1 } from "../tools/d1-local.mjs";
 import { getOrder } from "../worker/db/orders.js";
+import { saveSettings } from "../worker/db/settings.js";
+import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import worker from "../worker/index.js";
 import { notifyOps } from "../worker/notify.js";
 import { expireHolds, reconcilePayments } from "../worker/orders/jobs.js";
@@ -29,7 +31,7 @@ let env;
 let pending = [];
 const ctx = { waitUntil: (p) => pending.push(p), passThroughOnException() {} };
 
-beforeEach(() => {
+beforeEach(async () => {
   chip = new Map();
   chipDown = false;
   telegrams = [];
@@ -80,6 +82,7 @@ beforeEach(() => {
       },
     },
   };
+  await saveSettings(env.DB, { ...DEFAULT_SETTINGS, cakeOrders: "open" });
 });
 
 afterEach(() => {

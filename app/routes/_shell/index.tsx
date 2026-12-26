@@ -77,11 +77,17 @@ function Today() {
           {waiting ? `${waiting} still to hand over` : "all handed over"}
         </p>
       ) : null}
-      {v.settings.ordersOpen ? null : (
+      {!v.settings.ordersOpen ? (
         <p className="alert orders-paused">
-          <strong>Orders paused.</strong> Customers can't check out. <A href="/admin/settings">Turn on in Settings</A>
+          <strong>Everything is paused.</strong> Customers can't pay for cakes or pop-up slices.{" "}
+          <A href="/admin/settings">Resume in Settings</A>
         </p>
-      )}
+      ) : v.settings.cakeOrders === "soon" ? (
+        <p className="alert orders-paused">
+          <strong>Cake orders open soon.</strong> Customers can look around but not pay yet.{" "}
+          <A href="/admin/settings">Open them in Settings</A>
+        </p>
+      ) : null}
       <div className="today">
         <div className="today-main">
           <section aria-labelledby="needs">

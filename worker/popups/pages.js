@@ -131,11 +131,10 @@ function preorderForm(v, turnstileSiteKey, invite) {
  * @param {PublicPopup} v @param {Invitee} invite
  */
 function invitation(v, invite) {
-  const first = invite.name.split(" ")[0];
   if (invite.pass)
     return html`<div class="pop-invite" role="note">
     <p class="label">From the waitlist</p>
-    <h2 class="h3">You’ve pre-ordered, ${first}</h2>
+    <h2 class="h3">You’ve pre-ordered, ${invite.name}</h2>
     <p>Your slices are paid for. Show your pass at the table on the day and collect.</p>
     <p><a class="btn btn--ink" href="${invite.pass}">Open my pass</a></p>
   </div>`;
@@ -149,7 +148,7 @@ function invitation(v, invite) {
           : html`Pre-orders aren't open right now.`;
   return html`<div class="pop-invite" role="note">
     <p class="label">From the waitlist</p>
-    <h2 class="h3">You’re invited, ${first}</h2>
+    <h2 class="h3">You’re invited, ${invite.name}</h2>
     <p>${when} We've filled in your details from the waitlist. Keep the same email or phone number, as that's how we know it's you.</p>
   </div>`;
 }

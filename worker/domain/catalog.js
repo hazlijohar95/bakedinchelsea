@@ -65,3 +65,18 @@ export function sizesOf(product) {
 
 /** @param {Product} product */
 export const fromPriceSen = (product) => Math.min(...sizesOf(product).map((s) => s.priceSen));
+
+/** The cakes that have a drawing, on the site (site/assets/art/cakes/) and in emails (site/assets/email/). A new cake
+ * borrows the first until it's drawn. */
+export const DRAWN = [
+  "triple-chocolate",
+  "red-velvet-rose",
+  "mango-cream",
+  "black-forest",
+  "vanilla-meringue",
+  "caramel-popcorn",
+  "chocolate-berries",
+  "chocolate-meringue",
+  "pandan-berries",
+  "caramel-walnut",
+];

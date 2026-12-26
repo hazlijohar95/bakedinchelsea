@@ -1,21 +1,49 @@
 // @ts-check
-// The email design system. An email is data: a heading and a list of blocks of plain strings.
-// One renderer turns it into table-based HTML that holds up in Gmail, Apple Mail and Outlook, and another into its
-// plain-text twin. Content never contains markup, so everything a customer typed is escaped by the `html` tag.
+// The email design system, on React Email's components (react.email). An email is data: a heading, the one line that
+// matters most (the lede), a list of blocks of plain strings, and for good news a picture of a cake. `renderEmail` turns
+// it into table-based HTML that holds up in Gmail, Apple Mail and Outlook, and into a plain-text twin. Content never
+// contains markup, so React escapes everything a customer typed.
+//
+// The markup is written with createElement (`h`), not JSX, because node runs these files as they are in the tests. It is
+// rendered with react-dom rather than React Email's own `render`, which would put Prettier and an HTML-to-text parser in
+// the Worker for a worse text version than `renderText` below.
 
-import { html, raw } from "../http.js";
+import { Fragment, createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  Body,
+  Button,
+  Column,
+  Container,
+  Font,
+  Head,
+  Heading,
+  Html,
+  Img,
+  Link,
+  Preview,
+  Row,
+  Section,
+  Text,
+} from "react-email";
+import { DRAWN } from "../domain/catalog.js";
+import { longMoment } from "../domain/dates.js";
 
 /**
+ * @typedef {import("react").CSSProperties} Style
+ * @typedef {{ room: "butter" | "blush", cake: string }} Art  Butter for whole cakes, blush for pop-ups; `cake` is a slug.
  * @typedef {{ label: string, value: string, href?: string }} Fact
- * @typedef {{ title: string, detail?: string, amount?: string }} Item
+ * @typedef {{ title: string, detail?: string, amount?: string, art?: Art }} Item  `art` draws the cake beside it.
  * @typedef {{ kind: "text", text: string }
  *   | { kind: "facts", rows: Fact[], label?: string }
  *   | { kind: "items", items: Item[], total?: string }
  *   | { kind: "button", label: string, href: string }
+ *   | { kind: "link", label: string, href: string }
  *   | { kind: "note", text: string }
  *   | { kind: "section", text: string }
  *   | { kind: "list", items: string[], label?: string }} Block
- * @typedef {{ siteUrl: string, subject: string, preheader: string, heading: string, blocks: Block[] }} Email  `siteUrl` is the origin the logo is served from.
+ * @typedef {{ siteUrl: string, subject: string, preheader: string, art?: Art, heading: string, lede?: string,
+ *   blocks: Block[] }} Email  `siteUrl` is the origin the pictures and fonts are served from.
  * @typedef {{ subject: string, html: string, text: string }} Rendered
  */
 
@@ -23,6 +51,7 @@ import { html, raw } from "../http.js";
 const GROUND = "#e9e2d6";
 const CARD = "#ffffff";
 const PANEL = "#fbf6ee";
+const TINT = "#fdeef2";
 const INK = "#231b38";
 const MUTED = "#5e564d";
 const ACCENT = "#ee6a8c";
@@ -34,146 +63,393 @@ const SERIF = "Instrument Serif, Georgia, Times New Roman, serif";
 const MONO = "DM Mono, SFMono-Regular, Menlo, Consolas, monospace";
 export const INSTAGRAM = "https://www.instagram.com/bakedinchelsea";
 
+// Apple Mail and iOS load these; Gmail and Outlook fall back to the next name in each stack. React Email's Font also
+// sets its family on every element, so DM Sans, the body's, comes last.
+const FONTS = /** @type {const} */ ([
+  {
+    family: "Instrument Serif",
+    fallback: "Georgia",
+    weight: 400,
+    src: "/assets/fonts/instrument-serif-latin.woff2?v=60c06664b5",
+  },
+  {
+    family: "DM Mono",
+    fallback: "monospace",
+    weight: 400,
+    src: "/assets/fonts/dm-mono-400-latin.woff2?v=fd7521f353",
+  },
+  {
+    family: "DM Sans",
+    fallback: "Arial",
+    weight: "400 700",
+    src: "/assets/fonts/dm-sans-latin.woff2?v=9a8a3a93db",
+  },
+]);
+
 // The header logo is a PNG because Gmail strips SVG. tools/brand/build.py draws it at three times these CSS pixels.
 // It carries its own dark label, so it reads the same on a page a client has darkened.
 const LOGO = { path: "/assets/brand/logo-email.png", width: 164, height: 39 };
 
-// Apple Mail and iOS honour these. Gmail and Outlook apply their own dark mode, which the palette survives:
+// tools/art/email.mjs draws both of these for each room and cake, at twice the size.
+/** The picture across the top of the card. */
+export const ART = { width: 560, height: 280 };
+/** The cake beside a line of an order, square. */
+export const THUMB = 56;
+
+/** A cake that isn't drawn yet borrows the first. @param {string} siteUrl @param {Art} art @param {"" | "-small"} [size] */
+const artUrl = (siteUrl, { room, cake }, size = "") =>
+  `${siteUrl}/assets/email/${room}-${DRAWN.includes(cake) ? cake : DRAWN[0]}${size}.png`;
+
+/** "Tuesday 8 December, 3:45pm", "Tuesday 12 January, 8pm": a moment as every email writes it. @param {string} iso */
+export const moment = (iso) => longMoment(iso).replace(/(?::00)? ([ap]m)$/, "$1");
+
+// Apple Mail and iOS honour the dark colours. Gmail and Outlook apply their own dark mode, which the palette survives:
 // ink on white, icing on ink, and raspberry only as decoration, never behind or as body text.
 const STYLE = `
 :root { color-scheme: light dark; supported-color-schemes: light dark; }
 body { margin: 0; padding: 0; width: 100%; -webkit-text-size-adjust: 100%; }
-a { color: ${LINK}; }
 @media (max-width: 620px) {
   .px { padding-left: 24px !important; padding-right: 24px !important; }
-  .h1 { font-size: 34px !important; line-height: 38px !important; }
+  .h1 { font-size: 38px !important; line-height: 40px !important; }
+  .btn { display: block !important; }
 }
 @media (prefers-color-scheme: dark) {
-  .bg { background: #1a1622 !important; }
-  .card { background: ${INK} !important; }
-  .panel { background: #2f2549 !important; }
+  .bg { background-color: #1a1622 !important; }
+  .card { background-color: ${INK} !important; }
+  .panel { background-color: #2f2549 !important; }
   .fg { color: ${ON_INK} !important; }
   .muted { color: #cbc3d6 !important; }
   .hair { border-color: #453a63 !important; }
-  .btn { background: ${ON_INK} !important; }
-  .btn a { color: ${INK} !important; }
+  .btn { background-color: ${ON_INK} !important; color: ${INK} !important; }
   .link { color: #fbd3dc !important; }
 }`;
+
+/** @satisfies {Record<string, Style>} */
+const S = {
+  text: { margin: "0 0 16px", fontFamily: SANS, fontSize: "16px", lineHeight: "26px", color: INK },
+  label: {
+    fontFamily: MONO,
+    fontSize: "12px",
+    lineHeight: "18px",
+    letterSpacing: ".06em",
+    textTransform: "uppercase",
+    color: MUTED,
+  },
+  cell: { fontFamily: SANS, fontSize: "16px", lineHeight: "24px", color: INK, verticalAlign: "top" },
+  line: { borderTop: `1px solid ${HAIR}`, borderCollapse: "separate" },
+  panel: { margin: "0 0 20px", borderRadius: "16px", borderCollapse: "separate" },
+};
 
 /** @param {string} s */
 const oneLine = (s) => s.replace(/\s+/g, " ").trim();
 
-/** @param {Fact} f */
-const factValue = (f) =>
-  f.href
-    ? html`<a class="link" href="${f.href}" style="color:${LINK};text-decoration:underline">${f.value}</a>`
-    : f.value;
+/** @param {string} label @param {string} href */
+const link = (label, href) =>
+  h(Link, { className: "link", href, style: { color: LINK, textDecoration: "underline" } }, label);
 
-/** @param {string | undefined} text */
-const labelHtml = (text) =>
-  text
-    ? html`<p class="muted" style="margin:24px 0 8px;font-family:${MONO};font-size:12px;line-height:18px;letter-spacing:.06em;text-transform:uppercase;color:${MUTED}">${text}</p>`
-    : "";
+/** Cells side by side. React Email types a Row's children as a required prop. @param {Omit<import("react").ComponentProps<typeof Row>, "children">} props @param {import("react").ReactNode[]} cells */
+const row = (props, ...cells) => h(Row, { ...props, children: h(Fragment, null, ...cells) });
 
-/** @param {Block} block */
-function blockHtml(block) {
-  const p = `margin:0 0 16px;font-family:${SANS};font-size:16px;line-height:1.6;color:${INK}`;
+/** @param {{ children?: string }} props */
+const Label = ({ children }) =>
+  children ? h(Text, { className: "muted", style: { ...S.label, margin: "24px 0 8px" } }, children) : null;
+
+/** One line of an order: the cake drawn, what it is, and what it cost. @param {{ siteUrl: string, item: Item }} props */
+const ItemRow = ({ siteUrl, item }) =>
+  row(
+    { className: "hair", style: S.line },
+    item.art &&
+      h(
+        Column,
+        { width: THUMB + 16, style: { width: `${THUMB + 16}px`, padding: "14px 0" } },
+        h(Img, {
+          src: artUrl(siteUrl, item.art, "-small"),
+          width: THUMB,
+          height: THUMB,
+          alt: "",
+          style: { borderRadius: "14px" },
+        }),
+      ),
+    h(
+      Column,
+      { className: "fg", style: { ...S.cell, padding: "14px 12px 14px 0", verticalAlign: "middle" } },
+      item.title,
+      item.detail &&
+        h(
+          Text,
+          { className: "muted", style: { ...S.text, margin: 0, fontSize: "14px", lineHeight: "20px", color: MUTED } },
+          item.detail,
+        ),
+    ),
+    item.amount &&
+      h(
+        Column,
+        {
+          className: "fg",
+          align: "right",
+          style: { ...S.cell, padding: "14px 0", verticalAlign: "middle", whiteSpace: "nowrap" },
+        },
+        item.amount,
+      ),
+  );
+
+/** @param {{ siteUrl: string, block: Block }} props */
+function BlockView({ siteUrl, block }) {
   switch (block.kind) {
     case "text":
-      return html`<p class="fg" style="${p}">${block.text}</p>`;
+      return h(Text, { className: "fg", style: S.text }, block.text);
     case "section":
-      return html`<p class="fg" style="margin:32px 0 10px;font-family:${SANS};font-size:18px;font-weight:bold;line-height:26px;color:${INK}">${block.text}</p>`;
+      return h(
+        Heading,
+        {
+          as: "h2",
+          className: "fg",
+          style: { ...S.text, margin: "32px 0 10px", fontSize: "18px", fontWeight: "bold" },
+        },
+        block.text,
+      );
     case "note":
-      return html`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px">
-<tr><td class="fg panel" bgcolor="${PANEL}" style="padding:16px 20px;background:${PANEL};border-radius:16px;font-family:${SANS};font-size:15px;line-height:1.5;color:${INK}">${block.text}</td></tr>
-</table>`;
+      return h(
+        Section,
+        { className: "panel", style: { ...S.panel, padding: "16px 20px", backgroundColor: TINT } },
+        h(Text, { className: "fg", style: { ...S.text, margin: 0, fontSize: "15px", lineHeight: "23px" } }, block.text),
+      );
     case "list":
-      return html`${labelHtml(block.label)}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px">
-${block.items.map(
-  (
-    item,
-  ) => html`<tr><td width="18" valign="top" style="font-family:${SANS};font-size:16px;line-height:1.6;color:${ACCENT}">•</td>
-<td class="fg" style="font-family:${SANS};font-size:16px;line-height:1.6;color:${INK}">${item}</td></tr>`,
-)}
-</table>`;
+      return h(
+        Fragment,
+        null,
+        h(Label, null, block.label),
+        h(
+          Section,
+          { style: { margin: "0 0 16px" } },
+          block.items.map((item, i) =>
+            row(
+              { key: i },
+              h(Column, { width: 18, style: { ...S.cell, width: "18px", padding: "0 0 6px", color: ACCENT } }, "•"),
+              h(Column, { className: "fg", style: { ...S.cell, padding: "0 0 6px" } }, item),
+            ),
+          ),
+        ),
+      );
     case "facts":
-      return html`${labelHtml(block.label)}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 20px">
-${block.rows.map(
-  (f) => html`<tr>
-<td class="muted hair" width="110" valign="top" style="padding:15px 12px 13px 0;border-top:1px solid ${HAIR};font-family:${MONO};font-size:12px;line-height:18px;letter-spacing:.06em;text-transform:uppercase;color:${MUTED}">${f.label}</td>
-<td class="fg hair" valign="top" style="padding:12px 0;border-top:1px solid ${HAIR};font-family:${SANS};font-size:16px;line-height:1.5;color:${INK}">${factValue(f)}</td>
-</tr>`,
-)}
-</table>`;
-    case "items":
-      return html`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 20px">
-${block.items.map(
-  (i) => html`<tr>
-<td class="fg hair" valign="top" style="padding:12px 12px 12px 0;border-top:1px solid ${HAIR};font-family:${SANS};font-size:16px;line-height:1.5;color:${INK}">${i.title}${
-    i.detail ? html`<br><span class="muted" style="font-size:14px;color:${MUTED}">${i.detail}</span>` : ""
-  }</td>
-<td class="fg hair" valign="top" align="right" style="padding:12px 0;border-top:1px solid ${HAIR};font-family:${SANS};font-size:16px;line-height:1.5;color:${INK};white-space:nowrap">${i.amount ?? ""}</td>
-</tr>`,
-)}
-${
-  block.total
-    ? html`<tr>
-<td class="fg hair" style="padding:12px 12px 0 0;border-top:1px solid ${HAIR};font-family:${SANS};font-size:16px;font-weight:bold;color:${INK}">Total</td>
-<td class="fg hair" align="right" style="padding:12px 0 0;border-top:1px solid ${HAIR};font-family:${SANS};font-size:16px;font-weight:bold;color:${INK};white-space:nowrap">${block.total}</td>
-</tr>`
-    : ""
-}
-</table>`;
+      return h(
+        Fragment,
+        null,
+        h(Label, null, block.label),
+        h(
+          Section,
+          { className: "panel", style: { ...S.panel, padding: "6px 20px", backgroundColor: PANEL } },
+          block.rows.map((f, i) =>
+            row(
+              { key: i, className: "hair", style: i > 0 ? S.line : undefined },
+              h(
+                Column,
+                {
+                  className: "muted",
+                  width: 96,
+                  style: { ...S.label, width: "96px", padding: "15px 12px 13px 0", verticalAlign: "top" },
+                },
+                f.label,
+              ),
+              h(
+                Column,
+                { className: "fg", style: { ...S.cell, padding: "12px 0" } },
+                f.href ? link(f.value, f.href) : f.value,
+              ),
+            ),
+          ),
+        ),
+      );
+    case "items": {
+      const total = { ...S.cell, fontWeight: "bold" };
+      return h(
+        Section,
+        { style: { margin: "4px 0 20px" } },
+        block.items.map((item, i) => h(ItemRow, { key: i, siteUrl, item })),
+        block.total &&
+          row(
+            { className: "hair", style: S.line },
+            h(Column, { className: "fg", style: { ...total, padding: "14px 12px 0 0" } }, "Total"),
+            h(Column, { className: "fg", align: "right", style: { ...total, padding: "14px 0 0" } }, block.total),
+          ),
+      );
+    }
     case "button":
-      return html`<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px">
-<tr><td class="btn" bgcolor="${INK}" style="background:${INK};border-radius:999px;mso-padding-alt:14px 28px">
-<a href="${block.href}" style="display:inline-block;padding:14px 28px;font-family:${SANS};font-size:16px;font-weight:bold;line-height:1.2;color:${ON_INK};text-decoration:none;border-radius:999px">${block.label}</a>
-</td></tr>
-</table>`;
+      return h(
+        Section,
+        { style: { margin: "8px 0 24px", textAlign: "center" } },
+        h(
+          Button,
+          {
+            className: "btn",
+            href: block.href,
+            style: {
+              padding: "16px 32px",
+              borderRadius: "999px",
+              backgroundColor: INK,
+              color: ON_INK,
+              fontFamily: SANS,
+              fontSize: "16px",
+              fontWeight: "bold",
+              textAlign: "center",
+            },
+          },
+          block.label,
+        ),
+      );
+    case "link":
+      return h(Text, { style: { ...S.text, textAlign: "center" } }, link(block.label, block.href));
   }
 }
 
+/** The logo, the card and the footer. @param {Email} email */
+const Card = ({ siteUrl, art, heading, lede, blocks }) =>
+  h(
+    Container,
+    { style: { width: "100%", maxWidth: "560px" } },
+    h(
+      Section,
+      { style: { padding: "0 0 24px" } },
+      h(
+        Link,
+        { href: siteUrl },
+        h(Img, {
+          src: `${siteUrl}${LOGO.path}`,
+          width: LOGO.width,
+          height: LOGO.height,
+          alt: "Baked in Chelsea",
+          style: { margin: "0 auto", fontFamily: SERIF, fontSize: "22px", color: INK },
+        }),
+      ),
+    ),
+    art &&
+      h(Img, {
+        src: artUrl(siteUrl, art),
+        width: ART.width,
+        height: ART.height,
+        alt: "",
+        style: { width: "100%", maxWidth: `${ART.width}px`, height: "auto", borderRadius: "24px 24px 0 0" },
+      }),
+    h(
+      Section,
+      {
+        className: "card",
+        tdClassName: "px",
+        style: {
+          padding: "40px 40px 24px",
+          backgroundColor: CARD,
+          borderRadius: art ? "0 0 24px 24px" : "24px",
+          borderCollapse: "separate",
+        },
+      },
+      h(
+        Heading,
+        {
+          className: "fg h1",
+          style: {
+            margin: lede ? "0 0 14px" : "0 0 24px",
+            fontFamily: SERIF,
+            fontSize: "44px",
+            fontWeight: "normal",
+            lineHeight: "46px",
+            letterSpacing: "-.01em",
+            textAlign: "center",
+            textWrap: "balance",
+            color: INK,
+          },
+        },
+        heading,
+      ),
+      lede &&
+        h(
+          Text,
+          {
+            className: "muted",
+            style: {
+              ...S.text,
+              margin: "0 0 28px",
+              fontSize: "18px",
+              lineHeight: "28px",
+              textAlign: "center",
+              color: MUTED,
+            },
+          },
+          lede,
+        ),
+      blocks.map((block, i) => h(BlockView, { key: i, siteUrl, block })),
+    ),
+    h(
+      Section,
+      { tdClassName: "px", style: { padding: "24px 40px 0" } },
+      h(
+        Text,
+        {
+          className: "muted",
+          style: { ...S.text, margin: 0, fontSize: "13px", lineHeight: "21px", textAlign: "center", color: MUTED },
+        },
+        "Baked in Chelsea · Kuala Lumpur · ",
+        link("@bakedinchelsea", INSTAGRAM),
+        h("br"),
+        "Questions? Reply to this email.",
+      ),
+    ),
+  );
+
+/** @param {string} name @param {string} content */
+const meta = (name, content) => h("meta", { name, content });
+
+// Outlook for Windows ignores max-width, so it gets a fixed table round the card, and is told not to scale the pictures.
+// React can't write comments, so these go in as they are.
+const MSO_HEAD =
+  "<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><![endif]-->";
+const MSO_OPEN =
+  '<!--[if mso]><table role="presentation" width="560" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->';
+const MSO_CLOSE = "<!--[if mso]></td></tr></table><![endif]-->";
+
+/** React adds a preload link for each picture, which means nothing in an email. @param {import("react").ReactElement} node */
+const markup = (node) => renderToStaticMarkup(node).replace(/<link rel="preload"[^>]*>/g, "");
+
 /** @param {Email} email @returns {Rendered} */
 export function renderEmail(email) {
-  const { siteUrl } = email;
   const subject = oneLine(email.subject);
-  const page = html`<!doctype html>
-<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:o="urn:schemas-microsoft-com:office:office">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="x-apple-disable-message-reformatting">
-<meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
-<meta name="color-scheme" content="light dark">
-<meta name="supported-color-schemes" content="light dark">
-<title>${subject}</title>
-${raw("<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><![endif]-->")}
-<style>${raw(STYLE)}</style>
-</head>
-<body class="bg" style="margin:0;padding:0;background:${GROUND}">
-<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all">${oneLine(email.preheader)}${raw("&#8199;&#65279;&#847;".repeat(40))}</div>
-<table role="presentation" class="bg" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${GROUND}" style="background:${GROUND}">
-<tr><td align="center" style="padding:40px 12px 48px">
-${raw('<!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->')}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">
-<tr><td class="card px" align="center" bgcolor="${CARD}" style="background:${CARD};border-radius:24px 24px 0 0;padding:36px 40px 0">
-<a href="${siteUrl}" style="text-decoration:none"><img src="${siteUrl}${LOGO.path}" width="${LOGO.width}" height="${LOGO.height}" alt="Baked in Chelsea" style="display:block;border:0;outline:none;max-width:100%;height:auto;font-family:${SERIF};font-size:22px;line-height:${LOGO.height}px;color:${INK}"></a>
-</td></tr>
-<tr><td class="card px" bgcolor="${CARD}" style="background:${CARD};border-radius:0 0 24px 24px;padding:32px 40px 24px">
-<h1 class="fg h1" style="margin:0 0 20px;font-family:${SERIF};font-size:38px;font-weight:normal;line-height:42px;letter-spacing:-.01em;text-align:center;color:${INK}">${email.heading}</h1>
-${email.blocks.map(blockHtml)}
-</td></tr>
-<tr><td class="px muted" align="center" style="padding:24px 40px 0;font-family:${SANS};font-size:13px;line-height:1.6;color:${MUTED}">
-Baked in Chelsea · Kuala Lumpur · <a class="link" href="${INSTAGRAM}" style="color:${LINK}">@bakedinchelsea</a><br>
-Questions? Reply to this email.
-</td></tr>
-</table>
-${raw("<!--[if mso]></td></tr></table><![endif]-->")}
-</td></tr>
-</table>
-</body>
-</html>`;
-  return { subject, html: page.value, text: renderText(email) };
+  const page = markup(
+    h(
+      Html,
+      null,
+      h(
+        Head,
+        null,
+        meta("viewport", "width=device-width, initial-scale=1"),
+        meta("format-detection", "telephone=no, date=no, address=no, email=no"),
+        meta("color-scheme", "light dark"),
+        meta("supported-color-schemes", "light dark"),
+        h("title", null, subject),
+        FONTS.map((f) =>
+          h(Font, {
+            key: f.family,
+            fontFamily: f.family,
+            fallbackFontFamily: f.fallback,
+            fontWeight: f.weight,
+            webFont: { url: `${email.siteUrl}${f.src}`, format: "woff2" },
+          }),
+        ),
+        h("style", { dangerouslySetInnerHTML: { __html: STYLE } }),
+      ),
+      h(
+        Body,
+        { className: "bg", style: { margin: 0, padding: "40px 12px 48px", backgroundColor: GROUND } },
+        h(Preview, { useTitleTag: false, children: oneLine(email.preheader) }),
+        h("div", {
+          dangerouslySetInnerHTML: { __html: `${MSO_OPEN}${markup(h(Card, email))}${MSO_CLOSE}` },
+        }),
+      ),
+    ),
+  );
+  return {
+    subject,
+    html: `<!doctype html>${page.replace("</head>", () => `${MSO_HEAD}</head>`)}`,
+    text: renderText(email),
+  };
 }
 
 /** @param {Block} block @returns {string} */
@@ -198,6 +474,7 @@ function blockText(block) {
         ...(block.total ? [`Total  ${block.total}`] : []),
       ].join("\n");
     case "button":
+    case "link":
       return `${block.label}: ${block.href}`;
   }
 }
@@ -206,6 +483,7 @@ function blockText(block) {
 function renderText(email) {
   return [
     email.heading,
+    ...(email.lede ? [email.lede] : []),
     ...email.blocks.map(blockText),
     `Baked in Chelsea · Kuala Lumpur · @bakedinchelsea\n${INSTAGRAM}\nQuestions? Reply to this email.`,
   ].join("\n\n");

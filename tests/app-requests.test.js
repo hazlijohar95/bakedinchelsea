@@ -204,7 +204,7 @@ test("requests: declining says so only when it declined, and offers a message to
   assert.deepEqual(await declineRequest(h.ctx(), form({ id: "REQ-NO2345" })), { to: "/admin/requests/REQ-NO2345" });
   const page = await loadRequest(h.ctx(), "REQ-NO2345");
   assert.equal(page?.canDecline, false);
-  assert.match(page?.decline?.whatsapp ?? "", /^https:\/\/wa\.me\/60122223333\?text=Hi%20Hana%2C/);
+  assert.match(page?.decline?.whatsapp ?? "", /^https:\/\/wa\.me\/60122223333\?text=Hi%20Hana[^%]*(?:%20[^%]+)*%2C/);
   assert.match(page?.decline?.email ?? "", /^mailto:hana@example\.com\?subject=Your%20cake%20request&body=Hi%20Hana/);
 });
 

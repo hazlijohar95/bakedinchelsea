@@ -11,10 +11,12 @@
 // - A share link with a capped, stated reward, so referrals bring friends without letting anyone farm the list.
 
 import { icon } from "../../site/js/icons.js";
+import { DRAWN } from "../domain/catalog.js";
 import { dayMonth, shortMoment } from "../domain/dates.js";
 import { BEEN, FLAVOURS_MAX, SHOW_COUNT_FROM, SLICES, SOURCES, WHY_MAX } from "../domain/waitlist.js";
+import { shareOnWhatsApp } from "../emails/waitlist.js";
 import { html, raw } from "../http.js";
-import { cakeArt, DRAWN, scene } from "../shop/scene.js";
+import { cakeArt, scene } from "../shop/scene.js";
 
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("../domain/waitlist.js").WaitlistPhase} WaitlistPhase */
@@ -180,20 +182,20 @@ function form(v) {
  * @param {Done} done @param {Waitlist} w
  */
 export function joinedPanel(done, w) {
-  const news = done.confirmed ? "You’re confirmed" : "You’re on the list";
-  const first = done.name.split(" ")[0];
+  // The full name, below the poster where a long one can wrap: the first word of a Malaysian Chinese name is the surname.
+  const thanks = done.name ? `Thank you, ${done.name}. ` : "";
   return html`<div class="wl-done" id="wl-done" tabindex="-1">
   ${scene({
     room: "blush",
     cake: "red-velvet-rose",
-    title: first ? [`${news},`, `${first}.`] : [`${news}.`],
+    title: done.confirmed ? ["You’re", "confirmed."] : ["You’re on", "the waitlist."],
     wide: false,
     heading: "h2",
   })}
   ${
     done.confirmed
-      ? html`<p>Your email is confirmed, so your invitation will reach you. Nothing else to do.</p>`
-      : html`<p>One thing left: open the email we've sent${done.email ? html` to <strong class="wl-done__email">${done.email}</strong>` : ""} and tap <strong>Confirm my email</strong>. It's how we know your invitation will reach you, and it counts in your favour when we choose.</p>
+      ? html`<p>${thanks}Your email is confirmed, so your invitation will reach you. Nothing else to do.</p>`
+      : html`<p>${thanks}One thing left: open the email we've sent${done.email ? html` to <strong class="wl-done__email">${done.email}</strong>` : ""} and tap <strong>Confirm my email</strong>. It's how we know your invitation will reach you, and it counts in your favour when we choose.</p>
   <p class="wl-fine">Nothing there after a few minutes? Check your spam folder, or join again with the same email and phone number and we'll send it once more. Already confirmed? You're all set.</p>`
   }
   ${
@@ -207,7 +209,7 @@ export function joinedPanel(done, w) {
       <button class="btn" type="button" data-copy="${done.share}">Copy</button>
     </div>
     <p class="wl-share__actions">
-      <a class="btn btn--ink" href="https://wa.me/?text=${encodeURIComponent(`I just joined the Baked in Chelsea ${w.title} waitlist. Join with my link: ${done.share}`)}" target="_blank" rel="noopener">Share on WhatsApp</a>
+      <a class="btn btn--ink" href="${shareOnWhatsApp(w, done.share)}" target="_blank" rel="noopener">Share on WhatsApp</a>
       <button class="btn" type="button" data-share="${done.share}" data-share-text="Join the Baked in Chelsea ${w.title} waitlist" hidden>More ways to share</button>
     </p>
   </div>`

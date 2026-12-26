@@ -13,7 +13,7 @@ import { count } from "../../../worker/admin/ui.js";
 import { BOUNDS } from "../../../worker/domain/settings.js";
 import { type Action, ActionForm, type ControlProps, FormAlert, MoneyInput } from "../../components/forms";
 import { Page, title } from "../../components/Page";
-import { getSettings, saveSettings, setOrdersOpen } from "../../server/settings";
+import { getSettings, saveSettings, setCakeOrders, setOrdersOpen } from "../../server/settings";
 
 export const Route = createFileRoute("/_shell/settings")({
   staticData: { section: "settings" },
@@ -93,31 +93,53 @@ function NumberField({
   );
 }
 
-/** Pause or resume checkout in one tap, apart from the long form. */
-function OrdersSwitch({ open, done }: { open: boolean; done: () => void }) {
-  const submit: Action = async (opts) => {
-    const result = await setOrdersOpen(opts);
-    done();
-    return result;
-  };
+/** What customers can pay for right now, and the taps that change it, apart from the long form. */
+function OrdersSwitch({ open, cakes, done }: { open: boolean; cakes: "soon" | "open"; done: () => void }) {
+  const then =
+    (action: Action): Action =>
+    async (opts) => {
+      const result = await action(opts);
+      done();
+      return result;
+    };
+  const soon = cakes === "soon";
   return (
-    <ActionForm action={submit} className={`card setup-switch${open ? "" : " paused"}`}>
-      <input type="hidden" name="open" value={open ? "0" : "1"} />
+    <section className={`card setup-switch${open ? "" : " paused"}`} aria-label="Taking orders">
       <p className="setup-state">
-        {open ? (
+        {!open ? (
           <>
-            <strong>Taking orders.</strong> Customers can check out.
+            <strong>Everything is paused.</strong> The menu stays up, but nobody can pay for cakes or pop-up slices.
+          </>
+        ) : soon ? (
+          <>
+            <strong>Cake orders open soon.</strong> Customers can fill a box and choose a day. When they press Pay,
+            they're told orders open soon and their box is kept. Pop-up slices sell as normal.
           </>
         ) : (
           <>
-            <strong>Orders paused.</strong> The menu stays up, but nobody can check out.
+            <strong>Taking orders.</strong> Customers can pay for cakes and pop-up slices.
           </>
         )}
       </p>
-      <button type="submit" className={`btn${open ? " soft" : " primary"}`}>
-        {open ? "Pause orders" : "Resume orders"}
-      </button>
-    </ActionForm>
+      <div className="row">
+        {open ? (
+          <ActionForm action={then(setCakeOrders)} hidden={{ cakes: soon ? "open" : "soon" }}>
+            <button
+              type="submit"
+              className={`btn${soon ? " primary" : " soft"}`}
+              data-confirm={soon ? "Open cake orders now? Customers can pay straight away." : undefined}
+            >
+              {soon ? "Open cake orders" : "Back to opening soon"}
+            </button>
+          </ActionForm>
+        ) : null}
+        <ActionForm action={then(setOrdersOpen)} hidden={{ open: open ? "0" : "1" }}>
+          <button type="submit" className={`btn${open ? " soft" : " primary"}`}>
+            {open ? "Pause everything" : "Resume"}
+          </button>
+        </ActionForm>
+      </div>
+    </section>
   );
 }
 
@@ -408,7 +430,7 @@ function Settings() {
   return (
     <Page flash={quiet ? null : undefined}>
       <h1>Settings</h1>
-      <OrdersSwitch open={v.ordersOpen} done={() => setQuiet(false)} />
+      <OrdersSwitch open={v.ordersOpen} cakes={v.cakeOrders} done={() => setQuiet(false)} />
       {v.notices.map((n) => (
         <p className="notice" key={n}>
           {n}

@@ -119,6 +119,7 @@ const WATCHED = {
   quote: { kind: "quote", render: messages.quote },
   ready: { kind: "ready", render: messages.orderReady },
   cancelled: { kind: "cancelled", render: messages.orderCancelled },
+  refunded: { kind: "refunded", render: messages.orderRefunded },
   thank_you: { kind: "thank_you", render: (order, ctx) => messages.thankYou(order, ctx.siteUrl) },
   changed: { kind: "order_changed", render: messages.orderChanged },
 };
@@ -180,6 +181,11 @@ const TOLD = { ready: "ready", cancelled: "cancelled", collected: "thank_you" };
  */
 export async function notifyReinstated(env, order, settings) {
   await settle(order.id, [watched(env, "confirmation", order, context(env, settings))]);
+}
+
+/** Marina refunded a cancelled order in CHIP and marked it here. @param {Env} env @param {Order} order @param {Settings} settings */
+export async function notifyRefunded(env, order, settings) {
+  await settle(order.id, [watched(env, "refunded", order, context(env, settings))]);
 }
 
 /**

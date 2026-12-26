@@ -4,9 +4,7 @@ How to see what the shop is doing, what its log events mean, and what to do when
 
 ## Testing password
 
-While the site is tested in production, every page asks for a username and password in the browser's own sign-in prompt: `baked` / `baked`. The browser remembers it until it's closed. CHIP's payment callback and `/api/health` stay open, so payments still confirm and uptime checks still work.
-
-To open the site to the public, set `PREVIEW_LOCK` to `""` in `cloudflare.config.ts` and deploy. That also returns the static pages to the assets layer, which serves them without running the Worker.
+The site is open to the public. To close it while testing in production, set `PREVIEW_LOCK` in `cloudflare.config.ts` to a `"username:password"` and deploy. Every page then asks for it in the browser's own sign-in prompt, except CHIP's payment callback and `/api/health`, so payments still confirm and uptime checks still work. Pictures in emails don't load while it's on. Set it back to `""` and deploy to open the site again.
 
 ## Health check
 
@@ -169,7 +167,7 @@ Once a day, during the cron runs at 3am Malaysia time, `worker/retention.js` rem
 
 The page promises the first two "within" 90 days and 12 months, so the job starts 10 days early (`marginDays`). That absorbs failed nights and the batch cap. A quote that lapsed unpaid doesn't hold its request back: the order keeps its own copy until its own 80 days.
 
-Paid orders are removed later than the page's "seven years". An order paid in March 2019 is kept until 1 January 2027, nearly eight years, because records are kept per year. `[Marina to confirm]` the rule with her accountant, and reword the page line to match, for example "seven years after the end of the year of the order".
+Paid orders are kept per year, as the page says: an order paid in March 2019 is kept until 1 January 2027, nearly eight years. `[Marina to confirm]` the rule with her accountant.
 
 A cancelled order that was paid anyway counts as paid, because Marina may still need to refund the customer.
 
@@ -258,7 +256,7 @@ Symptoms:
 
 What to do:
 
-1. Pause ordering in `/admin` settings, which turns off "orders open". The menu stays visible and checkout says ordering is paused.
+1. Pause ordering in `/admin` settings, **Pause everything**. The menu stays visible and nobody can pay, for cakes or pop-up slices.
 2. When CHIP is back, turn ordering on again.
 3. Once CHIP answers again, the payment check confirms orders from the last 24 hours that were paid during the outage, 25 per run. Orders whose hold lapsed meanwhile are still accepted, and their alert warns about capacity. Half an hour after CHIP recovers, compare paid purchases in the CHIP dashboard with the admin, and replay a callback by hand for any order that still isn't Paid, or that is older than 24 hours.
 

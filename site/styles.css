@@ -168,15 +168,6 @@ summary,
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
 }
-.tbc {
-  padding: 1px 6px;
-  border-radius: var(--radius-xs);
-  background: var(--color-highlight);
-  color: var(--color-foreground);
-  font: 500 0.82em / 1.4 var(--font-mono);
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-}
 .icon {
   flex: none;
   width: 24px;

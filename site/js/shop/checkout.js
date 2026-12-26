@@ -381,7 +381,7 @@ form.addEventListener("submit", async (event) => {
         note: note.value.trim(),
       }),
     });
-    const data = /** @type {{ url?: string, orderId?: string, orderUrl?: string, error?: string }} */ (
+    const data = /** @type {{ url?: string, orderId?: string, orderUrl?: string, error?: string, soon?: boolean }} */ (
       await response.json().catch(() => ({}))
     );
     if (response.ok && data.url) {
@@ -399,6 +399,15 @@ form.addEventListener("submit", async (event) => {
           status: "pending_payment",
         });
       location.href = data.url;
+      return;
+    }
+    if (data.soon) {
+      // Not open for payment yet. What they typed is kept as after an order, so opening day is one tap from here.
+      details.remember();
+      state.submitting = false;
+      renderSummary();
+      /** @type {HTMLDialogElement} */ ($("soon")).showModal();
+      $("soon-title").focus();
       return;
     }
     const message = data.error ?? "Something went wrong. Please try again.";
@@ -421,6 +430,7 @@ form.addEventListener("submit", async (event) => {
   pay.focus();
 });
 
+$("soon").addEventListener("close", () => pay.focus());
 $("retry").addEventListener("click", start);
 $("recheck").addEventListener("click", recheck);
 window.addEventListener("offline", () => {

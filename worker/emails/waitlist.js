@@ -1,58 +1,62 @@
 // @ts-check
 // The words of every waitlist email, as pure functions. worker/waitlist/notify.js decides when they go out.
 // Each one says only what is true when it is sent: real dates, real counts, and no promise of slices, because
-// invitations can outnumber them and the first to pay get them.
+// invitations can outnumber them and the first to pay get them. Names are used in full, as in every email: the first
+// word of a Malaysian Chinese name is the surname.
 
-import { longMoment } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
-import { earlyFrom, opensAt } from "../domain/popup.js";
-import { renderEmail } from "./layout.js";
-import { mapsUrl, whenText } from "./popups.js";
+import { cutoffAt, earlyFrom, opensAt } from "../domain/popup.js";
+import { moment, renderEmail } from "./layout.js";
+import { mapsUrl, NEXT_POPUP, whenText } from "./popups.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("../db/waitlist.js").Outgoing} Outgoing */
+/** @typedef {import("./layout.js").Block} Block */
 /** @typedef {import("./layout.js").Rendered} Rendered */
 /** @typedef {import("./layout.js").Fact} Fact */
 
-/** The first word of a name, for a greeting. @param {string} name */
-export const firstName = (name) => name.trim().split(/\s+/)[0] ?? "";
+/** The waitlist page's own room and cake, so an email from it looks like where they joined. */
+const ART = /** @type {const} */ ({ room: "blush", cake: "red-velvet-rose" });
 
 /** @param {string} siteUrl @param {Pick<Outgoing, "id" | "accessKey">} e */
 export const confirmUrl = (siteUrl, e) => `${siteUrl}/waitlist/confirm?w=${e.id}&k=${e.accessKey}`;
 /** @param {string} siteUrl @param {Pick<Outgoing, "code">} e */
 export const shareUrl = (siteUrl, e) => `${siteUrl}/waitlist?ref=${e.code}`;
+/** WhatsApp, opened with an invitation to join by this link. @param {Pick<Waitlist, "title">} w @param {string} link */
+export const shareOnWhatsApp = (w, link) =>
+  `https://wa.me/?text=${encodeURIComponent(`I just joined the Baked in Chelsea ${w.title} waitlist. Join with my link: ${link}`)}`;
 /** The invitation's own link: it fills in their details on the pop-up page. @param {string} siteUrl @param {Pick<Outgoing, "id" | "accessKey">} e @param {string} popupId */
 export const inviteUrl = (siteUrl, e, popupId) => `${siteUrl}/popups/${popupId}?w=${e.id}&k=${e.accessKey}`;
 
 /** @param {Outgoing} e @param {Waitlist} w @param {string} siteUrl @returns {Rendered} */
 export function joined(e, w, siteUrl) {
+  const share = shareUrl(siteUrl, e);
   return renderEmail({
     siteUrl,
-    subject: `You're on the ${w.title} waitlist`,
-    preheader: "Confirm your email so your invitation reaches you, and bring a friend.",
-    heading: `You're on the list, ${firstName(e.name)}.`,
+    subject: `You're on the ${w.title} waitlist. One tap left`,
+    preheader: "Confirm your email, so your invitation can find you.",
+    art: ART,
+    heading: `You're on the waitlist, ${e.name}.`,
+    lede: "One tap left: confirm this is your email, so your invitation can find you. It counts in your favour when we choose, too.",
     blocks: [
-      {
-        kind: "text",
-        text: "Thank you for joining. One tap to confirm this is your email, so your invitation reaches you. A confirmed email counts in your favour when we choose.",
-      },
       { kind: "button", label: "Confirm my email", href: confirmUrl(siteUrl, e) },
       { kind: "section", text: "What happens next" },
       {
         kind: "list",
         items: [
-          `The waitlist closes ${longMoment(w.closesAt)}.`,
-          "It isn't first come, first served. We read every answer.",
-          "Invitations go out by email, with your own link to choose your slices and pay before pre-orders open to everyone.",
+          `The waitlist closes ${moment(w.closesAt)}. It isn't first come, first served: we read every answer.`,
+          "If you're invited, we'll email you your own link.",
+          "Use it to choose your slices and pay before pre-orders open to everyone.",
         ],
       },
       { kind: "section", text: "Bring a friend" },
       {
         kind: "text",
-        text: "Share your link. When a friend joins with it and confirms their email, you move up our list. Up to three friends count.",
+        text: "Cake is better shared. When a friend joins with your link and confirms their email, you move up our list. Up to three friends count.",
       },
-      { kind: "text", text: shareUrl(siteUrl, e) },
+      { kind: "link", label: "Share my link on WhatsApp", href: shareOnWhatsApp(w, share) },
+      { kind: "link", label: share.replace(/^https?:\/\//, ""), href: share },
     ],
   });
 }
@@ -74,8 +78,8 @@ export function earlyWindowText(p, now) {
   const until = opensAt(p);
   if (!from || !until) return null;
   return now.getTime() >= Date.parse(from)
-    ? `Your early access is open now, until ${longMoment(until)}.`
-    : `Your early access opens ${longMoment(from)} and runs until ${longMoment(until)}.`;
+    ? `Your early access is open now, until ${moment(until)}.`
+    : `Your early access opens ${moment(from)} and runs until ${moment(until)}.`;
 }
 
 /**
@@ -90,44 +94,30 @@ export function invitation(e, p, counts, siteUrl, now) {
   const window = early ? earlyWindowText(p, now) : "Pre-orders are open to everyone now, so choose your slices soon.";
   return renderEmail({
     siteUrl,
-    subject: `${firstName(e.name)}, you're invited to ${p.title}`,
+    subject: `You're invited to ${p.title}`,
     preheader: !early
       ? "Pre-orders are open now. Choose your slices."
       : until
-        ? `Choose your slices before pre-orders open to everyone on ${longMoment(until)}.`
+        ? `Choose your slices before pre-orders open to everyone on ${moment(until)}.`
         : "Choose your slices before pre-orders open to everyone.",
-    heading: `You're invited, ${firstName(e.name)}.`,
+    art: ART,
+    heading: `You're invited, ${e.name}.`,
+    lede: `We read your answers, and we'd love to see you at ${p.title}.${early ? " You get to choose your slices before pre-orders open to everyone." : ""}`,
     blocks: [
-      {
-        kind: "text",
-        text: `We read every answer on the waitlist, and we'd love to see you at ${p.title}.${early ? " Your invitation lets you pre-order your slices before anyone else." : ""}`,
-      },
-      ...(counts.total > counts.invited && counts.invited > 0
-        ? [
-            {
-              kind: /** @type {const} */ ("text"),
-              text: `So far we've invited ${counts.invited} of the ${counts.total} people on the waitlist.`,
-            },
-          ]
-        : []),
       ...(window ? [{ kind: /** @type {const} */ ("note"), text: window }] : []),
       { kind: "facts", rows: popupFacts(p) },
       { kind: "button", label: "Choose my slices", href: inviteUrl(siteUrl, e, p.id) },
+      { kind: "section", text: "Good to know" },
       {
-        kind: "text",
-        text: "Slices are cut by hand, so there are only so many, and they go in the order people pay. Your invitation is for one pre-order, with the email or phone number you joined with.",
-      },
-      ...(until && early
-        ? [
-            {
-              kind: /** @type {const} */ ("text"),
-              text: `From ${longMoment(until)}, any slices left go on sale to everyone.`,
-            },
-          ]
-        : []),
-      {
-        kind: "text",
-        text: "Pay, and your pass arrives by email. On the day, show it at the table and collect. No queue to pay.",
+        kind: "list",
+        items: [
+          "Slices go in the order people pay, so don't leave it too long.",
+          "Your invitation is for one pre-order, with the email or phone number you joined with.",
+          "Once you've paid, your pass comes by email. Show it at the table and collect, with no queue to pay.",
+          ...(counts.total > counts.invited && counts.invited > 0
+            ? [`So far we've invited ${counts.invited} of the ${counts.total} people on the waitlist.`]
+            : []),
+        ],
       },
     ],
   });
@@ -141,22 +131,49 @@ export function lastCall(e, p, siteUrl) {
   const until = opensAt(p) ?? p.startsAt;
   return renderEmail({
     siteUrl,
-    subject: `Your early access to ${p.title} ends ${longMoment(until)}`,
-    preheader: "Your invitation is still waiting. After that, any slices left go on sale to everyone.",
-    heading: `Still want a slice, ${firstName(e.name)}?`,
+    subject: `Your early access to ${p.title} ends ${moment(until)}`,
+    preheader: "After that, any slices left go on sale to everyone.",
+    art: ART,
+    heading: `Still want a slice, ${e.name}?`,
+    lede: `Your early access ends ${moment(until)}. After that, any slices left go on sale to everyone.`,
     blocks: [
-      {
-        kind: "text",
-        text: `Your invitation to ${p.title} is still waiting. Early access ends ${longMoment(until)}. After that, any slices left go on sale to everyone.`,
-      },
-      { kind: "facts", rows: popupFacts(p) },
       { kind: "button", label: "Choose my slices", href: inviteUrl(siteUrl, e, p.id) },
-      {
-        kind: "text",
-        text: "Can't make it this time? No need to reply. We'll post the next pop-up on Instagram first.",
-      },
+      { kind: "facts", rows: popupFacts(p) },
+      { kind: "text", text: "Can't make it this time? No need to reply." },
     ],
   });
+}
+
+/**
+ * The pop-up someone was invited to is cancelled, and they hadn't pre-ordered. Pass holders hear from
+ * popupCancelled in popups.js instead, with their refund.
+ * @param {Popup} p @param {string} siteUrl @returns {Rendered}
+ */
+export function invitationOff(p, siteUrl) {
+  return renderEmail({
+    siteUrl,
+    subject: `${p.title} on ${whenText(p)} is cancelled`,
+    preheader: "You haven't paid for anything, so there's nothing you need to do.",
+    heading: `We're sorry, ${p.title} is cancelled.`,
+    lede: "Your invitation was for this pop-up, so it no longer works. You haven't paid for anything, so there's nothing you need to do.",
+    blocks: [{ kind: "text", text: NEXT_POPUP }],
+  });
+}
+
+/**
+ * How someone who wasn't invited can still get a slice, or null once they can't.
+ * @param {Popup | null} p @param {Date} now
+ */
+function stillAChance(p, now) {
+  const t = now.getTime();
+  if (p?.status !== "published" || Date.parse(p.startsAt) <= t) return null;
+  const until = opensAt(p);
+  const walkIns = "On the day, walk-ins can buy what's left at the table.";
+  if (until && Date.parse(until) > t)
+    return `If any slices are left after invitations, pre-orders open to everyone ${moment(until)}. ${walkIns}`;
+  return Date.parse(cutoffAt(p)) > t
+    ? `Pre-orders are open to everyone now, while slices last. ${walkIns}`
+    : `Pre-orders have closed. ${walkIns}`;
 }
 
 /**
@@ -165,31 +182,23 @@ export function lastCall(e, p, siteUrl) {
  * @returns {Rendered}
  */
 export function notThisTime(e, w, p, siteUrl, now) {
-  const until = p ? opensAt(p) : null;
-  const generalSale =
-    p && p.status === "published" && Date.parse(p.startsAt) > now.getTime()
-      ? until && Date.parse(until) > now.getTime()
-        ? `If any slices are left after invitations, pre-orders open to everyone ${longMoment(until)}, and on the day walk-ins can buy what's left at the table.`
-        : "On the day, walk-ins can buy what's left at the table."
-      : null;
+  const chance = stillAChance(p, now);
   return renderEmail({
     siteUrl,
-    subject: `Thank you for joining the ${w.title} waitlist`,
-    preheader: "There were more of you than slices this time.",
-    heading: `Not this time, ${firstName(e.name)}.`,
+    subject: `Not this time: the ${w.title} waitlist`,
+    preheader: chance ? "We couldn't invite everyone, but you may still get a slice." : "We couldn't invite everyone.",
+    heading: `Not this time, ${e.name}.`,
+    lede: `We couldn't invite everyone on the ${w.title} waitlist. Thank you for wanting a slice. It means a lot to us.`,
     blocks: [
-      {
-        kind: "text",
-        text: "There were more of you than slices, so we couldn't invite everyone. Thank you for wanting a slice. It means a lot to us.",
-      },
-      ...(p && generalSale
-        ? [
-            { kind: /** @type {const} */ ("facts"), rows: popupFacts(p).slice(0, 2) },
-            { kind: /** @type {const} */ ("text"), text: generalSale },
-            { kind: /** @type {const} */ ("button"), label: "See the pop-up", href: `${siteUrl}/popups/${p.id}` },
-          ]
+      ...(p && chance
+        ? /** @type {Block[]} */ ([
+            { kind: "section", text: "You may still get a slice" },
+            { kind: "text", text: chance },
+            { kind: "facts", rows: popupFacts(p).slice(0, 2) },
+            { kind: "button", label: "See the pop-up", href: `${siteUrl}/popups/${p.id}` },
+          ])
         : []),
-      { kind: "text", text: "We'll post the next pop-up on Instagram first." },
+      { kind: "text", text: NEXT_POPUP },
     ],
   });
 }

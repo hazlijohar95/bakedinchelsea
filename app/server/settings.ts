@@ -1,5 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
-import { loadSettings, saveSettingsForm, setOrdersOpen as setOpen } from "../../worker/admin/settings.js";
+import {
+  loadSettings,
+  saveSettingsForm,
+  setCakeOrders as setCakes,
+  setOrdersOpen as setOpen,
+} from "../../worker/admin/settings.js";
 import { formInput, signedIn } from "./session";
 import { shopChanged } from "./shop";
 
@@ -17,4 +22,11 @@ export const setOrdersOpen = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const c = signedIn(context);
     return shopChanged(c, await setOpen(c, data));
+  });
+
+export const setCakeOrders = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return shopChanged(c, await setCakes(c, data));
   });

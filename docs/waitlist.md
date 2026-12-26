@@ -12,7 +12,8 @@ The first one, `waitlist-01` "Pop-up №2", comes with migration `0011_waitlist.
 4. **Invite.** Three ways: the next N in ranking order (the screen suggests a number that covers the slices left, from what each person said they'd want), the shortlist, or the people ticked in the list. The first 40 emails go at once and the 10-minute cron sends the rest, 40 a run. The invite card shows how many emails have gone and how many invitees have paid. Inviting a few more than the slices cover is safe: slices go to whoever pays first, and nobody can buy more than the per-person limit.
 5. **Send it again by hand.** If someone says the email never came, their page has their link with **Copy link** and **Send on WhatsApp** (a message ready to go). The link only fills in their details, so sending it is safe. **Take back** the invitation there too, unless a pass already used it.
 6. **After it closes,** **Send "not this time"** emails everyone who wasn't invited, saying when any slices left go on sale. Anyone can still be invited afterwards.
-7. **Download everyone (CSV)** for a spreadsheet: ranked, with every answer and signal.
+7. **If the pop-up is cancelled,** invitees who hadn't paid get an email saying so within 10 minutes (`waitlist_off`). Those who paid get the refund email instead.
+8. **Download everyone (CSV)** for a spreadsheet: ranked, with every answer and signal.
 
 ## The page
 
@@ -76,7 +77,7 @@ All go through the `notifications` ledger, so each person gets each one once, wh
 
 Marina's morning digest (email and Telegram) adds a line while the waitlist is open and for a week after: how many joined, how many since yesterday, invited and pre-ordered. It goes even on days with no cake orders.
 
-Each cron run sends at most `EMAIL_BATCH` (40) across all kinds, so 1,000 invitations take about four hours. **Cloudflare Email Sending's limits for this account aren't recorded in this repo.** Check them in the dashboard before a big wave, and lower `EMAIL_BATCH` in `worker/waitlist/notify.js` if needed.
+Each cron run sends at most `EMAIL_BATCH` (40) across all kinds, so 1,000 invitations take about four hours. **Cloudflare lets this account send 1,000 emails a day** (checked 26 December 2026), order emails included, so spread a wave bigger than that over two days. `npx cf email-sending limits get -z bakedinchelsea.com` shows the limit and today's use.
 
 ## Data
 

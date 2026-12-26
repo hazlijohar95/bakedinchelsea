@@ -432,7 +432,7 @@ export async function setNote(db, waitlistId, id, note, now) {
 }
 
 /** The emails about an invitation. Forgotten with it, so a new invitation is a new email. */
-const INVITE_KINDS = "('waitlist_invite', 'waitlist_nudge')";
+const INVITE_KINDS = "('waitlist_invite', 'waitlist_nudge', 'waitlist_off')";
 
 /**
  * Invite signups to a pop-up: each gets a priority-list place that counts only at that pop-up. A signup already
@@ -599,6 +599,29 @@ export async function nudgesToSend(db, popupId, now, minAgeMs, limit) {
        ORDER BY i.created_at, e.id LIMIT ?4`,
     )
     .bind(now.toISOString(), popupId, new Date(now.getTime() - minAgeMs).toISOString(), limit)
+    .all();
+  return results.map(toOutgoing);
+}
+
+/**
+ * Invitees to tell their pop-up is cancelled: told they were invited, to a pop-up still ahead of them, and never paid.
+ * Those who paid get the cancellation with their refund instead.
+ * @param {D1Database} db @param {Date} now @param {number} limit
+ */
+export async function cancelledInvites(db, now, limit) {
+  const { results } = await db
+    .prepare(
+      `SELECT e.id, e.waitlist_id, e.access_key, e.code, e.name, e.email, i.popup_id
+       FROM priority_list i JOIN waitlist_entries e ON e.id = i.waitlist_entry_id
+       JOIN popups p ON p.id = i.popup_id
+       WHERE p.status = 'cancelled' AND julianday(p.ends_at) > julianday(?1) AND e.email <> ''
+         AND EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id)
+         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_off' AND n.ref = e.id)
+         AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = p.id AND o.paid_at IS NOT NULL
+           AND (o.priority_id = i.id OR o.email_key = e.email_key OR o.phone = e.phone))
+       ORDER BY i.created_at, e.id LIMIT ?2`,
+    )
+    .bind(now.toISOString(), limit)
     .all();
   return results.map(toOutgoing);
 }

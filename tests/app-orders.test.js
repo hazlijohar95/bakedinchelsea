@@ -546,8 +546,13 @@ test("a paid order Marina cancels shows a refund owed until she marks it refunde
   assert.equal((await h.page(never)).refund, null);
   assert.equal(to(await h.act(markRefunded, { id })), `/admin/orders/${id}?m=refunded`);
   assert.equal((await h.page(id)).refund, null);
+  const refundMail = () => h.customerMail(id).filter((m) => /refund is on its way/.test(m.subject)).length;
+  assert.equal(refundMail(), 1, "the customer hears it's on its way");
+  assert.equal(to(await h.act(markRefunded, { id: never })), `/admin/orders/${never}?m=refunded`);
+  assert.equal(h.customerMail(never).length, 0, "nobody hears of a refund for money that was never paid");
   assert.ok((await h.page(id)).order.refundedAt, "the page says Refunded and when");
   assert.equal(to(await h.act(markRefunded, { id })), `/admin/orders/${id}?m=stale`);
+  assert.equal(refundMail(), 1, "and only once");
 });
 
 test("a cancellation from before refund tracking still says so on its page", async () => {

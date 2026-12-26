@@ -36,6 +36,7 @@ import {
   notifyPaid,
   notifyPaidAfterCancel,
   notifyQuote,
+  notifyRefunded,
   notifyReinstated,
   notifyStatus,
   resendEmail,
@@ -200,14 +201,23 @@ export async function setNote(env, { orderId, note }, _act) {
 }
 
 /**
- * Marina refunded a cancelled order in CHIP and records it here. Pop-up passes are refunded from the pop-up.
+ * Marina refunded a cancelled order in CHIP and records it here, which tells the customer it's on its way. Pop-up passes are refunded from the pop-up.
  * @param {Env} env @param {{ orderId: string }} input @param {Act} act
  * @returns {Promise<Result>}
  */
-export async function markRefunded(env, { orderId }, { actor, now }) {
-  if (!(await cakeOrder(env, orderId))) return fail("not_found", NO_ORDER);
+export async function markRefunded(env, { orderId }, { actor, now, later }) {
+  const order = await cakeOrder(env, orderId);
+  if (!order) return fail("not_found", NO_ORDER);
   if (!(await markOrderRefunded(env.DB, orderId, actor, now)))
     return fail("conflict", "Only a cancelled order not yet refunded can be marked refunded.");
+  // Marking an order that was never paid is only tidying up: there's no refund to tell them about.
+  if (
+    refundOwed(
+      order,
+      order.events.some((e) => e.actor === PAID_AFTER_CANCEL),
+    )
+  )
+    later(getSettings(env.DB).then((settings) => notifyRefunded(env, order, settings)));
   return { ok: true };
 }
 

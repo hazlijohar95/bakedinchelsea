@@ -121,9 +121,6 @@
 .callout--alert {
   background: var(--color-highlight);
 }
-.callout--alert .tbc {
-  background: var(--color-background);
-}
 
 .prose .tiers {
   display: grid;

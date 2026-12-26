@@ -10,6 +10,8 @@
   Cache-Control: public, max-age=31536000, immutable
 /assets/fonts/*
   Cache-Control: public, max-age=31536000, immutable
+  # Mail apps load the fonts for our emails, from outside the site.
+  Access-Control-Allow-Origin: *
 
 # The admin shares tokens.css with the shop, whose pages load it without a version, so it can't be kept for a year.
 # Without this a browser asks for it again before drawing every admin page it loads; with it, the browser draws with the
@@ -28,6 +30,10 @@
 
 # The drawings (tools/art/build.mjs), kept a day for the same reason.
 /assets/art/*
+  Cache-Control: public, max-age=86400
+
+# The pictures in emails (tools/art/email.mjs). Mail apps ask for them each time a message is opened.
+/assets/email/*
   Cache-Control: public, max-age=86400
 
 # Security headers for static files. Worker responses get the same set from worker/guard.js; tests/guard.test.js keeps them equal.

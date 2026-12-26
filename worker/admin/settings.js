@@ -299,6 +299,7 @@ export async function loadSettings(c) {
   return {
     draft: settingsDraft(settings),
     ordersOpen: settings.ordersOpen,
+    cakeOrders: settings.cakeOrders,
     notices: settingsNotices(settings, bookings),
     upcoming,
   };
@@ -325,4 +326,15 @@ export async function setOrdersOpen(c, form) {
   const current = await getSettings(c.env.DB);
   await saveSettings(c.env.DB, { ...current, ordersOpen: open });
   return { to: withFlash("/admin/settings", open ? "orders_resumed" : "orders_paused") };
+}
+
+/**
+ * Open whole-cake orders, or put them back to "opening soon". Pop-up slices sell either way.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<{ to: string }>}
+ */
+export async function setCakeOrders(c, form) {
+  const cakeOrders = field(form, "cakes", 4) === "open" ? "open" : "soon";
+  const current = await getSettings(c.env.DB);
+  await saveSettings(c.env.DB, { ...current, cakeOrders });
+  return { to: withFlash("/admin/settings", cakeOrders === "open" ? "cakes_open" : "cakes_soon") };
 }

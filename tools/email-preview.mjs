@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { buildDigest } from "../worker/emails/digest.js";
 import * as m from "../worker/emails/messages.js";
+import * as pp from "../worker/emails/popups.js";
 import * as wl from "../worker/emails/waitlist.js";
 
 const out = resolve(process.argv[2] ?? join(tmpdir(), "bakedinchelsea-emails"));
@@ -187,6 +188,21 @@ const popup = {
   createdAt: "2027-01-08T08:00:00+08:00",
   updatedAt: "2027-01-08T08:00:00+08:00",
 };
+const pass = {
+  id: "POP-7KQ2MX",
+  accessKey: "PREVIEWKEY",
+  popupId: "popup-02",
+  status: /** @type {const} */ ("paid"),
+  name: "Lee Mei Ling",
+  email: "mei@example.com",
+  phone: "+60198765432",
+  windowId: "",
+  totalSen: 9000,
+  lines: [
+    { slug: "black-forest", name: "Black Forest", qty: 2, unitPriceSen: 3000 },
+    { slug: "mango-cream", name: "Mango & Cream", qty: 1, unitPriceSen: 3000 },
+  ],
+};
 const inviteDay = new Date("2027-01-10T09:00:00+08:00");
 
 const emails = {
@@ -194,7 +210,10 @@ const emails = {
   "collection-reminder": m.collectionReminder(order, ctx),
   "ready-to-collect": m.orderReady(order, ctx),
   "thank-you": m.thankYou(order, ctx.siteUrl),
-  cancelled: m.orderCancelled(order, ctx),
+  changed: m.orderChanged(order, ctx),
+  "cancelled-paid": m.orderCancelled(order, ctx),
+  "cancelled-unpaid": m.orderCancelled({ ...order, paidAt: null }, ctx),
+  refunded: m.orderRefunded(order, ctx),
   "custom-request-received": m.requestReceived(request, ctx.siteUrl),
   quote: m.quote(quoted, ctx),
   "quote-reminder": m.quoteReminder(quoted, ctx),
@@ -214,6 +233,13 @@ const emails = {
   "waitlist-invitation": wl.invitation(signup, popup, { total: 640, invited: 120 }, ctx.siteUrl, inviteDay),
   "waitlist-last-call": wl.lastCall(signup, popup, ctx.siteUrl),
   "waitlist-not-this-time": wl.notThisTime(signup, waitlist, popup, ctx.siteUrl, new Date("2027-01-08T09:00:00+08:00")),
+  "waitlist-popup-cancelled": wl.invitationOff(popup, ctx.siteUrl),
+  "popup-pass": pp.passConfirmed(popup, pass, ctx.siteUrl),
+  "popup-reminder": pp.passReminder(popup, pass, ctx.siteUrl),
+  "popup-changed": pp.popupChanged(popup, pass, ctx.siteUrl),
+  "popup-cancelled": pp.popupCancelled(popup, pass, ctx.siteUrl),
+  "popup-pass-cancelled": pp.passCancelled(popup, pass, ctx.siteUrl),
+  "popup-thank-you": pp.passThanks(popup, pass, ctx.siteUrl),
 };
 const telegrams = {
   "telegram-new-order": m.newOrderTelegram(order, ctx, false),
