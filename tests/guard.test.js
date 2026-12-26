@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
-import { localD1 } from "../tools/d1-local.mjs";
+import { localDb } from "../tools/local-db.mjs";
 import { guard, limitKey, readCapped, SECURITY_HEADERS, verifyTurnstile } from "../worker/guard.js";
 import { healthRoute } from "../worker/security/health.js";
 
@@ -339,9 +339,9 @@ test("IPv6 clients are limited per /64, so rotating addresses doesn't help", asy
   assert.equal((await call("/custom", { ...form({}), ip: "2001:db8:0:1::99" })).status, 429);
 });
 
-test("GET /api/health checks D1 and reports the deployed version", async () => {
+test("GET /api/health checks the database and reports the deployed version", async () => {
   const healthEnv = {
-    DB: localD1(),
+    DB: localDb(),
     CF_VERSION_METADATA: { id: "v-1", tag: "abc123", timestamp: "2026-12-05T00:00:00Z" },
   };
   const url = new URL(`${ORIGIN}/api/health`);
@@ -395,6 +395,19 @@ test("the preview lock asks every page for the password, except CHIP's callback 
   // www still moves to the apex first, so the prompt appears once, on the apex.
   const moved = await call("https://www.bakedinchelsea.com/shop");
   assert.equal(moved.status, 301);
+});
+
+test("while the database is closed, only the health check gets through", async () => {
+  env.DATABASE_CLOSED = "1";
+  for (const path of ["/shop", "/admin", "/waitlist/confirm?id=x"]) {
+    const refused = await call(path);
+    assert.equal(refused.status, 503, path);
+    assert.equal(refused.headers.get("retry-after"), "120");
+    assert.match(await refused.text(), /try again in a few minutes/);
+  }
+  assert.equal((await call("/api/chip/callback", json({ id: "p1" }))).status, 503, "CHIP sends it again");
+  assert.equal(seen.length, 0);
+  assert.equal((await call("/api/health")).status, 200);
 });
 
 test("with no preview lock, pages need no password", async () => {

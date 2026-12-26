@@ -29,6 +29,7 @@ import { shell } from "../shop/layout.js";
 import { livePopup, liveState, liveWithout, publicView } from "./live.js";
 import { passPage, popupPage } from "./pages.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../http.js").Routes} Routes */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
@@ -92,7 +93,7 @@ export async function popupRoutes(request, env, ctx, url) {
  * The invitee whose link opened the page (`?w=<signup>&k=<key>`), when it's their invitation to this pop-up, so the
  * page can greet them and fill in their details, or once they have paid, point them to their pass. The link only fills
  * the form: checkout matches the place by the email or phone typed, as for anyone on the priority list.
- * @param {D1Database} d1 @param {URL} url @param {string} popupId
+ * @param {Database} d1 @param {URL} url @param {string} popupId
  * @returns {Promise<import("./pages.js").Invitee | null>}
  */
 async function invitation(d1, url, popupId) {
@@ -183,7 +184,7 @@ const notEarly = (popup) =>
  * How an email and phone may pre-order in an early window: on the priority list, which names the entry the pass will
  * use, or with a passport reward, which names none. Null when they may not. `except` leaves out the checkouts a new
  * one is about to replace, so replacing an early checkout doesn't spend early access twice.
- * @param {D1Database} d1 @param {string} popupId @param {string} key  The email key. @param {string} phone @param {Date} now
+ * @param {Database} d1 @param {string} popupId @param {string} key  The email key. @param {string} phone @param {Date} now
  * @param {string[]} except
  * @returns {Promise<{ priorityId: string | null } | null>}
  */

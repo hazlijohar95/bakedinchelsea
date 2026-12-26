@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { localD1 } from "../tools/d1-local.mjs";
+import { localDb } from "../tools/local-db.mjs";
 import { getOrder } from "../worker/db/orders.js";
 import { cakeName } from "../worker/emails/digest.js";
 
@@ -42,8 +42,12 @@ test("8 inch prices move to 9 inch, 6 inch goes, and cakes and orders are untouc
 });
 
 test("an order for the retired 6 inch still says so", async () => {
-  const db = localD1();
-  db.sqlite.exec(ORDER);
+  const db = localDb();
+  await db.batch(
+    ORDER.split(";")
+      .filter(Boolean)
+      .map((sql) => db.prepare(sql)),
+  );
   const order = await getOrder(db, "BIC-AAAAAA");
   assert.equal(order.items[0].size, "6in");
   assert.equal(cakeName(order.items[0]), 'Black Forest 6"');

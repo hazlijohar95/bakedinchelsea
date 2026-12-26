@@ -54,7 +54,7 @@ const quoteForm = (id) =>
 const orderOf = (result) => landed(result).pathname.match(/BIC-[A-Z0-9]{6}/)?.[0];
 
 /** @param {ReturnType<typeof adminHarness>} h */
-const orderCount = (h) => h.db.sqlite.prepare("SELECT COUNT(*) AS n FROM orders").get()?.n;
+const orderCount = async (h) => (await h.db.prepare("SELECT COUNT(*) AS n FROM orders").first())?.n;
 
 test("a quote needs a price, a date from today and a real slot", async () => {
   const today = "2026-12-05";
@@ -165,7 +165,7 @@ test("requests: a quote that lapsed unpaid says so and can be sent again as it w
   assert.equal(page?.canQuote, false, "no quote form while it waits for payment");
   assert.match(page?.quote?.what ?? "", /^Waiting for payment until /);
 
-  h.db.sqlite.prepare("UPDATE orders SET status = 'expired' WHERE id = ?").run(orderId);
+  await h.db.prepare("UPDATE orders SET status = 'expired' WHERE id = ?").bind(orderId).run();
   page = await loadRequest(h.ctx(), "REQ-LAP234");
   assert.equal(page?.state, "lapsed");
   assert.equal(page?.canQuote, true);
@@ -183,16 +183,17 @@ test("requests: the list and the page say when a quote was paid, with a link to 
   const h = adminHarness();
   await request(h, "REQ-PAY234");
   const orderId = orderOf(await quoteRequest(h.ctx(), quoteForm("REQ-PAY234")));
-  h.db.sqlite
+  await h.db
     .prepare("UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ?")
-    .run(new Date().toISOString(), orderId);
+    .bind(new Date().toISOString(), orderId)
+    .run();
   assert.equal((await loadRequests(h.ctx())).answered.find((r) => r.id === "REQ-PAY234")?.state, "paid");
   const page = await loadRequest(h.ctx(), "REQ-PAY234");
   assert.match(page?.quote?.text ?? "", /^RM420(\.00)? for Chocolate floral/);
   assert.equal(page?.quote?.orderId, orderId);
   assert.equal(page?.quote?.what, "Paid. The order is in your list.");
   assert.deepEqual(await quoteRequest(h.ctx(), quoteForm("REQ-PAY234")), { to: "/admin/requests/REQ-PAY234" });
-  assert.equal(orderCount(h), 1, "a paid quote can't be quoted twice");
+  assert.equal(await orderCount(h), 1, "a paid quote can't be quoted twice");
 });
 
 test("requests: declining says so only when it declined, and offers a message to send", async () => {
@@ -233,12 +234,13 @@ test("requests: the quote form shows what is booked on the collection day, and f
   const h = adminHarness();
   await request(h, "REQ-DAY234", { wantedDate: collectDay() });
   for (const [i, cakes] of [2, 1].entries())
-    h.db.sqlite
+    await h.db
       .prepare(
         `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes, total_sen, created_at, updated_at)
          VALUES (?, 'k', 'menu', 'paid', 'X', 'x@example.com', '', '', ?, '11-13', ?, 1000, ?, ?)`,
       )
-      .run(`BIC-DAY22${i + 2}`, collectDay(), cakes, new Date().toISOString(), new Date().toISOString());
+      .bind(`BIC-DAY22${i + 2}`, collectDay(), cakes, new Date().toISOString(), new Date().toISOString())
+      .run();
   assert.match((await loadRequest(h.ctx(), "REQ-DAY234"))?.dayHint ?? "", /^Booked that day: 3 cakes/);
   const other = new Date(Date.now() + 11 * DAY + 8 * HOUR).toISOString().slice(0, 10);
   const checked = await loadDayLoad(h.ctx(), other);
@@ -265,5 +267,5 @@ test("a blanked custom request still loads, and can't be quoted", async () => {
   assert.equal(page.decline, null);
   const refused = await quoteRequest(h.ctx(), quoteForm("REQ-OLD234"));
   assert.ok("error" in refused, "the quote is refused on the form");
-  assert.equal(orderCount(h), 0);
+  assert.equal(await orderCount(h), 0);
 });

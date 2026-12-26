@@ -1,5 +1,5 @@
 // @ts-check
-// What the shop sells. Sizes and collections are fixed registries; products and prices live in D1 so Marina can edit them.
+// What the shop sells. Sizes and collections are fixed registries; products and prices live in the database so Marina can edit them.
 
 /** @typedef {"8in" | "9in"} SizeId */
 /** No longer sold, but past orders keep it. @typedef {"6in"} RetiredSizeId */

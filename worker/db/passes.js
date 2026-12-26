@@ -4,8 +4,9 @@
 import { PAID_AFTER_CANCEL } from "../domain/order.js";
 import { emailKey } from "../domain/popup.js";
 import { HELD_OF_FLAVOUR, TALLY_OF_FLAVOUR } from "./popups.js";
-import { holding, nullable, num, rowsOf, text } from "./rows.js";
+import { holding, nullable, num, rowsOf, text, withEvent } from "./rows.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("../domain/popup.js").PopupFields} PopupFields */
 /** @typedef {import("../domain/popup.js").PopupStatus} PopupStatus */
@@ -35,9 +36,9 @@ import { holding, nullable, num, rowsOf, text } from "./rows.js";
  * Insert an unpaid pass only if, in the same statement: the pop-up is published, every flavour on it has the slices
  * left (stock minus passes minus the tally), the pre-order pool has room after the walk-in reserve, the person (by
  * email or phone) stays within the limit across all their passes, the collection window has room, and the priority
- * entry it uses, if any, isn't held by another pass. D1 runs one statement at a time, so two buyers can never both
- * take the last slice, nor two checkouts the same early access. Returns false when any check fails.
- * @param {D1Database} db @param {NewPass} p @param {Date} now
+ * entry it uses, if any, isn't held by another pass. Writes run one at a time (see worker/database.js), so two buyers
+ * can never both take the last slice, nor two checkouts the same early access. Returns false when any check fails.
+ * @param {Database} db @param {NewPass} p @param {Date} now
  */
 export async function insertPassIfRoom(db, p, now) {
   const at = now.toISOString();
@@ -47,22 +48,22 @@ export async function insertPassIfRoom(db, p, now) {
       .prepare(
         `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes,
            total_sen, hold_until, request_id, client_key, created_at, updated_at, popup_id, email_key, priority_id)
-         SELECT ?2, ?3, 'popup', 'pending_payment', ?4, ?5, ?6, '', ?7, ?8, ?9, ?10, ?11, NULL, ?12, ?1, ?1, ?13, ?14, ?16
+         SELECT ?2, ?3, 'popup', 'pending_payment', ?4, ?5, ?6, '', ?7, ?8, ?9::int, ?10, ?11, NULL, ?12, ?1, ?1, ?13, ?14, ?16
          FROM popups p
          WHERE p.id = ?13 AND p.status = 'published'
-           AND (?16 IS NULL OR NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = ?16 AND ${holding("o")}))
+           AND (?16::text IS NULL OR NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = ?16 AND ${holding("o")}))
            AND (SELECT COALESCE(SUM(stock), 0) FROM popup_flavours WHERE popup_id = ?13) - p.walkin_reserve
              - (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?13 AND ${holding("o")}) >= ?9
            AND (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o
              WHERE o.popup_id = ?13 AND ${holding("o")} AND (o.email_key = ?14 OR o.phone = ?6)) + ?9 <= p.per_person_max
            AND (?8 = 'any' OR (SELECT COUNT(*) FROM orders o
              WHERE o.popup_id = ?13 AND o.pickup_slot = ?8 AND ${holding("o")}) < p.window_capacity)
-           AND (SELECT COUNT(*) FROM json_each(?15) j JOIN popup_flavours f
-             ON f.popup_id = ?13 AND f.slug = json_extract(j.value, '$.slug')) = json_array_length(?15)
+           AND (SELECT COUNT(*) FROM jsonb_array_elements(?15::jsonb) AS j (line) JOIN popup_flavours f
+             ON f.popup_id = ?13 AND f.slug = j.line ->> 'slug') = jsonb_array_length(?15::jsonb)
            AND NOT EXISTS (
-             SELECT 1 FROM json_each(?15) j JOIN popup_flavours f
-               ON f.popup_id = ?13 AND f.slug = json_extract(j.value, '$.slug')
-             WHERE f.stock - ${HELD_OF_FLAVOUR} - ${TALLY_OF_FLAVOUR} < json_extract(j.value, '$.qty')
+             SELECT 1 FROM jsonb_array_elements(?15::jsonb) AS j (line) JOIN popup_flavours f
+               ON f.popup_id = ?13 AND f.slug = j.line ->> 'slug'
+             WHERE f.stock - ${HELD_OF_FLAVOUR} - ${TALLY_OF_FLAVOUR} < (j.line ->> 'qty')::int
            )`,
       )
       .bind(
@@ -102,7 +103,7 @@ export async function insertPassIfRoom(db, p, now) {
 
 /**
  * Unpaid pop-up checkouts still holding slices, from this email or this network, across every pop-up.
- * @param {D1Database} db @param {{ emailKey: string, clientKey: string | null }} who @param {Date} now
+ * @param {Database} db @param {{ emailKey: string, clientKey: string | null }} who @param {Date} now
  */
 export async function openCheckouts(db, { emailKey, clientKey }, now) {
   const { results } = await db
@@ -176,20 +177,20 @@ function toPass(r, items) {
 }
 
 /** Hand-overs since the last undo: an undone hand-over neither dates the pass nor counts as a repeat. */
-const SINCE_UNDO = `e.order_id = o.id AND e.status = 'collected' AND e.rowid > COALESCE(
-  (SELECT MAX(u.rowid) FROM order_events u WHERE u.order_id = o.id AND u.actor LIKE '% (undo)'), 0)`;
+const SINCE_UNDO = `e.order_id = o.id AND e.status = 'collected' AND e.seq > COALESCE(
+  (SELECT MAX(u.seq) FROM order_events u WHERE u.order_id = o.id AND u.actor LIKE '% (undo)'), 0)`;
 
 const PASS_SELECT = `SELECT o.*,
   (SELECT MIN(e.at) FROM order_events e WHERE ${SINCE_UNDO}) AS collected_at,
   (SELECT COUNT(*) FROM order_events e WHERE ${SINCE_UNDO}) AS handovers,
-  (SELECT group_concat(t.slug) FROM popup_tally t WHERE t.order_id = o.id AND t.kind = 'replacement') AS swapped_in,
+  (SELECT string_agg(t.slug, ',' ORDER BY t.at) FROM popup_tally t WHERE t.order_id = o.id AND t.kind = 'replacement') AS swapped_in,
   (SELECT COUNT(*) FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1) AS paid_after_cancel,
   EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'pass_cancelled' AND n.ref = o.id) AS told_cancelled
   FROM orders o`;
 
 /**
  * Passes of a pop-up that matter to Marina: everything that holds stock or ever took money, oldest first.
- * @param {D1Database} db @param {string} popupId @param {Date} now
+ * @param {Database} db @param {string} popupId @param {Date} now
  */
 export async function passesOf(db, popupId, now) {
   const [rows, items] = await db.batch([
@@ -213,27 +214,23 @@ export async function passesOf(db, popupId, now) {
 /**
  * Record that a cancelled pass of this pop-up is refunded, once, with who did it in its history. A refund sent through
  * CHIP marks it first, so a second click finds it taken and can't send the money twice.
- * @param {D1Database} db @param {string} popupId @param {string} orderId @param {string} actor @param {Date} now
+ * @param {Database} db @param {string} popupId @param {string} orderId @param {string} actor @param {Date} now
  */
 export async function setPassRefunded(db, popupId, orderId, actor, now) {
   const at = now.toISOString();
-  const [updated] = await db.batch([
-    db
-      .prepare(
-        `UPDATE orders SET refunded_at = ?, updated_at = ?
-         WHERE id = ? AND popup_id = ? AND status = 'cancelled' AND refunded_at IS NULL`,
-      )
-      .bind(at, at, orderId, popupId),
-    db
-      .prepare("INSERT INTO order_events (order_id, at, status, actor) SELECT ?, ?, 'refunded', ? WHERE changes() = 1")
-      .bind(orderId, at, actor),
-  ]);
-  return updated.meta.changes === 1;
+  const { meta } = await db
+    .prepare(
+      withEvent(`UPDATE orders SET refunded_at = ?, updated_at = ?
+       WHERE id = ? AND popup_id = ? AND status = 'cancelled' AND refunded_at IS NULL`),
+    )
+    .bind(at, at, orderId, popupId, at, "refunded", actor)
+    .run();
+  return meta.changes === 1;
 }
 
 /**
  * Take back a refund mark that CHIP then refused, so the pass is owed again. Only the mark made at `at`.
- * @param {D1Database} db @param {string} orderId @param {Date} at
+ * @param {Database} db @param {string} orderId @param {Date} at
  */
 export async function clearPassRefunded(db, orderId, at) {
   const iso = at.toISOString();
@@ -243,7 +240,7 @@ export async function clearPassRefunded(db, orderId, at) {
   ]);
 }
 
-/** One pass with its pop-up id, or null if it isn't a pass. @param {D1Database} db @param {string} id */
+/** One pass with its pop-up id, or null if it isn't a pass. @param {Database} db @param {string} id */
 export async function getPass(db, id) {
   const [rows, items] = await db.batch([
     db.prepare(`${PASS_SELECT} WHERE o.id = ?2 AND o.kind = 'popup'`).bind(PAID_AFTER_CANCEL, id),
@@ -266,21 +263,19 @@ export async function getPass(db, id) {
  * Hand a pass over: compare-and-set from paid to collected, at the moment the device recorded. If another device got
  * there first, the second hand-over is recorded in the order's history as well, so Marina can see two people may
  * have been given the same slices.
- * @param {D1Database} db @param {{ orderId: string, popupId: string, at: string, actor: string }} r
+ * @param {Database} db @param {{ orderId: string, popupId: string, at: string, actor: string }} r
  * @returns {Promise<{ outcome: RedeemOutcome, collectedAt: string | null }>}
  */
 export async function redeemPass(db, { orderId, popupId, at, actor }) {
-  const [updated] = await db.batch([
-    db
-      .prepare(
-        `UPDATE orders SET status = 'collected', updated_at = ? WHERE id = ? AND popup_id = ? AND status = 'paid'`,
-      )
-      .bind(at, orderId, popupId),
-    db
-      .prepare("INSERT INTO order_events (order_id, at, status, actor) SELECT ?, ?, 'collected', ? WHERE changes() = 1")
-      .bind(orderId, at, actor),
-  ]);
-  if (updated.meta.changes === 1) return { outcome: "collected", collectedAt: at };
+  const { meta } = await db
+    .prepare(
+      withEvent(
+        "UPDATE orders SET status = 'collected', updated_at = ? WHERE id = ? AND popup_id = ? AND status = 'paid'",
+      ),
+    )
+    .bind(at, orderId, popupId, at, "collected", actor)
+    .run();
+  if (meta.changes === 1) return { outcome: "collected", collectedAt: at };
   const row = await db
     .prepare(
       `SELECT status, (SELECT MAX(at) FROM order_events WHERE order_id = orders.id AND status = 'collected') AS collected_at
@@ -301,7 +296,7 @@ export async function redeemPass(db, { orderId, popupId, at, actor }) {
 
 /**
  * The answer a door tap already got, if the device is sending it again.
- * @param {D1Database} db @param {string} id
+ * @param {Database} db @param {string} id
  * @returns {Promise<{ outcome: string, collectedAt: string | null } | null>}
  */
 export async function tapAnswer(db, id) {
@@ -310,7 +305,7 @@ export async function tapAnswer(db, id) {
 }
 
 /**
- * @param {D1Database} db
+ * @param {Database} db
  * @param {{ id: string, popupId: string, orderId: string, outcome: string, collectedAt: string | null }} tap
  */
 export async function recordTap(db, tap) {
@@ -325,18 +320,17 @@ export async function recordTap(db, tap) {
 /**
  * Undo a mistaken hand-over: collected back to paid. Its stamp goes with it, and so do any swapped slices recorded
  * with it, because those weren't handed over either.
- * @param {D1Database} db @param {{ orderId: string, popupId: string, at: string, actor: string }} r
+ * @param {Database} db @param {{ orderId: string, popupId: string, at: string, actor: string }} r
  */
 export async function undoRedeem(db, { orderId, popupId, at, actor }) {
   const [updated] = await db.batch([
     db
       .prepare(
-        `UPDATE orders SET status = 'paid', updated_at = ? WHERE id = ? AND popup_id = ? AND status = 'collected'`,
+        withEvent(
+          "UPDATE orders SET status = 'paid', updated_at = ? WHERE id = ? AND popup_id = ? AND status = 'collected'",
+        ),
       )
-      .bind(at, orderId, popupId),
-    db
-      .prepare("INSERT INTO order_events (order_id, at, status, actor) SELECT ?, ?, 'paid', ? WHERE changes() = 1")
-      .bind(orderId, at, `${actor} (undo)`),
+      .bind(at, orderId, popupId, at, "paid", `${actor} (undo)`),
     db
       .prepare(
         `DELETE FROM popup_tally WHERE order_id = ? AND kind = 'replacement'
@@ -353,7 +347,7 @@ export async function undoRedeem(db, { orderId, popupId, at, actor }) {
  * it used the list's early access, not the passport's. An unpaid early checkout still holding its slices uses a
  * reward too, or one reward could open checkouts at two pop-ups and pay for both; `except` leaves out the checkouts a
  * new one is about to replace.
- * @param {D1Database} db @param {string} emailKey @param {Date} now @param {string[]} [except]  Order ids.
+ * @param {Database} db @param {string} emailKey @param {Date} now @param {string[]} [except]  Order ids.
  */
 export async function passportOf(db, emailKey, now, except = []) {
   const [stamps, used, phones] = await db.batch([
@@ -366,8 +360,8 @@ export async function passportOf(db, emailKey, now, except = []) {
       .prepare(
         `SELECT COUNT(*) AS n FROM orders o JOIN popups p ON p.id = o.popup_id
          WHERE o.email_key = ?2 AND ${holding("o")} AND p.opens_at IS NOT NULL AND o.priority_id IS NULL
-           AND julianday(o.created_at) < julianday(p.opens_at)
-           AND o.id NOT IN (SELECT value FROM json_each(?3))`,
+           AND instant(o.created_at) < instant(p.opens_at)
+           AND o.id NOT IN (SELECT jsonb_array_elements_text(?3::jsonb))`,
       )
       .bind(now.toISOString(), emailKey, JSON.stringify(except)),
     db

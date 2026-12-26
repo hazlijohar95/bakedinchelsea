@@ -8,6 +8,7 @@ import { addDays, isDate, shortDate, todayInMalaysia } from "../domain/dates.js"
 import { rm } from "../domain/money.js";
 import { count } from "./ui.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../db/orders.js").Order} Order */
 /** @typedef {import("../db/requests.js").CustomRequest} CustomRequest */
 /** @typedef {Omit<Order, "events">} ListedOrder */
@@ -47,7 +48,7 @@ export const REQUESTS_SHOWN = 3;
 /**
  * Refunds Marina owes: the SQL twin of `refundOwed` in domain/order.js, and of a pop-up's "Refunds to make". A pass
  * counts like an order: paid, then cancelled in the last while, or paid after it was cancelled.
- * @param {D1Database} db @param {Date} now @returns {Promise<RefundOwed[]>}
+ * @param {Database} db @param {Date} now @returns {Promise<RefundOwed[]>}
  */
 export async function refundsOwed(db, now) {
   return unrefunded(db, {
@@ -74,7 +75,7 @@ const isWatched = (what) => typeof what === "string" && Object.hasOwn(STILL_MATT
 /**
  * Customer emails that failed and still matter, from the alert `notifyOps` records as `email_failed:<what>:<order id>`.
  * Sending one again from the order page clears its record.
- * @param {D1Database} db @param {Date} now @param {string} today @param {string} [orderId]  Just this order's.
+ * @param {Database} db @param {Date} now @param {string} today @param {string} [orderId]  Just this order's.
  * @returns {Promise<FailedEmail[]>}
  */
 export async function failedEmails(db, now, today, orderId) {

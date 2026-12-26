@@ -20,12 +20,12 @@ import { liveState } from "./live.js";
 
 const MAX_ITEMS = 500;
 /**
- * D1 queries one sync may spend applying taps. Workers Free allows 50 per request, a batch counting as one, and the
+ * Trips to the database one sync may spend applying taps. Workers Free allows 50 per request, a batch counting as one, and the
  * snapshot after takes a handful. Taps past the budget get no answer and the device sends them next time.
  */
 const QUERY_BUDGET = 40;
 
-/** What applying an item can cost in D1 queries, at worst. @param {DoorItem} item */
+/** What applying an item can cost in trips to the database, at worst. @param {DoorItem} item */
 const costOf = (item) => (item.type === "redeem" ? 5 + 2 * item.replace.length : item.type === "undo_walkin" ? 1 : 3);
 
 /** When the door can hand over passes and count walk-ins. @param {Popup} popup */

@@ -7,7 +7,7 @@ import { test } from "node:test";
 // queries can be read, tested and changed without the pages and routes that use them. README.md describes each.
 const LAYERS = [
   ["domain", /^worker\/domain\//],
-  ["shared", /^worker\/(env|http|result)\.js$|^worker\/security\/(log|secrets)\.js$/],
+  ["shared", /^worker\/(database|env|http|result)\.js$|^worker\/security\/(log|secrets)\.js$/],
   ["db", /^worker\/db\//],
   ["services", /^worker\/(chip|guard)\.js$|^worker\/emails\//],
   ["notify", /^worker\/notify\.js$|^worker\/(popups|waitlist)\/notify\.js$|^worker\/popups\/live\.js$/],
@@ -83,12 +83,15 @@ test("a section's routes use another section only through the shared admin words
   assert.deepEqual(across, []);
 });
 
-test("only worker/db/ talks to D1, in the Worker and in the admin app's server functions", () => {
+test("only worker/db/ runs queries, in the Worker and in the admin app's server functions", () => {
   const server = readdirSync(new URL("app/server/", root))
     .filter((name) => name.endsWith(".ts"))
     .map((name) => join("app/server", name));
   const querying = [
-    ...files.filter((f) => !f.startsWith("worker/db/") && /\.(prepare|batch)\(/.test(source.get(f) ?? "")),
+    ...files.filter(
+      (f) =>
+        !f.startsWith("worker/db/") && f !== "worker/database.js" && /\.(prepare|batch)\(/.test(source.get(f) ?? ""),
+    ),
     ...server.filter((f) => /\.(prepare|batch)\(/.test(readFileSync(new URL(f, root), "utf8"))),
   ];
   assert.deepEqual(querying, []);

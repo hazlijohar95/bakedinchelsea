@@ -1,9 +1,9 @@
-// The waitlist end to end against a real SQLite: joining from the page, confirming, ranking, Marina inviting, the
+// The waitlist end to end against a real Postgres: joining from the page, confirming, ranking, Marina inviting, the
 // invitee buying in early access through the ordinary checkout, the emails the cron sends, and retention.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
-import { localD1 } from "../tools/d1-local.mjs";
+import { localDb } from "../tools/local-db.mjs";
 import { getOrder } from "../worker/db/orders.js";
 import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { insertPriorityEntry, listPriority } from "../worker/db/priority.js";
@@ -73,7 +73,7 @@ beforeEach(() => {
     throw new Error(`unexpected fetch ${url}`);
   };
   env = {
-    DB: localD1(),
+    DB: localDb(),
     DEV: "0",
     SITE_URL: ORIGIN,
     MAIL_FROM: "orders@bakedinchelsea.com",
@@ -99,18 +99,23 @@ afterEach(() => {
 
 const myt = (/** @type {number} */ t) => `${new Date(t + 8 * HOUR).toISOString().slice(0, 16)}:00+08:00`;
 const hourFrom = (/** @type {number} */ t) => Math.ceil(t / HOUR) * HOUR;
-const sql = () => env.DB.sqlite;
+const sql = () => env.DB;
 
 /** The migration's waitlist, moved so it's open now (or as given) and inviting to `popupId`. */
-function openWaitlist({ opensIn = -DAY, closesIn = 5 * DAY, popupId = /** @type {string | null} */ (null) } = {}) {
-  sql()
+async function openWaitlist({
+  opensIn = -DAY,
+  closesIn = 5 * DAY,
+  popupId = /** @type {string | null} */ (null),
+} = {}) {
+  await sql()
     .prepare("UPDATE waitlists SET opens_at = ?, closes_at = ?, popup_id = ?, flavours = ? WHERE id = 'waitlist-01'")
-    .run(
+    .bind(
       myt(Date.now() + opensIn),
       myt(Date.now() + closesIn),
       popupId,
       JSON.stringify(["Black Forest", "Mango & Cream", "Pistachio"]),
-    );
+    )
+    .run();
 }
 
 /** A published pop-up whose early access is open now and pre-orders open to everyone tomorrow. */
@@ -190,7 +195,8 @@ async function get(path, headers = {}) {
 }
 
 /** @param {string} email */
-const entryOf = (email) => sql().prepare("SELECT * FROM waitlist_entries WHERE email_key = ?").get(emailKey(email));
+const entryOf = async (email) =>
+  await sql().prepare("SELECT * FROM waitlist_entries WHERE email_key = ?").bind(emailKey(email)).first();
 
 /** A signed-in admin. @returns {import("../worker/admin/app.js").AdminCtx} */
 function signedIn(now = new Date()) {
@@ -362,30 +368,31 @@ test("the phase follows the open and close times", () => {
 
 // ---- The page ----
 
-test("the migration's waitlist is Pop-up №2, opening on Christmas Day and closing on 7 January, Malaysia time", () => {
-  const w = sql().prepare("SELECT * FROM waitlists WHERE id = 'waitlist-01'").get();
+test("the migration's waitlist is Pop-up №2, opening on Christmas Day and closing on 7 January, Malaysia time", async () => {
+  const w = await sql().prepare("SELECT * FROM waitlists WHERE id = 'waitlist-01'").first();
   assert.equal(w.title, "Pop-up №2");
   assert.equal(w.opens_at, "2026-12-25T00:00:00+08:00");
   assert.equal(w.closes_at, "2027-01-07T23:59:00+08:00");
 });
 
 test("before it opens the page says when, and a join is refused", async () => {
-  openWaitlist({ opensIn: DAY, closesIn: 5 * DAY });
+  await openWaitlist({ opensIn: DAY, closesIn: 5 * DAY });
   const page = await get("/waitlist");
   assert.equal(page.status, 200);
   assert.match(page.text, /The waitlist opens/);
   assert.doesNotMatch(page.text, /id="wl-form"/);
   const refused = await join();
   assert.equal(refused.status, 409);
-  assert.equal(entryOf("aisha@example.com"), undefined);
+  assert.equal(await entryOf("aisha@example.com"), null);
 });
 
 test("a flavour is drawn as the menu's cake of that name, whatever Marina renames it to", async () => {
-  openWaitlist();
-  sql().prepare("UPDATE products SET name = 'The Forest' WHERE slug = 'black-forest'").run();
-  sql()
+  await openWaitlist();
+  await sql().prepare("UPDATE products SET name = 'The Forest' WHERE slug = 'black-forest'").run();
+  await sql()
     .prepare("UPDATE waitlists SET flavours = ?")
-    .run(JSON.stringify(["The Forest", "Pistachio"]));
+    .bind(JSON.stringify(["The Forest", "Pistachio"]))
+    .run();
   const page = await get("/waitlist");
   const tile = (/** @type {string} */ name) =>
     page.text.slice(
@@ -426,7 +433,7 @@ test("every cake the page can draw has its pieces, their heights and a note for 
 });
 
 test("joining: stored once, a confirmation email, the count only once there are enough, and a bot gets nothing", async () => {
-  openWaitlist();
+  await openWaitlist();
   const page = await get("/waitlist?ref=ABC234&utm_source=ig");
   assert.match(page.text, /id="wl-form"/);
   assert.match(page.text, /name="ref" value="ABC234"/, "the share code is carried into the form");
@@ -441,7 +448,7 @@ test("joining: stored once, a confirmation email, the count only once there are 
   assert.match(joined.body.html, /aisha@example\.com/, "the address it went to, so a slip shows");
   assert.match(joined.body.html, /\/waitlist\?ref=[2-9A-HJKMNP-Z]{6}/);
 
-  const row = entryOf("aisha@example.com");
+  const row = await entryOf("aisha@example.com");
   assert.equal(row.phone, "+60123456789");
   assert.equal(row.been, "popup");
   assert.deepEqual(JSON.parse(row.flavours), ["Black Forest"]);
@@ -456,7 +463,7 @@ test("joining: stored once, a confirmation email, the count only once there are 
 
   const bot = await join({ email: "bot@example.com", website: "http://spam" });
   assert.equal(bot.status, 200, "the bot sees the same thank-you");
-  assert.equal(entryOf("bot@example.com"), undefined, "and nothing is stored");
+  assert.equal(await entryOf("bot@example.com"), null, "and nothing is stored");
 
   const api = await (async () => {
     const url = new URL(`${ORIGIN}/api/waitlist`);
@@ -467,26 +474,26 @@ test("joining: stored once, a confirmation email, the count only once there are 
 });
 
 test("joining again updates the answers only with the same phone, and resends the confirmation once", async () => {
-  openWaitlist();
+  await openWaitlist();
   await join();
   const again = await join({ slices: "4", name: "Aisha R." });
   assert.equal(again.status, 200);
-  assert.equal(entryOf("aisha@example.com").slices, 4);
-  assert.equal(entryOf("aisha@example.com").name, "Aisha R.");
+  assert.equal((await entryOf("aisha@example.com")).slices, 4);
+  assert.equal((await entryOf("aisha@example.com")).name, "Aisha R.");
   assert.equal(mailsTo("aisha@example.com", /./).length, 2, "one more copy, for a first one that went missing");
   await join({ slices: "4" });
   assert.equal(mailsTo("aisha@example.com", /./).length, 2, "and only one more");
 
   const stranger = await join({ slices: "1", name: "Not Aisha", phone: "019 999 9999" });
   assert.equal(stranger.status, 200, "no hint that the email is on the list");
-  assert.equal(entryOf("aisha@example.com").slices, 4, "someone else's phone can't rewrite her answers");
-  assert.equal(entryOf("aisha@example.com").phone, "+60123456789");
-  assert.equal(sql().prepare("SELECT COUNT(*) AS n FROM waitlist_entries").get().n, 1);
+  assert.equal((await entryOf("aisha@example.com")).slices, 4, "someone else's phone can't rewrite her answers");
+  assert.equal((await entryOf("aisha@example.com")).phone, "+60123456789");
+  assert.equal((await sql().prepare("SELECT COUNT(*) AS n FROM waitlist_entries").first()).n, 1);
   assert.equal(mailsTo("aisha@example.com", /./).length, 2, "someone else's phone sends nothing");
 });
 
 test("a refused field comes back by name, and without JavaScript the page is drawn again with the answers kept", async () => {
-  openWaitlist();
+  await openWaitlist();
   const missing = await join({ been: "" });
   assert.equal(missing.status, 400);
   assert.equal(missing.body.field, "been");
@@ -503,23 +510,23 @@ test("a refused field comes back by name, and without JavaScript the page is dra
 });
 
 test("a friend's link counts once they confirm, and your own link never counts", async () => {
-  openWaitlist();
+  await openWaitlist();
   await join();
-  const aisha = entryOf("aisha@example.com");
+  const aisha = await entryOf("aisha@example.com");
   await join({ email: "ben@example.com", phone: "012 222 2222", name: "Ben", ref: aisha.code });
   await join({ email: "aisha.r@example.com", phone: "012-345 6789", name: "Aisha again", ref: aisha.code });
-  assert.equal(entryOf("ben@example.com").referred_by, aisha.id);
-  assert.equal(entryOf("aisha.r@example.com").referred_by, null, "same phone: the same person");
+  assert.equal((await entryOf("ben@example.com")).referred_by, aisha.id);
+  assert.equal((await entryOf("aisha.r@example.com")).referred_by, null, "same phone: the same person");
 
   const entry = async () => (await loadWaitlistEntry(signedIn(), aisha.id))?.entry;
   assert.equal((await entry())?.referrals, 0, "an unconfirmed friend doesn't count yet");
-  const ben = entryOf("ben@example.com");
+  const ben = await entryOf("ben@example.com");
   const confirmed = await get(`/waitlist/confirm?w=${ben.id}&k=${ben.access_key}`);
   assert.equal(confirmed.status, 200);
   assert.match(confirmed.text, /You’re <br>confirmed\.[\s\S]*Thank you, Ben/);
   assert.match(confirmed.text, /data-confirmed="waitlist-01"/, "the script keeps this panel for when they come back");
   assert.doesNotMatch(confirmed.text, /Confirm my email/);
-  assert.ok(entryOf("ben@example.com").confirmed_at);
+  assert.ok((await entryOf("ben@example.com")).confirmed_at);
   assert.equal((await entry())?.referrals, 1);
 
   const wrong = await get(`/waitlist/confirm?w=${ben.id}&k=nope`);
@@ -527,11 +534,11 @@ test("a friend's link counts once they confirm, and your own link never counts",
 });
 
 test("after it closes nothing more lands", async () => {
-  openWaitlist({ opensIn: -5 * DAY, closesIn: -MIN });
+  await openWaitlist({ opensIn: -5 * DAY, closesIn: -MIN });
   const closed = await join();
   assert.equal(closed.status, 409);
   assert.match((await get("/waitlist")).text, /The waitlist is closed/);
-  assert.equal(entryOf("aisha@example.com"), undefined);
+  assert.equal(await entryOf("aisha@example.com"), null);
 });
 
 // ---- Ranking, inviting and buying ----
@@ -552,7 +559,7 @@ async function threeSignups() {
 
 test("the list ranks the priority list first, then a considered answer, then who joined first", async () => {
   await earlyPopup();
-  openWaitlist({ popupId: "popup-02" });
+  await openWaitlist({ popupId: "popup-02" });
   await threeSignups();
   const v = await loadWaitlist(signedIn(), {});
   assert.ok("rows" in v && v.rows);
@@ -575,8 +582,8 @@ test("the list ranks the priority list first, then a considered answer, then who
   );
 
   // Marina's shortlist puts First In at the top; "not this time" puts Nadia at the bottom.
-  const first = entryOf("first@example.com");
-  const nadia = entryOf("nadia@example.com");
+  const first = await entryOf("first@example.com");
+  const nadia = await entryOf("nadia@example.com");
   await run(pickEntry, { waitlistId: "waitlist-01", id: first.id, pick: "1" });
   await run(pickEntry, { waitlistId: "waitlist-01", id: nadia.id, pick: "-1" });
   const after = await loadWaitlist(signedIn(), {});
@@ -595,7 +602,7 @@ test("the list ranks the priority list first, then a considered answer, then who
 
 test("invitations: refused until the pop-up can take early pre-orders", async () => {
   await earlyPopup("popup-02", { earlyHours: 0 });
-  openWaitlist({ popupId: null });
+  await openWaitlist({ popupId: null });
   await threeSignups();
   const noPopup = await run(invite, { waitlistId: "waitlist-01", count: "1" });
   assert.match(noPopup.error, /Choose the pop-up/);
@@ -610,24 +617,26 @@ test("invitations: refused until the pop-up can take early pre-orders", async ()
     popupId: "popup-02",
     flavours: "Black Forest\nMango & Cream",
   });
-  assert.equal(sql().prepare("SELECT popup_id FROM waitlists").get().popup_id, "popup-02");
+  assert.equal((await sql().prepare("SELECT popup_id FROM waitlists").first()).popup_id, "popup-02");
   const noEarly = await run(invite, { waitlistId: "waitlist-01", count: "1" });
   assert.match(noEarly.error, /no early access/);
-  assert.equal(sql().prepare("SELECT COUNT(*) AS n FROM priority_list").get().n, 1, "only Nadia's own place");
+  assert.equal((await sql().prepare("SELECT COUNT(*) AS n FROM priority_list").first()).n, 1, "only Nadia's own place");
 });
 
 test("an invitee buys in early access with their link; nobody else can, and the invitation is for this pop-up only", async () => {
   await earlyPopup("popup-02");
   await earlyPopup("popup-03", { title: "Pop-up №3" });
-  openWaitlist({ popupId: "popup-02" });
+  await openWaitlist({ popupId: "popup-02" });
   await threeSignups();
 
   // Invite the top two by count: Nadia (priority list) and Cara.
   const result = await run(invite, { waitlistId: "waitlist-01", count: "2" });
   assert.ok("to" in result, JSON.stringify(result));
   assert.match(result.to, /m=invited/);
-  const cara = entryOf("cara@example.com");
-  const invites = sql().prepare("SELECT * FROM priority_list WHERE waitlist_entry_id IS NOT NULL ORDER BY name").all();
+  const cara = await entryOf("cara@example.com");
+  const invites = (
+    await sql().prepare("SELECT * FROM priority_list WHERE waitlist_entry_id IS NOT NULL ORDER BY name").all()
+  ).results;
   assert.deepEqual(
     invites.map((p) => [p.name, p.popup_id]),
     [
@@ -663,7 +672,7 @@ test("an invitee buys in early access with their link; nobody else can, and the 
   assert.equal(bought.status, 200, bought.body.error);
   const caraInvite = invites.find((p) => p.name === "Cara");
   assert.equal(
-    sql().prepare("SELECT priority_id FROM orders WHERE id = ?").get(bought.body.orderId).priority_id,
+    (await sql().prepare("SELECT priority_id FROM orders WHERE id = ?").bind(bought.body.orderId).first()).priority_id,
     caraInvite.id,
   );
   await pay(bought.body.orderId);
@@ -687,18 +696,22 @@ test("an invitee buys in early access with their link; nobody else can, and the 
   assert.doesNotMatch(paidHtml, /data-invitee=/);
 
   // Nadia hasn't bought: her page carries her own invitation link, ready to copy or send on WhatsApp.
-  const nadiaPage = await loadWaitlistEntry(signedIn(), entryOf("nadia@example.com").id);
-  const nadiaRow = entryOf("nadia@example.com");
+  const nadiaPage = await loadWaitlistEntry(signedIn(), (await entryOf("nadia@example.com")).id);
+  const nadiaRow = await entryOf("nadia@example.com");
   assert.equal(nadiaPage?.invite?.url, `${ORIGIN}/popups/popup-02?w=${nadiaRow.id}&k=${nadiaRow.access_key}`);
   assert.match(nadiaPage?.invite?.message ?? "", /^Hi Nadia Z, here's your invitation to pre-order at Pop-up №2: /);
-  assert.equal((await loadWaitlistEntry(signedIn(), entryOf("first@example.com").id))?.invite, null);
+  assert.equal((await loadWaitlistEntry(signedIn(), (await entryOf("first@example.com")).id))?.invite, null);
 
   // A used invitation stays; an unused one can be taken back, and then it no longer gets anyone in.
   const used = await run(revoke, { id: cara.id });
   assert.match(used.error, /used for a pass/);
-  const nadia = entryOf("nadia@example.com");
+  const nadia = await entryOf("nadia@example.com");
   assert.ok("to" in (await run(revoke, { id: nadia.id })));
-  assert.equal(sql().prepare("SELECT COUNT(*) AS n FROM priority_list WHERE waitlist_entry_id = ?").get(nadia.id).n, 0);
+  assert.equal(
+    (await sql().prepare("SELECT COUNT(*) AS n FROM priority_list WHERE waitlist_entry_id = ?").bind(nadia.id).first())
+      .n,
+    0,
+  );
   const nadiaBuys = await buy({ email: "nadia@example.com", phone: "011-1111 1111", name: "Nadia Z" });
   assert.equal(nadiaBuys.status, 200, "her own priority-list place still gets her in");
 
@@ -709,7 +722,7 @@ test("an invitee buys in early access with their link; nobody else can, and the 
 
 test("the cron sends invitations in batches, reminds in the last hours, and sends 'not this time' once closed", async () => {
   await earlyPopup("popup-02", { opensAt: myt(hourFrom(Date.now() + 6 * HOUR)) });
-  openWaitlist({ popupId: "popup-02" });
+  await openWaitlist({ popupId: "popup-02" });
   for (let i = 0; i < 45; i++)
     await join({ email: `p${i}@example.com`, phone: `011 2000 ${String(i).padStart(4, "0")}`, name: `Person ${i}` });
   emails = [];
@@ -736,18 +749,20 @@ test("the cron sends invitations in batches, reminds in the last hours, and send
   // "Not this time" only after the close, and only to the three not invited.
   const early = await run(declineRest, { waitlistId: "waitlist-01" });
   assert.match(early.error, /Wait until the waitlist closes/);
-  sql()
+  await sql()
     .prepare("UPDATE waitlists SET closes_at = ?")
-    .run(myt(Date.now() - MIN));
+    .bind(myt(Date.now() - MIN))
+    .run();
   emails = [];
   const done = await run(declineRest, { waitlistId: "waitlist-01" });
   assert.ok("to" in done, JSON.stringify(done));
-  const uninvited = sql()
-    .prepare(
-      "SELECT email FROM waitlist_entries e WHERE NOT EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id = e.id) ORDER BY email",
-    )
-    .all()
-    .map((/** @type {{ email: string }} */ r) => r.email);
+  const uninvited = (
+    await sql()
+      .prepare(
+        "SELECT email FROM waitlist_entries e WHERE NOT EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id = e.id) ORDER BY email",
+      )
+      .all()
+  ).results.map((/** @type {{ email: string }} */ r) => r.email);
   assert.equal(uninvited.length, 3);
   assert.deepEqual(emails.map((m) => m.to).sort(), uninvited);
   await runWaitlistSchedules(env, new Date());
@@ -757,16 +772,16 @@ test("the cron sends invitations in batches, reminds in the last hours, and send
 
 test("a cancelled pop-up is news to invitees who hadn't paid, once, and an invitation to the next one still goes", async () => {
   await earlyPopup("popup-02", { opensAt: myt(hourFrom(Date.now() + 6 * HOUR)) });
-  openWaitlist({ popupId: "popup-02" });
+  await openWaitlist({ popupId: "popup-02" });
   await join({ email: "paid@example.com", phone: "011-2000 0001", name: "Paid Up" });
   await join({ email: "waiting@example.com", phone: "011-2000 0002", name: "Still Waiting" });
   await join({ email: "uninvited@example.com", phone: "011-2000 0003", name: "Not Invited" });
-  const ids = [entryOf("paid@example.com").id, entryOf("waiting@example.com").id];
+  const ids = [(await entryOf("paid@example.com")).id, (await entryOf("waiting@example.com")).id];
   assert.ok("to" in (await run(invite, { waitlistId: "waitlist-01", ids })));
   assert.equal((await buy({ email: "paid@example.com", phone: "011-2000 0001", name: "Paid Up" })).status, 200);
-  sql().prepare("UPDATE orders SET status = 'paid', paid_at = ?").run(new Date().toISOString());
+  await sql().prepare("UPDATE orders SET status = 'paid', paid_at = ?").bind(new Date().toISOString()).run();
 
-  sql().prepare("UPDATE popups SET status = 'cancelled' WHERE id = 'popup-02'").run();
+  await sql().prepare("UPDATE popups SET status = 'cancelled' WHERE id = 'popup-02'").run();
   emails = [];
   await runWaitlistSchedules(env, new Date());
   await runWaitlistSchedules(env, new Date());
@@ -780,20 +795,20 @@ test("a cancelled pop-up is news to invitees who hadn't paid, once, and an invit
 
   // Marina links another pop-up and invites them again: that invitation goes, and could be called off in its turn.
   await earlyPopup("popup-03", { opensAt: myt(hourFrom(Date.now() + 6 * HOUR)) });
-  sql().prepare("UPDATE waitlists SET popup_id = 'popup-03'").run();
+  await sql().prepare("UPDATE waitlists SET popup_id = 'popup-03'").run();
   emails = [];
   assert.ok("to" in (await run(invite, { waitlistId: "waitlist-01", ids: [ids[1]] })));
   assert.equal(mailsTo("waiting@example.com", /invited/).length, 1);
-  sql().prepare("UPDATE popups SET status = 'cancelled' WHERE id = 'popup-03'").run();
+  await sql().prepare("UPDATE popups SET status = 'cancelled' WHERE id = 'popup-03'").run();
   emails = [];
   await runWaitlistSchedules(env, new Date());
   assert.equal(mailsTo("waiting@example.com", /is cancelled$/).length, 1);
 });
 
 test("the export is ranked, opens in a spreadsheet, and never runs a formula", async () => {
-  openWaitlist();
+  await openWaitlist();
   await join({ name: "=HYPERLINK(1)", why: 'Say "hi"' });
-  const v = await loadWaitlistEntry(signedIn(), entryOf("aisha@example.com").id);
+  const v = await loadWaitlistEntry(signedIn(), (await entryOf("aisha@example.com")).id);
   assert.ok(v);
   const csv = waitlistCsv([{ ...v.entry, rank: 1 }]);
   assert.ok(csv.startsWith('\ufeff"Rank"'));
@@ -802,22 +817,26 @@ test("the export is ranked, opens in a spreadsheet, and never runs a formula", a
 });
 
 test("signups go twelve months after their waitlist closed, with their emails' ledger rows", async () => {
-  openWaitlist();
+  await openWaitlist();
   await join();
   assert.equal((await removePersonalData(env.DB, new Date())).waitlist, 0, "kept while the waitlist is recent");
-  sql()
+  await sql()
     .prepare("UPDATE waitlists SET closes_at = ?")
-    .run(new Date(Date.now() - 400 * DAY).toISOString());
+    .bind(new Date(Date.now() - 400 * DAY).toISOString())
+    .run();
   const removed = await removePersonalData(env.DB, new Date());
   assert.equal(removed.waitlist, 1);
-  assert.equal(sql().prepare("SELECT COUNT(*) AS n FROM waitlist_entries").get().n, 0);
-  assert.equal(sql().prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind LIKE 'waitlist_%'").get().n, 0);
+  assert.equal((await sql().prepare("SELECT COUNT(*) AS n FROM waitlist_entries").first()).n, 0);
+  assert.equal(
+    (await sql().prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind LIKE 'waitlist_%'").first()).n,
+    0,
+  );
 });
 
 test("ticked people can be shortlisted together, even before invitations can go", async () => {
-  openWaitlist({ popupId: null });
+  await openWaitlist({ popupId: null });
   await threeSignups();
-  const ids = [entryOf("first@example.com").id, entryOf("cara@example.com").id];
+  const ids = [(await entryOf("first@example.com")).id, (await entryOf("cara@example.com")).id];
   const done = await run(actOnTicked, { waitlistId: "waitlist-01", do: "shortlist", ids });
   assert.ok(done.to?.includes("m=shortlisted"), JSON.stringify(done));
   const v = await loadWaitlist(signedIn(), {});
@@ -832,17 +851,21 @@ test("ticked people can be shortlisted together, even before invitations can go"
   );
   const refused = await run(actOnTicked, { waitlistId: "waitlist-01", do: "invite", ids });
   assert.match(refused.error ?? "", /Choose the pop-up/, "inviting still waits for the pop-up");
-  assert.equal(sql().prepare("SELECT COUNT(*) AS n FROM priority_list WHERE waitlist_entry_id IS NOT NULL").get().n, 0);
+  assert.equal(
+    (await sql().prepare("SELECT COUNT(*) AS n FROM priority_list WHERE waitlist_entry_id IS NOT NULL").first()).n,
+    0,
+  );
 });
 
 test("the morning digest carries the waitlist while it's open and a week after, once anyone has joined", async () => {
-  openWaitlist();
+  await openWaitlist();
   assert.equal(await waitlistDigest(env.DB, new Date()), null, "nobody yet: nothing to say");
   await join();
   await join({ email: "ben@example.com", phone: "012 222 2222", name: "Ben" });
-  sql()
+  await sql()
     .prepare("UPDATE waitlist_entries SET created_at = ? WHERE email = 'aisha@example.com'")
-    .run(new Date(Date.now() - 2 * DAY).toISOString());
+    .bind(new Date(Date.now() - 2 * DAY).toISOString())
+    .run();
   const w = await waitlistDigest(env.DB, new Date());
   assert.deepEqual(w, { title: "Pop-up №2", open: true, total: 2, lastDay: 1, invited: 0, bought: 0 });
   assert.ok(w);
@@ -852,13 +875,15 @@ test("the morning digest carries the waitlist while it's open and a week after, 
   assert.match(mail.text, /POP-UP №2 WAITLIST/);
   assert.match(mail.text, /2 people \(\+1 since yesterday\)/);
 
-  sql()
+  await sql()
     .prepare("UPDATE waitlists SET closes_at = ?")
-    .run(new Date(Date.now() - 6 * DAY).toISOString());
+    .bind(new Date(Date.now() - 6 * DAY).toISOString())
+    .run();
   assert.equal((await waitlistDigest(env.DB, new Date()))?.open, false);
-  sql()
+  await sql()
     .prepare("UPDATE waitlists SET closes_at = ?")
-    .run(new Date(Date.now() - 8 * DAY).toISOString());
+    .bind(new Date(Date.now() - 8 * DAY).toISOString())
+    .run();
   assert.equal(await waitlistDigest(env.DB, new Date()), null, "a week after closing it drops out");
 });
 
@@ -868,9 +893,9 @@ const invitationsTo = (/** @type {string} */ to) => mailsTo(to, /invit/i).length
 
 test("someone invited again after their invitation was taken back is emailed again", async () => {
   await earlyPopup();
-  openWaitlist({ popupId: "popup-02" });
+  await openWaitlist({ popupId: "popup-02" });
   await threeSignups();
-  const cara = entryOf("cara@example.com");
+  const cara = await entryOf("cara@example.com");
   await run(invite, { waitlistId: "waitlist-01", ids: [cara.id] });
   assert.equal(invitationsTo("cara@example.com"), 1);
   await run(revoke, { id: cara.id });
@@ -881,12 +906,12 @@ test("someone invited again after their invitation was taken back is emailed aga
 test("a replaced pop-up: people invited to the old one can be invited to the new one, and are emailed about it", async () => {
   await earlyPopup("popup-02");
   await earlyPopup("popup-03", { title: "Pop-up №3" });
-  openWaitlist({ popupId: "popup-02" });
+  await openWaitlist({ popupId: "popup-02" });
   await threeSignups();
-  const cara = entryOf("cara@example.com");
+  const cara = await entryOf("cara@example.com");
   await run(invite, { waitlistId: "waitlist-01", ids: [cara.id] });
   await setPopupStatus(env.DB, "popup-02", ["published"], "cancelled", new Date());
-  openWaitlist({ popupId: "popup-03" });
+  await openWaitlist({ popupId: "popup-03" });
 
   const v = await loadWaitlist(signedIn(), {});
   assert.ok("rows" in v && v.rows);
@@ -905,16 +930,17 @@ test("a replaced pop-up: people invited to the old one can be invited to the new
 
 test("'not this time' never goes to someone who has already pre-ordered", async () => {
   await earlyPopup();
-  openWaitlist({ popupId: "popup-02" });
+  await openWaitlist({ popupId: "popup-02" });
   await threeSignups();
-  await run(invite, { waitlistId: "waitlist-01", ids: [entryOf("cara@example.com").id] });
+  await run(invite, { waitlistId: "waitlist-01", ids: [(await entryOf("cara@example.com")).id] });
   // Nadia isn't invited: her place on the priority list from the last pop-up lets her buy.
   const bought = await buy({ email: "nadia@example.com", phone: "011-1111 1111", name: "Nadia Z" });
   assert.equal(bought.status, 200, bought.body.error);
   await pay(bought.body.orderId);
-  sql()
+  await sql()
     .prepare("UPDATE waitlists SET closes_at = ?")
-    .run(myt(Date.now() - MIN));
+    .bind(myt(Date.now() - MIN))
+    .run();
   const before = await loadWaitlist(signedIn(), {});
   assert.ok("rows" in before && before.rows);
   assert.equal(before.stats.undecided, 1, "only First In is still to be told");
@@ -928,18 +954,18 @@ test("'not this time' never goes to someone who has already pre-ordered", async 
 
 test("setting aside someone invited is refused, so an open invitation never hides at the bottom of the list", async () => {
   await earlyPopup();
-  openWaitlist({ popupId: "popup-02" });
+  await openWaitlist({ popupId: "popup-02" });
   await threeSignups();
-  const cara = entryOf("cara@example.com");
+  const cara = await entryOf("cara@example.com");
   await run(invite, { waitlistId: "waitlist-01", ids: [cara.id] });
   const refused = await run(pickEntry, { waitlistId: "waitlist-01", id: cara.id, pick: "-1" });
   assert.match(refused.error ?? "", /Take back/);
-  assert.equal(entryOf("cara@example.com").pick, 0);
+  assert.equal((await entryOf("cara@example.com")).pick, 0);
 });
 
 test("an invitation email that goes late promises no head start, and none goes after pre-orders close", async () => {
   await earlyPopup("popup-02", { opensAt: myt(hourFrom(Date.now() + HOUR)) });
-  openWaitlist({ popupId: "popup-02" });
+  await openWaitlist({ popupId: "popup-02" });
   for (let i = 0; i < 42; i++)
     await join({ email: `q${i}@example.com`, phone: `011 3000 ${String(i).padStart(4, "0")}`, name: `Q ${i}` });
   emails = [];
@@ -952,11 +978,12 @@ test("an invitation email that goes late promises no head start, and none goes a
   assert.doesNotMatch(emails[0].text, /before anyone else|early access|go on sale to everyone/);
 
   await join({ email: "late@example.com", phone: "011 3000 9999", name: "Late" });
-  await run(invite, { waitlistId: "waitlist-01", ids: [entryOf("late@example.com").id] });
-  sql().prepare("DELETE FROM notifications WHERE kind = 'waitlist_invite'").run();
-  sql()
+  await run(invite, { waitlistId: "waitlist-01", ids: [(await entryOf("late@example.com")).id] });
+  await sql().prepare("DELETE FROM notifications WHERE kind = 'waitlist_invite'").run();
+  await sql()
     .prepare("UPDATE popups SET cutoff_at = ?")
-    .run(myt(Date.now() + 2 * HOUR));
+    .bind(myt(Date.now() + 2 * HOUR))
+    .run();
   emails = [];
   await runWaitlistSchedules(env, new Date(Date.now() + 3 * HOUR));
   assert.equal(emails.filter((m) => /invit/i.test(m.subject)).length, 0);
@@ -965,7 +992,7 @@ test("an invitation email that goes late promises no head start, and none goes a
 test("the waitlist's pop-up can't be swapped while people hold invitations to it, and saving keeps one that's over", async () => {
   await earlyPopup("popup-02");
   await earlyPopup("popup-03", { title: "Pop-up №3" });
-  openWaitlist({ popupId: "popup-02" });
+  await openWaitlist({ popupId: "popup-02" });
   await threeSignups();
   await run(invite, { waitlistId: "waitlist-01", count: "2" });
   const settings = await loadWaitlistSettings(signedIn(), "waitlist-01");
@@ -996,36 +1023,40 @@ test("the waitlist's pop-up can't be swapped while people hold invitations to it
 
 test("someone told 'not this time' is skipped by the next wave, and can still be invited by name", async () => {
   await earlyPopup();
-  openWaitlist({ popupId: "popup-02" });
+  await openWaitlist({ popupId: "popup-02" });
   await threeSignups();
-  sql()
+  await sql()
     .prepare("UPDATE waitlists SET closes_at = ?")
-    .run(myt(Date.now() - MIN));
+    .bind(myt(Date.now() - MIN))
+    .run();
   await run(declineRest, { waitlistId: "waitlist-01" });
   assert.match((await run(invite, { waitlistId: "waitlist-01", count: "1" })).error ?? "", /Everyone is already/);
-  const cara = entryOf("cara@example.com");
+  const cara = await entryOf("cara@example.com");
   assert.ok("to" in (await run(invite, { waitlistId: "waitlist-01", ids: [cara.id] })));
   assert.equal(invitationsTo("cara@example.com"), 1);
 });
 
 test("someone invited before their 'not this time' went never gets it, even at the waitlist's next pop-up", async () => {
   await earlyPopup();
-  openWaitlist({ popupId: "popup-02" });
+  await openWaitlist({ popupId: "popup-02" });
   await threeSignups();
-  const cara = entryOf("cara@example.com");
+  const cara = await entryOf("cara@example.com");
   // Marked to hear it, still waiting for the cron.
-  sql().prepare("UPDATE waitlist_entries SET declined_at = ? WHERE id = ?").run(new Date().toISOString(), cara.id);
+  await sql()
+    .prepare("UPDATE waitlist_entries SET declined_at = ? WHERE id = ?")
+    .bind(new Date().toISOString(), cara.id)
+    .run();
   assert.ok("to" in (await run(invite, { waitlistId: "waitlist-01", ids: [cara.id] })));
-  sql().prepare("UPDATE waitlists SET popup_id = NULL").run();
+  await sql().prepare("UPDATE waitlists SET popup_id = NULL").run();
   assert.deepEqual(await declinesToSend(env.DB, new Date(), 40), []);
 });
 
 test("actions on a signup that's gone say so, and taking an invitation back twice is fine", async () => {
-  openWaitlist({ popupId: null });
+  await openWaitlist({ popupId: null });
   await threeSignups();
-  const { id } = entryOf("cara@example.com");
+  const { id } = await entryOf("cara@example.com");
   assert.ok("to" in (await run(revoke, { id })));
-  sql().prepare("DELETE FROM waitlist_entries WHERE id = ?").run(id);
+  await sql().prepare("DELETE FROM waitlist_entries WHERE id = ?").bind(id).run();
   assert.match((await run(pickEntry, { waitlistId: "waitlist-01", id, pick: "1" })).error ?? "", /no longer/);
   assert.match((await run(saveEntryNote, { waitlistId: "waitlist-01", id, note: "hi" })).error ?? "", /no longer/);
 });

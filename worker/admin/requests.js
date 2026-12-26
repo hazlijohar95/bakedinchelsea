@@ -11,6 +11,7 @@ import { parseRm, rm } from "../domain/money.js";
 import { field } from "../http.js";
 import { count, whatsapp, withFlash } from "./ui.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("./app.js").AdminCtx} AdminCtx */
 /** @typedef {import("./app.js").ActionResult} ActionResult */
 /** @typedef {import("../db/requests.js").QuotedRequest} QuotedRequest */
@@ -182,7 +183,7 @@ function initialDraft(r, today) {
 }
 
 /**
- * @param {D1Database} db @param {Settings | Promise<Settings>} settings  A promise lets them be read in the same trip.
+ * @param {Database} db @param {Settings | Promise<Settings>} settings  A promise lets them be read in the same trip.
  * @param {string} date @param {Date} now @returns {Promise<DayLoad | null>}
  */
 async function loadOn(db, settings, date, now) {

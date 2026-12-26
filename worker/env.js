@@ -1,11 +1,14 @@
 // @ts-check
 
+/** @typedef {import("./database.js").Database} Database */
+
 /** @typedef {{ limit(options: { key: string }): Promise<{ success: boolean }> }} RateLimiter */
 
 /**
  * Bindings and settings the Worker runs with. Secrets are marked; everything else is a plain var in cloudflare.config.ts.
  * @typedef {object} Env
- * @property {D1Database} DB
+ * @property {string} DATABASE_URL  Secret. The Neon connection string.
+ * @property {Database} DB  Opened from DATABASE_URL by index.js.
  * @property {Fetcher} ASSETS
  * @property {SendEmail} EMAIL
  * @property {string} SITE_URL  "https://bakedinchelsea.com", no trailing slash. Links in emails and CHIP redirects use it.
@@ -25,6 +28,7 @@
  * @property {string} [TURNSTILE_SITE_KEY]  Empty turns Turnstile off on the custom request form.
  * @property {{ id: string, tag: string, timestamp: string }} [CF_VERSION_METADATA]
  * @property {string} [PREVIEW_LOCK]  "username:password" every page asks for while the site is tested; "" opens the site.
+ * @property {string} [DATABASE_CLOSED]  "1" while the database is moved or restored: nothing may read or write it.
  * @property {string} DEV  "1" under `cf dev`: emails and Telegram alerts are logged, and CHIP is faked when it has no key.
  */
 

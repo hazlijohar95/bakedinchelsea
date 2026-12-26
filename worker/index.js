@@ -3,6 +3,7 @@
 // Every request passes worker/guard.js first.
 
 import { adminApi, adminRoutes } from "./admin/routes.js";
+import { database } from "./database.js";
 import { guard } from "./guard.js";
 import { notifyOps } from "./notify.js";
 import { expireHolds, reconcilePayments, runSchedules } from "./orders/jobs.js";
@@ -62,14 +63,19 @@ async function route(request, env, ctx) {
   }
 }
 
+/** What the Worker is given, with its database opened. Tests bring their own. @template {Env} E @param {E} env @returns {E} */
+const withDatabase = (env) => (env.DB ? env : { ...env, DB: database(env.DATABASE_URL) });
+
 export default {
   /** @param {Request} request @param {GuardEnv} env @param {ExecutionContext} ctx */
   fetch(request, env, ctx) {
-    return guard(request, env, ctx, route);
+    return guard(request, withDatabase(env), ctx, route);
   },
 
-  /** Every 10 minutes. @param {ScheduledController} controller @param {Env} env @param {ExecutionContext} ctx */
-  async scheduled(controller, env, ctx) {
+  /** Every 10 minutes. @param {ScheduledController} controller @param {Env} given @param {ExecutionContext} ctx */
+  async scheduled(controller, given, ctx) {
+    if (given.DATABASE_CLOSED) return;
+    const env = withDatabase(given);
     const now = new Date(controller.scheduledTime);
     /** @param {string} job */
     const report = (job) => async (/** @type {unknown} */ error) => {

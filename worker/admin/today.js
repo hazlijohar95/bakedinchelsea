@@ -12,6 +12,7 @@ import { eventDate } from "../domain/popup.js";
 import { bakingList } from "./calendar.js";
 import { failedEmails, needsYou, newsOf, REQUESTS_SHOWN, refundsOwed, uncollectedFrom } from "./inbox.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../db/orders.js").Order} Order */
 /** @typedef {Omit<Order, "events">} ListedOrder */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
@@ -49,7 +50,7 @@ export function bakeNext(orders) {
 
 /**
  * Published pop-ups on today or tomorrow, with their hand-overs so far.
- * @param {D1Database} db @param {Date} now @param {string} today @returns {Promise<PopupDay[]>}
+ * @param {Database} db @param {Date} now @param {string} today @returns {Promise<PopupDay[]>}
  */
 async function popupsSoon(db, now, today) {
   const [live, counts] = await Promise.all([
@@ -71,7 +72,7 @@ async function popupsSoon(db, now, today) {
 
 /**
  * Everything Today shows, as data. The admin renders it; the JSON API returns it.
- * @param {D1Database} db @param {Date} now
+ * @param {Database} db @param {Date} now
  */
 export async function loadToday(db, now) {
   const today = todayInMalaysia(now);

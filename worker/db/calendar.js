@@ -4,11 +4,12 @@
 import { HOLDING, nullable, num, text } from "./rows.js";
 import { SETTINGS_SQL, toSettings } from "./settings.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 
 /**
  * Days set apart from the weekly default. `capacity` null means the day only carries a note.
- * @param {D1Database} db @param {string} from @param {string} to
+ * @param {Database} db @param {string} from @param {string} to
  */
 export async function dayOverrides(db, from, to) {
   const { results } = await db.prepare(OVERRIDES_SQL).bind(from, to).all();
@@ -26,7 +27,7 @@ const toOverride = (r) => ({
 
 /**
  * `capacity` null keeps the weekly default and only stores the note; with no note either, the day goes back to usual.
- * @param {D1Database} db @param {string} date @param {number | null} capacity @param {string} note
+ * @param {Database} db @param {string} date @param {number | null} capacity @param {string} note
  */
 export async function setDayOverride(db, date, capacity, note = "") {
   if (capacity === null && !note) {
@@ -41,7 +42,7 @@ export async function setDayOverride(db, date, capacity, note = "") {
     .run();
 }
 
-/** Cakes holding each day. @param {D1Database} db @param {string} from @param {string} to @param {Date} now */
+/** Cakes holding each day. @param {Database} db @param {string} from @param {string} to @param {Date} now */
 export async function bookedByDay(db, from, to, now) {
   const { results } = await db.prepare(BOOKED_SQL).bind(from, to, now.toISOString()).all();
   return toBooked(results);
@@ -55,7 +56,7 @@ const toBooked = (rows) => new Map(rows.map((r) => [text(r.pickup_date), num(r.c
 /**
  * Settings, with the day overrides and the cakes booked on every day from `from` to `to`, in one round trip. `to`
  * may depend on the settings, so it's a function of them, applied to rows read up to the last date kept.
- * @param {D1Database} db @param {string} from @param {(settings: Settings) => string} toOf @param {Date} now
+ * @param {Database} db @param {string} from @param {(settings: Settings) => string} toOf @param {Date} now
  */
 export async function capacityState(db, from, toOf, now) {
   const [settings, overrides, booked] = await db.batch([
@@ -80,7 +81,7 @@ const LAST_DATE = "9999-12-31";
 
 /**
  * Upcoming orders per collection time and the label each was booked with, so Settings can say who a change affects.
- * @param {D1Database} db @param {string} from @param {Date} now
+ * @param {Database} db @param {string} from @param {Date} now
  */
 export async function slotBookings(db, from, now) {
   const { results } = await db

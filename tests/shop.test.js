@@ -28,7 +28,7 @@ import {
   savePreorder,
   suggestEmail,
 } from "../site/js/shop/details.js";
-import { localD1 } from "../tools/d1-local.mjs";
+import { localDb } from "../tools/local-db.mjs";
 import { getOrder, insertOrderIfRoom, moveOrder } from "../worker/db/orders.js";
 import { saveSettings } from "../worker/db/settings.js";
 import * as catalog from "../worker/domain/catalog.js";
@@ -324,9 +324,9 @@ test("cards escape whatever Marina types into the menu", () => {
   );
 });
 
-test("every seeded cover photo exists in both sizes", () => {
-  const db = localD1();
-  for (const row of db.sqlite.prepare("SELECT images FROM products").all()) {
+test("every seeded cover photo exists in both sizes", async () => {
+  const db = localDb();
+  for (const row of (await db.prepare("SELECT images FROM products").all()).results) {
     for (const stem of JSON.parse(String(row.images))) {
       for (const file of [`${stem}.webp`, `${stem}_s.webp`]) {
         assert.ok(existsSync(new URL(`../site/assets/img/${file}`, import.meta.url)), `missing ${file}`);
@@ -354,7 +354,7 @@ test("the order page offers payment only while the hold lasts", () => {
 });
 
 function setup() {
-  const db = localD1();
+  const db = localDb();
   const env = /** @type {import("../worker/env.js").Env} */ (
     /** @type {unknown} */ ({
       DB: db,
@@ -378,7 +378,7 @@ function setup() {
 
 test("the menu lists every cake on sale, filters by collection and leaves other paths alone", async () => {
   const { db, get } = setup();
-  db.sqlite.exec("UPDATE products SET active = 0 WHERE slug = 'mango-cream'");
+  await db.prepare("UPDATE products SET active = 0 WHERE slug = 'mango-cream'").run();
   const all = await get("/shop");
   assert.equal(all.response?.status, 200);
   assert.ok(all.text.includes("Triple Chocolate"));
@@ -422,7 +422,7 @@ test("menu and cake pages are kept at the edge per page and release, and only wh
   const kept = stored.get("https://bakedinchelsea.test/shop?release=v1");
   assert.equal(kept?.headers.get("cache-control"), "public, max-age=630", "kept through the stale window");
 
-  db.sqlite.exec("UPDATE products SET active = 0 WHERE slug = 'triple-chocolate'");
+  await db.prepare("UPDATE products SET active = 0 WHERE slug = 'triple-chocolate'").run();
   const again = await get("/shop/");
   assert.ok(again.text.includes("Triple Chocolate"), "the kept copy answers without reading the menu");
   assert.equal(again.response?.headers.get("cache-control"), "public, max-age=60");
@@ -452,7 +452,7 @@ test("a stale menu is served while a fresh one renders, and Marina's changes dro
   await get("/shop");
   await get("/shop/triple-chocolate");
   await Promise.all(waited);
-  db.sqlite.exec("UPDATE products SET active = 0 WHERE slug = 'triple-chocolate'");
+  await db.prepare("UPDATE products SET active = 0 WHERE slug = 'triple-chocolate'").run();
 
   t.mock.timers.tick(40_000);
   const stale = await get("/shop");
@@ -460,7 +460,7 @@ test("a stale menu is served while a fresh one renders, and Marina's changes dro
   await Promise.all(waited);
   assert.equal((await stored.get(menu)?.clone().text())?.includes("Triple Chocolate"), false, "and was renewed");
 
-  db.sqlite.exec("UPDATE products SET active = 1 WHERE slug = 'triple-chocolate'");
+  await db.prepare("UPDATE products SET active = 1 WHERE slug = 'triple-chocolate'").run();
   t.mock.timers.tick(700_000);
   assert.ok((await get("/shop")).text.includes("Triple Chocolate"), "past the stale window the visitor waits");
 
@@ -484,7 +484,7 @@ test("checkout carries its collection days in the page, safe inside the script e
 
 test("a cake page shows sizes and prices, and hidden or missing cakes are 404", async () => {
   const { db, get } = setup();
-  db.sqlite.exec("INSERT INTO product_prices (slug, size, price_sen) VALUES ('black-forest', '8in', 30000)");
+  await db.prepare("INSERT INTO product_prices (slug, size, price_sen) VALUES ('black-forest', '8in', 30000)").run();
   const page = await get("/shop/black-forest");
   assert.equal(page.response?.status, 200);
   assert.ok(page.text.includes('data-price="48000"'));
@@ -492,7 +492,7 @@ test("a cake page shows sizes and prices, and hidden or missing cakes are 404", 
   assert.ok(page.text.includes(`maxlength="${catalog.MESSAGE_MAX}"`));
   assert.ok(page.text.includes("Order at least 3 days ahead"));
   assert.equal((await get("/shop/nope")).response?.status, 404);
-  db.sqlite.exec("UPDATE products SET active = 0 WHERE slug = 'black-forest'");
+  await db.prepare("UPDATE products SET active = 0 WHERE slug = 'black-forest'").run();
   assert.equal((await get("/shop/black-forest")).response?.status, 404);
 });
 
@@ -532,7 +532,7 @@ test("an order page needs its key, and shows the address only once paid", async 
     now,
     "customer",
   );
-  db.sqlite.exec("UPDATE orders SET payment_url = 'https://pay.example/abc' WHERE id = 'BIC-AB2CD3'");
+  await db.prepare("UPDATE orders SET payment_url = 'https://pay.example/abc' WHERE id = 'BIC-AB2CD3'").run();
   assert.equal((await get("/order/BIC-AB2CD3")).response?.status, 404);
   assert.equal((await get(`/order/BIC-AB2CD3?k=${"J".repeat(24)}`)).response?.status, 404);
 
@@ -577,7 +577,7 @@ test("a custom request is checked, saved with a REQ- id, and Marina is told", as
   });
   assert.equal(good.response?.status, 303);
   assert.equal(good.response?.headers.get("location"), "/custom?sent=1");
-  const rows = db.sqlite.prepare("SELECT * FROM custom_requests").all();
+  const rows = (await db.prepare("SELECT * FROM custom_requests").all()).results;
   assert.equal(rows.length, 1);
   assert.match(String(rows[0].id), /^REQ-[2-9A-Z]{6}$/);
   assert.equal(rows[0].email, "nadia@example.com");
@@ -595,7 +595,7 @@ test("a custom request is checked, saved with a REQ- id, and Marina is told", as
     leave_empty: "spam.example",
   });
   assert.equal(bot.response?.status, 303, "bots get the same answer");
-  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM custom_requests").get()?.n, 1, "but nothing is saved");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM custom_requests").first())?.n, 1, "but nothing is saved");
 });
 
 test("a quoted custom cake renders without a size, and an expired checkout says so", async () => {
@@ -633,7 +633,7 @@ test("a quoted custom cake renders without a size, and an expired checkout says 
     now,
     "admin",
   );
-  db.sqlite.exec("UPDATE orders SET payment_url = 'https://pay.example/q' WHERE id = 'BIC-QU2TE3'");
+  await db.prepare("UPDATE orders SET payment_url = 'https://pay.example/q' WHERE id = 'BIC-QU2TE3'").run();
   const path = `/order/BIC-QU2TE3?k=${"Q".repeat(24)}`;
   const pending = await get(path);
   assert.ok(pending.text.includes("1 × Two-tier pistachio rose</span>"), "no size label for a custom line");

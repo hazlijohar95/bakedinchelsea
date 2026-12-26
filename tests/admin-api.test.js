@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { localD1 } from "../tools/d1-local.mjs";
+import { localDb } from "../tools/local-db.mjs";
 import { createAdminApi } from "../worker/admin/api.js";
 import { createAdminRoutes } from "../worker/admin/app.js";
 import { getOrder, insertOrderIfRoom, moveOrder } from "../worker/db/orders.js";
@@ -16,7 +16,7 @@ const ADMIN = "marina@example.com";
 
 /** @param {Partial<typeof orders>} [fakes] */
 function harness(fakes = {}) {
-  const db = localD1();
+  const db = localDb();
   const sent = [];
   const env = {
     DB: db,

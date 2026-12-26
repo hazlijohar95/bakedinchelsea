@@ -94,7 +94,7 @@ function opsRef(alert, now) {
 
 /**
  * Tell Marina about a problem she has to act on, once per problem (or once an hour while it lasts). Never throws: it
- * runs on error paths, where D1 itself may be the thing that's down.
+ * runs on error paths, where the database itself may be the thing that's down.
  * @param {Env} env @param {messages.OpsAlert} problem @param {Date} now
  */
 export async function notifyOps(env, problem, now) {

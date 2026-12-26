@@ -4,6 +4,7 @@
 import { isCollectionId, isSizeId } from "../domain/catalog.js";
 import { num, text } from "./rows.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/catalog.js").Product} Product */
 
 /** @param {Record<string, unknown>} row @param {Record<string, unknown>[]} prices @returns {Product | null} */
@@ -37,7 +38,7 @@ function toProduct(row, prices) {
 }
 
 /**
- * @param {D1Database} db
+ * @param {Database} db
  * @param {{ includeHidden?: boolean }} [options]
  * @returns {Promise<Product[]>}
  */
@@ -52,7 +53,7 @@ export async function listProducts(db, { includeHidden = false } = {}) {
     .filter((p) => p !== null);
 }
 
-/** @param {D1Database} db @param {string} slug */
+/** @param {Database} db @param {string} slug */
 export async function getProduct(db, slug) {
   const [products, prices] = await db.batch([
     db.prepare("SELECT * FROM products WHERE slug = ?").bind(slug),
@@ -62,7 +63,7 @@ export async function getProduct(db, slug) {
   return row ? toProduct(row, /** @type {Record<string, unknown>[]} */ (prices.results)) : null;
 }
 
-/** Insert or replace a product and its prices in one transaction. @param {D1Database} db @param {Product} p */
+/** Insert or replace a product and its prices in one transaction. @param {Database} db @param {Product} p */
 export async function saveProduct(db, p) {
   await db.batch([
     db
@@ -95,7 +96,7 @@ export async function saveProduct(db, p) {
 /**
  * Save a hidden cake's words, photos and prices, unless it went on the menu or was deleted meanwhile: a save sent as
  * she typed must not take it off again. Returns whether it was saved.
- * @param {D1Database} db @param {Product} p
+ * @param {Database} db @param {Product} p
  */
 export async function saveHiddenProduct(db, p) {
   const hidden = "EXISTS (SELECT 1 FROM products WHERE slug = ?1 AND active = 0)";
@@ -116,7 +117,7 @@ export async function saveHiddenProduct(db, p) {
   return saved.meta.changes === 1;
 }
 
-/** Menu order as listed: the first slug comes first. @param {D1Database} db @param {string[]} slugs */
+/** Menu order as listed: the first slug comes first. @param {Database} db @param {string[]} slugs */
 export async function setMenuOrder(db, slugs) {
   await db.batch(slugs.map((slug, i) => db.prepare("UPDATE products SET sort = ? WHERE slug = ?").bind(i + 1, slug)));
 }
@@ -124,7 +125,7 @@ export async function setMenuOrder(db, slugs) {
 /**
  * Delete a hidden cake nobody has ordered. Order lines keep their own copy of the name, but a cake that has been sold
  * stays so its history reads the same. Returns whether it was deleted.
- * @param {D1Database} db @param {string} slug
+ * @param {Database} db @param {string} slug
  */
 export async function deleteUnorderedProduct(db, slug) {
   const unsold =
@@ -136,7 +137,7 @@ export async function deleteUnorderedProduct(db, slug) {
   return deleted.meta.changes === 1;
 }
 
-/** @param {D1Database} db @param {string} slug */
+/** @param {Database} db @param {string} slug */
 export async function productOrdered(db, slug) {
   return (await db.prepare("SELECT 1 AS hit FROM order_items WHERE slug = ? LIMIT 1").bind(slug).first("hit")) !== null;
 }

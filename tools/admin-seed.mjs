@@ -1,9 +1,10 @@
 // Sample orders, requests and pop-ups in the local database `npm run dev` uses, for trying the admin.
 //   node tools/admin-seed.mjs   Replaces every order, request and pop-up in the local database with the samples.
 //   PREVIEW_EMPTY=1 seeds no orders or requests, for the empty states.
-// Run `npm run db:local` (or `npm run dev`) once first, so the database exists. Sign in as an address in .dev.vars's
+// Run it while `npm run dev` is running, since that holds the database. Sign in as an address in .dev.vars's
 // ADMIN_EMAILS; the sign-in link prints in the dev server's output.
 
+import { database } from "../worker/database.js";
 import { setDayOverride } from "../worker/db/calendar.js";
 import { listProducts } from "../worker/db/menu.js";
 import { addEvent, insertOrderIfRoom, moveOrder } from "../worker/db/orders.js";
@@ -17,7 +18,7 @@ import { addDays, todayInMalaysia } from "../worker/domain/dates.js";
 import { PAID_AFTER_CANCEL } from "../worker/domain/order.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
-import { devDatabasePath, localD1 } from "./d1-local.mjs";
+import { DEV_URL } from "./local-db.mjs";
 
 const ADMIN = "marina@example.com";
 
@@ -379,22 +380,12 @@ async function seedWaitlist(db, now) {
   await inviteEntries(db, "waitlist-01", [ids[5], ids[1]], "popup-02", now);
 }
 
-/** Empty every table the samples fill. The menu (seeded by a migration) and the migrations' own record stay. */
-function reset(sqlite) {
-  const keep = new Set(["products", "product_prices", "d1_migrations"]);
-  const tables = sqlite
-    .prepare(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
-    )
-    .all()
-    .map((r) => String(r.name))
-    .filter((name) => !keep.has(name));
-  sqlite.exec("PRAGMA foreign_keys = OFF");
-  for (const name of tables) sqlite.exec(`DELETE FROM "${name}"`);
-  sqlite.exec("PRAGMA foreign_keys = ON");
-}
+/** Everything but the menu, each table before the ones it points at. */
+const TABLES =
+  `order_events order_items popup_tally popup_door_taps orders custom_requests priority_list waitlist_entries
+  waitlists popup_flavours popups day_overrides notifications settings login_tokens sessions`.split(/\s+/);
 
-const db = localD1(devDatabasePath());
-reset(db.sqlite);
+const db = database(DEV_URL);
+await db.batch(TABLES.map((name) => db.prepare(`DELETE FROM ${name}`)));
 const today = await seed(db);
 console.log(`Seeded the local database for ${today}. Sign in at http://localhost:4173/admin/login`);

@@ -6,6 +6,7 @@ import * as sessions from "../db/sessions.js";
 import { adminEmails } from "../env.js";
 import { newSecret, sha256Hex } from "../security/secrets.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../env.js").Env} Env */
 
 export const TOKEN_TTL_MS = 15 * 60_000;
@@ -92,7 +93,7 @@ const later = (now, ms) => new Date(now.getTime() + ms).toISOString();
 /**
  * Store a new sign-in token for `email`, unless one was issued in the last minute.
  * Returns the token to email, or null when throttled.
- * @param {D1Database} db @param {string} email @param {Date} now
+ * @param {Database} db @param {string} email @param {Date} now
  */
 export async function issueLoginToken(db, email, now) {
   const token = newSecret();
@@ -108,14 +109,14 @@ export async function issueLoginToken(db, email, now) {
 
 /**
  * Mark the token used and return its email, once.
- * @param {D1Database} db @param {string} token @param {Date} now
+ * @param {Database} db @param {string} token @param {Date} now
  * @returns {Promise<string | null>}
  */
 export async function redeemLoginToken(db, token, now) {
   return sessions.useLoginToken(db, await sha256Hex(token), now.toISOString());
 }
 
-/** Returns the session id for the cookie. @param {D1Database} db @param {string} email @param {Date} now */
+/** Returns the session id for the cookie. @param {Database} db @param {string} email @param {Date} now */
 export async function createSession(db, email, now) {
   const id = newSecret();
   await sessions.insertSession(db, await sha256Hex(id), email, later(now, SESSION_TTL_MS));
@@ -158,7 +159,7 @@ function remember(hash, email, expiresAt, now) {
 /**
  * The signed-in email for a session id, or null. A session lasts SESSION_TTL_MS from its last renewal; `renew` says
  * less than half is left, so the caller should renewSession and send the cookie again in the same response.
- * @param {D1Database} db @param {string} id @param {Date} now
+ * @param {Database} db @param {string} id @param {Date} now
  * @returns {Promise<{ email: string, renew: boolean } | null>}
  */
 export async function checkSession(db, id, now) {
@@ -180,7 +181,7 @@ export async function checkSession(db, id, now) {
   return { email: row.email, renew: expiresAt - t < SESSION_TTL_MS / 2 };
 }
 
-/** About once a fortnight of use. @param {D1Database} db @param {string} id @param {Date} now */
+/** About once a fortnight of use. @param {Database} db @param {string} id @param {Date} now */
 export async function renewSession(db, id, now) {
   const hash = await sha256Hex(id);
   await sessions.extendSession(db, hash, later(now, SESSION_TTL_MS));
@@ -188,7 +189,7 @@ export async function renewSession(db, id, now) {
   if (seen && !signedOut.has(hash)) remember(hash, seen.email, now.getTime() + SESSION_TTL_MS, now);
 }
 
-/** @param {D1Database} db @param {string} id */
+/** @param {Database} db @param {string} id */
 export async function deleteSession(db, id) {
   const hash = await sha256Hex(id);
   if (signedOut.size >= RECENT_MAX) signedOut.delete(signedOut.values().next().value ?? "");
@@ -197,7 +198,7 @@ export async function deleteSession(db, id) {
   await sessions.deleteSession(db, hash);
 }
 
-/** @param {D1Database} db @param {Date} now */
+/** @param {Database} db @param {Date} now */
 export async function purgeExpired(db, now) {
   await sessions.purgeExpired(db, now.toISOString());
 }

@@ -8,7 +8,7 @@ The site is open to the public. To close it while testing in production, set `PR
 
 ## Health check
 
-`GET https://bakedinchelsea.com/api/health` runs a D1 query and reports the deployed version:
+`GET https://bakedinchelsea.com/api/health` runs a database query and reports the deployed version:
 
 ```json
 { "ok": true, "db": "ok", "version": { "id": "…", "tag": "…", "timestamp": "…" } }
@@ -52,12 +52,12 @@ Each event is one JSON line, such as `{"event":"order_placed","orderId":"BIC-7K2
 | `turnstile_rejected`      | A custom request failed the Turnstile check and was refused.                                                                                                                      | `path`                                                |
 | `turnstile_unavailable`   | Cloudflare's Turnstile check didn't answer, so the custom request went through unchecked.                                                                                         | `path`                                                |
 | `request_failed`          | Unhandled error. The visitor saw "Something went wrong".                                                                                                                          | `path`, `error`, `where`                              |
-| `health_failed`           | `/api/health` couldn't reach D1.                                                                                                                                                  | `error`                                               |
+| `health_failed`           | `/api/health` couldn't reach Neon.                                                                                                                                                | `error`                                               |
 | `payment_reconciled`      | The ten-minute payment check found an order paid at CHIP that we hadn't confirmed, usually because the callback was lost. It is confirmed next, as if the callback had arrived.   | `orderId`, `purchaseId`                               |
 | `chip_unreachable`        | The payment check couldn't reach CHIP. Marina gets a Telegram alert, at most once an hour.                                                                                        | `error`                                               |
 | `chip_cancel_failed`      | CHIP didn't cancel the purchase of a cancelled or replaced checkout. It still expires at its due time.                                                                            | `purchaseId`, `status`                                |
 | `cron_failed`             | A scheduled job threw. Marina gets a Telegram alert, at most once an hour.                                                                                                        | `job`, `error`, `where`                               |
-| `ops_alert_failed`        | An alert to Marina couldn't be recorded or sent, often because D1 is the thing that's down.                                                                                       | `ref` (which alert), `error`                          |
+| `ops_alert_failed`        | An alert to Marina couldn't be recorded or sent, often because the database is what's down.                                                                                       | `ref` (which alert), `error`                          |
 | `payment_check_failed`    | The payment check couldn't check or confirm one order: CHIP doesn't know the purchase (404), or confirming it threw. The other orders were still checked.                         | `orderId`, `purchaseId`, `status` or `error`, `where` |
 | `personal_data_removed`   | The retention job removed personal data. Logged only when it removed something.                                                                                                   | `orders`, `requests`, `priority`, `waitlist` (counts) |
 | `waitlist_trap`           | A waitlist join filled the hidden box bots fill, so it got the thank-you and nothing was stored. Many in a row from real people would mean autofill is filling it.                | `path`                                                |
@@ -74,7 +74,7 @@ Marina gets a Telegram message, in the same chat as new orders, for problems a p
 | Something went wrong on the site | At most once an hour per section (`/shop`, `/order`, `/admin` and so on) | Check the logs for `request_failed`.                                                   |
 | Late payment on pass `BIC-…`     | Once per pass, when a pop-up pass is paid after its hold lapsed          | If it names a flavour over stock, refund that pass in CHIP or find the slices.         |
 
-Alerts need `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Without them, alerts only reach the logs. An alert is recorded in D1 before it is sent, which is how it is limited to once an hour. When D1 itself is down, no alert can be sent, and only `/api/health` shows it. An external uptime monitor on `/api/health` covers that case.
+Alerts need `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Without them, alerts only reach the logs. An alert is recorded in the database before it is sent, which is how it is limited to once an hour. When the database itself is down, no alert can be sent, and only `/api/health` shows it. An external uptime monitor on `/api/health` covers that case.
 
 ## Payment checks
 
@@ -179,11 +179,11 @@ The rows stay, so day capacity, sales totals and the link from a request to its 
 
 A blanked order still opens in the admin and on its order page. Nothing is emailed to it. A blanked request still opens in the admin, but it can't be quoted.
 
-Each run removes at most 500 orders and 500 requests, so the backlog on the first night after deploy may take a few nights to clear. The job is safe to re-run. A Time Travel restore brings blanked data back, and the next 3am run removes it again.
+Each run removes at most 500 orders and 500 requests, so the backlog on the first night after deploy may take a few nights to clear. The job is safe to re-run. A restore brings blanked data back, and the next 3am run removes it again.
 
 The job can't reach these copies:
 
-- D1 Time Travel history, for 7 or 30 days.
+- Neon's history, for up to 7 days, and the old D1 database until it's deleted.
 - Telegram chat history and Marina's inbox, which hold customer names from new-order and request messages.
 - CHIP's own payment records.
 - Any export saved during a restore.
@@ -194,41 +194,26 @@ A customer's own deletion request (privacy page, "Your rights") is still handled
 
 ## Backups and restore
 
-D1 keeps its own history (Time Travel). It is always on and free. The database can be restored to any minute within the last 7 days on the Workers Free plan, or 30 days on Workers Paid. There's nothing to schedule. Which plan this account is on decides the window: `[Marina to confirm]` whether 7 days is enough, or whether the Paid plan is worth it for 30.
+The database is the `bakedinchelsea` project on [Neon](https://console.neon.tech), in Singapore. Neon keeps every change for the project's history window, and can put the database back to any moment inside it. On the Launch plan the longest window is 7 days, set under Settings → Postgres. Nothing needs scheduling.
+
+Two settings matter to the site:
+
+- **Scale to zero is off.** Otherwise the database sleeps after five quiet minutes, and the next visitor waits about 0.6 seconds for it to wake.
+- **The most compute it may use is capped**, so a runaway query can't run up the bill.
+
+The Worker reaches it with the secret `DATABASE_URL`. To change the password, reset it in Neon, then set the new address with `npx cf workers secrets update DATABASE_URL` and check `/api/health`.
 
 A restore overwrites the whole database in place. Every order, payment and change made after the restore point is lost, including orders customers have already paid for. Restore only for real damage, such as a bad migration or a mistaken bulk change. Never restore to undo one wrong order: fix that in the admin.
 
 To restore production:
 
-1. Pause ordering in `/admin` settings, so nothing new is written during the restore.
-2. Note the current bookmark. This is the undo point if the restore makes things worse.
+1. Set `DATABASE_CLOSED` to `true` in `cloudflare.config.ts` and deploy, so nothing is written during the restore. Pages that use the database ask people to come back in a few minutes, CHIP sends payment results again later, and `/api/health` still answers.
+2. Save the orders made after the restore point, so they can be re-entered afterwards. In Neon's SQL editor, run `SELECT * FROM orders WHERE updated_at >= '<restore point, ISO time>'` and export the result. Do the same for `order_items`, `custom_requests` and `waitlist_entries`. These files contain customer details, so keep them off shared drives and delete them when done.
+3. In Neon, open the `production` branch, then **Backup & Restore**, and restore from history to the moment before the damage. Neon keeps the state from just before the restore as a backup branch, which is the way back if the restore makes things worse.
+4. Check `/api/health`, set `DATABASE_CLOSED` back to `false` and deploy, then open recent orders in the admin.
+5. Re-enter the saved orders. Compare paid purchases in the CHIP dashboard from the restore point onwards with the admin. The payment check can't confirm an order the restore removed.
 
-   ```bash
-   npx cf d1 time-travel get-bookmark <database id>
-   ```
-
-3. Save the orders made after the restore point, so they can be re-entered afterwards:
-
-   ```bash
-   npx cf d1 query <database id> --sql "SELECT * FROM orders WHERE updated_at >= '<restore point, ISO time>'" > orders-after-restore-point.json
-   ```
-
-   Do the same for `order_items` and `custom_requests`. These files contain customer details, so keep them off shared drives and delete them when done.
-4. Find the bookmark for the moment before the damage, then restore to it:
-
-   ```bash
-   npx cf d1 time-travel get-bookmark <database id> --timestamp <ISO time>
-   npx cf d1 time-travel restore <database id> --bookmark <bookmark>
-   ```
-
-   Run the restore with `--dry-run` first to see what it will do.
-5. Check `/api/health`, then open recent orders in the admin.
-6. Re-enter the saved orders. Compare paid purchases in the CHIP dashboard from the restore point onwards with the admin. The payment check can't confirm an order the restore removed.
-7. Turn ordering back on.
-
-The database id is in `cloudflare.config.ts`.
-
-Time Travel doesn't reach back more than 30 days, and the privacy notice keeps paid orders for seven years. A copy outside D1 is only needed if the account itself is at risk (closed, compromised or handed over). For that, export the tables with `cf d1 query` before the handover, or ask for an automatic export to R2 to be built.
+The history reaches back days, and the privacy notice keeps paid orders for seven years. For a copy that doesn't depend on Neon, dump the database with `pg_dump` before anything risky, such as the handover.
 
 ## Runbooks
 

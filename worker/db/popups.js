@@ -4,6 +4,7 @@
 import { isIcon } from "../domain/popup.js";
 import { holding, jsonList, nullable, num, record, rowsOf, text } from "./rows.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("../domain/popup.js").PopupFields} PopupFields */
 /** @typedef {import("../domain/popup.js").PopupStatus} PopupStatus */
@@ -69,7 +70,7 @@ function toPopup(r, flavours) {
 }
 
 /**
- * @param {D1Database} db
+ * @param {Database} db
  * @param {{ statuses?: PopupStatus[], endedAfter?: string, onAfterStartOf?: string }} [filter]  endedAfter: ISO;
  *   older pop-ups are left out. onAfterStartOf: a pop-up id; only others still on when it starts are listed, so a
  *   page can ask for its pop-up's possible clashes in the same trip as the pop-up itself.
@@ -85,16 +86,16 @@ export async function listPopups(db, { statuses, endedAfter, onAfterStartOf } = 
     binds.push(...statuses);
   }
   if (endedAfter) {
-    where.push("julianday(ends_at) > julianday(?)");
+    where.push("instant(ends_at) > instant(?)");
     binds.push(endedAfter);
   }
   if (onAfterStartOf) {
-    where.push("id <> ? AND julianday(ends_at) > (SELECT julianday(s.starts_at) FROM popups s WHERE s.id = ?)");
+    where.push("id <> ? AND instant(ends_at) > (SELECT instant(s.starts_at) FROM popups s WHERE s.id = ?)");
     binds.push(onAfterStartOf, onAfterStartOf);
   }
   const filter = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const [rows, flavours] = await db.batch([
-    db.prepare(`SELECT * FROM popups ${filter} ORDER BY julianday(starts_at)`).bind(...binds),
+    db.prepare(`SELECT * FROM popups ${filter} ORDER BY instant(starts_at) NULLS FIRST`).bind(...binds),
     db
       .prepare(`SELECT * FROM popup_flavours WHERE popup_id IN (SELECT id FROM popups ${filter}) ORDER BY sort, name`)
       .bind(...binds),
@@ -105,19 +106,23 @@ export async function listPopups(db, { statuses, endedAfter, onAfterStartOf } = 
 
 /** A pop-up that is a draft, or published and not over yet. `?1` must be bound to now. @param {string} alias */
 const CURRENT = (alias) =>
-  `(${alias}.status = 'draft' OR (${alias}.status = 'published' AND julianday(${alias}.ends_at) > julianday(?1)))`;
+  `(${alias}.status = 'draft' OR (${alias}.status = 'published' AND instant(${alias}.ends_at) > instant(?1)))`;
 
 /**
  * The admin's list in one batch: current pop-ups with what they hold, so their phase can be worked out, and the most
  * recent past or cancelled ones, which need nothing more because their phase follows from status and the clock.
- * @param {D1Database} db @param {Date} now @param {number} pastLimit
+ * @param {Database} db @param {Date} now @param {number} pastLimit
  * @returns {Promise<{ current: { popup: Popup, usage: Usage }[], past: Popup[], pastTotal: number }>}
  */
 export async function popupsForList(db, now, pastLimit) {
   const [current, past, pastTotal, flavours, perFlavour, totals] = await db.batch([
-    db.prepare(`SELECT * FROM popups p WHERE ${CURRENT("p")} ORDER BY julianday(p.starts_at)`).bind(now.toISOString()),
     db
-      .prepare(`SELECT * FROM popups p WHERE NOT ${CURRENT("p")} ORDER BY julianday(p.starts_at) DESC LIMIT ?2`)
+      .prepare(`SELECT * FROM popups p WHERE ${CURRENT("p")} ORDER BY instant(p.starts_at) NULLS FIRST`)
+      .bind(now.toISOString()),
+    db
+      .prepare(
+        `SELECT * FROM popups p WHERE NOT ${CURRENT("p")} ORDER BY instant(p.starts_at) DESC NULLS LAST LIMIT ?2`,
+      )
       .bind(now.toISOString(), pastLimit),
     db.prepare(`SELECT COUNT(*) AS n FROM popups p WHERE NOT ${CURRENT("p")}`).bind(now.toISOString()),
     db
@@ -166,14 +171,14 @@ export async function popupsForList(db, now, pastLimit) {
 
 /**
  * Paid and collected passes of each published pop-up that isn't over yet, by pop-up id.
- * @param {D1Database} db @param {Date} now @returns {Promise<Map<string, { passes: number, collected: number }>>}
+ * @param {Database} db @param {Date} now @returns {Promise<Map<string, { passes: number, collected: number }>>}
  */
 export async function passCounts(db, now) {
   const { results } = await db
     .prepare(
-      `SELECT o.popup_id, COUNT(*) AS passes, COALESCE(SUM(o.status = 'collected'), 0) AS collected
+      `SELECT o.popup_id, COUNT(*) AS passes, COUNT(*) FILTER (WHERE o.status = 'collected') AS collected
        FROM orders o JOIN popups p ON p.id = o.popup_id
-       WHERE p.status = 'published' AND julianday(p.ends_at) > julianday(?) AND o.status IN ('paid', 'collected')
+       WHERE p.status = 'published' AND instant(p.ends_at) > instant(?) AND o.status IN ('paid', 'collected')
        GROUP BY o.popup_id`,
     )
     .bind(now.toISOString())
@@ -181,7 +186,7 @@ export async function passCounts(db, now) {
   return new Map(results.map((r) => [text(r.popup_id), { passes: num(r.passes), collected: num(r.collected) }]));
 }
 
-/** @param {D1Database} db @param {string} id @returns {Promise<Popup | null>} */
+/** @param {Database} db @param {string} id @returns {Promise<Popup | null>} */
 export async function getPopup(db, id) {
   const [rows, flavours] = await db.batch([
     db.prepare("SELECT * FROM popups WHERE id = ?").bind(id),
@@ -195,7 +200,7 @@ export async function getPopup(db, id) {
  * Replace a pop-up's flavours, but only if its row carries `token`: the statement before in the same batch sets it
  * only when its own checks pass, so a refused save leaves the flavours alone. A timestamp wouldn't do, because two
  * saves in the same millisecond share one.
- * @param {D1Database} db @param {string} id @param {PopupFields} f @param {string} token
+ * @param {Database} db @param {string} id @param {PopupFields} f @param {string} token
  */
 const flavourStatements = (db, id, f, token) => [
   db
@@ -235,7 +240,7 @@ const fieldValues = (f) => [
 const FIELD_COLUMNS = `title, venue, area, maps_query, starts_at, ends_at, notes, partners, cover, price_sen,
   per_person_max, walkin_reserve, opens_at, cutoff_at, early_hours, window_minutes, window_capacity`;
 
-/** A new draft. Returns false if the id is taken. @param {D1Database} db @param {string} id @param {PopupFields} f @param {Date} now */
+/** A new draft. Returns false if the id is taken. @param {Database} db @param {string} id @param {PopupFields} f @param {Date} now */
 export async function insertPopup(db, id, f, now) {
   const at = now.toISOString();
   const token = crypto.randomUUID();
@@ -257,7 +262,7 @@ export async function insertPopup(db, id, f, now) {
  * be edited away, renamed, or left in a collection window that no longer exists or is over capacity. Returns false if
  * the edit no longer fits. With `base`, the `updatedAt` she was editing, it also returns false when the pop-up has been
  * saved since, so an old tab can't put back what another replaced. `editor` is kept with the save, for `savedBy`.
- * @param {D1Database} db @param {string} id @param {PopupFields} f @param {{ notify: boolean, base?: string, editor?: string }} options @param {Date} now
+ * @param {Database} db @param {string} id @param {PopupFields} f @param {{ notify: boolean, base?: string, editor?: string }} options @param {Date} now
  */
 export async function updatePopup(db, id, f, { notify, base = "", editor = "" }, now) {
   const at = now.toISOString();
@@ -267,26 +272,26 @@ export async function updatePopup(db, id, f, { notify, base = "", editor = "" },
   const [updated] = await db.batch([
     db
       .prepare(
-        `UPDATE popups SET (${FIELD_COLUMNS}) = (?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18),
+        `UPDATE popups SET (${FIELD_COLUMNS}) = (?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13::int, ?14, ?15, ?16, ?17::int, ?18::int),
            updated_at = ?19, save_token = ?24,
-           changed_at = CASE WHEN ?20 THEN ?19 ELSE changed_at END,
-           revision = revision + ?20
+           changed_at = CASE WHEN ?20::int = 1 THEN ?19 ELSE changed_at END,
+           revision = revision + ?20::int
          WHERE id = ?21 AND (?25 = '' OR updated_at = ?25)
-           AND ?22 - ?13 >= (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?21 AND ${holding("o")})
+           AND ?22::int - ?13::int >= (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?21 AND ${holding("o")})
            AND NOT EXISTS (
              SELECT 1 FROM popup_flavours f
              WHERE f.popup_id = ?21 AND (${HELD_OF_FLAVOUR} + ${TALLY_OF_FLAVOUR}) > 0 AND (
                (${HELD_OF_FLAVOUR} + ${TALLY_OF_FLAVOUR}) > COALESCE(
-                 (SELECT json_extract(j.value, '$.stock') FROM json_each(?23) j WHERE json_extract(j.value, '$.slug') = f.slug), 0)
+                 (SELECT (j.flavour ->> 'stock')::int FROM jsonb_array_elements(?23::jsonb) AS j (flavour) WHERE j.flavour ->> 'slug' = f.slug LIMIT 1), 0)
                OR f.name <> COALESCE(
-                 (SELECT json_extract(j.value, '$.name') FROM json_each(?23) j WHERE json_extract(j.value, '$.slug') = f.slug), '')
+                 (SELECT j.flavour ->> 'name' FROM jsonb_array_elements(?23::jsonb) AS j (flavour) WHERE j.flavour ->> 'slug' = f.slug LIMIT 1), '')
              )
            )
            AND (window_minutes = ?17 OR NOT EXISTS (SELECT 1 FROM orders o WHERE o.popup_id = ?21 AND ${holding("o")}))
            AND NOT EXISTS (
              SELECT 1 FROM orders o
              WHERE o.popup_id = ?21 AND o.pickup_slot <> 'any' AND ${holding("o")} AND (
-               CAST(o.pickup_slot AS INTEGER) >= CAST(round((julianday(?7) - julianday(?6)) * 1440) AS INTEGER)
+               CASE WHEN o.pickup_slot = 'any' THEN 0 ELSE o.pickup_slot::int END >= round(EXTRACT(EPOCH FROM instant(?7) - instant(?6)) / 60)
                OR (SELECT COUNT(*) FROM orders o2
                    WHERE o2.popup_id = ?21 AND o2.pickup_slot = o.pickup_slot AND ${holding("o2")}) > ?18
              )
@@ -301,7 +306,7 @@ export async function updatePopup(db, id, f, { notify, base = "", editor = "" },
 /**
  * Whether the pop-up's last save came from this open editor, so its next one follows on even when the answer to that
  * save was lost on the way.
- * @param {D1Database} db @param {string} id @param {string} editor
+ * @param {Database} db @param {string} id @param {string} editor
  */
 export async function savedBy(db, id, editor) {
   if (!editor) return false;
@@ -315,7 +320,7 @@ export async function savedBy(db, id, editor) {
 /**
  * Move a pop-up between Marina's states, compare-and-set. Publishing stamps published_at once; unpublishing is only
  * allowed while no pass holds stock or took money.
- * @param {D1Database} db @param {string} id @param {PopupStatus[]} from @param {PopupStatus} to @param {Date} now
+ * @param {Database} db @param {string} id @param {PopupStatus[]} from @param {PopupStatus} to @param {Date} now
  */
 export async function setPopupStatus(db, id, from, to, now) {
   const at = now.toISOString();
@@ -335,7 +340,7 @@ export async function setPopupStatus(db, id, from, to, now) {
   return meta.changes === 1;
 }
 
-/** A draft nobody ever checked out from. @param {D1Database} db @param {string} id */
+/** A draft nobody ever checked out from. @param {Database} db @param {string} id */
 export async function deleteDraft(db, id) {
   const { meta } = await db
     .prepare(
@@ -343,11 +348,10 @@ export async function deleteDraft(db, id) {
     )
     .bind(id, id)
     .run();
-  // D1 counts the flavour rows the delete takes with it, so a draft with flavours reports more than one change.
-  return meta.changes > 0;
+  return meta.changes === 1;
 }
 
-/** What passes and the tally hold right now. @param {D1Database} db @param {string} popupId @param {Date} now @returns {Promise<Usage>} */
+/** What passes and the tally hold right now. @param {Database} db @param {string} popupId @param {Date} now @returns {Promise<Usage>} */
 export async function usageOf(db, popupId, now) {
   const at = now.toISOString();
   const [flavours, totals, windows] = await db.batch([
@@ -379,7 +383,7 @@ export async function usageOf(db, popupId, now) {
 /**
  * Record one slice leaving the table without a pass, only if a slice of that flavour is uncommitted. Never takes a
  * slice a pass holds. The id comes from the device, so a repeated sync is a no-op.
- * @param {D1Database} db
+ * @param {Database} db
  * @param {{ id: string, popupId: string, slug: string, kind: "walkin" | "replacement", orderId: string | null, at: string, actor: string }} t
  * @param {Date} now
  * @returns {Promise<"recorded" | "duplicate" | "none_left">}
@@ -399,12 +403,12 @@ export async function addTally(db, t, now) {
   return exists ? "duplicate" : "none_left";
 }
 
-/** @param {D1Database} db @param {string} id @param {string} popupId */
+/** @param {Database} db @param {string} id @param {string} popupId */
 export async function removeTally(db, id, popupId) {
   await db.prepare("DELETE FROM popup_tally WHERE id = ? AND popup_id = ?").bind(id, popupId).run();
 }
 
-/** Walk-in and replacement slices per flavour. @param {D1Database} db @param {string} popupId */
+/** Walk-in and replacement slices per flavour. @param {Database} db @param {string} popupId */
 export async function tallyCounts(db, popupId) {
   const { results } = await db
     .prepare("SELECT slug, kind, COUNT(*) AS n FROM popup_tally WHERE popup_id = ? GROUP BY slug, kind")

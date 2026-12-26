@@ -1,12 +1,12 @@
 // Runs the storefront locally without Cloudflare: site/ as static files, and the real shop, order API and fake-pay
-// routes over an in-memory D1 seeded from migrations/. `node tools/shop-preview.mjs`, then open /shop.
+// routes over an in-memory Postgres (tools/local-db.mjs). `node tools/shop-preview.mjs`, then open /shop.
 // PAUSED=1 starts with ordering paused.
 import { createReadStream, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { devPayRoutes, orderApi } from "../worker/orders/routes.js";
 import { shopRoutes } from "../worker/shop/routes.js";
-import { localD1 } from "./d1-local.mjs";
+import { localDb } from "./local-db.mjs";
 
 const site = new URL("../site/", import.meta.url).pathname;
 const port = Number(process.env.PORT ?? 4174);
@@ -20,14 +20,17 @@ const types = {
   ".png": "image/png",
 };
 
-const db = localD1();
-db.sqlite.prepare("INSERT INTO settings (key, value) VALUES ('shop', ?)").run(
-  JSON.stringify({
-    ordersOpen: process.env.PAUSED !== "1",
-    pickupAddress: "12 Jalan Telawi 3, Bangsar Baru, 59100 Kuala Lumpur",
-    pickupArea: "Bangsar, Kuala Lumpur",
-  }),
-);
+const db = localDb();
+await db
+  .prepare("INSERT INTO settings (key, value) VALUES ('shop', ?)")
+  .bind(
+    JSON.stringify({
+      ordersOpen: process.env.PAUSED !== "1",
+      pickupAddress: "12 Jalan Telawi 3, Bangsar Baru, 59100 Kuala Lumpur",
+      pickupArea: "Bangsar, Kuala Lumpur",
+    }),
+  )
+  .run();
 
 const env = {
   DB: db,

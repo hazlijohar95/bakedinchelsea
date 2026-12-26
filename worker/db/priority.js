@@ -4,6 +4,7 @@
 import { emailKey } from "../domain/popup.js";
 import { holding, num, text } from "./rows.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/order.js").Status} Status */
 
 /**
@@ -46,7 +47,7 @@ const ENTRY_SELECT = `SELECT e.id, e.position, e.name, e.phone, e.email, e.note,
   LEFT JOIN orders o ON o.id = (SELECT o2.id FROM orders o2 WHERE o2.priority_id = e.id AND ${holding("o2")} LIMIT 1)
   LEFT JOIN popups p ON p.id = o.popup_id`;
 
-/** The whole list in serving order. @param {D1Database} db @param {Date} now */
+/** The whole list in serving order. @param {Database} db @param {Date} now */
 export async function listPriority(db, now) {
   const { results } = await db
     .prepare(`${ENTRY_SELECT} WHERE e.waitlist_entry_id IS NULL ORDER BY e.position, e.created_at`)
@@ -55,7 +56,7 @@ export async function listPriority(db, now) {
   return results.map(toEntry);
 }
 
-/** @param {D1Database} db @param {string} id @param {Date} now */
+/** @param {Database} db @param {string} id @param {Date} now */
 export async function getPriorityEntry(db, id, now) {
   const row = await db
     .prepare(`${ENTRY_SELECT} WHERE e.id = ?2 AND e.waitlist_entry_id IS NULL`)
@@ -69,7 +70,7 @@ export async function getPriorityEntry(db, id, now) {
  * Either is enough: the list was written by hand, so one of the two may have been copied wrong. An invitation from the
  * waitlist counts only at its own pop-up and is used before a hand-written place, which would otherwise carry on to
  * the pop-up after. `except` leaves out the checkouts a new one is about to replace.
- * @param {D1Database} db @param {{ emailKey: string, phone: string }} who @param {string} popupId @param {Date} now
+ * @param {Database} db @param {{ emailKey: string, phone: string }} who @param {string} popupId @param {Date} now
  * @param {string[]} [except]
  * @returns {Promise<string | null>} The entry's id.
  */
@@ -80,7 +81,7 @@ export async function priorityFor(db, who, popupId, now, except = []) {
        WHERE ((e.phone <> '' AND e.phone = ?2) OR (e.email_key <> '' AND e.email_key = ?3))
          AND (e.popup_id IS NULL OR e.popup_id = ?5)
          AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = e.id AND ${holding("o")}
-           AND o.id NOT IN (SELECT value FROM json_each(?4)))
+           AND o.id NOT IN (SELECT jsonb_array_elements_text(?4::jsonb)))
        ORDER BY e.popup_id IS NULL, e.position LIMIT 1`,
     )
     .bind(now.toISOString(), who.phone, who.emailKey, JSON.stringify(except), popupId)
@@ -91,7 +92,7 @@ export async function priorityFor(db, who, popupId, now, except = []) {
 /** @param {PriorityFields} f */
 const entryValues = (f) => [f.name, f.phone, f.email, f.email ? emailKey(f.email) : "", f.note];
 
-/** Add someone to the end of the hand-written list; invitations from the waitlist don't take a number. @param {D1Database} db @param {PriorityFields} f @param {Date} now */
+/** Add someone to the end of the hand-written list; invitations from the waitlist don't take a number. @param {Database} db @param {PriorityFields} f @param {Date} now */
 export async function insertPriorityEntry(db, f, now) {
   const id = crypto.randomUUID();
   await db
@@ -104,7 +105,7 @@ export async function insertPriorityEntry(db, f, now) {
   return id;
 }
 
-/** @param {D1Database} db @param {string} id @param {PriorityFields} f */
+/** @param {Database} db @param {string} id @param {PriorityFields} f */
 export async function updatePriorityEntry(db, id, f) {
   const { meta } = await db
     .prepare("UPDATE priority_list SET name = ?2, phone = ?3, email = ?4, email_key = ?5, note = ?6 WHERE id = ?1")
@@ -113,7 +114,7 @@ export async function updatePriorityEntry(db, id, f) {
   return meta.changes === 1;
 }
 
-/** A pass that used the entry keeps its early access: it was bought fairly. @param {D1Database} db @param {string} id */
+/** A pass that used the entry keeps its early access: it was bought fairly. @param {Database} db @param {string} id */
 export async function deletePriorityEntry(db, id) {
   await db.prepare("DELETE FROM priority_list WHERE id = ?").bind(id).run();
 }

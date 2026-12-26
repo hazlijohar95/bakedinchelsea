@@ -3,6 +3,7 @@
 
 import { parseSettings } from "../domain/settings.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 
 export const SETTINGS_SQL = "SELECT value FROM settings WHERE key = 'shop'";
@@ -16,12 +17,12 @@ export function toSettings(value) {
   }
 }
 
-/** @param {D1Database} db */
+/** @param {Database} db */
 export async function getSettings(db) {
   return toSettings(await db.prepare(SETTINGS_SQL).first("value"));
 }
 
-/** @param {D1Database} db @param {Settings} settings */
+/** @param {Database} db @param {Settings} settings */
 export async function saveSettings(db, settings) {
   await db
     .prepare(
@@ -31,8 +32,8 @@ export async function saveSettings(db, settings) {
     .run();
 }
 
-/** Whether D1 answers. Throws when it doesn't. @param {D1Database} db */
+/** Whether the database answers. Throws when it doesn't. @param {Database} db */
 export async function ping(db) {
   const row = await db.prepare("SELECT COUNT(*) AS n FROM settings").first("n");
-  if (typeof row !== "number") throw new Error("unexpected D1 result");
+  if (typeof row !== "number") throw new Error("unexpected database result");
 }
