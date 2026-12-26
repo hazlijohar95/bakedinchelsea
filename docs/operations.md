@@ -169,7 +169,7 @@ Once a day, during the cron runs at 3am Malaysia time, `worker/retention.js` rem
 
 The page promises the first two "within" 90 days and 12 months, so the job starts 10 days early (`marginDays`). That absorbs failed nights and the batch cap. A quote that lapsed unpaid doesn't hold its request back: the order keeps its own copy until its own 80 days.
 
-Paid orders are removed later than the page's "seven years". An order paid in March 2019 is kept until 1 January 2027, nearly eight years, because records are kept per year. `[Marina to confirm]` the rule with her accountant, and reword the page line to match, for example "seven years after the end of the year of the order".
+Paid orders are kept per year, as the page says: an order paid in March 2019 is kept until 1 January 2027, nearly eight years. `[Marina to confirm]` the rule with her accountant.
 
 A cancelled order that was paid anyway counts as paid, because Marina may still need to refund the customer.
 
