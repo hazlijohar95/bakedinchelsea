@@ -8,6 +8,7 @@ import { html } from "../http.js";
 /** @typedef {import("../domain/order.js").Standing} Standing */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {"today" | "orders" | "calendar" | "requests" | "customers" | "popups" | "waitlist" | "priority" | "menu" | "settings" | "more"} Section */
+/** @typedef {"Daily" | "People" | "Shop"} NavGroup */
 /** A rejected form: what to say, and the field to say it beside. @typedef {{ error: string, field?: string }} FormError */
 
 const MONTHS = [
@@ -37,23 +38,26 @@ export function photoLabel(stem) {
 }
 
 /**
- * Marina's jobs in the order she does them. The first three are daily and sit in the phone's bottom bar; the rest
- * are weekly or rarer, so on a phone they live behind "More" and on a wide screen they sit lower in the sidebar.
- * @type {{ id: Section, href: string, label: string, place: "main" | "rare" | "more" }[]}
+ * Marina's jobs, in the groups the sidebar shows them in. The first three are daily and sit in the phone's bottom bar;
+ * the rest are weekly or rarer, so on a phone they live behind "More".
+ * @type {{ id: Section, href: string, label: string, place: "main" | "rare" | "more", group: NavGroup | "" }[]}
  */
 export const NAV = [
-  { id: "today", href: "/admin", label: "Today", place: "main" },
-  { id: "orders", href: "/admin/orders", label: "Orders", place: "main" },
-  { id: "calendar", href: "/admin/calendar", label: "Calendar", place: "main" },
-  { id: "requests", href: "/admin/requests", label: "Custom requests", place: "rare" },
-  { id: "customers", href: "/admin/customers", label: "Customers", place: "rare" },
-  { id: "popups", href: "/admin/popups", label: "Pop-ups", place: "rare" },
-  { id: "waitlist", href: "/admin/waitlist", label: "Waitlist", place: "rare" },
-  { id: "priority", href: "/admin/priority", label: "Priority list", place: "rare" },
-  { id: "menu", href: "/admin/menu", label: "Menu", place: "rare" },
-  { id: "settings", href: "/admin/settings", label: "Settings", place: "rare" },
-  { id: "more", href: "/admin/more", label: "More", place: "more" },
+  { id: "today", href: "/admin", label: "Today", place: "main", group: "Daily" },
+  { id: "orders", href: "/admin/orders", label: "Orders", place: "main", group: "Daily" },
+  { id: "calendar", href: "/admin/calendar", label: "Calendar", place: "main", group: "Daily" },
+  { id: "requests", href: "/admin/requests", label: "Custom requests", place: "rare", group: "Daily" },
+  { id: "customers", href: "/admin/customers", label: "Customers", place: "rare", group: "People" },
+  { id: "waitlist", href: "/admin/waitlist", label: "Waitlist", place: "rare", group: "People" },
+  { id: "priority", href: "/admin/priority", label: "Priority list", place: "rare", group: "People" },
+  { id: "popups", href: "/admin/popups", label: "Pop-ups", place: "rare", group: "Shop" },
+  { id: "menu", href: "/admin/menu", label: "Menu", place: "rare", group: "Shop" },
+  { id: "settings", href: "/admin/settings", label: "Settings", place: "rare", group: "Shop" },
+  { id: "more", href: "/admin/more", label: "More", place: "more", group: "" },
 ];
+
+/** The sidebar's groups, in order. "More" is in none of them. @type {NavGroup[]} */
+export const NAV_GROUPS = ["Daily", "People", "Shop"];
 
 /** What each of the rarer screens is for, in a line, on the phone's More screen. @type {Record<string, string>} */
 export const ABOUT = {

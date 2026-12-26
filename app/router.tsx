@@ -46,9 +46,6 @@ export function getRouter() {
     defaultStaleTime: 5_000,
     // The same for one loaded before she went there, which the router would otherwise keep as fresh for 30 seconds.
     defaultPreloadStaleTime: 5_000,
-    // Screens cross-fade (site/admin.css), unless she has asked for less motion. The server never navigates.
-    defaultViewTransition:
-      typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: no-preference)").matches,
     defaultErrorComponent: ErrorPage,
     defaultNotFoundComponent: NotFoundPage,
   });

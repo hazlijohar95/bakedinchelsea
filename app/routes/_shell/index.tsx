@@ -46,15 +46,17 @@ function InboxRow({ item }: { item: InboxItem }) {
 
 function PopupCard({ popup, today }: { popup: PopupDay; today: string }) {
   return (
-    <article className="card popup-today">
-      <h3>
-        <A href={`/admin/popups/${popup.id}`}>{popup.title}</A>
-      </h3>
-      <p className="muted">
-        {dayName(popup.date, today)}, {clock(popup.startsAt)}–{clock(popup.endsAt)} · {popup.collected} of{" "}
-        {count(popup.passes, "pass", "passes")} collected
-      </p>
-      <A className="btn primary" href={`/admin/popups/${popup.id}/door`}>
+    <article className="popup-today">
+      <div>
+        <h3>
+          <A href={`/admin/popups/${popup.id}`}>{popup.title}</A>
+        </h3>
+        <p className="muted">
+          {dayName(popup.date, today)}, {clock(popup.startsAt)}–{clock(popup.endsAt)} · {popup.collected} of{" "}
+          {count(popup.passes, "pass", "passes")} collected
+        </p>
+      </div>
+      <A className={popup.date === today ? "btn primary" : "btn"} href={`/admin/popups/${popup.id}/door`}>
         Door mode
       </A>
     </article>
@@ -78,12 +80,12 @@ function Today() {
         </p>
       ) : null}
       {!v.settings.ordersOpen ? (
-        <p className="alert orders-paused">
+        <p className="notice is-warning">
           <strong>Everything is paused.</strong> Customers can't pay for cakes or pop-up slices.{" "}
           <A href="/admin/settings">Resume in Settings</A>
         </p>
       ) : v.settings.cakeOrders === "soon" ? (
-        <p className="alert orders-paused">
+        <p className="notice">
           <strong>Cake orders open soon.</strong> Customers can look around but not pay yet.{" "}
           <A href="/admin/settings">Open them in Settings</A>
         </p>
@@ -92,10 +94,10 @@ function Today() {
         <div className="today-main">
           <section aria-labelledby="needs">
             <h2 className="section-head" id="needs">
-              Needs you{v.inbox.length ? <span className="count">{v.inbox.length}</span> : null}
+              Needs you{v.inbox.length ? <span className="count is-waiting">{v.inbox.length}</span> : null}
             </h2>
             {v.inbox.length ? (
-              <ul className="rows card">
+              <ul className="rows">
                 {v.inbox.map((item) => (
                   <InboxRow key={`${item.href}${item.title}`} item={item} />
                 ))}
@@ -147,7 +149,7 @@ function Today() {
             </section>
           ) : null}
           {v.news ? (
-            <ul className="rows card news">
+            <ul className="rows news">
               <InboxRow item={v.news} />
             </ul>
           ) : null}
@@ -158,7 +160,7 @@ function Today() {
           </h2>
           {v.bake.length ? (
             v.bake.map(({ date, list }) => (
-              <div className="card bake-day" key={date}>
+              <div className="bake-day" key={date}>
                 <h3>
                   <A href={`/admin/calendar/${date}`}>{dayName(date, v.today)}</A>{" "}
                   <span className="muted">{count(list.cakes, "cake")}</span>

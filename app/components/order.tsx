@@ -208,7 +208,7 @@ type RowOptions = {
   pills?: boolean;
 };
 
-/** Orders as tappable rows: who, when, what, and where each stands. */
+/** Orders as tappable rows: who, when, what, and where each stands. A table's lanes on a wide screen (site/admin.css). */
 export function OrderRows({
   orders,
   settings,
@@ -217,31 +217,37 @@ export function OrderRows({
   pills = true,
 }: { orders: ListedOrder[]; settings: Settings } & RowOptions) {
   return (
-    <ul className="rows card">
+    <ul className="rows table orders-table">
       {orders.map((o) => {
         const more = extra?.(o);
         return (
           <li key={o.id}>
             <Link className="row-link" to="/orders/$id" params={{ id: o.id }}>
-              <span className="row-text">
-                <strong>
-                  {nameOf(o)}
-                  {o.adminNote ? (
-                    <>
-                      {" "}
-                      <span className="marker" title="You left a note">
-                        Note
-                      </span>
-                    </>
-                  ) : null}
-                </strong>
-                <span className="muted">
-                  {dated ? `${shortDate(o.pickupDate)}, ` : ""}
-                  {slotText(settings, o)} · {itemSummary(o.items)}
-                </span>
-                {more ? <span className="muted">{more}</span> : null}
+              <span className="cell-name">
+                {nameOf(o)}
+                {o.adminNote ? (
+                  <>
+                    {" "}
+                    <span className="marker" title="You left a note">
+                      Note
+                    </span>
+                  </>
+                ) : null}
               </span>
-              {pills ? <Pill status={standingOf(o)} /> : null}
+              <span className="row-meta">
+                <span className="cell-when">
+                  {dated ? `${shortDate(o.pickupDate)}, ` : ""}
+                  {slotText(settings, o)}
+                </span>
+                <span className="sep"> · </span>
+                <span>{itemSummary(o.items)}</span>
+              </span>
+              {pills ? (
+                <span className="cell-status">
+                  <Pill status={standingOf(o)} />
+                </span>
+              ) : null}
+              {more ? <span className="cell-extra">{more}</span> : null}
               <Icon name="chevron" />
             </Link>
           </li>

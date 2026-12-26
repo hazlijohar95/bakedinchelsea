@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import { ActionForm } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
 import { Page, title } from "../../../components/Page";
 import { EntryFields } from "../../../components/priority";
-import { A } from "../../../components/ui";
+import { A, Calm } from "../../../components/ui";
 import { addPriority, getPriorityList } from "../../../server/priority";
 
 export const Route = createFileRoute("/_shell/priority/")({
@@ -32,7 +33,7 @@ function EarlyNotice({ next }: { next: Next }) {
   const link = <A href={`/admin/popups/${next.id}`}>{next.title}</A>;
   if (!next.earlyFrom)
     return (
-      <p className="alert" role="note">
+      <p className="notice is-warning" role="note">
         {link} has no early access, so nobody on this list can order before everyone else. In the pop-up, set when
         pre-orders open and the early access hours.
       </p>
@@ -54,49 +55,117 @@ function UsedPill({ entry }: { entry: Entry }) {
   );
 }
 
-function PriorityList() {
-  const v = Route.useLoaderData();
+/** Whether an entry matches what she typed: any part of the name, email or note, or digits of the phone. */
+function matches(e: Entry, query: string): boolean {
+  const words = query.trim().toLowerCase();
+  if (!words) return true;
+  if ([e.name, e.email, e.note].some((text) => text.toLowerCase().includes(words))) return true;
+  // Phones are kept as 60123456789, and typed as 012-345 6789.
+  const digits = words.replace(/[\s()+-]/g, "").replace(/^0/, "");
+  return /^\d+$/.test(digits) && e.phone.replace(/\D/g, "").includes(digits);
+}
+
+function EntryRow({ e }: { e: Entry }) {
   return (
-    <Page>
-      <h1>Priority list {v.entries.length ? <span className="count">{v.entries.length}</span> : null}</h1>
-      <p className="lede">
-        People who asked to be served first. Each can pre-order once in the next pop-up's early access, with the phone
-        number or email here, before pre-orders open to everyone.
-      </p>
-      <EarlyNotice next={v.next} />
-      {v.entries.length ? (
+    <li>
+      <A className="row-link" href={`/admin/priority/${e.id}`}>
+        <span className="cell-num">{e.position}</span>
+        <span className="cell-name">{e.name}</span>
+        <span className="row-meta">
+          <span>{e.phone}</span>
+          {e.phone && e.email ? <span className="sep"> · </span> : null}
+          <span className="cell-one-line">{e.email}</span>
+        </span>
+        <span className="cell-extra cell-note">{e.note}</span>
+        <span className="cell-status">
+          <UsedPill entry={e} />
+        </span>
+        <Icon name="chevron" />
+      </A>
+    </li>
+  );
+}
+
+function Entries({ entries }: { entries: Entry[] }) {
+  // The whole list is already here, so finding someone needs no trip to the server.
+  const [query, setQuery] = useState("");
+  const found = entries.filter((e) => matches(e, query));
+  return (
+    <>
+      <div className="list-tools">
+        <search className="search">
+          <label className="sr-only" htmlFor="f-q">
+            Find someone on the list
+          </label>
+          <Icon name="search" />
+          <input
+            type="search"
+            id="f-q"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Name, phone, email or note"
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+          />
+        </search>
+        <p className="muted" role="status">
+          {query.trim() ? `${found.length} of ${entries.length}` : ""}
+        </p>
+      </div>
+      {found.length ? (
         <>
-          <p className="muted">
-            {v.waiting} still to use their early access{v.toCheck ? `, ${v.toCheck} with a note to check` : ""}.
-          </p>
-          <ul className="rows card">
-            {v.entries.map((e) => (
-              <li key={e.id}>
-                <A className="row-link" href={`/admin/priority/${e.id}`}>
-                  <span className="row-text">
-                    <strong>
-                      {e.position}. {e.name}
-                    </strong>
-                    <span className="muted break">{[e.phone, e.email].filter(Boolean).join(" · ")}</span>
-                    {e.note ? <span className="date-passed">{e.note}</span> : null}
-                  </span>
-                  <UsedPill entry={e} />
-                  <Icon name="chevron" />
-                </A>
-              </li>
+          <div className="table-head priority-table" aria-hidden="true">
+            <span />
+            <span>Name</span>
+            <span>Phone</span>
+            <span>Email</span>
+            <span>Note</span>
+          </div>
+          <ul className="rows table priority-table">
+            {found.map((e) => (
+              <EntryRow key={e.id} e={e} />
             ))}
           </ul>
         </>
       ) : (
-        <p className="muted">Nobody on the list yet.</p>
+        <Calm>Nobody matches “{query.trim()}”.</Calm>
       )}
-      <h2 className="section-head" id="add">
-        Add someone
-      </h2>
-      {/* A new form after each one added, so the boxes are empty for the next person. */}
-      <ActionForm action={addPriority} className="card stack" key={v.entries.map((e) => e.id).join()}>
-        <EntryFields entry={{ name: "", phone: "", email: "", note: "" }} submit="Add to the list" />
-      </ActionForm>
+    </>
+  );
+}
+
+function PriorityList() {
+  const v = Route.useLoaderData();
+  const [adding, setAdding] = useState(false);
+  return (
+    <Page>
+      <header className="page-head">
+        <h1>Priority list {v.entries.length ? <span className="count">{v.entries.length}</span> : null}</h1>
+        <button
+          type="button"
+          className={adding ? "btn" : "btn primary"}
+          aria-expanded={adding}
+          aria-controls="add"
+          onClick={() => setAdding(!adding)}
+        >
+          {adding ? "Done adding" : "Add someone"}
+        </button>
+      </header>
+      <p className="lede">
+        They pre-order first at the next pop-up, once each, with the phone number or email here.
+        {v.entries.length ? ` ${v.waiting} still to use it` : ""}
+        {v.toCheck ? `, ${v.toCheck} with a note to check` : ""}
+        {v.entries.length ? "." : ""}
+      </p>
+      <section id="add" aria-label="Add someone" hidden={!adding}>
+        {/* A new form after each one added, so the boxes are empty for the next person. */}
+        <ActionForm action={addPriority} className="card stack" key={v.entries.map((e) => e.id).join()}>
+          <EntryFields entry={{ name: "", phone: "", email: "", note: "" }} submit="Add to the list" />
+        </ActionForm>
+      </section>
+      <EarlyNotice next={v.next} />
+      {v.entries.length ? <Entries entries={v.entries} /> : <Calm>Nobody on the list yet.</Calm>}
     </Page>
   );
 }
