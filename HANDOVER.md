@@ -9,7 +9,7 @@ The goal is for Marina to own the domain, the hosting and the code, while Hazli 
 | Domain `bakedinchelsea.com` | Cloudflare Registrar, in Hazli's Cloudflare account. Auto-renew is on, and it expires on 2 December 2027. |
 | DNS                         | The same Cloudflare account. The site is attached as Worker custom domains.                               |
 | Website                     | The Cloudflare Worker `bakedinchelsea`, in the same account.                                              |
-| Code                        | This folder. No remote repository yet.                                                                    |
+| Code                        | The public GitHub repository `hazlijohar95/bakedinchelsea`.                                               |
 
 ## Steps
 
@@ -27,16 +27,7 @@ Each step names who does it.
 
    This creates the `bakedinchelsea` Worker in her account and attaches both domains. Expect a few minutes of downtime between step 4 and this deploy.
 6. **Hazli:** check that <https://bakedinchelsea.com> and <https://www.bakedinchelsea.com> load. Then delete the old `bakedinchelsea` Worker from his own account.
-7. **Marina:** create a GitHub account, or use an existing one. Create a private repository named `bakedinchelsea` and add Hazli as a collaborator. **Hazli** then pushes this repository to it:
-
-   ```bash
-   git remote add origin https://github.com/MARINAS-USERNAME/bakedinchelsea.git
-   ```
-
-   ```bash
-   git push -u origin main
-   ```
-
+7. **Marina:** create a GitHub account, or use an existing one. **Hazli** transfers the repository to it under **Settings → General → Transfer ownership**, and Marina adds Hazli as a collaborator. The repository is public, so passwords and keys never go in it: they are Worker secrets, set with `npx cf workers secrets update`.
 8. **Optional:** connect the repository to the Worker with Cloudflare Workers Builds. Every push to `main` then deploys on its own, so Marina can change `site/content.js` in GitHub's web editor without installing anything.
 
 ## What Marina needs to provide
