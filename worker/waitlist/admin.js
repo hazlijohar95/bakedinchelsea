@@ -245,11 +245,9 @@ export async function loadWaitlist(c, query) {
       joined: ranked.length,
       today: ranked.filter((e) => now - Date.parse(e.createdAt) < 24 * 60 * 60_000).length,
       confirmed: ranked.filter((e) => e.confirmedAt).length,
-      shortlisted: ranked.filter((e) => e.pick === 1).length,
       invited: ranked.filter((e) => e.inviteId).length,
       inviteSent: ranked.filter((e) => e.inviteId && e.inviteSent).length,
       bought: ranked.filter((e) => passState(e) === "bought").length,
-      paying: ranked.filter((e) => passState(e) === "paying").length,
       declined: ranked.filter((e) => e.declinedAt).length,
       declineSent: ranked.filter((e) => e.declinedAt && e.declineSent).length,
       /** Who "not this time" would go to now. */
