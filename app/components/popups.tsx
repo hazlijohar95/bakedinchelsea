@@ -17,6 +17,7 @@ import type { FormError } from "../../worker/admin/app.js";
 import { photoLabel } from "../../worker/admin/ui.js";
 import type { Status } from "../../worker/domain/order.js";
 import { ICONS, type Icon, mytParts, type Phase, type Usage } from "../../worker/domain/popup.js";
+import { POSTERS } from "../../worker/domain/posters.js";
 import { forget, keep, readKept } from "../lib/kept.js";
 import {
   beforePublishing,
@@ -393,7 +394,31 @@ function Thumb({ stem }: { stem: string }) {
   return stem ? (
     <img src={`/assets/img/${stem}_s.webp`} alt="" width="48" height="60" decoding="async" />
   ) : (
-    <span>No photo</span>
+    <span>No cover</span>
+  );
+}
+
+/** One poster or photo to pick as the cover. */
+function CoverCard(props: { stem: string; picked: string; onPick: (stem: string, input: HTMLInputElement) => void }) {
+  const { stem, picked, onPick } = props;
+  return (
+    <label className="cover-card">
+      <input
+        type="radio"
+        name="cover"
+        value={stem}
+        checked={stem === picked}
+        onChange={(e) => onPick(stem, e.currentTarget)}
+      />
+      <img
+        src={`/assets/img/${stem}_s.webp`}
+        alt={photoLabel(stem)}
+        width="80"
+        height="100"
+        loading="lazy"
+        decoding="async"
+      />
+    </label>
   );
 }
 
@@ -832,7 +857,7 @@ export function PopupEditor(props: EditorProps) {
               <Thumb stem={d.cover} />
             </span>
             <span className="cover-pick__text">
-              <strong>Cover photo</strong>
+              <strong>Cover</strong>
               <span className="muted">{d.cover ? photoLabel(d.cover) : "None: the page shows the date"}</span>
             </span>
             <span className="btn quiet cover-pick__change" aria-hidden="true">
@@ -840,7 +865,14 @@ export function PopupEditor(props: EditorProps) {
             </span>
           </summary>
           <fieldset className="covers-set" {...invalid("cover")}>
-            <legend className="sr-only">Cover photo</legend>
+            <legend className="sr-only">Cover</legend>
+            <h3 className="covers-head">Posters</h3>
+            <div className="covers covers--posters">
+              {POSTERS.map((p) => (
+                <CoverCard key={p.stem} stem={p.stem} picked={d.cover} onPick={pickCover} />
+              ))}
+            </div>
+            <h3 className="covers-head">Photos</h3>
             <div className="covers">
               <label className="cover-card cover-card--none">
                 <input
@@ -850,26 +882,10 @@ export function PopupEditor(props: EditorProps) {
                   checked={!d.cover}
                   onChange={(e) => pickCover("", e.currentTarget)}
                 />
-                <span>No photo</span>
+                <span>No cover</span>
               </label>
               {props.covers.map((s) => (
-                <label className="cover-card" key={s}>
-                  <input
-                    type="radio"
-                    name="cover"
-                    value={s}
-                    checked={s === d.cover}
-                    onChange={(e) => pickCover(s, e.currentTarget)}
-                  />
-                  <img
-                    src={`/assets/img/${s}_s.webp`}
-                    alt={photoLabel(s)}
-                    width="80"
-                    height="100"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </label>
+                <CoverCard key={s} stem={s} picked={d.cover} onPick={pickCover} />
               ))}
             </div>
           </fieldset>

@@ -393,7 +393,7 @@ export function beforePublishing(d, sum) {
   if (!d.area.trim()) must("Add the area.", "area");
   if (!sum.when) must("Choose the date and times.", d.date ? (d.start ? "end" : "start") : "date");
   if (sum.passed) must(sum.passed, "date");
-  if (!d.cover) look("No cover photo. The page shows the date instead.", "cover");
+  if (!d.cover) look("No cover. The page shows the date instead.", "cover");
   if (sum.slices.warn) must(sum.slices.text, "walkinReserve");
   else if (!sum.timeline.length)
     look("No slices to pre-order, so it's walk-in only.", d.flavours.length ? "flavour-0" : "walkinReserve");

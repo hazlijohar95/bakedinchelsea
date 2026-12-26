@@ -5,6 +5,7 @@ import { SITE } from "../../site/content.js";
 import { PWA_HEAD } from "../../site/js/app/head.js";
 import { icon } from "../../site/js/icons.js";
 import { serves, sizesOf } from "../domain/catalog.js";
+import { isPoster } from "../domain/posters.js";
 import { html, raw } from "../http.js";
 import { cakeArt } from "./scene.js";
 
@@ -262,11 +263,14 @@ export const SHOP_SHARE_IMAGE = "/assets/og/shop.jpg";
 export const shareImage = (cover) => (cover?.endsWith("_studio") ? `/assets/og/${cover}.jpg` : undefined);
 
 /**
- * Pixel sizes of a photo's two files. Studio shots are square; Marina's own photos are 3:4.
+ * Pixel sizes of a photo's two files. Studio shots are square, pop-up posters 4:5 and Marina's own photos 3:4.
  * @param {string} stem
  */
-export const photoSize = (stem) =>
-  stem.endsWith("_studio") ? { small: 520, large: 1200, height: 1200 } : { small: 390, large: 900, height: 1200 };
+export function photoSize(stem) {
+  if (isPoster(stem)) return { small: 432, large: 1080, height: 1350 };
+  if (stem.endsWith("_studio")) return { small: 520, large: 1200, height: 1200 };
+  return { small: 390, large: 900, height: 1200 };
+}
 
 /**
  * A cake photo, cropped to its frame by CSS. A cake with no photo yet shows its drawing.

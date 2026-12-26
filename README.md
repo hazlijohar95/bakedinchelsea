@@ -59,6 +59,22 @@ To put the cake on the home page, swap it for one of the four entries in `CAKES`
 
 `line` is a few quiet words under the name. `slug` is the cake's address in the shop, the part after `/shop/`. The checks fail if the slug isn't on the menu.
 
+### Add a pop-up poster
+
+A pop-up's **Cover** in the admin can be a poster or a photo. The posters are drawn in the Paper file, on the page "Pop-up No. 2 · launch set". They leave out the date and place, because the pop-up's page gives both.
+
+Draw it at 1080 × 1350, export it from Paper as a PNG, then make its two sizes, with a name that starts with `poster_`. Paper exports in Display P3, so the profile keeps the colours right:
+
+```bash
+magick poster.png -profile "/System/Library/ColorSync/Profiles/sRGB Profile.icc" -strip -resize 1080x1350 -quality 88 site/assets/img/poster_NAME.webp
+```
+
+```bash
+magick poster.png -profile "/System/Library/ColorSync/Profiles/sRGB Profile.icc" -strip -resize 432x540 -quality 82 site/assets/img/poster_NAME_s.webp
+```
+
+Then add it to `POSTERS` in [`worker/domain/posters.js`](worker/domain/posters.js) with the words on it. `npm test` fails if a poster is listed without its files, or the other way round.
+
 ## Run it locally
 
 ```bash
