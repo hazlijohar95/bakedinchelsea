@@ -70,8 +70,6 @@ export const WINDOW_LENGTHS = /** @type {const} */ ([0, 15, 20]);
 export const STAMPS_FOR_REWARD = 5;
 /** A pass can be handed over from this long before the start until this long after the end. */
 export const DOOR_GRACE_MS = 2 * 60 * 60_000;
-/** A checkout that would have less than this to pay before the cut-off is refused. */
-export const MIN_HOLD_MS = 5 * 60_000;
 
 // Policy shown at purchase, on the pass and in emails, one place to change each. Customers read these word for word, so
 // keep notes to Marina out of the text. Marina still has to confirm the no-show rule and the refund after a change; the
@@ -483,14 +481,17 @@ export const slicesText = (n) => `${n} slice${n === 1 ? "" : "s"}`;
  * Why this pre-order can't be placed right now, or null if it fits. The store re-checks the same rules atomically;
  * this only finds the words.
  * @param {Popup} p @param {{ inv: Inventory, usage: Usage }} live @param {Preorder} order
- * @param {number} personSlices  Slices already on this person's holding passes for the pop-up.
+ * @param {{ slices: number, theirs: boolean }} person  Slices already on this person's passes for the pop-up. Unless
+ *   they are all `theirs`, by email and phone together, the answer doesn't say how many: one of the two is easily known.
  */
-export function preorderProblem(p, { inv, usage }, order, personSlices) {
-  if (personSlices + order.slices > p.perPersonMax) {
-    const more = Math.max(0, p.perPersonMax - personSlices);
+export function preorderProblem(p, { inv, usage }, order, person) {
+  if (person.slices + order.slices > p.perPersonMax) {
+    if (!person.theirs)
+      return `This goes over the limit of ${slicesText(p.perPersonMax)} per person for this pop-up, counting any passes with this email or phone.`;
+    const more = Math.max(0, p.perPersonMax - person.slices);
     return more === 0
-      ? `You already have ${slicesText(personSlices)} on passes for this pop-up, which is the most one person can pre-order.`
-      : `You already have ${slicesText(personSlices)} on passes for this pop-up, so you can add ${more} more.`;
+      ? `You already have ${slicesText(person.slices)} on passes for this pop-up, which is the most one person can pre-order.`
+      : `You already have ${slicesText(person.slices)} on passes for this pop-up, so you can add ${more} more.`;
   }
   if (order.windowId !== "any" && (usage.windows.get(order.windowId) ?? 0) >= p.windowCapacity)
     return "That collection time has just filled up. Please choose another.";

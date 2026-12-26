@@ -104,6 +104,12 @@ function WaitlistEntry() {
             ) : (
               <p className="muted">Nothing adds to their score yet.</p>
             )}
+            {e.hints.length ? (
+              <p className="alert" role="note">
+                {e.hints.join(". ")}. Their {e.confirmedAt ? "phone matches" : "phone or email matches"}, which isn't
+                proof it's them, so it doesn't add to their score.
+              </p>
+            ) : null}
             {v.referrer ? (
               <p>
                 Joined with <A href={`/admin/waitlist/${v.referrer.id}`}>{v.referrer.name}</A>'s link.

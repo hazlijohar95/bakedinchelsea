@@ -27,6 +27,7 @@ import {
   checkText,
   codeInLink,
   doorHours,
+  doorIsDone,
   guestPanel,
   type Item,
   issuesList,
@@ -86,6 +87,10 @@ function selectorFor(el: Element): string | null {
   return flag ? `[${flag}]` : null;
 }
 
+/** Whether the shop itself answered with its sign-in page. A venue's own Wi-Fi page isn't a reason to lose the list. */
+const sentToSignIn = (response: Response) =>
+  response.redirected && response.url.startsWith(`${location.origin}/admin/login`);
+
 /** An element of the door's frame, which React drew before startDoor runs. */
 function part<T extends HTMLElement>(id: string, kind: new () => T): T {
   const el = document.getElementById(id);
@@ -139,7 +144,25 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
   const newId = () => crypto.randomUUID();
 
   const saveDevice = () => store.saveDevice(popupId, device).catch(() => {});
-  const saveSnapshot = (s: Snapshot) => store.saveSnapshot(popupId, s).catch(() => {});
+  /** Once the door has closed and every tap is in, the guest list goes from the phone and stays only on this screen. */
+  const saveSnapshot = (s: Snapshot) =>
+    (doorIsDone(s, Date.now()) && queue.length === 0
+      ? store.forgetSnapshot(popupId)
+      : store.saveSnapshot(popupId, s)
+    ).catch(() => {});
+
+  /** Signed out: the guest list leaves the screen and the phone. Taps not yet sent stay, and sync once she's back. */
+  function forgetGuests() {
+    snap = null;
+    selection = null;
+    checking = { id: "", text: "" };
+    device.handed = [];
+    saveDevice();
+    store.forgetSnapshot(popupId).catch(() => {});
+    query.value = "";
+    for (const el of [panel, results, tallyEl, walkinsEl]) setHtml(el, "");
+    found.textContent = "";
+  }
 
   function warn(issue: string) {
     device.issues.push(issue);
@@ -312,6 +335,7 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
         });
         if (gone) return;
         if (!(response.headers.get("content-type") ?? "").includes("application/json")) {
+          if (sentToSignIn(response)) forgetGuests();
           lastSync = { at: lastSync.at, problem: SIGNED_OUT };
           break;
         }
@@ -371,7 +395,10 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
       });
       if (gone) return;
       if (!(response.headers.get("content-type") ?? "").includes("application/json")) {
-        checking = { id, text: SIGNED_OUT };
+        if (sentToSignIn(response)) {
+          forgetGuests();
+          lastSync = { at: lastSync.at, problem: SIGNED_OUT };
+        } else checking = { id, text: SIGNED_OUT };
       } else {
         const data: unknown = await response.json();
         if (gone) return;

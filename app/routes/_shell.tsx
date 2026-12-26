@@ -2,7 +2,9 @@ import { createFileRoute, Outlet, useMatches, useRouter, useRouterState } from "
 import { useEffect } from "react";
 import { type Badges, NAV, NAV_GROUPS, RARE, type Section } from "../../worker/admin/ui.js";
 import { Icon } from "../components/Icon";
+import { SignOut } from "../components/sign-out";
 import { A, Brand, preloadSections } from "../components/ui";
+import { forgetClosedDoors } from "../lib/door-store.js";
 import { getBadges } from "../server/shell";
 
 /** Sections whose lists change while her phone sits in a pocket: they refetch when she comes back to them. */
@@ -136,6 +138,9 @@ function Shell() {
   const section = useSection();
   useRefetchOnReturn(section !== null && LIVE.has(section));
   usePreloadSections();
+  useEffect(() => {
+    forgetClosedDoors(Date.now()).catch(() => {});
+  }, []);
   return (
     <>
       <Progress />
@@ -145,9 +150,7 @@ function Shell() {
       <header className="side">
         <Brand onDark />
         <Nav section={section} badges={badges} />
-        <form className="signout" method="post" action="/admin/logout">
-          <button type="submit">Sign out</button>
-        </form>
+        <SignOut className="signout" />
       </header>
       <p className="sr-only" role="status" id="announce" />
       <main className="main" id="main">

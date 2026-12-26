@@ -3,12 +3,20 @@ import type { RequestRow } from "../../../../worker/admin/requests.js";
 import { Icon } from "../../../components/Icon";
 import { Page, title } from "../../../components/Page";
 import { StatePill } from "../../../components/requests";
-import { Calm } from "../../../components/ui";
+import { A, Calm } from "../../../components/ui";
 import { getRequests } from "../../../server/requests";
+
+/** The page of the requests to quote, and of those answered. */
+type Search = { quote?: string; page?: string };
+
+const word = (value: unknown) =>
+  (typeof value === "string" || typeof value === "number") && value !== "" ? String(value) : undefined;
 
 export const Route = createFileRoute("/_shell/requests/")({
   staticData: { section: "requests" },
-  loader: () => getRequests(),
+  validateSearch: (search: Record<string, unknown>): Search => ({ quote: word(search.quote), page: word(search.page) }),
+  loaderDeps: ({ search }) => ({ quote: search.quote, page: search.page }),
+  loader: ({ deps }) => getRequests({ data: deps }),
   head: () => title("Custom requests"),
   component: Requests,
 });
@@ -41,6 +49,32 @@ function RequestRows({ rows }: { rows: RequestRow[] }) {
   );
 }
 
+/** The way to the pages either side of this one, for one of the two lists. */
+function Pages({ list, at, more }: { list: keyof Search; at: Record<keyof Search, number>; more: boolean }) {
+  const page = (n: number) => {
+    const to = { ...at, [list]: n };
+    const query = new URLSearchParams();
+    if (to.quote > 1) query.set("quote", String(to.quote));
+    if (to.page > 1) query.set("page", String(to.page));
+    return `/admin/requests${query.size ? `?${query}` : ""}`;
+  };
+  if (at[list] === 1 && !more) return null;
+  return (
+    <p className="after row">
+      {at[list] > 1 ? (
+        <A className="tap" href={page(at[list] - 1)}>
+          Back
+        </A>
+      ) : null}
+      {more ? (
+        <A className="tap" href={page(at[list] + 1)}>
+          Show more
+        </A>
+      ) : null}
+    </p>
+  );
+}
+
 function Requests() {
   const v = Route.useLoaderData();
   return (
@@ -53,7 +87,7 @@ function Requests() {
         {v.toQuote.length ? (
           <>
             {" "}
-            <span className="count is-waiting">{v.toQuote.length}</span>
+            <span className="count is-waiting">{v.moreToQuote ? `${v.toQuote.length}+` : v.toQuote.length}</span>
           </>
         ) : null}
       </h2>
@@ -61,15 +95,17 @@ function Requests() {
         <RequestRows rows={v.toQuote} />
       ) : (
         <Calm check>
-          {v.total
+          {v.answered.length || v.at.quote > 1 || v.at.page > 1
             ? "Every request has an answer."
             : "No requests yet. They arrive here when someone fills in the custom cake form."}
         </Calm>
       )}
-      {v.answered.length ? (
+      <Pages list="quote" at={v.at} more={v.moreToQuote} />
+      {v.answered.length || v.at.page > 1 ? (
         <>
           <h2 className="section-head">Answered</h2>
           <RequestRows rows={v.answered} />
+          <Pages list="page" at={v.at} more={v.moreAnswered} />
         </>
       ) : null}
     </Page>

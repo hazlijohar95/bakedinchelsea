@@ -69,7 +69,7 @@ Every write that adds to `held` or `tally` is one SQL statement whose `WHERE` cl
 
 The one write that doesn't check is a payment that arrives after its hold expired, when the slices may already have gone to someone else. CHIP's `due_strict` makes this rare. The money is real, so the pass is honoured and Marina gets a Telegram alert naming the flavour and how many slices short she is.
 
-**Per-person limit.** A pre-order is refused if the slices already held by passes for this pop-up with the same email (normalised: lower case, `+tag` removed, Gmail dots removed) or the same phone, plus this one, would exceed the limit. Unpaid checkouts count while they hold, and a new checkout with the same email and phone replaces the earlier unpaid one. Both must match, so someone who knows only an email can't cancel another person's checkout. The new checkout is judged as if the old one had let go, and the old one is cancelled only once the new one passes, so a refused change leaves the buyer with what they had. The hashed network key is the soft signal: one network may have at most two unpaid pop-up checkouts open at once.
+**Per-person limit.** A pre-order is refused if the slices already held by passes for this pop-up with the same email (normalised: lower case, `+tag` removed, Gmail dots removed) or the same phone, plus this one, would exceed the limit. Unpaid checkouts count while they hold, but only ones from the buyer's own network, so a stranger who types someone's email and doesn't pay can't use up their limit. A new checkout replaces an earlier one only when the browser sends that checkout's id and secret, which nobody else has. The new checkout is judged as if the old one had let go, and the old one is cancelled only once the new one has a payment page, so a refused or failed change leaves the buyer with what they had. The changes together last at most two holds (`holdEnd()`). The hashed network key is the soft signal: one network may have at most two unpaid pop-up checkouts open at once.
 
 ### Lifecycle
 
@@ -126,7 +126,9 @@ Door mode downloads the guest list when it opens and keeps it in IndexedDB. Ever
 
 Undoing a hand-over moves the pass back to `paid`, removes its stamp and gives back any slice swapped with it. The collected time and the hand-over count start again after an undo. On the device, undo drops a queued tap only if it hasn't been posted yet. Once it has been sent, the device queues an undo after it, because the server may already have applied the tap.
 
-Door mode has no service worker: the page is opened online at the start of the day and kept open, and it says so. Reloading it without signal shows the browser's offline page, but the queue and guest list are still in IndexedDB and come back as soon as it loads again.
+Door mode has no service worker: the page is opened online at the start of the day and kept open, and it says so. The guest list has names and phones on it, so it leaves the phone when she signs out, when a sync finds her signed out, and once the door has closed. Taps not yet sent stay until they sync.
+
+Reloading it without signal shows the browser's offline page, but the queue and guest list are still in IndexedDB and come back as soon as it loads again.
 
 A damaged slice is replaced at the door by recording a replacement slice of another flavour against the pass. It is a tally row, checked like a walk-in.
 
@@ -142,7 +144,7 @@ The confirmation email links to the calendar file (`/pass/:id/calendar.ics?k=`) 
 
 ### Loyalty: the pop-up passport
 
-One stamp per pop-up collected, keyed by normalised email, shown on the pass. Stamps come from collected passes, so a no-show earns nothing and undoing a hand-over removes its stamp.
+One stamp per pop-up collected, keyed by normalised email and phone together, shown on the pass. A pass bought with someone's email and another phone shows and spends none of their stamps. Stamps come from collected passes, so a no-show earns nothing and undoing a hand-over removes its stamp.
 
 **At five stamps, the next pop-up opens to you early.** Chosen over a free slice because:
 
@@ -150,7 +152,7 @@ One stamp per pop-up collected, keyed by normalised email, shown on the pass. St
 - A free slice breaks the order model: a free line is a zero-price line, and a one-slice order would be a zero-total CHIP purchase. Both are refused today, for good reasons.
 - It can't be farmed for value. A second email starts a second passport at zero.
 
-Early access needs both the passport's email and a phone number that collected one of its stamps, so knowing someone's email isn't enough. Each reward is used by one pass bought during the early window, so stamps one to five earn one early pass and stamps six to ten the next. An unpaid early checkout still holding its slices uses the reward too, or one reward could open checkouts at two pop-ups and pay for both. In the early window the pop-up page asks `POST /api/popup-early` as soon as an email and phone are typed, so someone without early access learns it then, not at Pay. It answers yes or no for the two together and shares the checkout's rate limit.
+Early access needs the email and phone that collected the stamps, so knowing someone's email isn't enough. Each reward is used by one pass bought during the early window, so stamps one to five earn one early pass and stamps six to ten the next. An unpaid early checkout still holding its slices uses the reward too, or one reward could open checkouts at two pop-ups and pay for both. In the early window the pop-up page asks `POST /api/popup-early` as soon as an email and phone are typed, so someone without early access learns it then, not at Pay. It answers yes or no for the two together and shares the checkout's rate limit.
 
 ### The priority list
 
@@ -158,15 +160,16 @@ People who sign up at a pop-up table to be served first next time go on the prio
 
 **Everyone on the list may pre-order once in the next pop-up's early window**, the same window passport holders get. A pop-up without an opening time or with early access hours at 0 has no early window, so the list page warns when the next pop-up has none.
 
-- **Matching is by phone or email, either one.** The passport asks for both, because a stamp is earned and someone who only knows an email shouldn't spend it. The list is copied from handwriting, so one of the two may be wrong, and requiring both would lock out exactly the people it's for. The phone is normalised like a buyer's, the email matched by `emailKey()`.
+- **Matching uses every detail on the entry.** With a phone and an email written down, the buyer has to give both; with one, that one. Either alone is easily known, and would let someone else take the place. The list is copied from handwriting, so Marina leaves out a detail she can't read, and the form says so. The phone is normalised like a buyer's, the email matched by `emailKey()`.
 - **One early pre-order per entry.** The pass stores the entry it used in `orders.priority_id`, set inside the guarded insert, which also refuses the pass if another holding pass already uses that entry. So two checkouts can't share one place. An unpaid checkout holds the place while it holds slices; going back to change it releases and retakes it, as with the passport. A pass that lapses or is cancelled gives the place back.
 - **The list and the passport don't spend each other.** In the early window the list is tried first; the passport's count of early passes leaves out passes with a `priority_id`. Someone on the list with five stamps gets two early pre-orders, at two pop-ups.
 - **Two people may share a phone or an email.** The sheet has both, such as a parent and child. Each entry is its own place, so between them they get two early pre-orders, but the per-person limit matches passes by email or phone, so their slices together stay within one person's limit.
+- **Deleting a draft pop-up** deletes the invitations kept for it, so a later pop-up with the same id doesn't find them.
 - **Removing an entry** leaves any pass that used it as it is. `priority_id` isn't a foreign key, so the pass keeps counting as the list's, not the passport's.
 
 Entries are deleted 12 months after they were added (`RETENTION.priorityMonths`), and the privacy page says so `[Marina to confirm]`. Nobody on the list is emailed when the early window opens; Marina tells them herself.
 
-Waitlist invitations are priority-list rows too, with `popup_id` (they count only at that pop-up) and `waitlist_entry_id` (the signup) set. They are left out of this screen and its numbering. When someone is on both, `priorityFor` spends the invitation first, so their hand-written place is kept for a later pop-up. See [waitlist.md](waitlist.md).
+Waitlist invitations are priority-list rows too, with `popup_id` (they count only at that pop-up) and `waitlist_entry_id` (the signup) set. They are left out of this screen and its numbering. An invitation is used only by opening its link, whose secret proves who it was sent to. When someone is on both, `priorityFor` spends the invitation first, so their hand-written place is kept for a later pop-up. See [waitlist.md](waitlist.md).
 
 ### Notifications
 
@@ -193,7 +196,7 @@ A change notice waits until ten minutes after Marina's last edit and is then sen
 | Paying after the cut-off or a sell-out            | The hold, and so CHIP's `due`, never runs past the cut-off. A sell-out can't happen to slices already held                                                                                                                                                                                                                          |
 | Paying after a hold expired                       | CHIP refuses it (`due_strict`). If one slips through, the pass is honoured and Marina is alerted if it oversells                                                                                                                                                                                                                    |
 | A late payment for a cancelled or finished pop-up | The pass moves to cancelled with no confirmation, Marina gets the paid-after-cancel alert, and it joins the refund list. After a cancel the customer also gets the cancellation email                                                                                                                                               |
-| A second checkout to beat the limit               | The limit counts every holding pass by email or phone                                                                                                                                                                                                                                                                               |
+| A second checkout to beat the limit               | The limit counts every paid pass by email or phone, and unpaid ones from the same network                                                                                                                                                                                                                                           |
 | Cancelled with passes sold                        | Passes move to cancelled, unpaid checkouts are cancelled at CHIP, customers are emailed, and the admin shows a refund list with CHIP purchase ids and amounts. Once the pop-up has ended it can't be cancelled: uncollected passes are no-shows                                                                                     |
 | A holder can't come and asks for their money back | Marina cancels that pass from the pass list. Its slices go back on sale, the holder is emailed, and the refund joins the refund list                                                                                                                                                                                                |
 | Refunding                                         | "Refund" sends the whole amount through CHIP's refund API. The pass is marked refunded first, so a second click sends nothing; if CHIP refuses or doesn't answer, the mark comes off and Marina is told to check the purchase in the CHIP portal. "Mark refunded" stays for refunds made in the portal                              |
@@ -228,5 +231,5 @@ The privacy notice needs a line for the passport: stamps are worked out from col
 - Refund wording on cancellation: full refund to the original payment method within 7 days `[Marina to confirm]`.
 - Early access: how long before general opening, per pop-up. The default is 24 hours `[Marina to confirm]`.
 - Refund wording in the change notice: anyone who can't make the new time can ask for a refund `[Marina to confirm]`.
-- Priority list: one early pre-order per person, matched by phone or email, kept 12 months `[Marina to confirm]`.
+- Priority list: one early pre-order per person, matched by every detail written down, kept 12 months `[Marina to confirm]`.
 - Five stamps for early access, rather than a free slice. The reasons are above; it is a single constant if she prefers a different number.

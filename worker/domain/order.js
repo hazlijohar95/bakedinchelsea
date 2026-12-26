@@ -58,6 +58,48 @@ export const PAID_AFTER_CANCEL = "payment received after cancellation";
  * ordering separately; more is someone hoarding days or slices. */
 export const OPEN_CHECKOUTS_PER_CLIENT = 2;
 
+/** Unpaid cakes one network may hold for one day, so a checkout nobody pays for can't close an ordinary day. */
+export const UNPAID_CAKES_PER_DAY = 5;
+
+/**
+ * How many holds long one checkout can last, however often it is changed. Going back and paying again replaces the
+ * earlier checkout, and without an end that would keep cakes or slices held for free.
+ */
+const HOLDS_PER_CHECKOUT = 2;
+
+/**
+ * When a checkout's hold ends. One that replaces earlier checkouts counts from when the first of them began.
+ * @param {Date} now @param {number} holdMinutes @param {string[]} began  When each replaced checkout began.
+ */
+export function holdEnd(now, holdMinutes, began) {
+  const hold = holdMinutes * 60_000;
+  const first = Math.min(now.getTime(), ...began.map((at) => Date.parse(at)));
+  return new Date(Math.min(now.getTime() + hold, first + HOLDS_PER_CHECKOUT * hold));
+}
+
+/** A checkout or a change to one that would have less than this left to pay is refused. */
+export const MIN_HOLD_MS = 5 * 60_000;
+
+/** Said when a checkout has been changed until its time ran out. */
+export const HELD_TOO_LONG =
+  "You've changed this checkout for as long as we can hold it. Pay on the payment page you opened last, or wait a few minutes and start again.";
+
+/** Said when the checkout being changed was paid for while the change was on its way. */
+export const ALREADY_PAID =
+  "You've just paid for your earlier checkout, so we stopped this one. Check your email for it.";
+
+/**
+ * The earlier checkout a buyer's browser says this one replaces: its id with its secret, which proves it's theirs
+ * even after their phone changes network. Blank, matching nothing, when there is none.
+ * @param {unknown} value  `replaces` from the request body. @returns {{ id: string, key: string }}
+ */
+export function replacedCheckout(value) {
+  const v = value !== null && typeof value === "object" ? /** @type {Record<string, unknown>} */ (value) : {};
+  return typeof v.id === "string" && typeof v.key === "string" && v.key
+    ? { id: v.id.slice(0, 20), key: v.key.slice(0, 64) }
+    : { id: "", key: "" };
+}
+
 /** The longest private note Marina can keep on an order. */
 export const NOTE_MAX = 300;
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { localDb } from "../tools/local-db.mjs";
 import {
+  adminSession,
   checkSession,
   createSession,
   deleteSession,
@@ -141,6 +142,30 @@ test("a session read that was under way when she signed out isn't remembered", a
   release();
   assert.equal(await reading, null, "the read that raced the sign-out doesn't let her in");
   assert.equal(await sessionEmail(db, id, at(MIN + 1)), null, "nor does a later check in the same minute");
+});
+
+test("on a busy day the links to one address slow down, even once the old ones are cleared", async () => {
+  const db = localDb();
+  const day = 24 * 60 * MIN;
+  const ask = async (/** @type {number} */ ms) => Boolean(await issueLoginToken(db, "marina@example.com", at(ms)));
+  for (let i = 0; i < 10; i++) assert.ok(await ask(i * 2 * MIN), `link ${i + 1}`);
+  await purgeExpired(db, at(18 * MIN + 1));
+  assert.equal(await ask(20 * MIN), false, "the eleventh waits ten minutes, not one");
+  assert.ok(await ask(28 * MIN), "but she is never locked out");
+  await purgeExpired(db, at(2 * day));
+  assert.ok(await ask(2 * day));
+  assert.ok(await ask(2 * day + 2 * MIN), "and the next day starts again");
+});
+
+test("an address taken off the list loses its sessions for good", async () => {
+  const db = localDb();
+  const env = { DB: db, DEV: "1", ADMIN_EMAILS: "marina@example.com, hazli@example.com" };
+  const id = await createSession(db, "hazli@example.com", at(0));
+  const request = new Request("http://localhost/admin", { headers: { cookie: `bic_admin=${id}` } });
+  assert.equal((await adminSession(request, env, at(1000))).admin, "hazli@example.com");
+  assert.equal((await adminSession(request, { ...env, ADMIN_EMAILS: "marina@example.com" }, at(2000))).admin, null);
+  assert.equal((await adminSession(request, env, at(3000))).admin, null, "putting it back doesn't bring them back");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM sessions").first())?.n, 0);
 });
 
 test("purgeExpired removes only expired tokens and sessions", async () => {

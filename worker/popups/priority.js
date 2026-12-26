@@ -33,8 +33,8 @@ const draftFromForm = (form) => ({
 });
 
 /**
- * An entry as it will be stored, or why it can't be. Either a phone or an email is enough to match a buyer, so one
- * may be left empty, but not both.
+ * An entry as it will be stored, or why it can't be. A buyer has to match every detail on it, so one that can't be read
+ * is better left empty, but not both.
  * @param {PriorityFields} d @returns {{ ok: true, fields: PriorityFields } | { ok: false, error: FormError }}
  */
 export function priorityFields(d) {

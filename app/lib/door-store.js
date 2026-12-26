@@ -2,6 +2,8 @@
 // Where door mode keeps its guest list, queue and device notes: IndexedDB, under the same names the old door page
 // used, so taps a phone queued before the move still sync. Opened on first use, so importing this does nothing.
 
+import { doorIsDone } from "./door-view.js";
+
 /** @typedef {import("./door-view.js").Snapshot} Snapshot */
 /** @typedef {import("./door-queue.js").Queued} Queued */
 /** @typedef {import("./door-queue.js").Device} Device */
@@ -71,3 +73,30 @@ export const saveTap = (row) => tx("queue", "readwrite", (s) => s.put(row));
 
 /** @param {string} uid */
 export const forgetTap = (uid) => tx("queue", "readwrite", (s) => s.delete(uid));
+
+/**
+ * Remove a pop-up's saved guest list, with its guests' names and phones. Its unsent taps stay until they sync.
+ * @param {string} popupId
+ */
+export const forgetSnapshot = (popupId) => tx("snapshots", "readwrite", (s) => s.delete(popupId));
+
+/** Remove every saved guest list, on signing out. Unsent taps stay, to sync when someone signs in again. */
+export const forgetGuestLists = () => tx("snapshots", "readwrite", (s) => s.clear());
+
+/**
+ * Remove what is saved for pop-ups whose door has closed, once their taps are all sent.
+ * @param {number} now
+ */
+export async function forgetClosedDoors(now) {
+  /** @type {Snapshot[]} */
+  const snaps = await tx("snapshots", "readonly", (s) => s.getAll());
+  /** @type {IDBValidKey[]} */
+  const ids = await tx("snapshots", "readonly", (s) => s.getAllKeys());
+  /** @type {Queued[]} */
+  const queue = await tx("queue", "readonly", (s) => s.getAll());
+  const done = ids.filter((id, i) => doorIsDone(snaps[i], now) && !queue.some((q) => q.popupId === id));
+  for (const id of done) {
+    await tx("snapshots", "readwrite", (s) => s.delete(id));
+    await tx("device", "readwrite", (s) => s.delete(id));
+  }
+}

@@ -260,22 +260,39 @@ test("a page's reads start with the session check: Today's on the home page, the
   assert.equal(h.rendered.at(-1).ahead, undefined, "a server function reads for itself, so it is never stale");
 });
 
-test("a made-up session cookie never reaches the app, even when the reads started for it fail", async () => {
+test("a made-up session cookie never reaches the app, and costs only the look for its session", async () => {
   const h = harness();
+  /** @type {string[]} */
+  const asked = [];
   const prepare = h.db.prepare.bind(h.db);
   h.env.DB = {
     ...h.db,
-    batch: () => Promise.reject(new Error("D1 is down")),
     prepare: (sql) => {
-      if (/FROM sessions/.test(sql)) return prepare(sql);
-      const failing = { bind: () => failing };
-      for (const read of ["all", "first", "run"]) failing[read] = () => Promise.reject(new Error("D1 is down"));
-      return failing;
+      asked.push(sql);
+      return prepare(sql);
     },
   };
   const response = await h.call("/admin", { cookie: "bic_admin=made-up" });
   assert.equal(response.headers.get("location"), "/admin/login");
   assert.deepEqual(h.rendered, []);
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /FROM sessions/);
+});
+
+test("signing out leaves other devices signed in, unless she signs out on every one", async () => {
+  const h = harness();
+  const phone = await h.signIn();
+  await h.db.prepare("DELETE FROM notifications").run();
+  await h.db.prepare("DELETE FROM login_tokens").run();
+  const laptop = await h.signIn();
+  assert.notEqual(phone, laptop);
+  const status = async (/** @type {string} */ cookie) => (await h.call("/admin/orders", { cookie })).status;
+  assert.deepEqual([await status(phone), await status(laptop)], [200, 200]);
+  await h.call("/admin/logout", { form: { all: "1" }, cookie: "bic_admin=made-up" });
+  assert.deepEqual([await status(phone), await status(laptop)], [200, 200], "only a signed-in device can ask");
+  await h.call("/admin/logout", { form: { all: "1" }, cookie: phone });
+  assert.deepEqual([await status(phone), await status(laptop)], [303, 303]);
+  assert.equal(await h.db.prepare("SELECT COUNT(*) AS n FROM sessions").first("n"), 0);
 });
 
 test("the app warms up once, on the first page asked for with a session cookie", async () => {

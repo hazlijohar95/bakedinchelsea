@@ -169,9 +169,20 @@ export function field(form, key, max = 500) {
   return typeof v === "string" ? v.trim().slice(0, max) : "";
 }
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// `?`, `&` and `%` mean something in a mailto: link, and real addresses don't use them.
+const EMAIL = /^[^\s@?&%]+@[^\s@?&%]+\.[^\s@?&%]+$/;
 /** @param {string} value */
 export const isEmail = (value) => value.length <= 254 && EMAIL.test(value);
+
+/**
+ * A mailto: link. The address is encoded, so nothing in one can add recipients, a subject or a message.
+ * @param {string} email @param {{ subject: string, body: string }} [message]
+ */
+export function mailto(email, message) {
+  const to = encodeURIComponent(email).replaceAll("%40", "@");
+  if (!message) return `mailto:${to}`;
+  return `mailto:${to}?subject=${encodeURIComponent(message.subject)}&body=${encodeURIComponent(message.body)}`;
+}
 
 /** Malaysian numbers to "+60…"; anything else must already be international. Returns null if it isn't a phone number. @param {string} input */
 export function normalisePhone(input) {

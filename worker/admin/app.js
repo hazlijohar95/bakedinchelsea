@@ -13,12 +13,14 @@ import {
   adminSession,
   createSession,
   deleteSession,
+  deleteSessionsOf,
   issueLoginToken,
   linkSentCookie,
   purgeExpired,
   redeemLoginToken,
   returnCookie,
   sessionCookie,
+  sessionKnown,
   withRenewal,
 } from "./auth.js";
 import { loadToday } from "./today.js";
@@ -147,21 +149,24 @@ export function createAdminRoutes(deps, app, warmUp) {
     const cookie = sessionCookie(env);
     const back = returnCookie(env);
     const signInPage = path === "/admin/login" || path === "/admin/auth";
-    // Only the sign-in posts and the raw endpoints read a form here; a server function's body is Start's to read.
-    const ours = signInPage || RAW.some((r) => r.path.test(path));
+    // Only signing in or out and the raw endpoints read a form here; a server function's body is Start's to read.
+    const ours = signInPage || path === "/admin/logout" || RAW.some((r) => r.path.test(path));
     const isPage = method === "GET" && !ours && !path.startsWith(SERVER_FN_BASE);
     const checking = adminSession(request, env, now);
     /** @type {Ahead | undefined} */
     let ahead;
-    if (isPage && cookie.read(request)) {
-      ahead = readAhead(env.DB, path, now);
+    const presented = isPage ? cookie.read(request) : null;
+    if (presented) {
       if (!warm && warmUp) {
         warm = true;
         ctx.waitUntil(warmUp(env).catch(() => {}));
       }
+      // Anyone can send a cookie, so the reads start before the check ends only for a session known here already.
+      if (await sessionKnown(presented, now)) ahead = readAhead(env.DB, path, now);
     }
     const session = await checking;
     const { sessionId, admin } = session;
+    if (isPage && admin) ahead ??= readAhead(env.DB, path, now);
     const form = ours ? await formOf(request) : new FormData();
 
     if (path === "/admin/login" && method === "POST") {
@@ -188,7 +193,9 @@ export function createAdminRoutes(deps, app, warmUp) {
     }
 
     if (path === "/admin/logout" && method === "POST") {
-      if (sessionId) await deleteSession(env.DB, sessionId);
+      // "Sign out on every device" sends `all`. Only a live session can say whose they are.
+      if (admin && field(form, "all", 1)) await deleteSessionsOf(env.DB, admin);
+      else if (sessionId) await deleteSession(env.DB, sessionId);
       return redirect("/admin/login", { "set-cookie": cookie.clear() });
     }
 

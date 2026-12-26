@@ -1,10 +1,11 @@
 // @ts-check
-// Runs in front of every route: canonical host, the testing password, allowed methods, rate limits, body caps, Turnstile on the custom
-// request form, security headers, and a generic error page. Route handlers never see a request that fails these.
+// Runs in front of every route: canonical host, the testing password, allowed methods, rate limits, body caps,
+// Turnstile on the public forms and both checkouts, security headers, and a generic error page. Route handlers never
+// see a request that fails these.
 
 import { html, json, page } from "./http.js";
 import { errorFrames, errorName, logEvent } from "./security/log.js";
-import { sha256Hex } from "./security/secrets.js";
+import { hmacHex } from "./security/secrets.js";
 
 /** @typedef {import("./env.js").Env} Env */
 
@@ -15,8 +16,10 @@ import { sha256Hex } from "./security/secrets.js";
 /** @typedef {(request: Request, env: GuardEnv, ctx: ExecutionContext) => Promise<Response>} Handler */
 
 /**
- * What a POST to a path may do. Limits are per client IP, and the limit itself lives on the binding.
- * @typedef {{ limiter?: LimiterName, maxBytes: number, turnstile?: boolean }} PostPolicy
+ * What a POST to a path may do. Limits are per client IP, and the limit itself lives on the binding. `turnstile` says
+ * what happens when Cloudflare can't check the answer: "open" lets the post through, for the forms that take money;
+ * "closed" asks them to try again, for the forms that email whatever address is typed.
+ * @typedef {{ limiter?: LimiterName, maxBytes: number, turnstile?: "open" | "closed" }} PostPolicy
  * @typedef {{ methods: readonly string[], post?: PostPolicy }} Policy
  */
 
@@ -28,16 +31,16 @@ const FORM = /** @type {const} */ (["GET", "HEAD", "POST"]);
 const POLICIES = {
   "/api/days": { methods: READ },
   "/api/health": { methods: READ },
-  "/api/orders": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 16 * KB, turnstile: true } },
-  "/api/popup-orders": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 16 * KB, turnstile: true } },
+  "/api/orders": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 16 * KB, turnstile: "open" } },
+  "/api/popup-orders": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 16 * KB, turnstile: "open" } },
   // Answers only yes or no for an email and phone together, the same as a checkout would, so it shares its limiter.
   "/api/popup-early": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 4 * KB } },
   // CHIP retries failed callbacks and sends them all from a few addresses, so this limit is effectively global.
   "/api/chip/callback": { methods: ["POST"], post: { limiter: "CHIP_LIMITER", maxBytes: 256 * KB } },
-  "/custom": { methods: FORM, post: { limiter: "CUSTOM_LIMITER", maxBytes: 32 * KB, turnstile: true } },
+  "/custom": { methods: FORM, post: { limiter: "CUSTOM_LIMITER", maxBytes: 32 * KB, turnstile: "closed" } },
   // Joining emails a confirmation to the address typed, so it is limited like the custom request form, but higher:
   // a launch brings many people on one mobile network's shared address at once.
-  "/waitlist": { methods: FORM, post: { limiter: "WAITLIST_LIMITER", maxBytes: 8 * KB, turnstile: true } },
+  "/waitlist": { methods: FORM, post: { limiter: "WAITLIST_LIMITER", maxBytes: 8 * KB, turnstile: "closed" } },
   "/waitlist/confirm": { methods: READ },
   "/api/waitlist": { methods: READ },
   "/admin/login": { methods: FORM, post: { limiter: "LOGIN_LIMITER", maxBytes: 4 * KB } },
@@ -200,13 +203,14 @@ export function limitKey(ip) {
 }
 
 /**
- * The network a request came from, hashed so it can be stored on an order without keeping the address. Null when
- * Cloudflare didn't say.
- * @param {Request} request
+ * The network a request came from, as a code that can be stored on an order without keeping the address. There are few
+ * enough addresses to try them all against a plain hash, so this one is made with a secret that a copy of the database
+ * doesn't hold: Turnstile's, which every deploy must have. Null when Cloudflare didn't say.
+ * @param {Request} request @param {Pick<Env, "TURNSTILE_SECRET">} env
  */
-export async function clientKeyOf(request) {
+export async function clientKeyOf(request, env) {
   const ip = request.headers.get("cf-connecting-ip");
-  return ip ? sha256Hex(limitKey(ip)) : null;
+  return ip ? hmacHex(`client-key:${env.TURNSTILE_SECRET ?? ""}`, limitKey(ip)) : null;
 }
 
 /**
@@ -260,6 +264,8 @@ export async function readCapped(request, maxBytes) {
   return body;
 }
 
+/** A token as Cloudflare makes them: up to 2,048 characters, with no spaces. */
+const TOKEN = /^[\x21-\x7e]{1,2048}$/;
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
 /**
@@ -269,7 +275,7 @@ const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
  * @returns {Promise<"pass" | "fail" | "unavailable">}
  */
 export async function verifyTurnstile(secret, token, ip) {
-  if (!token) return "fail";
+  if (!TOKEN.test(token)) return "fail";
   const body = new FormData();
   body.set("secret", secret);
   body.set("response", token);
@@ -371,7 +377,13 @@ async function screen(request, env, ctx, next) {
   if (post.turnstile && env.TURNSTILE_SECRET && env.TURNSTILE_SITE_KEY) {
     const token = await turnstileToken(body, request.headers.get("content-type") ?? "");
     const verdict = await verifyTurnstile(env.TURNSTILE_SECRET, token, ip);
-    if (verdict === "unavailable") logEvent("turnstile_unavailable", { path });
+    if (verdict === "unavailable") {
+      logEvent("turnstile_unavailable", { path });
+      if (post.turnstile === "closed")
+        return refuse(request, 503, "We couldn't check your form just now. Please try again in a minute.", {
+          "retry-after": "60",
+        });
+    }
     if (verdict === "fail") {
       logEvent("turnstile_rejected", { path });
       return refuse(

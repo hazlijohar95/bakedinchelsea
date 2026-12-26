@@ -20,6 +20,7 @@ import { monthGrid, monthsOf } from "../site/js/shop/calendar.js";
 import {
   detailsError,
   forgetDetails,
+  forgetTyped,
   loadDetails,
   loadDraft,
   loadPreorder,
@@ -35,7 +36,7 @@ import * as catalog from "../worker/domain/catalog.js";
 import { rm as serverRm } from "../worker/domain/money.js";
 import { priceCart } from "../worker/domain/order.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
-import { isEmail, normalisePhone } from "../worker/http.js";
+import { isEmail, mailto, normalisePhone } from "../worker/http.js";
 import { sameSecret } from "../worker/security/secrets.js";
 import { cakeCard } from "../worker/shop/menu.js";
 import { orderStage } from "../worker/shop/order.js";
@@ -172,7 +173,7 @@ test("a paid order page empties only the box that became that order", () => {
 test("checkout's details checks agree with the server's", () => {
   assert.equal(detailsError("name", "  "), "Add your name.");
   assert.equal(detailsError("name", "Mia"), "");
-  for (const email of ["mia@gmail.com", "a.b+c@sub.example.my", "a@b", "a b@c.com", "mia@", ""]) {
+  for (const email of ["mia@gmail.com", "a.b+c@sub.example.my", "a@b", "a b@c.com", "mia@", "a@b.my?cc=x@y.my", ""]) {
     assert.equal(detailsError("email", email) === "", isEmail(email), email);
   }
   for (const phone of ["012 345 6789", "+60 12-345 6789", "0123456789", "+447911123456", "12345", ""]) {
@@ -191,6 +192,13 @@ test("a slip in a common email domain is caught, and real domains are left alone
   assert.equal(suggestEmail("not an email"), null);
 });
 
+test("an email address can't add anything to a mailto: link", () => {
+  for (const email of ["a@b.my?bcc=c@d.my", "a@b.my&body=x", "a%0A@b.my"]) assert.equal(isEmail(email), false, email);
+  assert.equal(mailto("mia+cake@gmail.com"), "mailto:mia%2Bcake@gmail.com");
+  assert.equal(mailto("a@b.my?bcc=c@d.my"), "mailto:a@b.my%3Fbcc%3Dc@d.my");
+  assert.equal(mailto("a@b.my", { subject: "Hi & bye", body: "x" }), "mailto:a@b.my?subject=Hi%20%26%20bye&body=x");
+});
+
 test("details are remembered after an order and forgotten on request; the draft survives bad storage", () => {
   const storage = memoryStorage();
   assert.equal(loadDetails(storage), null);
@@ -198,6 +206,24 @@ test("details are remembered after an order and forgotten on request; the draft 
   assert.deepEqual(loadDetails(storage), { name: "Mia", email: "mia@gmail.com", phone: "0123456789" });
   forgetDetails(storage);
   assert.equal(loadDetails(storage), null);
+  saveDraft(storage, { date: "2026-12-20", slot: "11-13", name: "Mia", email: "m@x.my", phone: "012", note: "hi" });
+  savePreorder(storage, {
+    popupId: "p1",
+    lines: [{ slug: "a", qty: 1 }],
+    windowId: "w",
+    name: "Mia",
+    email: "m@x.my",
+    phone: "012",
+  });
+  forgetTyped(storage);
+  const gone = { name: "", email: "", phone: "" };
+  assert.deepEqual(loadDraft(storage), { date: "2026-12-20", slot: "11-13", note: "hi", ...gone });
+  assert.deepEqual(loadPreorder(storage, "p1"), {
+    popupId: "p1",
+    lines: [{ slug: "a", qty: 1 }],
+    windowId: "w",
+    ...gone,
+  });
   storage.setItem("bic.details", "{not json");
   assert.equal(loadDetails(storage), null);
 

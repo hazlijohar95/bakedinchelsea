@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
 import { localDb } from "../tools/local-db.mjs";
-import { guard, limitKey, readCapped, SECURITY_HEADERS, verifyTurnstile } from "../worker/guard.js";
+import { clientKeyOf, guard, limitKey, readCapped, SECURITY_HEADERS, verifyTurnstile } from "../worker/guard.js";
 import { healthRoute } from "../worker/security/health.js";
+import { sha256Hex } from "../worker/security/secrets.js";
 
 const ORIGIN = "https://bakedinchelsea.com";
 const ctx = { waitUntil() {}, passThroughOnException() {} };
@@ -321,22 +322,52 @@ test("a script that posts to a page's own address is refused in JSON it can show
   assert.match((await blocked.json()).error, /not a robot/);
 });
 
-test("if Turnstile itself is down, custom requests go through and the outage is logged", async () => {
+test("if Turnstile itself is down, checkouts go through, forms that send email wait, and the outage is logged", async () => {
   env.TURNSTILE_SECRET = "secret";
   env.TURNSTILE_SITE_KEY = "site-key";
   globalThis.fetch = async () => new Response("bad gateway", { status: 502 });
-  assert.equal((await call("/custom", form({ "cf-turnstile-response": "x" }))).status, 200);
+  assert.equal((await call("/api/orders", json({ "cf-turnstile-response": "x" }))).status, 200);
+  assert.equal((await call("/api/popup-orders", json({ "cf-turnstile-response": "x" }))).status, 200);
+  assert.equal(seen.length, 2);
+  for (const path of ["/custom", "/waitlist"]) {
+    const refused = await call(path, form({ "cf-turnstile-response": "x" }));
+    assert.equal(refused.status, 503, path);
+    assert.match(await refused.text(), /try again in a minute/);
+  }
+  assert.equal(seen.length, 2);
   assert.equal(await verifyTurnstile("secret", "", "1.2.3.4"), "fail", "an empty token never passes");
   assert.equal(events()[0].event, "turnstile_unavailable");
 });
 
 test("a siteverify refusal of the request itself counts as a failed check", async () => {
   globalThis.fetch = async () => new Response("bad request", { status: 400 });
-  assert.equal(await verifyTurnstile("secret", "x".repeat(30_000), "1.2.3.4"), "fail");
+  assert.equal(await verifyTurnstile("secret", "x".repeat(2048), "1.2.3.4"), "fail");
   globalThis.fetch = async () => {
     throw new DOMException("timed out", "TimeoutError");
   };
   assert.equal(await verifyTurnstile("secret", "token", "1.2.3.4"), "unavailable");
+});
+
+test("a token Cloudflare can't have made is refused without asking", async () => {
+  let asked = 0;
+  globalThis.fetch = async () => {
+    asked += 1;
+    return new Response("", { status: 502 });
+  };
+  for (const token of ["", "x".repeat(2049), "two words", "naïve", "line\nbreak"])
+    assert.equal(await verifyTurnstile("secret", token, "1.2.3.4"), "fail");
+  assert.equal(asked, 0);
+});
+
+test("the stored network code needs the Worker's secret, so trying every address doesn't find it", async () => {
+  const from = (/** @type {string} */ ip) => new Request(ORIGIN, { headers: { "cf-connecting-ip": ip } });
+  const key = await clientKeyOf(from("203.0.113.7"), { TURNSTILE_SECRET: "secret" });
+  assert.match(key ?? "", /^[0-9a-f]{64}$/);
+  assert.equal(await clientKeyOf(from("203.0.113.7"), { TURNSTILE_SECRET: "secret" }), key);
+  assert.notEqual(await clientKeyOf(from("203.0.113.8"), { TURNSTILE_SECRET: "secret" }), key);
+  assert.notEqual(await clientKeyOf(from("203.0.113.7"), { TURNSTILE_SECRET: "other" }), key);
+  assert.notEqual(await sha256Hex("203.0.113.7"), key);
+  assert.equal(await clientKeyOf(new Request(ORIGIN), { TURNSTILE_SECRET: "secret" }), null);
 });
 
 test("IPv6 clients are limited per /64, so rotating addresses doesn't help", async () => {

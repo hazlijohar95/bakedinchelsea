@@ -25,7 +25,7 @@ const external = raw('target="_blank" rel="noopener"');
 function salesNote(v) {
   switch (v.phase) {
     case "early":
-      return html`<div class="notice notice--action"><p><strong>Early access until ${shortMoment(v.opensAt)}, then open to everyone.</strong> Use the email or phone number you gave the waitlist or priority list. With five passport stamps, use the email and phone you collected with.</p></div>`;
+      return html`<div class="notice notice--action"><p><strong>Early access until ${shortMoment(v.opensAt)}, then open to everyone.</strong> If you're invited, open the link in your invitation email. On the priority list or with five passport stamps, use the email and phone number you gave us before.</p></div>`;
     case "open":
       return v.cutoffAt
         ? html`<p class="pop-sale__close">Pre-orders close ${shortMoment(v.cutoffAt)}, or when the slices run out.</p>`
@@ -130,12 +130,16 @@ function windowPicker(v) {
 </fieldset>`;
 }
 
-/** @typedef {{ name: string, email: string, phone: string, pass: string | null }} Invitee  `pass`: their paid pass's link, once they've pre-ordered. */
+/**
+ * `w` and `k`: their invitation link's two values, which checkout asks for. `pass`: their paid pass's link, once
+ * they've pre-ordered.
+ * @typedef {{ name: string, email: string, phone: string, w: string, k: string, pass: string | null }} Invitee
+ */
 
 /** @param {PublicPopup} v @param {string} turnstileSiteKey @param {Invitee | null} invite */
 function preorderForm(v, turnstileSiteKey, invite) {
   const enabled = v.selling;
-  return html`<form class="pop-form" id="pop-form" data-popup="${v.id}" data-price="${v.priceSen}" data-max="${v.perPersonMax}" ${invite && !invite.pass ? html`data-invitee="${JSON.stringify({ name: invite.name, email: invite.email, phone: invite.phone })}"` : ""} novalidate>
+  return html`<form class="pop-form" id="pop-form" data-popup="${v.id}" data-price="${v.priceSen}" data-max="${v.perPersonMax}" ${invite && !invite.pass ? html`data-invitee="${JSON.stringify({ name: invite.name, email: invite.email, phone: invite.phone, w: invite.w, k: invite.k })}"` : ""} novalidate>
   <div class="pop-form__head">
     <h2 class="h2">Choose your slices</h2>
     <p><strong>${rm(v.priceSen)}</strong> a slice</p>
@@ -201,7 +205,7 @@ function invitation(v, invite) {
           : html`Pre-orders aren't open right now.`;
   return html`<div class="pop-invite" role="note">
     <h2 class="h3">You’re invited, ${invite.name}</h2>
-    <p>${when} We've filled in your details. Keep the same email or phone number, so we know it's you.</p>
+    <p>${when} We've filled in your details. Your invitation is for one pre-order, made from this page.</p>
   </div>`;
 }
 

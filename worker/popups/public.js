@@ -2,20 +2,28 @@
 // The customer side of pop-ups: the pop-up page and its live state, buying a pass, the pass page and its calendar file.
 
 import { icsFor } from "../../site/js/calendar.js";
-import { cancelPurchase, createPurchase } from "../chip.js";
-import { moveOrder, setPayment } from "../db/orders.js";
-import { getPass, insertPassIfRoom, openCheckouts, passesOf, passportOf } from "../db/passes.js";
+import { createPurchase } from "../chip.js";
+import { setPayment } from "../db/orders.js";
+import { getPass, insertPassIfRoom, openCheckouts, passesOf, passportOf, slicesHeldBy } from "../db/passes.js";
 import { getPopup, listPopups } from "../db/popups.js";
 import { priorityFor } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
 import { currentWaitlist, entryKeys, paidPassOf } from "../db/waitlist.js";
 import { shortMoment } from "../domain/dates.js";
-import { newAccessKey, newOrderId, OPEN_CHECKOUTS_PER_CLIENT } from "../domain/order.js";
+import {
+  ALREADY_PAID,
+  HELD_TOO_LONG,
+  holdEnd,
+  MIN_HOLD_MS,
+  newAccessKey,
+  newOrderId,
+  OPEN_CHECKOUTS_PER_CLIENT,
+  replacedCheckout,
+} from "../domain/order.js";
 import {
   cutoffAt,
   emailKey,
   eventDate,
-  MIN_HOLD_MS,
   opensAt,
   parsePreorder,
   passport,
@@ -25,6 +33,7 @@ import {
 import { popupWaitlist } from "../domain/waitlist.js";
 import { clientKeyOf } from "../guard.js";
 import { edgeCached, isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
+import { cancelUnpaid, replaceCheckouts } from "../orders/commands.js";
 import { sameSecret } from "../security/secrets.js";
 import { shareImage, shell } from "../shop/layout.js";
 import { livePopup, liveState, liveWithout, publicView } from "./live.js";
@@ -34,7 +43,6 @@ import { hasBar, passPage, popupPage } from "./pages.js";
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../http.js").Routes} Routes */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
-/** @typedef {import("../db/passes.js").Pass} Pass */
 
 /** @type {Routes} */
 export async function popupRoutes(request, env, ctx, url) {
@@ -104,24 +112,36 @@ async function shown(d1, id, now) {
 
 /**
  * The invitee whose link opened the page (`?w=<signup>&k=<key>`), when it's their invitation to this pop-up, so the
- * page can greet them and fill in their details, or once they have paid, point them to their pass. The link only fills
- * the form: checkout matches the place by the email or phone typed, as for anyone on the priority list.
+ * page can greet them and fill in their details, or once they have paid, point them to their pass. The page sends the
+ * link's two values back at checkout: they, and not the details typed, are what use the invitation.
  * @param {Database} d1 @param {URL} url @param {string} popupId
  * @returns {Promise<import("./pages.js").Invitee | null>}
  */
 async function invitation(d1, url, popupId) {
-  const id = url.searchParams.get("w") ?? "";
-  if (!/^[0-9a-f-]{36}$/.test(id)) return null;
-  const entry = await entryKeys(d1, id);
-  if (!entry || entry.invitePopupId !== popupId || !sameSecret(url.searchParams.get("k") ?? "", entry.accessKey))
-    return null;
+  const link = { w: url.searchParams.get("w"), k: url.searchParams.get("k") };
+  const entry = await invitee(d1, link, popupId);
+  if (!entry) return null;
   const pass = await paidPassOf(d1, entry, popupId);
   return {
     name: entry.name,
     email: entry.email,
     phone: entry.phone,
+    w: entry.id,
+    k: entry.accessKey,
     pass: pass ? `/pass/${pass.id}?k=${pass.accessKey}` : null,
   };
+}
+
+/**
+ * The signup an invitation link names, when its secret is right and it is an invitation to this pop-up.
+ * @param {Database} d1 @param {unknown} link  `{ w, k }`, as the link and the page's checkout carry them.
+ * @param {string} popupId
+ */
+async function invitee(d1, link, popupId) {
+  const { w, k } = link !== null && typeof link === "object" ? /** @type {Record<string, unknown>} */ (link) : {};
+  if (typeof w !== "string" || typeof k !== "string" || !/^[0-9a-f-]{36}$/.test(w)) return null;
+  const entry = await entryKeys(d1, w);
+  return entry && entry.invitePopupId === popupId && sameSecret(k, entry.accessKey) ? entry : null;
 }
 
 /** Published pop-ups for the home page, oldest first, as the content.js list used to be. @param {Env} env */
@@ -145,7 +165,7 @@ async function passRoute(env, url, id, ics) {
   // The passport stamps only show on the page, not in the calendar file.
   const [popup, card] = await Promise.all([
     getPopup(env.DB, found.popupId),
-    ics ? null : passportOf(env.DB, found.emailKey, new Date()),
+    ics ? null : passportOf(env.DB, { emailKey: found.emailKey, phone: found.pass.phone }, new Date()),
   ]);
   if (!popup) return null;
   const { pass } = found;
@@ -197,75 +217,81 @@ const refuse = (error, status = 400) => json({ error }, { status });
 
 /** Why a buyer can't pre-order in the early window. @param {Popup} popup */
 const notEarly = (popup) =>
-  `No early access on these details. Pre-orders open to everyone ${shortMoment(opensAt(popup))}. Until then they're for people invited from the waitlist, people on the priority list, and passport holders with five stamps.`;
+  `No early access on these details. Pre-orders open to everyone ${shortMoment(opensAt(popup))}. Until then they're for people invited from the waitlist, people on the priority list, and passport holders with five stamps. If you were invited, open the link in your invitation email. Otherwise use the email and phone you gave us before.`;
 
 /**
- * How an email and phone may pre-order in an early window: on the priority list, which names the entry the pass will
- * use, or with a passport reward, which names none. Null when they may not. `except` leaves out the checkouts a new
- * one is about to replace, so replacing an early checkout doesn't spend early access twice.
- * @param {Database} d1 @param {string} popupId @param {string} key  The email key. @param {string} phone @param {Date} now
- * @param {string[]} except
- * @returns {Promise<{ priorityId: string | null } | null>}
+ * How a buyer may pre-order in an early window: with their waitlist invitation or a place on the priority list, which
+ * the pass then uses, or with a passport reward. Null when they may not. `except` leaves out the checkouts a new one
+ * is about to replace, so replacing an early checkout doesn't spend early access twice.
+ * @param {Database} d1 @param {string} popupId @param {{ emailKey: string, phone: string, invite: unknown }} who
+ * @param {Date} now @param {string[]} except
+ * @returns {Promise<{ priorityId: string | null, passport: boolean } | null>}
  */
-async function earlyAccessOf(d1, popupId, key, phone, now, except) {
+async function earlyAccessOf(d1, popupId, { emailKey, phone, invite }, now, except) {
+  const invited = await invitee(d1, invite, popupId);
   const [priorityId, card] = await Promise.all([
-    priorityFor(d1, { emailKey: key, phone }, popupId, now, except),
-    passportOf(d1, key, now, except),
+    priorityFor(d1, { emailKey, phone, signupId: invited?.id ?? null }, popupId, now, except),
+    passportOf(d1, { emailKey, phone }, now, except),
   ]);
-  if (priorityId) return { priorityId };
-  return passport(card.stamps, card.used).rewards > 0 && card.phones.includes(phone) ? { priorityId: null } : null;
+  if (priorityId) return { priorityId, passport: false };
+  return passport(card.stamps, card.used).rewards > 0 ? { priorityId: null, passport: true } : null;
 }
 
+/** A JSON body as an object: empty when it's anything else. @param {Request} request @returns {Promise<Record<string, unknown> | null>} */
+async function bodyOf(request) {
+  try {
+    const parsed = await request.json();
+    return parsed !== null && typeof parsed === "object" ? /** @type {Record<string, unknown>} */ (parsed) : {};
+  } catch {
+    return null;
+  }
+}
+
+/** @param {unknown} v @param {number} max */
+const str = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
 /**
- * Whether an email and phone together may pre-order in a pop-up's early window, asked as soon as both are typed so a
- * buyer without early access learns it before choosing slices, not at Pay. Checkout checks again, the same way.
+ * Whether a buyer may pre-order in a pop-up's early window, asked as soon as their email and phone are typed so
+ * someone without early access learns it before choosing slices, not at Pay. Checkout checks again, the same way.
  * @param {Request} request @param {Env} env
  */
 async function earlyCheck(request, env) {
-  const parsed = await request.json().catch(() => null);
-  const body = parsed !== null && typeof parsed === "object" ? /** @type {Record<string, unknown>} */ (parsed) : {};
-  const str = (/** @type {unknown} */ v, /** @type {number} */ max) =>
-    typeof v === "string" ? v.trim().slice(0, max) : "";
+  const body = (await bodyOf(request)) ?? {};
   const now = new Date();
   const email = str(body.email, 254).toLowerCase();
   const phone = normalisePhone(str(body.phone, 30));
   if (!isEmail(email) || !phone) return refuse("Not found", 404);
   const key = emailKey(email);
-  const [popup, open] = await Promise.all([
-    getPopup(env.DB, str(body.popupId, 40)),
-    openCheckouts(env.DB, { emailKey: key, clientKey: "" }, now),
-  ]);
+  const who = {
+    emailKey: key,
+    phone,
+    clientKey: await clientKeyOf(request, env),
+    replaces: replacedCheckout(body.replaces),
+  };
+  const [popup, open] = await Promise.all([getPopup(env.DB, str(body.popupId, 40)), openCheckouts(env.DB, who, now)]);
   if (popup?.status !== "published") return refuse("Not found", 404);
-  const mine = open.filter((o) => o.emailKey === key && o.phone === phone && o.popupId === popup.id).map((o) => o.id);
-  const early = (await earlyAccessOf(env.DB, popup.id, key, phone, now, mine)) !== null;
-  return json(early ? { early } : { early, message: notEarly(popup) });
+  const mine = open.filter((o) => o.own && o.popupId === popup.id).map((o) => o.id);
+  const early = await earlyAccessOf(env.DB, popup.id, { emailKey: key, phone, invite: body.invite }, now, mine);
+  return json(early ? { early: true } : { early: false, message: notEarly(popup) });
 }
 
 /** @param {Request} request @param {Env} env */
 async function placePreorder(request, env) {
-  /** @type {Record<string, unknown>} */
-  let body;
-  try {
-    const parsed = await request.json();
-    body = parsed !== null && typeof parsed === "object" ? /** @type {Record<string, unknown>} */ (parsed) : {};
-  } catch {
-    return refuse("Something went wrong. Please refresh and try again.");
-  }
-  const str = (/** @type {unknown} */ v, /** @type {number} */ max) =>
-    typeof v === "string" ? v.trim().slice(0, max) : "";
+  const body = await bodyOf(request);
+  if (!body) return refuse("Something went wrong. Please refresh and try again.");
   const now = new Date();
   const popupId = str(body.popupId, 40);
   const name = str(body.name, 100);
   const email = str(body.email, 254).toLowerCase();
   const phone = normalisePhone(str(body.phone, 30));
   const key = emailKey(email);
-  const clientKey = await clientKeyOf(request);
+  const clientKey = await clientKeyOf(request, env);
   // Everything checkout reads, asked for at once rather than one query after another, so it waits for the database
   // once, not five times. The checks below still run in their order, so a refusal reads the same as before.
   const [current, settings, open, passes] = await Promise.all([
     livePopup(env.DB, popupId, now),
     getSettings(env.DB),
-    openCheckouts(env.DB, { emailKey: key, clientKey }, now),
+    openCheckouts(env.DB, { emailKey: key, phone, clientKey, replaces: replacedCheckout(body.replaces) }, now),
     passesOf(env.DB, popupId, now),
   ]);
   if (!current || current.popup.status === "draft") return refuse("That pop-up isn't taking pre-orders.", 404);
@@ -280,32 +306,37 @@ async function placePreorder(request, env) {
   if (!parsed.ok) return refuse(parsed.error);
   const preorder = parsed.value;
 
-  // A buyer who goes back and checks out again replaces their earlier checkout for this pop-up. Both email and phone
-  // must match, so someone who knows only an email can't cancel another person's checkout. The new checkout is judged
-  // as if the old one had let go, and the old one is cancelled only once the new one passes, so a refused change
-  // leaves the buyer with what they had.
-  const mine = open.filter((o) => o.emailKey === key && o.phone === phone && o.popupId === popup.id);
-  const mineIds = new Set(mine.map((o) => o.id));
+  // A buyer who goes back and checks out again replaces their earlier checkout for this pop-up. It has to be theirs
+  // (see openCheckout in db/rows.js): someone who knows their email and phone can't cancel it. The new checkout is
+  // judged as if the old one had let go, and the old one is cancelled only once the new one can be paid, so a refused
+  // change leaves the buyer with what they had.
+  const mine = open.filter((o) => o.own && o.popupId === popup.id);
+  const replaces = mine.map((o) => o.id);
   const live = liveWithout(
     current,
-    passes.filter((p) => mineIds.has(p.id)),
+    passes.filter((p) => replaces.includes(p.id)),
     now,
   );
 
-  /** The priority-list entry whose early access this pass uses. */
-  let priorityId = null;
+  /** What lets this pass in early, if anything. */
+  let early = null;
   if (live.phase === "early") {
-    const access = await earlyAccessOf(env.DB, popup.id, key, phone, now, [...mineIds]);
-    if (!access) return refuse(notEarly(popup), 403);
-    priorityId = access.priorityId;
+    early = await earlyAccessOf(env.DB, popup.id, { emailKey: key, phone, invite: body.invite }, now, replaces);
+    if (!early) return refuse(notEarly(popup), 403);
   } else if (live.phase !== "open") {
     return refuse(closedMessage(popup, live.phase), 409);
   }
 
   const cutoff = Date.parse(cutoffAt(popup));
-  const holdUntil = new Date(Math.min(now.getTime() + settings.holdMinutes * 60_000, cutoff));
-  if (holdUntil.getTime() - now.getTime() < MIN_HOLD_MS)
+  if (cutoff - now.getTime() < MIN_HOLD_MS)
     return refuse("Pre-orders close in a few minutes, which isn't enough time to pay. Walk-ins are welcome.", 409);
+  const held = holdEnd(
+    now,
+    settings.holdMinutes,
+    mine.map((o) => o.began),
+  );
+  if (held.getTime() - now.getTime() < MIN_HOLD_MS) return refuse(HELD_TOO_LONG, 409);
+  const holdUntil = new Date(Math.min(held.getTime(), cutoff));
 
   if (clientKey && open.length - mine.length >= OPEN_CHECKOUTS_PER_CLIENT)
     return refuse(
@@ -313,22 +344,9 @@ async function placePreorder(request, env) {
       429,
     );
 
-  /** Slices on this person's other passes for the pop-up. @param {Pass[]} xs */
-  const personSlices = (xs) =>
-    xs
-      .filter((p) => p.status !== "cancelled" && !mineIds.has(p.id) && (emailKey(p.email) === key || p.phone === phone))
-      .reduce((n, p) => n + p.slices, 0);
-  const before = preorderProblem(popup, live, preorder, personSlices(passes));
+  const who = { emailKey: key, phone, clientKey };
+  const before = preorderProblem(popup, live, preorder, await slicesHeldBy(env.DB, popup.id, who, replaces, now));
   if (before) return refuse(before, 409);
-  // The replaced checkouts let go here, so the new one has room, but they're given back if it can't go ahead: another
-  // buyer takes the slices first, or CHIP can't start the payment. Their payments are stopped at CHIP only once the
-  // new one has its own.
-  /** @type {typeof mine} */
-  const released = [];
-  for (const o of mine)
-    if (await moveOrder(env.DB, o.id, ["pending_payment"], "cancelled", "customer", now)) released.push(o);
-  const giveBack = () =>
-    Promise.all(released.map((o) => moveOrder(env.DB, o.id, ["cancelled"], "pending_payment", "customer", new Date())));
 
   const pass = {
     id: newOrderId(),
@@ -345,19 +363,29 @@ async function placePreorder(request, env) {
     unitPriceSen: popup.priceSen,
     holdUntil: holdUntil.toISOString(),
     clientKey,
-    priorityId,
+    priorityId: early?.priorityId ?? null,
+    passport: early?.passport ?? false,
+    replaces,
   };
   if (!(await insertPassIfRoom(env.DB, pass, now))) {
-    const after = preorderProblem(
-      popup,
-      await liveState(env.DB, popup, now),
-      preorder,
-      personSlices(await passesOf(env.DB, popup.id, now)),
+    const [after, stillMine, slices] = await Promise.all([
+      liveState(env.DB, popup, now),
+      passesOf(env.DB, popup.id, now),
+      slicesHeldBy(env.DB, popup.id, who, replaces, now),
+    ]);
+    const left = liveWithout(
+      after,
+      stillMine.filter((p) => p.status === "pending_payment" && replaces.includes(p.id)),
+      now,
     );
-    await giveBack();
-    return refuse(after ?? "Those slices have just gone. Please refresh and choose again.", 409);
+    return refuse(
+      preorderProblem(popup, left, preorder, slices) ?? "Those slices have just gone. Please refresh and choose again.",
+      409,
+    );
   }
 
+  /** The new pass as `cancelUnpaid` takes it. @type {{ id: string, paymentId: string | null }} */
+  const placed = { id: pass.id, paymentId: null };
   try {
     const purchase = await createPurchase(env, {
       orderId: pass.id,
@@ -370,13 +398,16 @@ async function placePreorder(request, env) {
       })),
       due: holdUntil,
     });
+    placed.paymentId = purchase.id;
     await setPayment(env.DB, pass.id, purchase.id, purchase.checkoutUrl);
-    for (const o of released) if (o.paymentId) await cancelPurchase(env, o.paymentId);
-    return json({ url: purchase.checkoutUrl, orderId: pass.id });
+    if (!(await replaceCheckouts(env, mine, new Date()))) {
+      await cancelUnpaid(env, placed, "system", new Date());
+      return refuse(ALREADY_PAID, 409);
+    }
+    return json({ url: purchase.checkoutUrl, orderId: pass.id, orderKey: pass.accessKey });
   } catch (error) {
     console.error(error);
-    await moveOrder(env.DB, pass.id, ["pending_payment"], "cancelled", "system", new Date());
-    await giveBack();
+    await cancelUnpaid(env, placed, "system", new Date());
     return refuse("We couldn't start the payment. Please try again in a minute.", 502);
   }
 }

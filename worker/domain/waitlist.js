@@ -153,6 +153,15 @@ const tidy = (s) =>
     .trim();
 
 /**
+ * Whether a name holds a web address, or something a mail app would turn into a link. The name goes in emails from our
+ * address to whatever email was typed, so it can't carry one. "a/l" and "a/p" are part of many Malaysian names.
+ * @param {string} name
+ */
+export const hasLink = (name) =>
+  /:\/\/|www\.|@|[\p{L}\p{N}-]{2,}\.\p{L}{2,}/iu.test(name) ||
+  name.replace(/(^|\s)[adsw]\/[lpo](?=\s|$)/gi, "").includes("/");
+
+/**
  * @typedef {object} Signup  A signup as it will be stored.
  * @property {string} name
  * @property {string} email
@@ -205,6 +214,8 @@ export function parseSignup(read, readAll, rules) {
   const source = isSource(typedSource) ? typedSource : "";
   const name = tidy(str(read("name"), 100)).replace(/\n/g, " ");
   if (!name) return { ok: false, error: "Add your name.", field: "name" };
+  if (hasLink(name))
+    return { ok: false, error: "Write just your name, with a space after any full stop.", field: "name" };
   const email = str(read("email"), 254).toLowerCase();
   if (!rules.isEmail(email)) return { ok: false, error: "Check your email address.", field: "email" };
   const phone = rules.normalisePhone(str(read("phone"), 30));
@@ -239,7 +250,7 @@ export function parseSignup(read, readAll, rules) {
 /**
  * What the data already knows about a signup, read from the database rather than asked. Each feeds the score.
  * @typedef {object} Signals
- * @property {boolean} priority  On the hand-written priority list from the last pop-up, by phone or email.
+ * @property {boolean} priority  On the hand-written priority list from the last pop-up, by the email they confirmed.
  * @property {number} stamps  Pop-ups they collected a pass at.
  * @property {boolean} customer  They've paid for a whole cake.
  * @property {boolean} confirmed  They opened the confirmation email.

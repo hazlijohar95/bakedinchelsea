@@ -14,6 +14,7 @@ import { BOUNDS } from "../../../worker/domain/settings.js";
 import { type Action, ActionForm, type ControlProps, FieldLabel, FormAlert, MoneyInput } from "../../components/forms";
 import { Icon } from "../../components/Icon";
 import { Page, title } from "../../components/Page";
+import { SignOut } from "../../components/sign-out";
 import { Help } from "../../components/ui";
 import { getSettings, saveSettings, setCakeOrders, setOrdersOpen } from "../../server/settings";
 
@@ -441,6 +442,7 @@ function Settings() {
       ))}
       {/* Drawn afresh from what was saved, so new times carry the codes the save gave them. */}
       <SettingsForm key={JSON.stringify(v.draft)} draft={v.draft} upcoming={v.upcoming} setQuiet={setQuiet} />
+      <SignOut all className="after" button="btn small" />
     </Page>
   );
 }

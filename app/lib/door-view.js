@@ -172,6 +172,9 @@ export function doorHours(p, now) {
   return { open: true, message: "" };
 }
 
+/** Whether a guest list's hand-overs are over, so nothing needs it saved. @param {Snapshot} snap @param {number} now */
+export const doorIsDone = (snap, now) => now > Date.parse(snap.popup.doorClosesAt);
+
 // ---- Markup ----
 
 /**

@@ -106,7 +106,24 @@ test("deleting a draft takes its flavours with it, and only a draft goes", async
   assert.ok(popup);
   const flavours = [{ slug: "mango", name: "Mango", stock: 3 }];
   assert.equal(await insertPopup(db, "draft-1", { ...popup, flavours }, new Date()), true);
+  const place = (/** @type {string} */ id, /** @type {string | null} */ popupId, /** @type {number} */ position) =>
+    db
+      .prepare(
+        `INSERT INTO priority_list (id, position, name, phone, email, email_key, note, popup_id, created_at)
+         VALUES (?, ?, 'Mia', '+60123456789', '', '', '', ?, '2026-12-01T00:00:00.000Z')`,
+      )
+      .bind(id, position, popupId)
+      .run();
+  await place("kept", "popup-01", 1001);
+  await place("anywhere", null, 1002);
+  await place("draft", "draft-1", 1003);
   assert.equal(await deleteDraft(db, "popup-01"), false, "published");
   assert.equal(await deleteDraft(db, "draft-1"), true);
+  const { results } = await db.prepare("SELECT id FROM priority_list WHERE position > 1000 ORDER BY position").all();
+  assert.deepEqual(
+    results.map((r) => r.id),
+    ["kept", "anywhere"],
+    "a later pop-up with the same id finds nobody waiting",
+  );
   assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM popup_flavours").first("n"), 0);
 });

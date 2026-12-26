@@ -1,10 +1,10 @@
 // @ts-check
 // Pop-up passes: orders with kind 'popup'. Payment, expiry and retention treat them as orders, in orders.js.
 
-import { PAID_AFTER_CANCEL } from "../domain/order.js";
-import { emailKey } from "../domain/popup.js";
-import { HELD_OF_FLAVOUR, TALLY_OF_FLAVOUR } from "./popups.js";
-import { holding, nullable, num, rowsOf, text, withEvent } from "./rows.js";
+import { OPEN_CHECKOUTS_PER_CLIENT, PAID_AFTER_CANCEL } from "../domain/order.js";
+import { STAMPS_FOR_REWARD } from "../domain/popup.js";
+import { TALLY_OF_FLAVOUR } from "./popups.js";
+import { beganAt, holding, notReplaced, nullable, num, OPEN_CHECKOUT, openCheckout, text, withEvent } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
@@ -30,19 +30,50 @@ import { holding, nullable, num, rowsOf, text, withEvent } from "./rows.js";
  * @property {string} holdUntil
  * @property {string | null} clientKey
  * @property {string | null} [priorityId]  The priority-list entry whose early access this pass uses.
+ * @property {boolean} [passport]  It uses a passport reward for early access.
+ * @property {string[]} [replaces]  Ids of the buyer's own unpaid checkouts this one takes the place of.
  */
 
 /**
+ * The slices already on a person's passes for a pop-up, by email or phone. Paid ones always count. Unpaid ones count
+ * only from the buyer's own network: anyone can type someone else's email, and a checkout they never pay for mustn't
+ * use up that person's limit.
+ * @param {{ popup: string, emailKey: string, phone: string, clientKey: string, replaces: string }} p  Placeholders.
+ */
+const personPasses = (p) => `o.popup_id = ${p.popup} AND ${holding("o")} AND ${notReplaced("o", p.replaces)}
+  AND (o.email_key = ${p.emailKey} OR o.phone = ${p.phone})
+  AND (o.status <> 'pending_payment' OR o.client_key IS NOT DISTINCT FROM ${p.clientKey}::text)`;
+
+/**
+ * A passport belongs to an email and a phone together: neither proves who is typing it, and a pass bought with someone
+ * else's email mustn't show or spend their stamps. A pass that came in early on the priority list used the list's early
+ * access, not the passport's. An unpaid early checkout still holding its slices uses a reward too, or one reward could
+ * open checkouts at two pop-ups and pay for both.
+ * @param {{ emailKey: string, phone: string, replaces: string }} p  Placeholders.
+ */
+const passportCounts = (p) => ({
+  stamps: `(SELECT COUNT(DISTINCT o.popup_id) FROM orders o
+    WHERE o.kind = 'popup' AND o.status = 'collected' AND o.email_key = ${p.emailKey} AND o.phone = ${p.phone})`,
+  used: `(SELECT COUNT(*) FROM orders o JOIN popups early ON early.id = o.popup_id
+    WHERE o.email_key = ${p.emailKey} AND o.phone = ${p.phone} AND ${holding("o")} AND ${notReplaced("o", p.replaces)}
+      AND early.opens_at IS NOT NULL AND o.priority_id IS NULL AND instant(o.created_at) < instant(early.opens_at))`,
+});
+
+/**
  * Insert an unpaid pass only if, in the same statement: the pop-up is published, every flavour on it has the slices
- * left (stock minus passes minus the tally), the pre-order pool has room after the walk-in reserve, the person (by
- * email or phone) stays within the limit across all their passes, the collection window has room, and the priority
- * entry it uses, if any, isn't held by another pass. Writes run one at a time (see worker/database.js), so two buyers
- * can never both take the last slice, nor two checkouts the same early access. Returns false when any check fails.
+ * left (stock minus passes minus the tally), the pre-order pool has room after the walk-in reserve, the person stays
+ * within the limit across their passes, the collection window has room, their network stays within its open checkouts,
+ * and the early access it uses, if any, is still there and unused. The checkouts it replaces don't count: they are
+ * cancelled once it can be paid. Writes run one at a time (see worker/database.js), so two buyers can never both take
+ * the last slice, nor two checkouts the same early access. Returns false when any check fails.
  * @param {Database} db @param {NewPass} p @param {Date} now
  */
 export async function insertPassIfRoom(db, p, now) {
   const at = now.toISOString();
   const lines = JSON.stringify(p.lines.map((l) => ({ slug: l.slug, qty: l.qty })));
+  const ids = JSON.stringify(p.replaces ?? []);
+  const others = `${holding("o")} AND ${notReplaced("o", "?17")}`;
+  const passport = passportCounts({ emailKey: "?14", phone: "?6", replaces: "?17" });
   const [inserted] = await db.batch([
     db
       .prepare(
@@ -51,19 +82,26 @@ export async function insertPassIfRoom(db, p, now) {
          SELECT ?2, ?3, 'popup', 'pending_payment', ?4, ?5, ?6, '', ?7, ?8, ?9::int, ?10, ?11, NULL, ?12, ?1, ?1, ?13, ?14, ?16
          FROM popups p
          WHERE p.id = ?13 AND p.status = 'published'
-           AND (?16::text IS NULL OR NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = ?16 AND ${holding("o")}))
+           AND (?16::text IS NULL OR (
+             EXISTS (SELECT 1 FROM priority_list l WHERE l.id = ?16 AND (l.popup_id IS NULL OR l.popup_id = ?13))
+             AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = ?16 AND ${others})))
+           AND (?18::int = 0 OR ${passport.stamps} / ${STAMPS_FOR_REWARD} > ${passport.used})
+           AND (?12::text IS NULL OR (SELECT COUNT(*) FROM orders o WHERE o.client_key = ?12 AND o.kind = 'popup'
+             AND o.status = 'pending_payment' AND ${others}) < ?19::int)
            AND (SELECT COALESCE(SUM(stock), 0) FROM popup_flavours WHERE popup_id = ?13) - p.walkin_reserve
-             - (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?13 AND ${holding("o")}) >= ?9
+             - (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?13 AND ${others}) >= ?9
            AND (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o
-             WHERE o.popup_id = ?13 AND ${holding("o")} AND (o.email_key = ?14 OR o.phone = ?6)) + ?9 <= p.per_person_max
+             WHERE ${personPasses({ popup: "?13", emailKey: "?14", phone: "?6", clientKey: "?12", replaces: "?17" })}) + ?9 <= p.per_person_max
            AND (?8 = 'any' OR (SELECT COUNT(*) FROM orders o
-             WHERE o.popup_id = ?13 AND o.pickup_slot = ?8 AND ${holding("o")}) < p.window_capacity)
+             WHERE o.popup_id = ?13 AND o.pickup_slot = ?8 AND ${others}) < p.window_capacity)
            AND (SELECT COUNT(*) FROM jsonb_array_elements(?15::jsonb) AS j (line) JOIN popup_flavours f
              ON f.popup_id = ?13 AND f.slug = j.line ->> 'slug') = jsonb_array_length(?15::jsonb)
            AND NOT EXISTS (
              SELECT 1 FROM jsonb_array_elements(?15::jsonb) AS j (line) JOIN popup_flavours f
                ON f.popup_id = ?13 AND f.slug = j.line ->> 'slug'
-             WHERE f.stock - ${HELD_OF_FLAVOUR} - ${TALLY_OF_FLAVOUR} < (j.line ->> 'qty')::int
+             WHERE f.stock - ${TALLY_OF_FLAVOUR} - COALESCE((SELECT SUM(oi.qty) FROM order_items oi
+               JOIN orders o ON o.id = oi.order_id
+               WHERE o.popup_id = f.popup_id AND oi.slug = f.slug AND ${others}), 0) < (j.line ->> 'qty')::int
            )`,
       )
       .bind(
@@ -83,6 +121,9 @@ export async function insertPassIfRoom(db, p, now) {
         p.emailKey,
         lines,
         p.priorityId ?? null,
+        ids,
+        p.passport ? 1 : 0,
+        OPEN_CHECKOUTS_PER_CLIENT,
       ),
     ...p.lines.map((l, i) =>
       db
@@ -94,32 +135,52 @@ export async function insertPassIfRoom(db, p, now) {
     ),
     db
       .prepare(
-        "INSERT INTO order_events (order_id, at, status, actor) SELECT ?, ?, 'pending_payment', 'customer' WHERE EXISTS (SELECT 1 FROM orders WHERE id = ?)",
+        `INSERT INTO order_events (order_id, at, status, actor)
+         SELECT ?1, ${beganAt("?3", "?2")}, 'pending_payment', 'customer' WHERE EXISTS (SELECT 1 FROM orders WHERE id = ?1)`,
       )
-      .bind(p.id, at, p.id),
+      .bind(p.id, at, ids),
   ]);
   return inserted.meta.changes === 1;
 }
 
 /**
- * Unpaid pop-up checkouts still holding slices, from this email or this network, across every pop-up.
- * @param {Database} db @param {{ emailKey: string, clientKey: string | null }} who @param {Date} now
+ * Unpaid pop-up checkouts still holding slices, across every pop-up: this network's, and the one the buyer's browser
+ * named with its secret. `own` are the buyer's, which a new checkout for the same pop-up replaces.
+ * @param {Database} db
+ * @param {{ emailKey: string, phone: string | null, clientKey: string | null, replaces: { id: string, key: string } }} who
+ * @param {Date} now
  */
-export async function openCheckouts(db, { emailKey, clientKey }, now) {
+export async function openCheckouts(db, { emailKey, phone, clientKey, replaces }, now) {
   const { results } = await db
-    .prepare(
-      `SELECT id, popup_id, email_key, phone, payment_id FROM orders
-       WHERE kind = 'popup' AND status = 'pending_payment' AND hold_until > ?1 AND (email_key = ?2 OR client_key = ?3)`,
-    )
-    .bind(now.toISOString(), emailKey, clientKey)
+    .prepare(`SELECT ${openCheckout("email_key")}, popup_id FROM orders WHERE ${OPEN_CHECKOUT} AND kind = 'popup'`)
+    .bind(now.toISOString(), clientKey, replaces.key, replaces.id, phone, emailKey)
     .all();
   return results.map((r) => ({
     id: text(r.id),
+    own: r.own === 1,
+    began: text(r.began),
     popupId: text(r.popup_id),
-    emailKey: text(r.email_key),
-    phone: text(r.phone),
     paymentId: nullable(r.payment_id),
   }));
+}
+
+/**
+ * The slices already on this person's passes for a pop-up, as the per-person limit counts them. `theirs` says every one
+ * carries both the email and the phone given, so the number can be told: matching one of them only shows that someone
+ * knows it.
+ * @param {Database} db @param {string} popupId
+ * @param {{ emailKey: string, phone: string, clientKey: string | null }} who @param {string[]} replaces @param {Date} now
+ */
+export async function slicesHeldBy(db, popupId, { emailKey, phone, clientKey }, replaces, now) {
+  const row = await db
+    .prepare(
+      `SELECT COALESCE(SUM(o.cakes), 0) AS slices, COALESCE(bool_and(o.email_key = ?3 AND o.phone = ?4), true) AS theirs
+       FROM orders o
+       WHERE ${personPasses({ popup: "?2", emailKey: "?3", phone: "?4", clientKey: "?5", replaces: "?6" })}`,
+    )
+    .bind(now.toISOString(), popupId, emailKey, phone, clientKey, JSON.stringify(replaces))
+    .first();
+  return { slices: num(row?.slices), theirs: row?.theirs === 1 };
 }
 
 /**
@@ -342,37 +403,15 @@ export async function undoRedeem(db, { orderId, popupId, at, actor }) {
 }
 
 /**
- * The passport behind an email key: pop-ups collected, early-access passes already bought, and the phones that
- * collected its stamps (early access needs one of them). A pass that came in early on the priority list doesn't count:
- * it used the list's early access, not the passport's. An unpaid early checkout still holding its slices uses a
- * reward too, or one reward could open checkouts at two pop-ups and pay for both; `except` leaves out the checkouts a
- * new one is about to replace.
- * @param {Database} db @param {string} emailKey @param {Date} now @param {string[]} [except]  Order ids.
+ * The passport of an email and phone: pop-ups collected, and early-access passes already bought. `except` leaves out
+ * the checkouts a new one is about to replace.
+ * @param {Database} db @param {{ emailKey: string, phone: string }} who @param {Date} now @param {string[]} [except]
  */
-export async function passportOf(db, emailKey, now, except = []) {
-  const [stamps, used, phones] = await db.batch([
-    db
-      .prepare(
-        "SELECT COUNT(DISTINCT popup_id) AS n FROM orders WHERE kind = 'popup' AND email_key = ? AND status = 'collected'",
-      )
-      .bind(emailKey),
-    db
-      .prepare(
-        `SELECT COUNT(*) AS n FROM orders o JOIN popups p ON p.id = o.popup_id
-         WHERE o.email_key = ?2 AND ${holding("o")} AND p.opens_at IS NOT NULL AND o.priority_id IS NULL
-           AND instant(o.created_at) < instant(p.opens_at)
-           AND o.id NOT IN (SELECT jsonb_array_elements_text(?3::jsonb))`,
-      )
-      .bind(now.toISOString(), emailKey, JSON.stringify(except)),
-    db
-      .prepare(
-        "SELECT DISTINCT phone FROM orders WHERE kind = 'popup' AND email_key = ? AND status = 'collected' AND phone <> ''",
-      )
-      .bind(emailKey),
-  ]);
-  return {
-    stamps: num(rowsOf(stamps)[0]?.n),
-    used: num(rowsOf(used)[0]?.n),
-    phones: rowsOf(phones).map((r) => text(r.phone)),
-  };
+export async function passportOf(db, { emailKey, phone }, now, except = []) {
+  const counts = passportCounts({ emailKey: "?2", phone: "?3", replaces: "?4" });
+  const row = await db
+    .prepare(`SELECT ${counts.stamps} AS stamps, ${counts.used} AS used`)
+    .bind(now.toISOString(), emailKey, phone, JSON.stringify(except))
+    .first();
+  return { stamps: num(row?.stamps), used: num(row?.used) };
 }

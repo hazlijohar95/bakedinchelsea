@@ -22,23 +22,28 @@ export function emailKeySql(email) {
   return `CASE WHEN ${part(2)} IN ('gmail.com', 'googlemail.com') THEN replace(${base}, '.', '') || '@gmail.com' ELSE ${base} || '@' || ${part(2)} END`;
 }
 
-/** Every record that names someone, one row each, by their key: the email's, or the phone for an entry without one. */
+/**
+ * Every record that names someone, one row each, by their key: the email's, or the phone for an entry without one.
+ * `sure` ones were paid for, confirmed by email, or written down by Marina; anyone can make the others.
+ */
 const SEEN = `
   SELECT ${emailKeySql("o.email")} AS k, o.id, o.created_at AS at, o.name, o.email, o.phone,
     CASE WHEN o.kind <> 'popup' AND ${KEPT} THEN 1 ELSE 0 END AS cakes,
     CASE WHEN o.kind = 'popup' AND ${KEPT} THEN 1 ELSE 0 END AS passes,
-    CASE WHEN ${KEPT} THEN o.total_sen ELSE 0 END AS spent, 0 AS requests, 0 AS waitlist, 0 AS priority
+    CASE WHEN ${KEPT} THEN o.total_sen ELSE 0 END AS spent, 0 AS requests, 0 AS waitlist, 0 AS priority,
+    CASE WHEN ${KEPT} THEN 1 ELSE 0 END AS sure
   FROM orders o WHERE o.email <> ''
   UNION ALL
-  SELECT ${emailKeySql("r.email")}, r.id, r.created_at, r.name, r.email, r.phone, 0, 0, 0, 1, 0, 0
+  SELECT ${emailKeySql("r.email")}, r.id, r.created_at, r.name, r.email, r.phone, 0, 0, 0, 1, 0, 0, 0
   FROM custom_requests r WHERE r.email <> ''
   UNION ALL
-  SELECT e.email_key, e.id, e.created_at, e.name, e.email, e.phone, 0, 0, 0, 0, 1, 0 FROM waitlist_entries e
+  SELECT e.email_key, e.id, e.created_at, e.name, e.email, e.phone, 0, 0, 0, 0, 1, 0,
+    CASE WHEN e.confirmed_at IS NOT NULL THEN 1 ELSE 0 END FROM waitlist_entries e
   UNION ALL
   SELECT CASE WHEN p.email <> '' THEN p.email_key ELSE COALESCE(
       (SELECT e.email_key FROM waitlist_entries e WHERE e.phone = p.phone ORDER BY e.created_at DESC LIMIT 1),
       b.k, p.phone) END,
-    p.id, p.created_at, p.name, p.email, p.phone, 0, 0, 0, 0, 0, 1
+    p.id, p.created_at, p.name, p.email, p.phone, 0, 0, 0, 0, 0, 1, 1
   FROM priority_list p LEFT JOIN buyers b ON b.phone = p.phone WHERE p.waitlist_entry_id IS NULL`;
 
 /**
@@ -69,6 +74,8 @@ const BUYERS = `buyers AS MATERIALIZED (
 
 /** A person's details as their latest record has them, where SEEN is grouped by person. @param {string} column */
 const latest = (column) => `(array_agg(${column} ORDER BY at DESC))[1] AS ${column}`;
+/** The same, from a sure record where there is one. @param {string} column */
+const surest = (column) => `(array_agg(${column} ORDER BY (${column} <> '') DESC, sure DESC, at DESC))[1] AS ${column}`;
 
 /** @typedef {"all" | "regulars" | "waitlist"} CustomerFilter */
 
@@ -92,7 +99,7 @@ export async function listCustomers(db, { filter, query, limit, offset }) {
   const phone = /^\d{4,}$/.test(digits) ? digits.replace(/^0/, "") : "";
   const people = `WITH ${BUYERS}, seen AS (${SEEN}),
     people AS (
-      SELECT k, ${latest("id")}, MAX(at) AS last_at, ${latest("name")}, ${latest("email")}, ${latest("phone")}, SUM(cakes) AS cakes, SUM(passes) AS passes,
+      SELECT k, ${latest("id")}, MAX(at) AS last_at, ${surest("name")}, ${surest("email")}, ${surest("phone")}, SUM(cakes) AS cakes, SUM(passes) AS passes,
         SUM(spent) AS spent, SUM(requests) AS requests, SUM(waitlist) AS waitlist, SUM(priority) AS priority
       FROM seen
       WHERE ?1 = '' OR k IN (SELECT k FROM seen WHERE strpos(lower(name), ?1) > 0 OR strpos(lower(email), ?1) > 0

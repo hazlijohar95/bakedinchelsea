@@ -8,7 +8,7 @@ import { getSettings } from "../db/settings.js";
 import { capacityOn } from "../domain/calendar.js";
 import { dateTime, isDate, longDate, shortDate, todayInMalaysia } from "../domain/dates.js";
 import { parseRm, rm } from "../domain/money.js";
-import { field } from "../http.js";
+import { field, mailto } from "../http.js";
 import { count, whatsapp, withFlash } from "./ui.js";
 
 /** @typedef {import("../database.js").Database} Database */
@@ -79,12 +79,10 @@ export function quoteFromDraft(d, settings, today) {
   };
 }
 
-/** Requests that need a quote, soonest wanted date first; a date that isn't one goes last. @param {QuotedRequest} a @param {QuotedRequest} b */
-const byWanted = (a, b) => {
-  const da = isDate(a.wantedDate) ? a.wantedDate : "9999";
-  const db = isDate(b.wantedDate) ? b.wantedDate : "9999";
-  return da < db ? -1 : da > db ? 1 : a.createdAt.localeCompare(b.createdAt);
-};
+/** Requests on a page of either list. */
+const PAGE = 50;
+/** @param {string | undefined} page */
+const pageOf = (page) => Math.min(Math.max(1, Math.trunc(Number(page)) || 1), 1000);
 
 /** @param {QuoteState} state */
 const quotable = (state) => state === "to_quote" || state === "lapsed";
@@ -95,11 +93,16 @@ const quotable = (state) => state === "to_quote" || state === "lapsed";
  */
 
 /**
- * Every request: those to quote, soonest wanted first, then those answered.
- * @param {AdminCtx} c
+ * The requests to quote, soonest wanted first, and those answered, each a page at a time.
+ * @param {AdminCtx} c @param {{ quote?: string, page?: string }} [search]  The page of each list.
  */
-export async function loadRequests(c) {
-  const requests = await listRequests(c.env.DB);
+export async function loadRequests(c, { quote, page } = {}) {
+  const at = { quote: pageOf(quote), page: pageOf(page) };
+  const { toQuote, answered } = await listRequests(c.env.DB, c.now, {
+    limit: PAGE,
+    toQuoteFrom: (at.quote - 1) * PAGE,
+    answeredFrom: (at.page - 1) * PAGE,
+  });
   const today = todayInMalaysia(c.now);
   /** @param {QuotedRequest} r @returns {RequestRow} */
   const row = (r) => {
@@ -114,9 +117,13 @@ export async function loadRequests(c) {
       passed: quotable(state) && isDate(r.wantedDate) && r.wantedDate < today,
     };
   };
-  const toQuote = requests.filter((r) => quotable(quoteState(r, c.now))).sort(byWanted);
-  const answered = requests.filter((r) => !quotable(quoteState(r, c.now)));
-  return { toQuote: toQuote.map(row), answered: answered.map(row), total: requests.length };
+  return {
+    at,
+    toQuote: toQuote.requests.map(row),
+    moreToQuote: toQuote.more,
+    answered: answered.requests.map(row),
+    moreAnswered: answered.more,
+  };
 }
 
 /** The latest quote and what became of it. @param {QuotedRequest} r @param {QuoteState} state @param {Settings} settings */
@@ -148,11 +155,10 @@ function declineMessage(r) {
   if (!r.phone && !r.email) return null;
   const when = isDate(r.wantedDate) ? longDate(r.wantedDate) : r.wantedDate;
   const text = `Hi ${r.name}, thank you for asking Baked in Chelsea about a cake${when ? ` for ${when}` : ""}. I'm sorry, I can't take it on this time. I hope I can bake for you another day. Marina`;
-  const subject = "Your cake request";
   return {
     text,
     whatsapp: r.phone ? whatsapp(r.phone, text) : null,
-    email: r.email ? `mailto:${r.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}` : null,
+    email: r.email ? mailto(r.email, { subject: "Your cake request", body: text }) : null,
   };
 }
 

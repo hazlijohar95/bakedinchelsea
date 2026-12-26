@@ -3,7 +3,7 @@
 // it is recorded in the sent ledger before sending, and released if the send fails so a later run can retry.
 // A failed notification is logged, never fatal to the order.
 
-import { claim, release } from "./db/ledger.js";
+import { claim, claimWithin, recordFailure, release } from "./db/ledger.js";
 import * as messages from "./emails/messages.js";
 import { adminEmails } from "./env.js";
 import { errorName, logEvent } from "./security/log.js";
@@ -47,15 +47,33 @@ async function telegram(env, text) {
   if (!response.ok) throw new Error(`Telegram ${response.status}: ${await response.text()}`);
 }
 
+/** @typedef {{ kinds: Kind[], total: number, each: number }} Limit  Emails in 24 hours: of these kinds in all, and to one address. */
+
+/**
+ * The emails a stranger can set off by filling in a form, and how many may go in a day. The account's limit is 1,000 a
+ * day and order emails share it, so these leave room for them. What doesn't go is still stored: Marina sees the request
+ * in the admin, and the cron sends a waitlist confirmation when there is room.
+ */
+export const FORM_LIMITS = /** @satisfies {Record<string, Limit>} */ ({
+  request_received: { kinds: ["request_received"], total: 100, each: 2 },
+  new_request: { kinds: ["new_request"], total: 100, each: 50 },
+  joined: { kinds: ["waitlist_joined", "waitlist_resent", "waitlist_answers"], total: 400, each: 6 },
+});
+
 /**
  * @param {Env} env @param {import("./db/ledger.js").Delivery} delivery @param {() => Promise<void>} send
+ * @param {Limit} [limit]
  */
-async function once(env, delivery, send) {
-  if (!(await claim(env.DB, delivery, new Date()))) return;
+async function once(env, delivery, send, limit) {
+  const now = new Date();
+  if (!(await (limit ? claimWithin(env.DB, delivery, limit, now) : claim(env.DB, delivery, now)))) return;
   try {
     await send();
   } catch (error) {
-    await release(env.DB, delivery).catch((e) => console.error("could not release notification", delivery, e));
+    // The recipient is a customer's address, so only what it was about goes in the log.
+    await release(env.DB, delivery).catch((e) =>
+      logEvent("email_failed", { ref: delivery.ref, error: `not released: ${errorName(e)}` }),
+    );
     throw error;
   }
 }
@@ -63,10 +81,22 @@ async function once(env, delivery, send) {
 /**
  * An empty address is a record whose personal data the retention job removed: there is no one left to tell.
  * @param {Env} env @param {Kind} kind @param {string} ref @param {string} to @param {Rendered} rendered
+ * @param {Limit} [limit]
  */
-export const email = async (env, kind, ref, to, rendered) => {
-  if (to) await once(env, { kind, ref, recipient: to }, () => sendEmail(env, { to, ...rendered }));
+export const email = async (env, kind, ref, to, rendered, limit) => {
+  if (to) await once(env, { kind, ref, recipient: to }, () => sendEmail(env, { to, ...rendered }), limit);
 };
+
+/**
+ * A waitlist email, whose failure is remembered so the next run tries other people first.
+ * @param {Env} env @param {Kind} kind @param {{ id: string, email: string }} to  The signup.
+ * @param {Rendered} rendered @param {Limit} [limit]
+ */
+export const waitlistEmail = (env, kind, to, rendered, limit) =>
+  email(env, kind, to.id, to.email, rendered, limit).catch(async (error) => {
+    await recordFailure(env.DB, kind, to.id, new Date());
+    throw error;
+  });
 
 /** @param {Env} env @param {Kind} kind @param {string} ref @param {string} text */
 export const alert = (env, kind, ref, text) =>
@@ -225,8 +255,15 @@ export async function notifyRequest(env, request) {
   const forMarina = messages.newRequestForMarina(request, env.SITE_URL);
   await settle(request.id, [
     alert(env, "new_request", request.id, messages.newRequestTelegram(request, env.SITE_URL)),
-    ...adminEmails(env).map((to) => email(env, "new_request", request.id, to, forMarina)),
-    email(env, "request_received", request.id, request.email, messages.requestReceived(request, env.SITE_URL)),
+    ...adminEmails(env).map((to) => email(env, "new_request", request.id, to, forMarina, FORM_LIMITS.new_request)),
+    email(
+      env,
+      "request_received",
+      request.id,
+      request.email,
+      messages.requestReceived(request, env.SITE_URL),
+      FORM_LIMITS.request_received,
+    ),
   ]);
 }
 

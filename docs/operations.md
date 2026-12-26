@@ -4,7 +4,7 @@ How to see what the shop is doing, what its log events mean, and what to do when
 
 ## Testing password
 
-The site is open to the public. To close it while testing in production, set `PREVIEW_LOCK` in `cloudflare.config.ts` to a `"username:password"` and deploy. Every page then asks for it in the browser's own sign-in prompt, except CHIP's payment callback and `/api/health`, so payments still confirm and uptime checks still work. Pictures in emails don't load while it's on. Set it back to `""` and deploy to open the site again.
+The site is open to the public. To close it while testing in production, set `PREVIEW_LOCKED` in `cloudflare.config.ts` to `true` and deploy with the password in the environment, since this repository is public: `PREVIEW_LOCK="username:password" npm run deploy`. A deploy without one stops with an error. Every page then asks for it in the browser's own sign-in prompt, except CHIP's payment callback and `/api/health`, so payments still confirm and uptime checks still work. Pictures in emails don't load while it's on. Set it back to `false` and deploy to open the site again.
 
 ## Health check
 
@@ -50,7 +50,7 @@ Each event is one JSON line, such as `{"event":"order_placed","orderId":"BIC-7K2
 | `rate_limited`            | One IP sent too many order, custom-request, sign-in or callback posts in a minute and got a 429.                                                                                  | `limiter`, `path`                                     |
 | `rate_limit_unavailable`  | The rate limiter was missing or failed, so the request went through unchecked.                                                                                                    | `limiter`, `error`                                    |
 | `turnstile_rejected`      | A form failed the bot check and was refused.                                                                                                                                      | `path`                                                |
-| `turnstile_unavailable`   | Cloudflare's Turnstile check didn't answer, so the form went through unchecked.                                                                                                   | `path`                                                |
+| `turnstile_unavailable`   | Cloudflare's Turnstile check didn't answer, so a checkout went through unchecked, or a custom request or waitlist join was asked to try again.                                    | `path`                                                |
 | `request_failed`          | Unhandled error. The visitor saw "Something went wrong".                                                                                                                          | `path`, `error`, `where`                              |
 | `health_failed`           | `/api/health` couldn't reach Neon.                                                                                                                                                | `error`                                               |
 | `payment_reconciled`      | The ten-minute payment check found an order paid at CHIP that we hadn't confirmed, usually because the callback was lost. It is confirmed next, as if the callback had arrived.   | `orderId`, `purchaseId`                               |
@@ -104,6 +104,18 @@ Every POST body is capped before any route runs. The posts below are also rate l
 
 Cloudflare counts these per data centre, and the counts are approximate, so a burst can get a few requests past the limit. Customers on mobile data often share an IP. If real customers report "Too many attempts", raise the limit in `cloudflare.config.ts`.
 
+One network can also hold only so much without paying: two unpaid checkouts at once, and five unpaid cakes for one day (`UNPAID_CAKES_PER_DAY` in `worker/domain/order.js`). Changing a checkout keeps the earlier one until the new one can be paid, and the changes together last at most two holds, so cakes can't be kept for free. A bigger order goes through the custom request form.
+
+**Emails.** The account can send 1,000 a day, and order emails share that. So the emails a stranger can set off by filling in a form are capped over 24 hours (`FORM_LIMITS` in `worker/notify.js`):
+
+| Emails                                 | In all | To one address |
+| -------------------------------------- | ------ | -------------- |
+| Custom request received                | 100    | 2              |
+| Custom request, to Marina              | 100    | 50             |
+| Waitlist confirmations and their links | 400    | 6              |
+
+All waitlist emails together, invitations included, stop at 700 a day (`EMAILS_PER_DAY` in `worker/waitlist/notify.js`) and carry on the next day. Sign-in links to one address wait a minute between each, and ten minutes after the tenth in a day. Nothing is lost when an email doesn't go: the request is in the admin and Marina's Telegram alert still arrives, and the cron sends waitlist confirmations when there is room.
+
 Methods other than GET, HEAD and POST get a `405`. So does a GET to a POST-only endpoint.
 
 ## The bot check
@@ -111,7 +123,7 @@ Methods other than GET, HEAD and POST get a `405`. So does a GET to a POST-only 
 Cloudflare Turnstile checks that a person is sending four forms: checkout, a pop-up pre-order, a custom request and the waitlist. Each either holds cakes until it is paid or emails the address typed in. Without the check, bots on many networks could fill the calendar or send strangers mail from bakedinchelsea.com, which the per-network limits don't stop.
 
 - **On the page.** `botCheckWidget()` in `worker/shop/layout.js` draws it. Most people see nothing, except on the custom request form, where it stays in view because the browser sends that form itself. The other three wait up to 8 seconds for its answer (`site/js/shop/bot-check.js`).
-- **On the server.** `worker/guard.js` verifies the answer before the route runs, and refuses with a 403 and `turnstile_rejected` in the logs. If Cloudflare's check is down, forms go through and `turnstile_unavailable` is logged.
+- **On the server.** `worker/guard.js` verifies the answer before the route runs, and refuses with a 403 and `turnstile_rejected` in the logs. If Cloudflare's check is down, `turnstile_unavailable` is logged: checkouts go through, because an outage mustn't stop people paying, and custom requests and waitlist joins are asked to try again in a minute, because they email whatever address is typed.
 - **Without JavaScript** these forms are refused, because the check needs it.
 
 `TURNSTILE_SITE_KEY` in `cloudflare.config.ts` is the switch. It isn't secret. Its other half is the Worker secret `TURNSTILE_SECRET`. **If real people are being refused,** set the site key to `""` and deploy: the check goes away on every form at once.
@@ -180,7 +192,7 @@ To restore production:
 1. Set `DATABASE_CLOSED` to `true` in `cloudflare.config.ts` and deploy, so nothing is written during the restore. Pages that use the database ask people to come back in a few minutes, CHIP sends payment results again later, and `/api/health` still answers.
 2. Save the orders made after the restore point, so they can be re-entered afterwards. In Neon's SQL editor, run `SELECT * FROM orders WHERE updated_at >= '<restore point, ISO time>'` and export the result. Do the same for `order_items`, `custom_requests` and `waitlist_entries`. These files contain customer details, so keep them off shared drives and delete them when done.
 3. In Neon, open the `production` branch, then **Backup & Restore**, and restore from history to the moment before the damage. Neon keeps the state from just before the restore as a backup branch, which is the way back if the restore makes things worse.
-4. Check `/api/health`, set `DATABASE_CLOSED` back to `false` and deploy, then open recent orders in the admin.
+4. In Neon's SQL editor, run `DELETE FROM sessions; DELETE FROM login_tokens;`. The restore brought back sessions that have been signed out since, so everyone signs in again. Check `/api/health`, set `DATABASE_CLOSED` back to `false` and deploy, then open recent orders in the admin.
 5. Re-enter the saved orders. Compare paid purchases in the CHIP dashboard from the restore point onwards with the admin. The payment check can't confirm an order the restore removed.
 
 The history reaches back days, and the privacy notice keeps paid orders for seven years. For a copy that doesn't depend on Neon, dump the database with `pg_dump` before anything risky, such as the handover.
