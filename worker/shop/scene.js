@@ -16,7 +16,7 @@ export const cakeArt = (slug, table = false) =>
  * @param {string} p.cake  A cake's slug.
  * @param {string[]} p.title  One entry a line.
  * @param {string | import("../http.js").Html} [p.line]
- * @param {"post" | "story"} [p.format]  How tall it stands on a phone.
+ * @param {"post" | "tall"} [p.format]  On a phone: a fixed shape, or as tall as leaves its button on the screen.
  * @param {boolean} [p.wide]  Whether a wide screen gets the landscape room, as a page's main scene does.
  * @param {"h1" | "h2" | "p"} [p.heading]
  * @param {boolean} [p.lazy]

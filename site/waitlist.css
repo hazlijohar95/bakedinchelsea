@@ -23,6 +23,10 @@
     gap: 20px;
     padding-top: 14px;
   }
+  .wl .billboard__actions .btn {
+    padding-inline: 12px;
+    white-space: nowrap;
+  }
 }
 @media (min-width: 641px) {
   .wl .billboard__actions {
@@ -32,6 +36,51 @@
   }
   .wl .billboard .bar__amount span {
     color: var(--color-foreground);
+  }
+}
+/* The top of the waitlist on a phone. It takes the height the browser leaves once the header and its button have theirs,
+   up to the design's own shape, and on a shorter screen everything in it zooms out together. --u is one unit of the
+   drawing, which is 404 across. */
+@media (max-width: 640px) {
+  .scene--tall {
+    container-type: size;
+    aspect-ratio: auto;
+    height: clamp(
+      200px,
+      100svh -
+      var(--nav-h) -
+      env(safe-area-inset-top, 0px) -
+      var(--bar-bottom) -
+      var(--bar-safe) -
+      90px,
+      100vw *
+      651 / 404
+    );
+    --u: min(100cqw / 404, 100cqh / 584);
+    --title: calc(59.4 * var(--u));
+    --line: calc(19.4 * var(--u));
+    --pad-x: 9.2cqw;
+    --pad-y: calc(32 * var(--u));
+    --words: 86cqw;
+  }
+  /* The label on the linen shows whole or not at all: until there is room for it, the table stands lower instead. */
+  .scene--tall > * {
+    --drop: max(0px, 100cqh - 584 * var(--u));
+  }
+  @container (max-aspect-ratio: 404 / 640) {
+    .scene--tall > * {
+      --drop: 0px;
+    }
+  }
+  .scene--tall .scene__room {
+    inset: var(--drop) auto auto calc(56.9cqw - 800 * var(--u));
+    width: calc(1600 * var(--u));
+    height: calc(651 * var(--u));
+  }
+  .scene--tall .scene__cake {
+    left: calc(56.9cqw - 155 * var(--u));
+    top: calc(234 * var(--u) + var(--drop));
+    width: calc(310 * var(--u));
   }
 }
 .wl-main,

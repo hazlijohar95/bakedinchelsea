@@ -34,7 +34,7 @@ const ROOMS = [
   { room: "blush", window: "fanlight", format: "post" },
   // The waitlist's poster shows any of the four day rooms, whichever its cake lives in.
   ...Object.entries(HOME_WINDOW).flatMap(([room, window]) => [
-    { room, window, format: "story" },
+    { room, window, format: "tall" },
     { room, window, format: "hero" },
   ]),
 ];
