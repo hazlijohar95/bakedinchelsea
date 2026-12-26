@@ -381,9 +381,11 @@ export function summarise(v, now) {
 /**
  * What stands between a draft and publishing it, in page order, each naming the field to go to. `must` stops it from
  * being published; the rest are worth a look, and fine to leave.
- * @param {PopupDraft} d @param {Summary} sum @returns {{ text: string, field?: string, must: boolean }[]}
+ * @param {PopupDraft} d @param {Summary} sum
+ * @param {{ title: string, closesAt: string } | null} [waitlist]  The one whose invitations are for this pop-up, while it's open.
+ * @returns {{ text: string, field?: string, must: boolean }[]}
  */
-export function beforePublishing(d, sum) {
+export function beforePublishing(d, sum, waitlist = null) {
   /** @type {{ text: string, field?: string, must: boolean }[]} */
   const todo = [];
   const must = (/** @type {string} */ text, /** @type {string} */ field) => todo.push({ text, field, must: true });
@@ -400,7 +402,14 @@ export function beforePublishing(d, sum) {
   if (priceSen(d.price) === null) must("Set the price of a slice.", "price");
   if (sum.order) must(sum.order, "opens");
   else if (sum.late) must(sum.late, "cutoff");
-  else if (sum.timeline.length && !d.opensDate) look("Pre-orders open the moment you publish.", "opens");
+  else if (sum.timeline.length) {
+    const opens = mytInstant(d.opensDate, d.opensTime);
+    if (waitlist && (!opens || Date.parse(opens) < Date.parse(waitlist.closesAt)))
+      must(`Open pre-orders after the ${waitlist.title} waitlist closes, ${moment(waitlist.closesAt)}.`, "opens");
+    else if (!opens) look("Pre-orders open the moment you publish.", "opens");
+    else if (waitlist && !(Number(d.earlyHours) > 0))
+      look("No early access, so waitlist invitations can't let anyone choose first.", "earlyHours");
+  }
   return todo;
 }
 

@@ -8,7 +8,7 @@ import { getPass, insertPassIfRoom, openCheckouts, passesOf, passportOf } from "
 import { getPopup, listPopups } from "../db/popups.js";
 import { priorityFor } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
-import { entryKeys, paidPassOf } from "../db/waitlist.js";
+import { currentWaitlist, entryKeys, paidPassOf } from "../db/waitlist.js";
 import { shortMoment } from "../domain/dates.js";
 import { newAccessKey, newOrderId, OPEN_CHECKOUTS_PER_CLIENT } from "../domain/order.js";
 import {
@@ -22,12 +22,13 @@ import {
   preorderProblem,
   windowsOf,
 } from "../domain/popup.js";
+import { popupWaitlist } from "../domain/waitlist.js";
 import { clientKeyOf } from "../guard.js";
 import { edgeCached, isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
 import { sameSecret } from "../security/secrets.js";
 import { shareImage, shell } from "../shop/layout.js";
 import { livePopup, liveState, liveWithout, publicView } from "./live.js";
-import { passPage, popupPage } from "./pages.js";
+import { hasBar, passPage, popupPage } from "./pages.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../env.js").Env} Env */
@@ -55,32 +56,33 @@ export async function popupRoutes(request, env, ctx, url) {
   }
   const api = path.match(/^\/api\/popups\/([a-z0-9-]{2,40})$/);
   if (api && get) {
-    const live = await livePopup(env.DB, api[1], new Date());
-    if (!live || live.popup.status === "draft") return json({ error: "Not found" }, { status: 404 });
-    return json(publicView(live));
+    const view = await shown(env.DB, api[1], new Date());
+    return view ? json(view.view) : json({ error: "Not found" }, { status: 404 });
   }
   const show = path.match(/^\/popups\/([a-z0-9-]{2,40})$/);
   if (show && get) {
-    const live = await livePopup(env.DB, show[1], new Date());
-    if (!live || live.popup.status === "draft") return null;
-    const { popup } = live;
-    const view = publicView(live);
+    const found = await shown(env.DB, show[1], new Date());
+    if (!found) return null;
+    const { popup, view } = found;
     const invite = await invitation(env.DB, url, popup.id);
+    const options = {
+      turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? "",
+      cancelled: popup.status === "cancelled",
+      invite,
+      early: url.searchParams.has("early"),
+    };
+    const joining = view.waitlist?.phase === "open";
     return page(
       shell({
         title: `${popup.title} · Baked in Chelsea`,
-        description: `${popup.title} at ${popup.venue}, ${popup.area}. Pre-order your slices, then just collect.`,
-        body: popupPage(view, {
-          turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? "",
-          cancelled: popup.status === "cancelled",
-          invite,
-        }),
+        description: `${popup.title} at ${popup.venue}, ${popup.area}. ${joining ? "Join the waitlist to choose your slices first." : "Pre-order your slices, then just collect."}`,
+        body: popupPage(view, options),
         noindex: invite !== null,
         url,
         script: "popup.js",
         stylesheet: "popups.css",
         dark: true,
-        bodyClass: view.selling && popup.status !== "cancelled" ? "has-bar" : "",
+        bodyClass: hasBar(view, options) ? "has-bar" : "",
         image: shareImage(popup.cover),
       }),
     );
@@ -88,6 +90,16 @@ export async function popupRoutes(request, env, ctx, url) {
   const pass = path.match(/^\/pass\/(BIC-[A-Z0-9]{6})(\/calendar\.ics)?$/);
   if (pass && get) return passRoute(env, url, pass[1], Boolean(pass[2]));
   return null;
+}
+
+/**
+ * A pop-up and what the website shows of it, or null when there's nothing to show: no such pop-up, or a draft.
+ * @param {Database} d1 @param {string} id @param {Date} now
+ */
+async function shown(d1, id, now) {
+  const [live, waitlist] = await Promise.all([livePopup(d1, id, now), currentWaitlist(d1, now)]);
+  if (!live || live.popup.status === "draft") return null;
+  return { popup: live.popup, view: publicView(live, popupWaitlist(waitlist, id, now)) };
 }
 
 /**
@@ -116,8 +128,13 @@ async function invitation(d1, url, popupId) {
 async function listApi(env) {
   const now = new Date();
   const yearAgo = new Date(now.getTime() - 365 * 24 * 60 * 60_000).toISOString();
-  const popups = await listPopups(env.DB, { statuses: ["published"], endedAfter: yearAgo });
-  const views = await Promise.all(popups.map(async (p) => publicView(await liveState(env.DB, p, now))));
+  const [popups, waitlist] = await Promise.all([
+    listPopups(env.DB, { statuses: ["published"], endedAfter: yearAgo }),
+    currentWaitlist(env.DB, now),
+  ]);
+  const views = await Promise.all(
+    popups.map(async (p) => publicView(await liveState(env.DB, p, now), popupWaitlist(waitlist, p.id, now))),
+  );
   return json({ popups: views }, { headers: { "cache-control": "public, max-age=30" } });
 }
 

@@ -22,6 +22,7 @@ import {
   updateWaitlist,
   waitlistOfEntry,
 } from "../db/waitlist.js";
+import { dateTime } from "../domain/dates.js";
 import { earlyFrom, mytInstant, mytParts, opensAt } from "../domain/popup.js";
 import {
   BEEN,
@@ -29,6 +30,7 @@ import {
   expectedSlices,
   flavourChoices,
   inviteSuggestion,
+  opensBeforeWaitlistCloses,
   SOURCES,
   scoreOf,
   waitlistPhase,
@@ -500,6 +502,20 @@ export function waitlistFields(form) {
   return { ok: true, value: { title, opensAt, closesAt, popupId, flavours } };
 }
 
+/**
+ * Why these settings would leave the waitlist open after anyone can pre-order at its published pop-up. The pop-up's own
+ * editor refuses the same from its side.
+ * @param {AdminCtx} c @param {import("../db/waitlist.js").WaitlistFields} f
+ */
+async function opensTooSoon(c, f) {
+  const popup = f.popupId ? await getPopup(c.env.DB, f.popupId) : null;
+  if (popup?.status !== "published" || !opensBeforeWaitlistCloses(popup, f, c.now)) return null;
+  return {
+    error: `Pre-orders for ${popup.title} open to everyone ${popup.opensAt ? dateTime(popup.opensAt) : "already"}, before this waitlist closes. Close it sooner, or open pre-orders later.`,
+    field: "closesDate",
+  };
+}
+
 /** Save the waitlist's settings. @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>} */
 export async function saveWaitlist(c, form) {
   const w = await waitlistOf(c, form);
@@ -519,6 +535,11 @@ export async function saveWaitlist(c, form) {
         field: "popupId",
       };
   }
+  // Only when it's this change that does it, so the name of a waitlist already in that state can still be fixed.
+  if (parsed.value.popupId !== w.popupId || parsed.value.closesAt !== w.closesAt) {
+    const problem = await opensTooSoon(c, parsed.value);
+    if (problem) return problem;
+  }
   await updateWaitlist(c.env.DB, w.id, parsed.value, c.now);
   return { to: withFlash(`/admin/waitlist?w=${w.id}`, "saved") };
 }
@@ -527,6 +548,8 @@ export async function saveWaitlist(c, form) {
 export async function createWaitlist(c, form) {
   const parsed = waitlistFields(form);
   if (!parsed.ok) return { error: parsed.error, field: parsed.field };
+  const problem = await opensTooSoon(c, parsed.value);
+  if (problem) return problem;
   const all = await listWaitlists(c.env.DB);
   const n = Math.max(0, ...all.map((x) => Number(x.id.replace("waitlist-", "")) || 0)) + 1;
   const id = `waitlist-${String(n).padStart(2, "0")}`;

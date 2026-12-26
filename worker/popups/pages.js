@@ -4,7 +4,7 @@
 import { icon } from "../../site/js/icons.js";
 import { qrSvg } from "../../site/js/qr.js";
 import { format, timeRange } from "../../site/js/schedule.js";
-import { clock, shortMoment } from "../domain/dates.js";
+import { clock, dayMonth, shortMoment } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { BEARER_NOTE, DOOR_GRACE_MS, NO_SHOW_POLICY, STAMPS_FOR_REWARD } from "../domain/popup.js";
 import { isPoster, posterWords } from "../domain/posters.js";
@@ -24,8 +24,6 @@ const external = raw('target="_blank" rel="noopener"');
 /** What the pre-order panel says above the form, by phase. @param {PublicPopup} v */
 function salesNote(v) {
   switch (v.phase) {
-    case "upcoming":
-      return html`<div class="notice"><p><strong>Pre-orders open ${shortMoment(v.opensAt)}.</strong> Have a look at the flavours now.</p></div>`;
     case "early":
       return html`<div class="notice notice--action"><p><strong>Early access until ${shortMoment(v.opensAt)}, then open to everyone.</strong> Use the email or phone number you gave the waitlist or priority list. With five passport stamps, use the email and phone you collected with.</p></div>`;
     case "open":
@@ -60,6 +58,62 @@ function flavourRows(v, enabled) {
   </li>`,
   )}
 </ul>`;
+}
+
+/** "About 60 slices": the day's slices to the nearest ten, because the bake can still change. @param {number} n */
+const aboutSlices = (n) => (n < 20 ? `${n} slice${n === 1 ? "" : "s"}` : `About ${Math.round(n / 10) * 10} slices`);
+
+/**
+ * What's coming and how to get it, before this visitor can choose slices: the flavours without counts or buttons, and
+ * who goes first. The step happening now is marked.
+ * @param {PublicPopup} v @param {Invitee | null} invite
+ */
+function comingUp(v, invite) {
+  const w = v.waitlist;
+  const early = v.phase === "early";
+  // With no slices listed yet, the opening time may be only when she published. Then the waitlist comes first.
+  const opens = v.preorders || (w && Date.parse(v.opensAt ?? "") > Date.parse(w.closesAt)) ? v.opensAt : null;
+  /** @type {{ name: string, when: string, now: boolean }[]} */
+  const steps = [];
+  if (w && !invite)
+    steps.push({
+      name: "Join the waitlist",
+      when:
+        w.phase === "before"
+          ? `Opens ${shortMoment(w.opensAt)}`
+          : w.phase === "open"
+            ? `Open until ${shortMoment(w.closesAt)}`
+            : "Closed. Invitations go out by email",
+      now: w.phase !== "closed",
+    });
+  if (v.earlyFrom)
+    steps.push({
+      name: invite ? "You choose first" : w ? "Invited guests choose first" : "Early access",
+      when: early ? `On now, until ${shortMoment(v.opensAt)}` : `From ${shortMoment(v.earlyFrom)}`,
+      now: early,
+    });
+  steps.push({
+    name: "Open to everyone",
+    when: opens ? `From ${shortMoment(opens)}, while slices last` : "After the waitlist, while slices last",
+    now: false,
+  });
+  return html`<div class="pop-soon">
+    ${
+      v.flavours.length
+        ? html`<div class="pop-form__head">
+      <h2 class="h2">The slices</h2>
+      <p><strong>${rm(v.priceSen)}</strong> a slice</p>
+    </div>
+    <p class="pop-limit">${aboutSlices(v.slices)}, up to ${v.perPersonMax} each. Pay online, then collect at the pop-up.</p>
+    <ul class="pop-flavours pop-flavours--names">${v.flavours.map((f) => html`<li>${f.name}</li>`)}</ul>`
+        : ""
+    }
+    <h2 class="h3">How to get yours</h2>
+    <ol class="pop-steps">
+      ${steps.map((s) => html`<li class="pop-step" ${s.now ? raw('aria-current="step"') : ""}><strong>${s.name}</strong><span>${s.when}</span></li>`)}
+    </ol>
+    ${early ? html`<p class="pop-soon__early">On the priority list, or have five passport stamps? <a href="/popups/${v.id}?early#sale-title">Choose your slices now</a></p>` : ""}
+  </div>`;
 }
 
 /** @param {PublicPopup} v */
@@ -152,10 +206,42 @@ function invitation(v, invite) {
 }
 
 /**
- * @param {PublicPopup} v
- * @param {{ turnstileSiteKey: string, cancelled: boolean, invite?: Invitee | null }} options
+ * @typedef {object} PageOptions
+ * @property {string} turnstileSiteKey
+ * @property {boolean} cancelled
+ * @property {Invitee | null} [invite]
+ * @property {boolean} [early]  They said they have early access, so the form shows. Checkout still checks.
  */
-export function popupPage(v, { turnstileSiteKey, cancelled, invite = null }) {
+
+/**
+ * Whether this visitor can't choose slices yet: before pre-orders, and in early access without an invitation.
+ * @param {PublicPopup} v @param {Pick<PageOptions, "invite" | "early">} options
+ */
+const waiting = (v, { invite, early }) => v.phase === "upcoming" || (v.phase === "early" && !invite && !early);
+
+/** Whether the page is asking them to join the waitlist. @param {PublicPopup} v @param {PageOptions} options */
+const joinable = (v, options) =>
+  !options.cancelled && !options.invite && waiting(v, options) && v.waitlist !== null && v.waitlist.phase !== "closed";
+
+/** Whether a phone has a bar pinned to the bottom: Pay, or Join the waitlist. @param {PublicPopup} v @param {PageOptions} options */
+export const hasBar = (v, options) =>
+  !options.cancelled && (joinable(v, options) || (v.selling && !waiting(v, options)));
+
+/** The way onto the waitlist, beside the details on a wide screen and pinned to the bottom of a phone's. @param {PublicPopup} v */
+function joinBar(v) {
+  const w = v.waitlist;
+  if (!w) return "";
+  const open = w.phase === "open";
+  return html`<div class="bar join-bar">
+        <p class="bar__amount"><strong>Waitlist</strong><span>${open ? `open until ${dayMonth(w.closesAt)}` : `opens ${dayMonth(w.opensAt)}`}</span></p>
+        <a class="btn btn--ink" href="${w.url}">${open ? "Join the waitlist" : "See the waitlist"}</a>
+      </div>`;
+}
+
+/** @param {PublicPopup} v @param {PageOptions} options */
+export function popupPage(v, options) {
+  const { turnstileSiteKey, cancelled, invite = null } = options;
+  const soon = waiting(v, options);
   const start = new Date(v.start);
   const live = v.phase === "live";
   const state = cancelled ? "Cancelled" : live ? "On now" : v.phase === "done" ? "Past pop-up" : "";
@@ -163,7 +249,7 @@ export function popupPage(v, { turnstileSiteKey, cancelled, invite = null }) {
   const fact = (name, term, detail) =>
     html`<div class="row"><dt>${raw(icon(name))}<span class="visually-hidden">${term}</span></dt><dd>${detail}</dd></div>`;
   const maps = mapsUrl({ mapsQuery: v.mapsQuery, venue: v.venue, area: v.area });
-  return html`<article class="pop" data-phase="${v.phase}">
+  return html`<article class="pop" data-popup="${v.id}" data-phase="${v.phase}" data-waitlist="${v.waitlist?.phase ?? ""}">
   <header class="pop-hero">
     <div class="pop-hero__art ${isPoster(v.cover) ? "pop-hero__art--poster" : ""}">
       ${v.cover ? photo(v.cover, posterWords(v.cover), "(max-width: 899px) 100vw, 620px", { eager: true }) : scene({ room: "blush", cake: "red-velvet-rose", title: [`${format.weekday.format(start)},`, `${format.dayOfMonth.format(start)} ${format.month.format(start)}.`], wide: false, heading: "p", evening: true })}
@@ -177,7 +263,10 @@ export function popupPage(v, { turnstileSiteKey, cancelled, invite = null }) {
         ${v.notes.map((n) => fact(n.icon, "Note", n.text))}
         ${v.partners.map((p) => fact(p.icon, "With", html`${p.label} <a href="${p.url}" ${external}><strong>@${p.handle}</strong></a>`))}
       </dl>
-      <p class="pop-actions"><a class="btn" href="${maps}" ${external}>Directions<span class="visually-hidden"> (opens in a new tab)</span></a></p>
+      <div class="pop-actions">
+        ${joinable(v, options) ? joinBar(v) : ""}
+        <a class="btn" href="${maps}" ${external}>Directions<span class="visually-hidden"> (opens in a new tab)</span></a>
+      </div>
     </div>
   </header>
 
@@ -186,13 +275,13 @@ export function popupPage(v, { turnstileSiteKey, cancelled, invite = null }) {
       ? html`<div class="notice"><p><strong>This pop-up is cancelled.</strong> Everyone with a pass has been emailed about their refund.</p></div>`
       : v.phase === "done"
         ? html`<div class="notice"><p>This pop-up has ended. Thank you to everyone who came. The next one goes on Instagram first.</p></div>`
-        : v.preorders
+        : v.preorders || joinable(v, options)
           ? html`<section class="pop-sale" aria-labelledby="sale-title">
     <h2 class="visually-hidden" id="sale-title">Pre-order</h2>
     ${invite && v.phase !== "sold_out" ? invitation(v, invite) : ""}
-    <div id="pop-note">${invite && v.phase === "early" ? "" : salesNote(v)}</div>
+    ${soon ? comingUp(v, invite) : html`<div id="pop-note">${invite && v.phase === "early" ? "" : salesNote(v)}</div>`}
     ${live || v.phase === "closed" || v.phase === "sold_out" ? html`<p class="pop-table" id="pop-table" ${v.atTable > 0 ? "" : raw("hidden")}><span data-at-table>${v.atTable}</span> slices at the table right now.</p>` : ""}
-    ${preorderForm(v, turnstileSiteKey, invite)}
+    ${soon ? "" : preorderForm(v, turnstileSiteKey, invite)}
   </section>`
           : html`<div class="notice"><p><strong>No pre-orders for this one.</strong> Come along and buy at the table while slices last.</p></div>`
   }

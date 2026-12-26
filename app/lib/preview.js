@@ -72,10 +72,10 @@ const parse = (d) =>
 /**
  * The pop-up's page as it will be once published, or saved when it already is.
  * @param {PopupDraft} typed
- * @param {{ usage: Usage | null, publishedAt: string | null, now: Date }} state
+ * @param {{ usage: Usage | null, publishedAt: string | null, now: Date, waitlist?: import("../../worker/domain/waitlist.js").PopupWaitlist | null }} state
  * @returns {{ body: string, missing: string[] }}
  */
-export function popupPreview(typed, { usage, publishedAt, now }) {
+export function popupPreview(typed, { usage, publishedAt, now, waitlist = null }) {
   let d = typed;
   /** @type {Set<string>} */
   const missing = new Set();
@@ -118,7 +118,7 @@ export function popupPreview(typed, { usage, publishedAt, now }) {
   };
   const held = usage ?? { flavours: new Map(), held: 0, passes: 0, windows: new Map() };
   const inv = inventory(popup, held);
-  const view = publicView({ popup, usage: held, inv, phase: phaseOf(popup, inv, now) });
+  const view = publicView({ popup, usage: held, inv, phase: phaseOf(popup, inv, now) }, waitlist);
   return { body: popupPage(view, { turnstileSiteKey: "", cancelled: false }).value, missing: [...missing] };
 }
 

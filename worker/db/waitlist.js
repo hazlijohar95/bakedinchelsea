@@ -79,20 +79,29 @@ export async function currentWaitlist(db, now) {
 /** @typedef {{ title: string, opensAt: string, closesAt: string, popupId: string | null, flavours: string[] }} WaitlistFields */
 
 /**
- * The waitlist whose invitations are for this pop-up, with how many are on it and how many are invited.
+ * The waitlist whose invitations are for this pop-up, with when it's open, how many are on it and how many are invited.
  * @param {Database} db @param {string} popupId
  */
 export async function waitlistForPopup(db, popupId) {
   const row = await db
     .prepare(
-      `SELECT w.id, w.title, (SELECT COUNT(*) FROM waitlist_entries e WHERE e.waitlist_id = w.id) AS total,
+      `SELECT w.id, w.title, w.opens_at, w.closes_at, (SELECT COUNT(*) FROM waitlist_entries e WHERE e.waitlist_id = w.id) AS total,
          (SELECT COUNT(*) FROM priority_list i JOIN waitlist_entries e ON e.id = i.waitlist_entry_id
           WHERE e.waitlist_id = w.id AND i.popup_id = ?1) AS invited
        FROM waitlists w WHERE w.popup_id = ?1 ORDER BY instant(w.opens_at) DESC LIMIT 1`,
     )
     .bind(popupId)
     .first();
-  return row ? { id: text(row.id), title: text(row.title), total: num(row.total), invited: num(row.invited) } : null;
+  return row
+    ? {
+        id: text(row.id),
+        title: text(row.title),
+        opensAt: text(row.opens_at),
+        closesAt: text(row.closes_at),
+        total: num(row.total),
+        invited: num(row.invited),
+      }
+    : null;
 }
 
 /** A new waitlist. Returns false if the id is taken. @param {Database} db @param {string} id @param {WaitlistFields} f @param {Date} now */

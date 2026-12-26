@@ -2,7 +2,7 @@
 // The waitlist as data: the questions and the answers they accept, the window it's open in, and how signups are
 // ranked for invitations. No I/O. worker/waitlist/ stores and serves it; docs/waitlist.md explains the choices.
 
-import { emailKey } from "./popup.js";
+import { emailKey, offersPreorders } from "./popup.js";
 
 /** @typedef {"before" | "open" | "closed"} WaitlistPhase */
 
@@ -65,6 +65,33 @@ export function waitlistPhase(w, now) {
   if (t < ms(w.opensAt)) return "before";
   return t < ms(w.closesAt) ? "open" : "closed";
 }
+
+/**
+ * A pop-up's waitlist, as its page and the home page show it while pre-orders aren't open to everyone.
+ * @typedef {{ phase: WaitlistPhase, opensAt: string, closesAt: string, url: string }} PopupWaitlist
+ */
+
+/**
+ * The waitlist /waitlist shows, when its invitations are for this pop-up. Null when they're for another, so a pop-up
+ * never sends people to the wrong list.
+ * @param {Waitlist | null} w @param {string} popupId @param {Date} now @returns {PopupWaitlist | null}
+ */
+export const popupWaitlist = (w, popupId, now) =>
+  w?.popupId === popupId
+    ? { phase: waitlistPhase(w, now), opensAt: w.opensAt, closesAt: w.closesAt, url: "/waitlist" }
+    : null;
+
+/**
+ * Whether anyone could pre-order while the waitlist is still taking names, which would leave an invitation worth
+ * nothing. No opening time means the moment it's published.
+ * @param {Pick<import("./popup.js").PopupFields, "opensAt" | "flavours" | "walkinReserve">} p
+ * @param {Pick<Waitlist, "closesAt"> | null} w @param {Date} now
+ */
+export const opensBeforeWaitlistCloses = (p, w, now) =>
+  w !== null &&
+  offersPreorders(/** @type {import("./popup.js").PopupFields} */ (p)) &&
+  now.getTime() < ms(w.closesAt) &&
+  (p.opensAt ? ms(p.opensAt) : now.getTime()) < ms(w.closesAt);
 
 /**
  * The flavour choices on the form: Marina's list when she set one, else the cakes on the menu, then "Surprise me".

@@ -22,6 +22,7 @@ import {
 /** @typedef {import("../domain/popup.js").Usage} Usage */
 
 /** @typedef {import("../domain/popup.js").Live} Live */
+/** @typedef {import("../domain/waitlist.js").PopupWaitlist} PopupWaitlist */
 
 /** @param {Popup} popup @param {Usage} usage @param {Date} now @returns {Live} */
 function liveOf(popup, usage, now) {
@@ -57,10 +58,10 @@ export function liveWithout(live, passes, now) {
 
 /**
  * What the website shows: the content.js pop-up shape the home page always used, plus the pre-order state.
- * Nothing personal, so it can be cached briefly.
- * @param {Live} live
+ * Nothing personal, so it can be cached briefly. Its waitlist only shows until pre-orders open to everyone.
+ * @param {Live} live @param {PopupWaitlist | null} waitlist
  */
-export function publicView({ popup: p, usage, inv, phase }) {
+export function publicView({ popup: p, usage, inv, phase }, waitlist) {
   return {
     id: p.id,
     title: p.title,
@@ -74,6 +75,7 @@ export function publicView({ popup: p, usage, inv, phase }) {
     cover: p.cover,
     url: `/popups/${p.id}`,
     phase,
+    waitlist: phase === "upcoming" || phase === "early" ? waitlist : null,
     preorders: offersPreorders(p),
     selling: selling(phase),
     priceSen: p.priceSen,
@@ -86,6 +88,8 @@ export function publicView({ popup: p, usage, inv, phase }) {
       ...w,
       left: Math.max(0, p.windowCapacity - (usage.windows.get(w.id) ?? 0)),
     })),
+    /** Every slice cut for the day, walk-ins' included. */
+    slices: p.flavours.reduce((n, f) => n + f.stock, 0),
     poolLeft: inv.poolLeft,
     atTable: inv.left,
   };
