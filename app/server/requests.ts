@@ -8,7 +8,9 @@ import {
 } from "../../worker/admin/requests.js";
 import { formInput, signedIn } from "./session";
 
-export const getRequests = createServerFn({ method: "GET" }).handler(({ context }) => loadRequests(signedIn(context)));
+export const getRequests = createServerFn({ method: "GET" })
+  .validator((d: { quote?: string; page?: string }) => d)
+  .handler(({ data, context }) => loadRequests(signedIn(context), data));
 
 export const getRequest = createServerFn({ method: "GET" })
   .validator((d: { id: string }) => d)

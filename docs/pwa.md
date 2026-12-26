@@ -62,9 +62,9 @@ Checkout never lets someone pay against old availability. Pay turns off when the
 - An order page whose status can still change reloads when the app comes back to the front after more than a minute, because the installed app has no pull-to-refresh.
 - Opening an order page with its key writes or refreshes the entry. An order opened from the confirmation email on the same phone shows up too.
 - Entries whose collection day is more than 90 days past drop off. The list keeps at most 20.
-- "Forget this device" clears the list. The orders stay booked and the email links still work.
+- "Forget this device" clears the list and everything else about the customer in the browser: saved details, the box, saved passes, the waitlist's thank-you and half-filled forms (`site/js/app/forget.js`). It also shows when only a pass or details are saved. The orders stay booked and the email links still work.
 
-The privacy notice doesn't mention this list yet. `[Marina to confirm]` a line under "Your rights" or "Cookies and storage", for example: "If you order on your phone, the shop remembers your order links on that phone so you can find them again. Use Forget this device on My orders to remove them."
+The privacy notice says what the browser keeps and how to remove it.
 
 ## The install offer
 

@@ -3,8 +3,15 @@
 // passes.js.
 
 import { isSizeId } from "../domain/catalog.js";
-import { CONFIRMED, isStanding, isStatus, PAID_AFTER_CANCEL } from "../domain/order.js";
-import { HOLDING, nullable, num, text, withEvent } from "./rows.js";
+import {
+  CONFIRMED,
+  isStanding,
+  isStatus,
+  OPEN_CHECKOUTS_PER_CLIENT,
+  PAID_AFTER_CANCEL,
+  UNPAID_CAKES_PER_DAY,
+} from "../domain/order.js";
+import { beganAt, holding, notReplaced, nullable, num, OPEN_CHECKOUT, openCheckout, text, withEvent } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/order.js").OrderLine} OrderLine */
@@ -72,25 +79,34 @@ const SLOT_POSITION = `COALESCE((SELECT MIN(t.place)
  */
 
 /**
- * Insert the order only if its day still has room, in one transaction, so two checkouts can't take the last slot.
- * Returns false when the day filled up.
+ * Insert the order only if its day still has room, in one transaction, so two checkouts can't take the last slot. A
+ * customer's checkout also has to fit what one network may hold unpaid. The checkouts it replaces don't count: they are
+ * cancelled once it can be paid. Returns false when it doesn't fit.
  * @param {Database} db
  * @param {NewOrder} o
  * @param {number} capacity  The day's capacity from settings and overrides.
  * @param {Date} now
  * @param {string} actor
+ * @param {string[]} [replaces]  Ids of the customer's own unpaid checkouts this one takes the place of.
  */
-export async function insertOrderIfRoom(db, o, capacity, now, actor) {
+export async function insertOrderIfRoom(db, o, capacity, now, actor, replaces = []) {
   const at = now.toISOString();
+  const ids = JSON.stringify(replaces);
+  const mine = `o.client_key = ?16 AND o.kind = 'menu' AND o.status = 'pending_payment' AND o.hold_until > ?1 AND ${notReplaced("o", "?18")}`;
   const [inserted] = await db.batch([
     db
       .prepare(
         `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot,
            pickup_slot_label, cakes, total_sen, hold_until, request_id, client_key, created_at, updated_at)
-         SELECT ?, ?, ?, 'pending_payment', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-         WHERE ?::bigint - (SELECT COALESCE(SUM(cakes), 0) FROM orders WHERE pickup_date = ? AND kind <> 'popup' AND ${HOLDING}) >= ?`,
+         SELECT ?2, ?3, ?4, 'pending_payment', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12::int, ?13, ?14, ?15, ?16, ?1, ?1
+         WHERE ?17::bigint - (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o
+             WHERE o.pickup_date = ?9 AND o.kind <> 'popup' AND ${holding("o")} AND ${notReplaced("o", "?18")}) >= ?12
+           AND (?16::text IS NULL OR (
+             (SELECT COUNT(*) FROM orders o WHERE ${mine}) < ?19::int
+             AND (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE ${mine} AND o.pickup_date = ?9) + ?12 <= ?20::int))`,
       )
       .bind(
+        at,
         o.id,
         o.accessKey,
         o.kind,
@@ -106,12 +122,10 @@ export async function insertOrderIfRoom(db, o, capacity, now, actor) {
         o.holdUntil,
         o.requestId,
         o.clientKey,
-        at,
-        at,
         capacity,
-        o.pickupDate,
-        at,
-        o.cakes,
+        ids,
+        OPEN_CHECKOUTS_PER_CLIENT,
+        UNPAID_CAKES_PER_DAY,
       ),
     ...o.lines.map((l, i) =>
       db
@@ -123,9 +137,10 @@ export async function insertOrderIfRoom(db, o, capacity, now, actor) {
     ),
     db
       .prepare(
-        "INSERT INTO order_events (order_id, at, status, actor) SELECT ?, ?, 'pending_payment', ? WHERE EXISTS (SELECT 1 FROM orders WHERE id = ?)",
+        `INSERT INTO order_events (order_id, at, status, actor)
+         SELECT ?1, ${beganAt("?4", "?2")}, 'pending_payment', ?3 WHERE EXISTS (SELECT 1 FROM orders WHERE id = ?1)`,
       )
-      .bind(o.id, at, actor, o.id),
+      .bind(o.id, at, actor, ids),
   ]);
   return inserted.meta.changes === 1;
 }
@@ -347,9 +362,10 @@ export async function expiredHolds(db, now) {
 }
 
 /**
- * Orders with a live CHIP purchase that we haven't seen paid, newest first: unpaid, lapsed, or cancelled since
- * `since`. The cron asks CHIP about each, so a lost callback can't leave a paid order unconfirmed. Orders already paid
- * (and perhaps cancelled since) and purchases CHIP has closed are left out.
+ * Orders with a live CHIP purchase that we haven't seen paid: unpaid, lapsed, or cancelled since `since`. Newest first,
+ * the cancelled ones last: replacing a checkout again and again leaves many, and they mustn't crowd out the rest. The
+ * cron asks CHIP about each, so a lost callback can't leave a paid order unconfirmed. Orders already paid (and perhaps
+ * cancelled since) and purchases CHIP has closed are left out.
  * @param {Database} db @param {string} since  ISO time; older holds are left alone. @param {number} limit
  * @returns {Promise<{ id: string, paymentId: string }[]>}
  */
@@ -359,7 +375,7 @@ export async function unconfirmedPayments(db, since, limit) {
       `SELECT id, payment_id FROM orders
        WHERE status IN ('pending_payment', 'expired', 'cancelled') AND payment_id IS NOT NULL AND hold_until > ?
          AND paid_at IS NULL AND payment_closed_at IS NULL
-       ORDER BY hold_until DESC LIMIT ?`,
+       ORDER BY status = 'cancelled', hold_until DESC LIMIT ?`,
     )
     .bind(since, limit)
     .all();
@@ -372,24 +388,23 @@ export async function closePaymentCheck(db, id, now) {
 }
 
 /**
- * Unpaid checkouts still holding cakes, opened by this email or from this network.
- * @param {Database} db @param {{ email: string, clientKey: string | null }} who @param {Date} now
- * @returns {Promise<{ id: string, email: string, phone: string, pickupDate: string, cakes: number, paymentId: string | null }[]>}
+ * Unpaid checkouts still holding cakes: this network's, and the one the customer's browser named with its secret.
+ * `own` are the customer's, which a new checkout replaces.
+ * @param {Database} db
+ * @param {{ email: string, phone: string | null, clientKey: string | null, replaces: { id: string, key: string } }} who
+ * @param {Date} now
  */
-export async function liveHolds(db, { email, clientKey }, now) {
+export async function liveHolds(db, { email, phone, clientKey, replaces }, now) {
   const { results } = await db
-    .prepare(
-      `SELECT id, email, phone, pickup_date, cakes, payment_id FROM orders
-       WHERE status = 'pending_payment' AND hold_until > ? AND kind = 'menu' AND (email = ? OR client_key = ?)`,
-    )
-    .bind(now.toISOString(), email, clientKey)
+    .prepare(`SELECT ${openCheckout("email")}, pickup_date, cakes FROM orders WHERE ${OPEN_CHECKOUT} AND kind = 'menu'`)
+    .bind(now.toISOString(), clientKey, replaces.key, replaces.id, phone, email)
     .all();
   return results.map((r) => ({
     id: text(r.id),
-    email: text(r.email),
-    phone: text(r.phone),
+    own: r.own === 1,
+    began: text(r.began),
     pickupDate: text(r.pickup_date),
-    cakes: Number(r.cakes),
+    cakes: num(r.cakes),
     paymentId: nullable(r.payment_id),
   }));
 }

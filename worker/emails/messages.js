@@ -6,9 +6,9 @@ import { isDate, longDate, shortDate } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { REFUND_TIMING } from "../domain/popup.js";
 import { slotText } from "../domain/settings.js";
-import { html, normalisePhone } from "../http.js";
+import { html, mailto, normalisePhone } from "../http.js";
 import { cakeName } from "./digest.js";
-import { INSTAGRAM, moment, renderEmail } from "./layout.js";
+import { INSTAGRAM, moment, oneLine, renderEmail } from "./layout.js";
 import { getsReminder } from "./schedule.js";
 
 /** @typedef {Omit<import("../db/orders.js").Order, "events">} Order */
@@ -244,10 +244,13 @@ export function requestReceived(request, siteUrl) {
     siteUrl,
     subject: "We've got your cake request",
     preheader: "Marina will reply with a quote and a payment link.",
-    heading: `We've got your request, ${request.name}.`,
+    // Nobody has checked this address belongs to whoever wrote the request, so nothing they typed is repeated here.
+    heading: "We've got your request.",
     lede: "Marina will reply with a quote and a payment link, usually within two days.",
     blocks: [
-      { kind: "facts", rows: requestFacts(request) },
+      ...(isDate(request.wantedDate)
+        ? [{ kind: /** @type {const} */ ("facts"), rows: [{ label: "Date", value: longDate(request.wantedDate) }] }]
+        : []),
       { kind: "text", text: "Your date isn't held until you've paid the quote." },
     ],
   });
@@ -330,7 +333,7 @@ export function newOrderForMarina(order, ctx, late) {
         rows: [
           when(ctx.settings, order),
           { label: "Order", value: order.id },
-          { label: "Email", value: order.email, href: `mailto:${order.email}` },
+          { label: "Email", value: order.email, href: mailto(order.email) },
           { label: "Phone", value: order.phone, href: phoneLink(order.phone) },
           ...(order.note ? [{ label: "Note", value: order.note }] : []),
         ],
@@ -358,7 +361,7 @@ export function paidAfterCancelForMarina(order, ctx) {
         rows: [
           when(ctx.settings, order),
           { label: "Order", value: order.id },
-          { label: "Email", value: order.email, href: `mailto:${order.email}` },
+          { label: "Email", value: order.email, href: mailto(order.email) },
           { label: "Phone", value: order.phone, href: phoneLink(order.phone) },
         ],
       },
@@ -380,7 +383,7 @@ export function newRequestForMarina(request, siteUrl) {
         kind: "facts",
         rows: [
           ...requestFacts(request),
-          { label: "Email", value: request.email, href: `mailto:${request.email}` },
+          { label: "Email", value: request.email, href: mailto(request.email) },
           { label: "Phone", value: request.phone, href: phoneLink(request.phone) },
         ],
       },
@@ -445,20 +448,27 @@ export function morningDigest(days, siteUrl, waitlist = null) {
   });
 }
 
-// ---- Telegram, in its HTML mode. The html tag escapes every value. ----
+// ---- Telegram, in its HTML mode. ----
+
+/**
+ * One line of a message. Every value is escaped and kept to the line, so what a customer typed can't add lines that
+ * look like the shop's own.
+ * @param {TemplateStringsArray} strings @param {import("../http.js").Interp[]} values
+ */
+const line = (strings, ...values) => html(strings, ...values.map((v) => (typeof v === "string" ? oneLine(v) : v)));
 
 /** @param {Order} order @param {Context} ctx @param {boolean} late */
 export function newOrderTelegram(order, ctx, late) {
   return [
-    html`<b>New order ${order.id}</b> · ${rm(order.totalSen)}`,
-    html`${longDate(order.pickupDate)}, ${slotText(ctx.settings, order)}`,
-    ...order.items.map((l) => html`${l.qty} × ${cakeName(l)}${l.message ? html` · plaque: “${l.message}”` : ""}`),
-    html`${order.name} · ${order.phone}`,
-    order.note ? html`Note: ${order.note}` : null,
+    line`<b>New order ${order.id}</b> · ${rm(order.totalSen)}`,
+    line`${longDate(order.pickupDate)}, ${slotText(ctx.settings, order)}`,
+    ...order.items.map((l) => line`${l.qty} × ${cakeName(l)}${l.message ? line` · plaque: “${l.message}”` : ""}`),
+    line`${order.name} · ${order.phone}`,
+    order.note ? line`Note: ${order.note}` : null,
     late
-      ? html`<b>Paid after the checkout hold expired, so ${longDate(order.pickupDate)} may now be over capacity.</b>`
+      ? line`<b>Paid after the checkout hold expired, so ${longDate(order.pickupDate)} may now be over capacity.</b>`
       : null,
-    html`${ctx.siteUrl}/admin/orders/${order.id}`,
+    line`${ctx.siteUrl}/admin/orders/${order.id}`,
   ]
     .filter((line) => line !== null)
     .join("\n");
@@ -467,20 +477,20 @@ export function newOrderTelegram(order, ctx, late) {
 /** @param {Order} order @param {Context} ctx */
 export function paidAfterCancelTelegram(order, ctx) {
   return [
-    html`⚠️ <b>Paid after cancellation: ${order.id}</b> · ${rm(order.totalSen)}`,
-    html`${order.name} · ${order.phone}`,
-    html`Refund in the CHIP portal, or contact them to bake it after all.`,
-    html`${ctx.siteUrl}/admin/orders/${order.id}`,
+    line`⚠️ <b>Paid after cancellation: ${order.id}</b> · ${rm(order.totalSen)}`,
+    line`${order.name} · ${order.phone}`,
+    line`Refund in the CHIP portal, or contact them to bake it after all.`,
+    line`${ctx.siteUrl}/admin/orders/${order.id}`,
   ].join("\n");
 }
 
 /** @param {CustomRequest} request @param {string} siteUrl */
 export function newRequestTelegram(request, siteUrl) {
   return [
-    html`<b>Custom cake request ${request.id}</b>`,
-    ...requestFacts(request).map((f) => html`${f.label}: ${f.value}`),
-    html`${request.name} · ${request.email} · ${request.phone}`,
-    html`${siteUrl}/admin/requests/${request.id}`,
+    line`<b>Custom cake request ${request.id}</b>`,
+    ...requestFacts(request).map((f) => line`${f.label}: ${f.value}`),
+    line`${request.name} · ${request.email} · ${request.phone}`,
+    line`${siteUrl}/admin/requests/${request.id}`,
   ].join("\n");
 }
 
@@ -505,24 +515,24 @@ const waitlistLine = (w) =>
 export function morningDigestTelegram(days, siteUrl, waitlist = null) {
   const labels = ["Today", "Tomorrow"];
   const sections = days.map((day, i) => {
-    const lines = [html`<b>${dayTitle(day, labels[i] ?? longDate(day.date))}</b>`];
-    if (day.orders === 0) return [...lines, html`Nothing to collect.`].join("\n");
-    lines.push(...day.bake.map((b) => html`${b.qty} × ${b.cake}`));
-    if (day.plaques.length) lines.push(html`<i>Plaques</i>`, ...day.plaques.map((p) => html`- ${plaqueLine(p)}`));
+    const lines = [line`<b>${dayTitle(day, labels[i] ?? longDate(day.date))}</b>`];
+    if (day.orders === 0) return [...lines, line`Nothing to collect.`].join("\n");
+    lines.push(...day.bake.map((b) => line`${b.qty} × ${b.cake}`));
+    if (day.plaques.length) lines.push(line`<i>Plaques</i>`, ...day.plaques.map((p) => line`- ${plaqueLine(p)}`));
     lines.push(
-      html`<i>Slots</i>`,
+      line`<i>Slots</i>`,
       ...day.slots.map(
-        (s) => html`${s.label}: ${s.orders ? `${count(s.orders, "order")}, ${count(s.cakes, "cake")}` : "none"}`,
+        (s) => line`${s.label}: ${s.orders ? `${count(s.orders, "order")}, ${count(s.cakes, "cake")}` : "none"}`,
       ),
     );
     if (day.notes.length)
-      lines.push(html`<i>Notes</i>`, ...day.notes.map((n) => html`${n.orderId}, ${n.name}: ${n.note}`));
+      lines.push(line`<i>Notes</i>`, ...day.notes.map((n) => line`${n.orderId}, ${n.name}: ${n.note}`));
     return lines.join("\n");
   });
   const wl = waitlist
-    ? [html`<b>${waitlist.title} waitlist</b>\n${waitlistLine(waitlist)}\n${siteUrl}/admin/waitlist`]
+    ? [line`<b>${waitlist.title} waitlist</b>\n${waitlistLine(waitlist)}\n${siteUrl}/admin/waitlist`]
     : [];
-  return [html`<b>Good morning. Here's the bake.</b>`, ...sections, ...wl, html`${siteUrl}/admin`].join("\n\n");
+  return [line`<b>Good morning. Here's the bake.</b>`, ...sections, ...wl, line`${siteUrl}/admin`].join("\n\n");
 }
 
 /**
@@ -558,24 +568,24 @@ export const WATCHED_EMAILS = Object.keys(MISSED);
 export function opsAlertTelegram(alert, siteUrl) {
   if (alert.kind === "chip_unreachable")
     return [
-      html`⚠️ <b>CHIP isn't answering</b>`,
-      html`Payment checks are failing, so checkout may not work. If this keeps happening, pause orders in Settings.`,
-      html`${siteUrl}/admin/settings`,
+      line`⚠️ <b>CHIP isn't answering</b>`,
+      line`Payment checks are failing, so checkout may not work. If this keeps happening, pause orders in Settings.`,
+      line`${siteUrl}/admin/settings`,
     ].join("\n");
   if (alert.kind === "email_failed")
     return [
-      html`⚠️ <b>Email not sent: ${alert.orderId}</b>`,
-      html`${MISSED[alert.what]}`,
-      html`${siteUrl}/admin/orders/${alert.orderId}`,
+      line`⚠️ <b>Email not sent: ${alert.orderId}</b>`,
+      line`${MISSED[alert.what]}`,
+      line`${siteUrl}/admin/orders/${alert.orderId}`,
     ].join("\n");
   if (alert.kind === "cron_failed")
     return [
-      html`⚠️ <b>A scheduled job failed</b>`,
-      html`Payment checks, expiring unpaid checkouts, the morning digest or collection reminders may not have run. The logs have the details.`,
+      line`⚠️ <b>A scheduled job failed</b>`,
+      line`Payment checks, expiring unpaid checkouts, the morning digest or collection reminders may not have run. The logs have the details.`,
     ].join("\n");
   return [
-    html`⚠️ <b>Something went wrong on the site</b>`,
-    html`A visitor to ${alert.section} saw an error page. The logs have the details.`,
+    line`⚠️ <b>Something went wrong on the site</b>`,
+    line`A visitor to ${alert.section} saw an error page. The logs have the details.`,
   ].join("\n");
 }
 

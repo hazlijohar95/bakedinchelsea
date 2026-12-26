@@ -340,15 +340,23 @@ export async function setPopupStatus(db, id, from, to, now) {
   return meta.changes === 1;
 }
 
-/** A draft nobody ever checked out from. @param {Database} db @param {string} id */
+/**
+ * A draft nobody ever checked out from, and the places kept for it: a later pop-up can take the same id, and mustn't
+ * find them waiting.
+ * @param {Database} db @param {string} id
+ */
 export async function deleteDraft(db, id) {
-  const { meta } = await db
-    .prepare(
-      "DELETE FROM popups WHERE id = ? AND status = 'draft' AND NOT EXISTS (SELECT 1 FROM orders WHERE popup_id = ?)",
-    )
-    .bind(id, id)
-    .run();
-  return meta.changes === 1;
+  const [popup] = await db.batch([
+    db
+      .prepare(
+        "DELETE FROM popups WHERE id = ? AND status = 'draft' AND NOT EXISTS (SELECT 1 FROM orders WHERE popup_id = ?)",
+      )
+      .bind(id, id),
+    db
+      .prepare("DELETE FROM priority_list WHERE popup_id = ?1 AND NOT EXISTS (SELECT 1 FROM popups WHERE id = ?1)")
+      .bind(id),
+  ]);
+  return popup.meta.changes === 1;
 }
 
 /** What passes and the tally hold right now. @param {Database} db @param {string} popupId @param {Date} now @returns {Promise<Usage>} */

@@ -4,9 +4,11 @@
 
 import { icon } from "../icons.js";
 import { browserStorage } from "../shop/box.js";
+import { sessionStore } from "../shop/details.js";
 import { installEvent, standalone, useInstallEvent } from "./chrome.js";
+import { forgetDevice, remembers, savedPass } from "./forget.js";
 import { countVisit, installOffer, installPlatform, loadMemory, updateMemory } from "./install.js";
-import { forgetOrders, loadOrders, orderLink, saveOrder, todayInKL } from "./orders.js";
+import { loadOrders, orderLink, saveOrder, todayInKL } from "./orders.js";
 import { dismiss, dock, dropNote, esc, note, openSheet, rememberEntry } from "./ui.js";
 
 /** @typedef {import("./install.js").InstallMoment} InstallMoment */
@@ -214,6 +216,14 @@ const day = (date) => dayFormat.format(new Date(`${date}T00:00:00Z`));
 function myOrdersPage() {
   const root = document.getElementById("my-orders");
   if (!root) return;
+  const passCaches = "caches" in window ? caches : undefined;
+  /** Whether a pop-up pass is saved here. Passes aren't in the list, but forgetting the device removes them. */
+  let pass = false;
+  const forget = `
+<div class="orders__forget">
+  <p>Using a shared phone? Remove your orders and details from it. Your orders stay booked, and the links in your emails still work.</p>
+  <button class="btn" type="button" id="forget">Forget this device</button>
+</div>`;
   const render = () => {
     const orders = loadOrders(storage);
     const today = todayInKL();
@@ -223,7 +233,8 @@ function myOrdersPage() {
   <h2 class="h3" tabindex="-1">No orders on this device yet</h2>
   <p>When you order here, it shows up on this page so you can follow it without searching your email.</p>
   <a class="btn btn--ink" href="/shop">See the cakes</a>
-</div>`;
+</div>${pass || remembers(storage) ? forget : ""}`;
+      document.getElementById("forget")?.addEventListener("click", confirmForget);
       return;
     }
     const item = (/** @type {import("./orders.js").MyOrder} */ o) => {
@@ -243,33 +254,35 @@ function myOrdersPage() {
     const upcoming = orders.filter((o) => o.date >= today && !ended(o, today)).reverse();
     const earlier = orders.filter((o) => o.date < today || ended(o, today));
     root.innerHTML = `${upcoming.length ? `<h2 class="h4">Coming up</h2><ul class="orders__list">${upcoming.map(item).join("")}</ul>` : ""}
-${earlier.length ? `<h2 class="h4">Earlier</h2><ul class="orders__list">${earlier.map(item).join("")}</ul>` : ""}
-<div class="orders__forget">
-  <p>Using a shared phone? Remove these orders from it. They stay booked, and the links in your emails still work.</p>
-  <button class="btn" type="button" id="forget">Forget this device</button>
-</div>`;
+${earlier.length ? `<h2 class="h4">Earlier</h2><ul class="orders__list">${earlier.map(item).join("")}</ul>` : ""}${forget}`;
     document.getElementById("forget")?.addEventListener("click", confirmForget);
   };
   const confirmForget = () =>
     openSheet({
       title: "Forget this device?",
-      body: `<p>This removes your orders from this phone’s list. Nothing is cancelled, and your order emails still have every link.</p>
+      body: `<p>This removes your orders, passes and box from this browser, with your name, email and phone number. Nothing is cancelled, and your emails still have every link.</p>
 <div class="sheet__actions">
-  <button class="btn btn--ink" type="button" data-forget autofocus>Remove from this phone</button>
-  <button class="btn" type="submit" form="sheet-keep">Keep them</button>
+  <button class="btn btn--ink" type="button" data-forget autofocus>Remove everything</button>
+  <button class="btn" type="submit" form="sheet-keep">Keep it</button>
 </div>
 <form id="sheet-keep" method="dialog"></form>`,
       wire: (sheet) =>
-        sheet.querySelector("[data-forget]")?.addEventListener("click", () => {
-          forgetOrders(storage);
+        sheet.querySelector("[data-forget]")?.addEventListener("click", async () => {
+          await forgetDevice({ local: storage, session: sessionStore(), caches: passCaches });
+          pass = false;
           sheet.close();
-          render();
+          // As another tab would hear it, so the list and the box's count in the header both redraw.
+          window.dispatchEvent(new Event("storage"));
           /** @type {HTMLElement | null} */ (document.querySelector("#my-orders h2"))?.focus();
-          note({ id: "app-forgot", text: "Your orders were removed from this device.", dismissible: true });
+          note({ id: "app-forgot", text: "Your orders and details were removed from this device.", dismissible: true });
         }),
     });
   render();
   window.addEventListener("storage", render);
+  savedPass(passCaches).then((saved) => {
+    pass = saved;
+    if (saved) render();
+  });
 
   const add = document.getElementById("orders-install");
   const showAdd = () => {

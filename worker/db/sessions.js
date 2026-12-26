@@ -5,19 +5,31 @@
 /** @typedef {import("../database.js").Database} Database */
 
 /**
- * Store a sign-in token unless the address already has one that expires after `unlessExpiringAfter`, that is, one
- * issued too recently. Returns whether it was stored.
- * @param {Database} db @param {{ tokenHash: string, email: string, expiresAt: string, unlessExpiringAfter: string }} t
+ * Store a sign-in token unless the address was sent one too recently: since `gapFrom`, or, once it has had `busyAfter`
+ * of them since `dayFrom`, since `busyGapFrom`. Returns whether it was stored. Each one is recorded in the sent ledger,
+ * which outlives the token, so the count holds after `purgeExpired`.
+ * @param {Database} db
+ * @param {{ tokenHash: string, email: string, at: string, expiresAt: string, gapFrom: string, busyAfter: number, busyGapFrom: string, dayFrom: string }} t
  */
-export async function insertLoginToken(db, { tokenHash, email, expiresAt, unlessExpiringAfter }) {
-  const { meta } = await db
-    .prepare(
-      `INSERT INTO login_tokens (token_hash, email, expires_at)
-       SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM login_tokens WHERE email = ? AND expires_at > ?)`,
-    )
-    .bind(tokenHash, email, expiresAt, email, unlessExpiringAfter)
-    .run();
-  return meta.changes === 1;
+export async function insertLoginToken(db, t) {
+  const [stored] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO login_tokens (token_hash, email, expires_at)
+         SELECT ?1, ?2, ?3 FROM (
+           SELECT COALESCE(MAX(sent_at), '') AS last, COUNT(*) AS sent FROM notifications
+           WHERE kind = 'signin' AND recipient = ?2 AND sent_at > ?4) AS day
+         WHERE day.last <= ?5 AND (day.sent < ?6::int OR day.last <= ?7)`,
+      )
+      .bind(t.tokenHash, t.email, t.expiresAt, t.dayFrom, t.gapFrom, t.busyAfter, t.busyGapFrom),
+    db
+      .prepare(
+        `INSERT INTO notifications (kind, ref, recipient, sent_at)
+         SELECT 'signin', ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM login_tokens WHERE token_hash = ?1)`,
+      )
+      .bind(t.tokenHash, t.email, t.at),
+  ]);
+  return stored.meta.changes === 1;
 }
 
 /**
@@ -67,10 +79,16 @@ export async function deleteSession(db, idHash) {
   await db.prepare("DELETE FROM sessions WHERE id_hash = ?").bind(idHash).run();
 }
 
-/** @param {Database} db @param {string} at */
-export async function purgeExpired(db, at) {
+/** @param {Database} db @param {string} email */
+export async function deleteSessionsOf(db, email) {
+  await db.prepare("DELETE FROM sessions WHERE email = ?").bind(email).run();
+}
+
+/** @param {Database} db @param {string} at @param {string} dayFrom  Sign-in records older than this no longer count. */
+export async function purgeExpired(db, at, dayFrom) {
   await db.batch([
     db.prepare("DELETE FROM login_tokens WHERE expires_at <= ?").bind(at),
     db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(at),
+    db.prepare("DELETE FROM notifications WHERE kind = 'signin' AND sent_at <= ?").bind(dayFrom),
   ]);
 }

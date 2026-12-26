@@ -160,7 +160,7 @@ export async function shopRoutes(request, env, ctx, url) {
     case "custom-post": {
       if (!sameOrigin(request))
         return new Response("Please send your request from bakedinchelsea.com.", { status: 403 });
-      const parsed = parseRequestForm(await request.formData(), now);
+      const parsed = parseRequestForm(await request.formData().catch(() => new FormData()), now);
       if (!parsed.ok) {
         const input = { now, values: parsed.values, errors: parsed.errors, turnstileSiteKey: env.TURNSTILE_SITE_KEY };
         return customResponse(url, input, 400);

@@ -118,9 +118,10 @@ export async function refundPurchase(env, purchaseId, amountSen) {
  * cancelled still expires at its due time, and a payment that slips through is reported to Marina.
  * @param {Env} env
  * @param {string} purchaseId
+ * @returns {Promise<boolean>} Whether CHIP says it is cancelled, so nobody need ask about it again.
  */
 export async function cancelPurchase(env, purchaseId) {
-  if (isFake(env)) return;
+  if (isFake(env)) return false;
   // The order is already cancelled here, so a failure is logged, not thrown: a payment that still arrives is caught as
   // paid after cancellation.
   try {
@@ -128,8 +129,14 @@ export async function cancelPurchase(env, purchaseId) {
       method: "POST",
       headers: { authorization: `Bearer ${env.CHIP_SECRET_KEY}` },
     });
-    if (!response.ok) logEvent("chip_cancel_failed", { purchaseId, status: response.status });
+    if (!response.ok) {
+      logEvent("chip_cancel_failed", { purchaseId, status: response.status });
+      return false;
+    }
+    const body = /** @type {{ status?: unknown } | null} */ (await response.json().catch(() => null));
+    return body?.status === "cancelled";
   } catch (error) {
     logEvent("chip_cancel_failed", { purchaseId, error: errorName(error) });
+    return false;
   }
 }

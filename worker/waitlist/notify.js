@@ -3,6 +3,7 @@
 // the cron can all call these without anyone hearing twice. Invitations and "not this time" go in batches from the
 // 10-minute cron, so inviting a thousand people never sends a thousand emails from one request.
 
+import { waitlistEmailsSent } from "../db/ledger.js";
 import { getPopup, listPopups } from "../db/popups.js";
 import {
   cancelledInvites,
@@ -15,7 +16,7 @@ import {
 } from "../db/waitlist.js";
 import { earlyFrom, opensAt } from "../domain/popup.js";
 import * as words from "../emails/waitlist.js";
-import { email, settle } from "../notify.js";
+import { FORM_LIMITS, settle, waitlistEmail } from "../notify.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
@@ -27,6 +28,11 @@ import { email, settle } from "../notify.js";
  * hour. The account's daily limit is in docs/waitlist.md.
  */
 export const EMAIL_BATCH = 40;
+/**
+ * Waitlist emails in 24 hours, invitations included. The account sends 1,000 a day at most, and the rest are for orders,
+ * passes and signing in. A wave bigger than this carries on the next day by itself.
+ */
+export const EMAILS_PER_DAY = 700;
 /** The reminder goes in the last hours of early access, to invitees told at least a few hours before. */
 export const NUDGE_BEFORE_MS = 12 * 60 * 60_000;
 export const NUDGE_MIN_AGE_MS = 3 * 60 * 60_000;
@@ -37,7 +43,20 @@ export const NUDGE_MIN_AGE_MS = 3 * 60 * 60_000;
  * @param {Env} env @param {Outgoing} e @param {Waitlist} w @param {"waitlist_joined" | "waitlist_resent"} [kind]
  */
 export const sendJoined = (env, e, w, kind = "waitlist_joined") =>
-  settle(e.id, [email(env, kind, e.id, e.email, words.joined(e, w, env.SITE_URL))]);
+  settle(e.id, [waitlistEmail(env, kind, e, words.joined(e, w, env.SITE_URL), FORM_LIMITS.joined)]);
+
+/** How many emails may go now: a batch, or what is left of the day's. @param {Env} env @param {Date} now */
+const allowance = async (env, now) =>
+  Math.max(0, Math.min(EMAIL_BATCH, EMAILS_PER_DAY - (await waitlistEmailsSent(env.DB, now))));
+
+/**
+ * To someone whose answers we didn't change when their email joined again, because nothing showed it was them. Once.
+ * @param {Env} env @param {Outgoing} e @param {Waitlist} w
+ */
+export const sendAnswersLink = (env, e, w) =>
+  settle(e.id, [
+    waitlistEmail(env, "waitlist_answers", e, words.changeAnswers(e, w, env.SITE_URL), FORM_LIMITS.joined),
+  ]);
 
 /** Lookups shared across one run, so a batch of 40 reads each pop-up and waitlist once. @param {Env} env */
 function cache(env) {
@@ -67,15 +86,15 @@ function cache(env) {
  * goes at once. Returns how many it tried.
  * @param {Env} env @param {Date} now @param {number} [limit]
  */
-export async function sendInvitations(env, now, limit = EMAIL_BATCH) {
+export async function sendInvitations(env, now, limit) {
   const c = cache(env);
-  const due = await invitesToSend(env.DB, now, limit);
+  const due = await invitesToSend(env.DB, now, limit ?? (await allowance(env, now)));
   await settle(
     "waitlist_invite",
     due.map(async (e) => {
       const [p, counts] = await Promise.all([c.popup(e.popupId ?? ""), c.counts(e.waitlistId)]);
       if (!p) return;
-      await email(env, "waitlist_invite", e.id, e.email, words.invitation(e, p, counts, env.SITE_URL, now));
+      await waitlistEmail(env, "waitlist_invite", e, words.invitation(e, p, counts, env.SITE_URL, now));
     }),
   );
   return due.length;
@@ -83,7 +102,8 @@ export async function sendInvitations(env, now, limit = EMAIL_BATCH) {
 
 /** The cron's waitlist step. Safe to repeat: every email goes through the ledger. @param {Env} env @param {Date} now */
 export async function runWaitlistSchedules(env, now) {
-  let budget = EMAIL_BATCH;
+  let budget = await allowance(env, now);
+  if (!budget) return;
   const c = cache(env);
 
   const retries = await confirmationsToRetry(env.DB, now, Math.min(10, budget));
@@ -92,7 +112,7 @@ export async function runWaitlistSchedules(env, now) {
     "waitlist_joined",
     retries.map(async (e) => {
       const w = await c.waitlist(e.waitlistId);
-      if (w) await email(env, "waitlist_joined", e.id, e.email, words.joined(e, w, env.SITE_URL));
+      if (w) await waitlistEmail(env, "waitlist_joined", e, words.joined(e, w, env.SITE_URL), FORM_LIMITS.joined);
     }),
   );
 
@@ -103,7 +123,7 @@ export async function runWaitlistSchedules(env, now) {
     "waitlist_off",
     off.map(async (e) => {
       const p = await c.popup(e.popupId ?? "");
-      if (p) await email(env, "waitlist_off", e.id, e.email, words.invitationOff(p, env.SITE_URL));
+      if (p) await waitlistEmail(env, "waitlist_off", e, words.invitationOff(p, env.SITE_URL));
     }),
   );
 
@@ -122,7 +142,7 @@ export async function runWaitlistSchedules(env, now) {
       budget -= due.length;
       await settle(
         p.id,
-        due.map((e) => email(env, "waitlist_nudge", e.id, e.email, words.lastCall(e, p, env.SITE_URL))),
+        due.map((e) => waitlistEmail(env, "waitlist_nudge", e, words.lastCall(e, p, env.SITE_URL))),
       );
     }
   }
@@ -133,7 +153,7 @@ export async function runWaitlistSchedules(env, now) {
       "waitlist_regret",
       due.map(async (e) => {
         const [w, p] = await Promise.all([c.waitlist(e.waitlistId), e.popupId ? c.popup(e.popupId) : null]);
-        if (w) await email(env, "waitlist_regret", e.id, e.email, words.notThisTime(e, w, p, env.SITE_URL, now));
+        if (w) await waitlistEmail(env, "waitlist_regret", e, words.notThisTime(e, w, p, env.SITE_URL, now));
       }),
     );
   }

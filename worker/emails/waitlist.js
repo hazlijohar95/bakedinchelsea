@@ -26,8 +26,32 @@ export const shareUrl = (siteUrl, e) => `${siteUrl}/waitlist?ref=${e.code}`;
 /** WhatsApp, opened with an invitation to join by this link. @param {Pick<Waitlist, "title">} w @param {string} link */
 export const shareOnWhatsApp = (w, link) =>
   `https://wa.me/?text=${encodeURIComponent(`I just joined the Baked in Chelsea ${w.title} waitlist. Join with my link: ${link}`)}`;
-/** The invitation's own link: it fills in their details on the pop-up page. @param {string} siteUrl @param {Pick<Outgoing, "id" | "accessKey">} e @param {string} popupId */
+/** The invitation's own link: it fills in their details on the pop-up page and is what lets them order early. @param {string} siteUrl @param {Pick<Outgoing, "id" | "accessKey">} e @param {string} popupId */
 export const inviteUrl = (siteUrl, e, popupId) => `${siteUrl}/popups/${popupId}?w=${e.id}&k=${e.accessKey}`;
+
+/** The questions again, for the owner of this email: its two values let them change the answers. @param {string} siteUrl @param {Pick<Outgoing, "id" | "accessKey">} e */
+export const answersUrl = (siteUrl, e) => `${siteUrl}/waitlist?w=${e.id}&k=${e.accessKey}`;
+
+/**
+ * Someone joined again with an email that is already on the list, without showing it is theirs, so nothing changed. No
+ * name: whoever typed the first one may not be who reads this.
+ * @param {Outgoing} e @param {Waitlist} w @param {string} siteUrl @returns {Rendered}
+ */
+export function changeAnswers(e, w, siteUrl) {
+  return renderEmail({
+    siteUrl,
+    subject: `You're already on the ${w.title} waitlist`,
+    preheader: "Change your answers with the link inside.",
+    art: ART,
+    heading: "You're already on the waitlist.",
+    lede: "Someone joined again with this email. We kept the first answers, in case it wasn't you. If it was, you can change them here.",
+    blocks: [
+      { kind: "button", label: "Change my answers", href: answersUrl(siteUrl, e) },
+      { kind: "text", text: `You can change them until the waitlist closes, ${moment(w.closesAt)}.` },
+      { kind: "text", text: "Happy with what you told us, or wasn't it you? There's nothing you need to do." },
+    ],
+  });
+}
 
 /** @param {Outgoing} e @param {Waitlist} w @param {string} siteUrl @returns {Rendered} */
 export function joined(e, w, siteUrl) {
@@ -112,7 +136,7 @@ export function invitation(e, p, counts, siteUrl, now) {
         kind: "list",
         items: [
           "Slices go in the order people pay, so don't leave it too long.",
-          "Your invitation is for one pre-order, with the email or phone number you joined with.",
+          "Your invitation is for one pre-order. Order from the button above, and keep the link to yourself: whoever opens it can use it.",
           "Once you've paid, your pass comes by email. Show it at the table and collect, with no queue to pay.",
           ...(counts.total > counts.invited && counts.invited > 0
             ? [`So far we've invited ${counts.invited} of the ${counts.total} people on the waitlist.`]

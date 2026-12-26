@@ -227,7 +227,29 @@ test("requests: to quote, soonest wanted date first, with a passed date flagged"
   );
   assert.equal(list.toQuote[1].wanted, "Sun 10 Jan");
   assert.equal(list.toQuote[3].wanted, "sometime in spring", "a date that isn't one is shown as written");
-  assert.equal(list.total, 4);
+  assert.deepEqual(list.answered, []);
+});
+
+test("requests: however many arrive, every one waiting for a quote can be reached", async () => {
+  const h = adminHarness();
+  await request(h, "REQ-REAL22", { name: "Hana", wantedDate: "2027-05-01", createdAt: "2026-11-01T00:00:00.000Z" });
+  await request(h, "REQ-GONE22", { name: "Declined" });
+  await declineRequest(h.ctx(), form({ id: "REQ-GONE22" }));
+  await h.db
+    .prepare(
+      `INSERT INTO custom_requests (id, status, name, email, phone, wanted_date, servings, flavour, design, budget, created_at)
+       SELECT 'REQ-F' || n, 'new', 'Flood', 'f@example.com', '+60100000000', '2027-01-01', '', '', '', '', '2026-12-02T00:00:00.000Z'
+       FROM generate_series(1, 120) n`,
+    )
+    .run();
+  const first = await loadRequests(h.ctx());
+  assert.deepEqual([first.toQuote.length, first.moreToQuote], [50, true]);
+  assert.deepEqual([first.answered.map((r) => r.name), first.moreAnswered], [["Declined"], false], "listed apart");
+  const last = await loadRequests(h.ctx(), { quote: "3" });
+  assert.deepEqual([last.toQuote.length, last.moreToQuote], [21, false]);
+  assert.equal(last.toQuote.at(-1)?.name, "Hana");
+  assert.equal(last.answered.length, 1, "each list keeps its own page");
+  assert.equal((await loadRequests(h.ctx(), { quote: "nonsense" })).at.quote, 1);
 });
 
 test("requests: the quote form shows what is booked on the collection day, and follows the date she picks", async () => {

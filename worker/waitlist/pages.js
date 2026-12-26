@@ -32,8 +32,9 @@ import { COVERED, cakeArt, room, roomStyle, scene } from "../shop/scene.js";
 
 /**
  * Someone who has joined, for their thank-you. `email` is the address they typed, so a slip shows; `confirmed` is the
- * page their confirmation link opens.
- * @typedef {{ name: string, email: string, share: string | null, confirmed?: boolean }} Done
+ * page their confirmation link opens. `signup` ties the thank-you to one signup, so a confirmation link opened later on
+ * the same device updates it only if it is the same person's. `change` is a link to answer again.
+ * @typedef {{ name: string, email: string, share: string | null, signup: string, confirmed?: boolean, change?: string | null }} Done
  */
 
 /**
@@ -221,7 +222,7 @@ function flow(v) {
 export function joinedPanel(done, w, cake) {
   // The full name, where a long one can wrap: the first word of a Malaysian Chinese name is the surname.
   const thanks = done.name ? `Thank you, ${done.name}.` : "Thank you.";
-  return html`<div class="wl-done" id="wl-done" tabindex="-1" data-room>
+  return html`<div class="wl-done" id="wl-done" tabindex="-1" data-room data-signup="${done.signup}">
   <a class="wl-done__logo" href="/"><img src="/assets/brand/logo.svg" width="196" height="46" alt="Baked in Chelsea, home"></a>
   <div class="wl-done__room wl-room" style="${roomStyle(cake)}">${room(cake, true)}</div>
   <h2 class="wl-done__title">${done.confirmed ? html`You’re <br>confirmed.` : html`You’re on <br>the waitlist.`}</h2>
@@ -229,8 +230,8 @@ export function joinedPanel(done, w, cake) {
     <p><strong>${thanks}${done.confirmed ? "" : " One last step."}</strong></p>
     ${
       done.confirmed
-        ? html`<p>That’s everything for now. If you’re invited, we’ll email you a link to order before pre-orders open to everyone.</p>`
-        : html`<p>Tap the link we emailed${done.email ? html` to <span class="wl-done__email">${done.email}</span>` : " you"}, so we know an invitation will reach you. <button class="wl-done__change" type="button" data-change hidden>Use a different email</button></p>`
+        ? html`<p>That’s everything for now. If you’re invited, we’ll email you a link to order before pre-orders open to everyone.${done.change ? html` <a href="${done.change}">Change my answers</a>` : ""}</p>`
+        : html`<p>Tap the link we emailed${done.email ? html` to <span class="wl-done__email">${done.email}</span>` : " you"}, so we know an invitation will reach you. You’ll also get your own link to share there, for a better chance. <button class="wl-done__change" type="button" data-change hidden>Use a different email</button></p>`
     }
   </div>
   ${
@@ -288,7 +289,7 @@ const QUESTIONS = [
   ],
   [
     "How can I improve my chances?",
-    "Confirm your email, and share the link you get after joining. Each friend who joins with it and confirms their email moves you up, for up to three friends.",
+    "Confirm your email, and share the link in it. Each friend who joins with it and confirms their email moves you up, for up to three friends.",
   ],
   ["What if I’m not invited?", "Any slices left go on sale to everyone, and to walk-ins at the table."],
   [
@@ -336,7 +337,7 @@ export function waitlistPage(v) {
 
 /**
  * The page after the confirmation link: done, or a link that doesn't work.
- * @param {{ ok: boolean, name: string, share: string | null }} r @param {Waitlist | null} w @param {string} cake
+ * @param {{ ok: boolean, name: string, share: string | null, change: string | null, signup: string }} r @param {Waitlist | null} w @param {string} cake
  */
 export function confirmPage(r, w, cake) {
   if (!r.ok || !w)
@@ -347,7 +348,7 @@ export function confirmPage(r, w, cake) {
   return html`<article class="wl">
   <h1 class="visually-hidden">${w.title} waitlist</h1>
   <section class="wl-main">
-    <div class="wl-panel" id="wl-panel" data-confirmed="${w.id}">${joinedPanel({ name: r.name, email: "", share: r.share, confirmed: true }, w, cake)}</div>
+    <div class="wl-panel" id="wl-panel" data-confirmed="${w.id}">${joinedPanel({ ...r, email: "", confirmed: true }, w, cake)}</div>
   </section>
 </article>`;
 }

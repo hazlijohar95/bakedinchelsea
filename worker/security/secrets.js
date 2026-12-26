@@ -10,10 +10,18 @@ export function newSecret() {
     .replace(/=+$/, "");
 }
 
+/** @param {ArrayBuffer} bytes */
+const hex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+
 /** @param {string} value */
-export async function sha256Hex(value) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+export const sha256Hex = async (value) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+
+/** A hash only someone with `secret` can make, so a short value can't be found by trying them all. @param {string} secret @param {string} value */
+export async function hmacHex(secret, value) {
+  const encode = new TextEncoder();
+  const algorithm = { name: "HMAC", hash: "SHA-256" };
+  const key = await crypto.subtle.importKey("raw", encode.encode(secret), algorithm, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", key, encode.encode(value)));
 }
 
 /** Compare secrets without leaking where they differ through timing. @param {string} a @param {string} b */

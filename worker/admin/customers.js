@@ -140,16 +140,23 @@ export async function loadCustomer(c, id) {
     })),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 
-  // The latest record says who they are now; older ones fill in what it leaves out.
-  const latest = [...r.orders, ...r.requests, ...r.signups, ...r.priority].sort(
-    (a, b) => Date.parse(b.at) - Date.parse(a.at),
-  );
-  const newest = (/** @type {"name" | "email" | "phone"} */ key) => latest.find((x) => x[key])?.[key] ?? who[key];
+  // Anyone can type this email into a form, so the latest record they paid for, confirmed by email, or that Marina
+  // wrote down says who they are. The rest only fill in what those leave out.
+  const newestFirst = (/** @type {{ at: string }} */ a, /** @type {{ at: string }} */ b) =>
+    Date.parse(b.at) - Date.parse(a.at);
+  const sure = [...kept, ...r.signups.filter((s) => s.confirmed), ...r.priority].sort(newestFirst);
+  const typed = [...r.orders, ...r.requests, ...r.signups].sort(newestFirst);
+  const newest = (/** @type {"name" | "email" | "phone"} */ key) =>
+    [...sure, ...typed].find((x) => x[key])?.[key] ?? who[key];
+  const phone = newest("phone");
+  const known = new Set([phone, ...sure.map((x) => x.phone)]);
   return {
     id,
     name: newest("name"),
     email: newest("email"),
-    phone: newest("phone"),
+    phone,
+    /** Other numbers given with this email, on records nobody paid for or confirmed. */
+    otherPhones: [...new Set(typed.map((x) => x.phone))].filter((p) => p && !known.has(p)).slice(0, 3),
     cakes: kept.filter((o) => o.kind !== "popup").length,
     passes: kept.filter((o) => o.kind === "popup").length,
     spentSen: kept.reduce((n, o) => n + o.totalSen, 0),

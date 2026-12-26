@@ -1,7 +1,7 @@
 // @ts-check
 // Custom cake requests, and the quote orders made from them.
 
-import { nullable, num, text } from "./rows.js";
+import { nullable, num, rowsOf, text } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/order.js").Status} Status */
@@ -86,10 +86,38 @@ const REQUEST_SELECT = `SELECT r.*, q.id AS order_id, q.status AS order_status, 
   FROM custom_requests r
   LEFT JOIN orders q ON q.id = (SELECT o.id FROM orders o WHERE o.request_id = r.id ORDER BY o.created_at DESC LIMIT 1)`;
 
-/** @param {Database} db */
-export async function listRequests(db) {
-  const { results } = await db.prepare(`${REQUEST_SELECT} ORDER BY r.created_at DESC LIMIT 200`).all();
-  return results.map(toRequest);
+/**
+ * Requests still to quote: new, or quoted and not paid in time. The SQL twin of quoteState in admin/requests.js.
+ * @param {string} now  A placeholder.
+ */
+const toQuote = (now) => `(r.status = 'new' OR (r.status <> 'declined' AND (q.id IS NULL
+  OR (q.paid_at IS NULL AND NOT (q.status = 'pending_payment' AND COALESCE(q.hold_until, '') > ${now})))))`;
+
+/**
+ * A page of each half of the list: requests to quote, the soonest wanted first, and those answered, the newest first.
+ * They are read apart, so however many arrive, none waiting for a quote drops off the end.
+ * @param {Database} db @param {Date} now
+ * @param {{ limit: number, toQuoteFrom: number, answeredFrom: number }} page
+ */
+export async function listRequests(db, now, { limit, toQuoteFrom, answeredFrom }) {
+  const at = now.toISOString();
+  const [waiting, answered] = await db.batch([
+    db
+      .prepare(
+        `${REQUEST_SELECT} WHERE ${toQuote("?1")}
+         ORDER BY CASE WHEN r.wanted_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN r.wanted_date ELSE '9999' END, r.created_at, r.id
+         LIMIT ?2 OFFSET ?3`,
+      )
+      .bind(at, limit + 1, toQuoteFrom),
+    db
+      .prepare(`${REQUEST_SELECT} WHERE NOT ${toQuote("?1")} ORDER BY r.created_at DESC, r.id LIMIT ?2 OFFSET ?3`)
+      .bind(at, limit + 1, answeredFrom),
+  ]);
+  const page = (/** @type {typeof waiting} */ result) => {
+    const rows = rowsOf(result);
+    return { requests: rows.slice(0, limit).map(toRequest), more: rows.length > limit };
+  };
+  return { toQuote: page(waiting), answered: page(answered) };
 }
 
 /** The newest requests in one state. @param {Database} db @param {"new" | "quoted" | "declined"} status @param {number} limit */

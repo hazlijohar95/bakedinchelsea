@@ -1,7 +1,7 @@
 // @ts-check
 // The public side of the waitlist: the page, joining it, the confirmation link, and a small state answer for the
 // home page. Joining answers the same whether the email was new or already there, so the form can't be used to find
-// out who is on the list.
+// out who is on the list; the share link, which would tell, comes in the email and on the page that email opens.
 
 import { getPopup } from "../db/popups.js";
 import {
@@ -10,18 +10,19 @@ import {
   currentWaitlist,
   entryKeys,
   getWaitlist,
+  joinsFrom,
   joinWaitlist,
   menuCakes,
 } from "../db/waitlist.js";
 import { DRAWN } from "../domain/catalog.js";
 import { flavourChoices, offerOf, parseSignup, SHOW_COUNT_FROM, waitlistPhase } from "../domain/waitlist.js";
-import { shareUrl } from "../emails/waitlist.js";
+import { answersUrl, shareUrl } from "../emails/waitlist.js";
 import { clientKeyOf } from "../guard.js";
 import { edgeCached, isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
 import { logEvent } from "../security/log.js";
 import { sameSecret } from "../security/secrets.js";
 import { shell } from "../shop/layout.js";
-import { sendJoined } from "./notify.js";
+import { sendAnswersLink, sendJoined } from "./notify.js";
 import { confirmPage, joinedPanel, waitlistPage } from "./pages.js";
 
 /** @typedef {import("../env.js").Env} Env */
@@ -33,6 +34,14 @@ import { confirmPage, joinedPanel, waitlistPage } from "./pages.js";
 
 /** Query values the page carries into the form, so a share code and a campaign link are kept with the signup. */
 const CARRY = ["ref", "utm_source", "utm_medium", "utm_campaign"];
+/** The signup's id and secret, from the email's "Change my answers" link: they let its owner answer again. */
+const OWNER = ["w", "k"];
+
+/**
+ * How many confirmation emails one network's signups get at once in a day. The rest go with the cron, which shares its
+ * runs out between networks: a phone company's customers share an address too, so they are only slower, not refused.
+ */
+const AT_ONCE_PER_NETWORK = 10;
 
 /** Which cake a browser was given, kept only to give it the same one again. */
 const CAKE_COOKIE = "waitlist_cake";
@@ -115,6 +124,10 @@ async function showPage(request, env, url, refused, done, status = 200, cake = "
   const carry = {};
   for (const key of CARRY) {
     const value = (refused?.values[key] ?? url.searchParams.get(key) ?? "").toString().slice(0, 40);
+    if (value) carry[key] = value;
+  }
+  for (const key of OWNER) {
+    const value = (refused?.values[key] ?? url.searchParams.get(key) ?? "").toString().slice(0, 64);
     if (value) carry[key] = value;
   }
   const theirs = cakeFor(offer, cake, cakeCookie(request));
@@ -223,7 +236,7 @@ async function join(request, env, ctx, url) {
   if (typeof trap === "string" && trap.trim()) {
     // Counted, so a person whose autofill fills the hidden box would show up in the logs.
     logEvent("waitlist_trap", { path: "/waitlist" });
-    return thank({ name, email, share: null });
+    return thank({ name, email, share: null, signup: crypto.randomUUID() });
   }
 
   const parsed = parseSignup(input.read, input.readAll, {
@@ -234,29 +247,39 @@ async function join(request, env, ctx, url) {
   });
   if (!parsed.ok) return refuse(parsed.error, parsed.field, 400);
 
-  const joined = await joinWaitlist(env.DB, w.id, parsed.value, await clientKeyOf(request), now);
+  const clientKey = await clientKeyOf(request, env);
+  const link = { id: String(input.read("w") ?? "").slice(0, 36), key: String(input.read("k") ?? "").slice(0, 64) };
+  const joined = await joinWaitlist(env.DB, w.id, parsed.value, clientKey, now, link);
   if (!joined) return refuse("The waitlist has closed. Thank you for wanting a slice.", "", 409);
-  if (!joined.confirmed) {
-    // Joining again with the same email and phone before confirming sends the email once more, for someone whose
-    // first copy went missing. Someone else's phone gets the thank-you and nothing is sent.
-    const again = !joined.created && joined.phone === parsed.value.phone;
-    if (joined.created || again) {
-      const outgoing = {
-        id: joined.id,
-        waitlistId: w.id,
-        accessKey: joined.accessKey,
-        code: joined.code,
-        name: joined.name,
-        email: joined.email,
-        popupId: null,
-      };
-      ctx.waitUntil(sendJoined(env, outgoing, w, joined.created ? "waitlist_joined" : "waitlist_resent"));
-    }
-  }
+  const outgoing = {
+    id: joined.id,
+    waitlistId: w.id,
+    accessKey: joined.accessKey,
+    code: joined.code,
+    name: joined.name,
+    email: joined.email,
+    popupId: null,
+  };
+  const byLink = link.id === joined.id && sameSecret(link.key, joined.accessKey);
+  const mine = joined.created || byLink || (!joined.confirmed && joined.phone === parsed.value.phone);
+  // Not theirs as far as we can tell, so nothing changed: the owner of the address gets a link to change it.
+  if (!mine) ctx.waitUntil(sendAnswersLink(env, outgoing, w));
+  // Joining again with the same email and phone before confirming sends the email once more, for someone whose first
+  // copy went missing.
+  else if (!joined.confirmed && !joined.created) ctx.waitUntil(sendJoined(env, outgoing, w, "waitlist_resent"));
+  else if (joined.created)
+    ctx.waitUntil(
+      joinsFrom(env.DB, clientKey, now).then((n) =>
+        n <= AT_ONCE_PER_NETWORK ? sendJoined(env, outgoing, w, "waitlist_joined") : undefined,
+      ),
+    );
   return thank({
     name: parsed.value.name,
     email: parsed.value.email,
-    share: shareUrl(env.SITE_URL, joined),
+    share: byLink ? shareUrl(env.SITE_URL, joined) : null,
+    confirmed: byLink,
+    // For anyone else's signup, an id that means nothing, so the reply still doesn't tell.
+    signup: mine ? joined.id : crypto.randomUUID(),
   });
 }
 
@@ -272,7 +295,17 @@ async function confirm(request, env, url) {
     shell({
       title: "Waitlist · Baked in Chelsea",
       description: "Your place on the waitlist.",
-      body: confirmPage({ ok, name: ok ? entry.name : "", share: ok ? shareUrl(env.SITE_URL, entry) : null }, w, cake),
+      body: confirmPage(
+        {
+          ok,
+          name: ok ? entry.name : "",
+          share: ok ? shareUrl(env.SITE_URL, entry) : null,
+          change: ok && w && waitlistPhase(w, new Date()) === "open" ? answersUrl("", entry) : null,
+          signup: ok ? entry.id : "",
+        },
+        w,
+        cake,
+      ),
       url,
       script: "waitlist.js",
       stylesheet: "waitlist.css",

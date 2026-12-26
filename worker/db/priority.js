@@ -66,11 +66,12 @@ export async function getPriorityEntry(db, id, now) {
 }
 
 /**
- * The first entry that matches this phone or email, counts at this pop-up, and whose early access no pass holds.
- * Either is enough: the list was written by hand, so one of the two may have been copied wrong. An invitation from the
- * waitlist counts only at its own pop-up and is used before a hand-written place, which would otherwise carry on to
- * the pop-up after. `except` leaves out the checkouts a new one is about to replace.
- * @param {Database} db @param {{ emailKey: string, phone: string }} who @param {string} popupId @param {Date} now
+ * The first entry that is this person's, counts at this pop-up, and whose early access no pass holds. A waitlist
+ * invitation is theirs when they opened its link: `signupId` is the signup it proved. A hand-written place has no
+ * link, so every detail written on it has to match; one of them is easily known. An invitation counts only at its own
+ * pop-up and is used before a hand-written place, which would otherwise carry on to the pop-up after. `except` leaves
+ * out the checkouts a new one is about to replace.
+ * @param {Database} db @param {{ emailKey: string, phone: string, signupId: string | null }} who @param {string} popupId @param {Date} now
  * @param {string[]} [except]
  * @returns {Promise<string | null>} The entry's id.
  */
@@ -78,13 +79,14 @@ export async function priorityFor(db, who, popupId, now, except = []) {
   const row = await db
     .prepare(
       `SELECT e.id FROM priority_list e
-       WHERE ((e.phone <> '' AND e.phone = ?2) OR (e.email_key <> '' AND e.email_key = ?3))
+       WHERE (e.waitlist_entry_id = ?6 OR (e.waitlist_entry_id IS NULL AND (e.phone <> '' OR e.email_key <> '')
+           AND e.phone IN ('', ?2) AND e.email_key IN ('', ?3)))
          AND (e.popup_id IS NULL OR e.popup_id = ?5)
          AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = e.id AND ${holding("o")}
            AND o.id NOT IN (SELECT jsonb_array_elements_text(?4::jsonb)))
        ORDER BY e.popup_id IS NULL, e.position LIMIT 1`,
     )
-    .bind(now.toISOString(), who.phone, who.emailKey, JSON.stringify(except), popupId)
+    .bind(now.toISOString(), who.phone, who.emailKey, JSON.stringify(except), popupId, who.signupId)
     .first();
   return row ? text(row.id) : null;
 }

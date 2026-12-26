@@ -7,9 +7,10 @@
  * @typedef {"confirmed" | "new_order" | "ready" | "cancelled" | "refunded" | "thank_you" | "request_received" | "new_request"
  *   | "quote" | "quote_reminder" | "reminder" | "digest" | "paid_after_cancel" | "ops" | "pass" | "popup_reminder"
  *   | "popup_changed" | "popup_cancelled" | "popup_thanks" | "pass_cancelled" | "popup_soldout" | "popup_cutoff" | "popup_late" | "order_changed"
- *   | "waitlist_joined" | "waitlist_resent" | "waitlist_invite" | "waitlist_nudge" | "waitlist_off" | "waitlist_regret"} Kind
+ *   | "waitlist_joined" | "waitlist_resent" | "waitlist_answers" | "waitlist_invite" | "waitlist_nudge" | "waitlist_off" | "waitlist_regret"} Kind
  * `ref` starts with the order id for messages about an order (a change notice adds "~revision"); retention relies on it.
  * Waitlist messages use the signup's id, and retention deletes them with the signup.
+ * Two more kinds are records rather than messages: "waitlist_failed" (see recordFailure) and "signin" (db/sessions.js).
  * @typedef {{ kind: Kind, ref: string, recipient: string }} Delivery
  */
 
@@ -21,6 +22,73 @@ export async function claim(db, d, now) {
     .run();
   return meta.changes === 1;
 }
+
+/** The start of the last 24 hours, over which the email limits are counted. @param {Date} now */
+const dayBefore = (now) => new Date(now.getTime() - 24 * 60 * 60_000).toISOString();
+
+/**
+ * Record a delivery like `claim`, but only while its limits for the last 24 hours have room: `total` emails of these
+ * `kinds` to anyone, and `each` to one address. The account may send 1,000 emails a day, order emails included, so
+ * what a stranger can set off with a form must never use them up. Returns false when it must not be sent.
+ * @param {Database} db @param {Delivery} d @param {{ kinds: Kind[], total: number, each: number }} limit @param {Date} now
+ */
+export async function claimWithin(db, d, limit, now) {
+  const { meta } = await db
+    .prepare(
+      `INSERT INTO notifications (kind, ref, recipient, sent_at)
+       SELECT ?1, ?2, ?3, ?4 FROM (
+         SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE recipient = ?3) AS same FROM notifications
+         WHERE kind IN (SELECT jsonb_array_elements_text(?5::jsonb)) AND recipient <> 'telegram' AND sent_at > ?6) AS sent
+       WHERE sent.total < ?7::int AND sent.same < ?8::int
+       ON CONFLICT DO NOTHING`,
+    )
+    .bind(
+      d.kind,
+      d.ref,
+      d.recipient,
+      now.toISOString(),
+      JSON.stringify(limit.kinds),
+      dayBefore(now),
+      limit.total,
+      limit.each,
+    )
+    .run();
+  return meta.changes === 1;
+}
+
+/** Waitlist emails sent in the last 24 hours. @param {Database} db @param {Date} now */
+export async function waitlistEmailsSent(db, now) {
+  const row = await db
+    .prepare(
+      "SELECT COUNT(*) AS n FROM notifications WHERE kind LIKE 'waitlist_%' AND kind <> 'waitlist_failed' AND sent_at > ?",
+    )
+    .bind(dayBefore(now))
+    .first();
+  return typeof row?.n === "number" ? row.n : 0;
+}
+
+/**
+ * Remember that a waitlist email failed, so the cron waits before trying that address again (see `sendable`).
+ * @param {Database} db @param {Kind} kind @param {string} ref @param {Date} now
+ */
+export async function recordFailure(db, kind, ref, now) {
+  const at = now.toISOString();
+  await db
+    .prepare(
+      "INSERT INTO notifications (kind, ref, recipient, sent_at) VALUES ('waitlist_failed', ?, ?, ?) ON CONFLICT DO NOTHING",
+    )
+    .bind(ref, `${kind}~${at}`, at)
+    .run();
+}
+
+/**
+ * A waitlist email not waiting after a failure: 10 minutes after the first, then longer each time, up to a day. So an
+ * address that never works can't keep its place at the front of a queue. `?1` is now.
+ * @param {Kind} kind @param {string} ref  The column holding the signup's id.
+ */
+export const sendable = (kind, ref) => `NOT EXISTS (
+    SELECT 1 FROM notifications f WHERE f.kind = 'waitlist_failed' AND f.ref = ${ref} AND starts_with(f.recipient, '${kind}~')
+    HAVING instant(MAX(f.sent_at)) + LEAST(COUNT(*) * COUNT(*) * 10 - 1, 1440) * interval '1 minute' > instant(?1))`;
 
 /**
  * Forget a delivery, so a later run can try again. Returns whether it was recorded, so two callers forgetting the same

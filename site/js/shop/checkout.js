@@ -7,7 +7,7 @@ import { icon } from "../icons.js";
 import { botCheck, newBotCheck } from "./bot-check.js";
 import { boxTotals, browserStorage, markPlaced, rm, toCartLines } from "./box.js";
 import { addMonths, longDate, monthGrid, monthLabel, monthsOf } from "./calendar.js";
-import { loadDraft, saveDraft, sessionStore } from "./details.js";
+import { loadDraft, loadPaying, saveDraft, savePaying, sessionStore } from "./details.js";
 import { detailsForm, goTo, pointerIntent } from "./details-form.js";
 import { currentBox, openBox } from "./shell.js";
 
@@ -380,6 +380,7 @@ form.addEventListener("submit", async (event) => {
         pickupSlot: state.slot,
         ...details.values(),
         note: note.value.trim(),
+        replaces: loadPaying(session, "cakes"),
         ...(await botCheck(form)),
       }),
     });
@@ -392,6 +393,7 @@ form.addEventListener("submit", async (event) => {
       if (data.orderId) markPlaced(storage, data.orderId);
       const key = data.orderUrl ? new URL(data.orderUrl, location.origin).searchParams.get("k") : null;
       const url = data.orderId && key ? orderLink(data.orderId, key) : null;
+      if (data.orderId && key) savePaying(session, "cakes", { id: data.orderId, key });
       if (data.orderId && url)
         saveOrder(storage, {
           id: data.orderId,

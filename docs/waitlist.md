@@ -10,7 +10,7 @@ The first one, `waitlist-01` "Pop-up №2", comes with migration `0011_waitlist.
 2. **The pop-up.** In **Pop-ups**, set **Pre-orders open** and **Early access** hours, then publish. It can go up while the waitlist is open: its page asks people to join, and nobody can order yet ([popups.md](popups.md), "Announcing it first"). Pre-orders have to open after the waitlist closes. An invitation is early access, so the admin refuses to invite until the pop-up is published, has an early window, and hasn't opened to everyone or sold out. It says which of these is missing.
 3. **Read the list.** **Waitlist** ranks everyone, best first, with each person's answers and the reasons for their rank. Tap **Shortlist** to put someone first, or **Not this time** to put them last. She keeps her place in the list, and a note says what happened, with **Undo**. Tick several to shortlist them in one go. Tap a name to see the details, add a note, or see who else used the same phone.
 4. **Invite.** Three ways: the next N in ranking order (the screen suggests a number that covers the slices left, from what each person said they'd want), the shortlist, or the people ticked in the list. The first 40 emails go at once and the 10-minute cron sends the rest, 40 a run. The invite card says how many emails have gone until they all have, and the figures at the top say how many invitees have paid. Inviting a few more than the slices cover is safe: slices go to whoever pays first, and nobody can buy more than the per-person limit.
-5. **Send it again by hand.** If someone says the email never came, their page has their link with **Copy link** and **Send on WhatsApp** (a message ready to go). The link only fills in their details, so sending it is safe. **Take back** the invitation there too, unless a pass already used it.
+5. **Send it again by hand.** If someone says the email never came, their page has their link with **Copy link** and **Send on WhatsApp** (a message ready to go). The link is the invitation, so send it only to them: whoever opens it can use it. **Take back** the invitation there too, unless a pass already used it.
 6. **After it closes,** **Send "not this time"** emails everyone who wasn't invited, saying when any slices left go on sale. Anyone can still be invited afterwards.
 7. **If the pop-up is cancelled,** invitees who hadn't paid get an email saying so within 10 minutes (`waitlist_off`). Those who paid get the refund email instead.
 8. **Download CSV** for a spreadsheet: ranked, with every answer and signal.
@@ -48,10 +48,10 @@ Why it's built this way:
 - **Questions that do two jobs.** Flavours and slices tell Marina what to bake and let the screen suggest how many to invite. "Had our cake" and "found us" show where the demand comes from. The optional "why" is what Marina reads when she picks; it's never required, so it never costs a signup.
 - **Truthful scarcity.** The page says slices are limited and that it isn't first come, first served (joining early only breaks a tie). The deadline and a countdown are real. The count of people on the list only shows from 25, because a small number reads as nobody coming.
 - **No promises the system can't keep.** Nothing says how many will be invited or that an invitation guarantees slices; the invitation email says slices go to whoever pays first.
-- **Double opt-in.** The confirmation email's link marks the email confirmed, which adds to the score. An address that never confirms still gets an invitation: it's the same address, and many people don't click. Joining again with the same email and phone before confirming sends the email once more (`waitlist_resent`).
+- **Double opt-in.** The confirmation email's link marks the email confirmed, which adds to the score. The share link comes with that email and the page it opens, not on joining, so an address someone else typed shares nothing. An address that never confirms still gets an invitation: it's the same address, and many people don't click. Joining again with the same email and phone before confirming sends the email once more (`waitlist_resent`).
 - **Referrals capped.** Each joined friend who confirms adds a little, up to three, so sharing helps but can't buy a place.
-- **The right address.** The invitation is only as good as the email, so a likely typo (gmial.com) is asked about once before going on, and the thank-you names the address with **Change it** beside it. Changing it makes a new signup; the first stays, unconfirmed, and the admin shows the two share a phone.
-- **Coming back.** The browser remembers that someone joined, so returning to the page shows their thank-you and share link, with **Join with other details** for a second person on the same phone. Opening the confirmation link on the same browser changes it to "You're confirmed". The privacy page says so.
+- **The right address.** The invitation is only as good as the email, so a likely typo (gmial.com) is asked about once before going on, and the thank-you names the address with **Change it** beside it. Someone who has confirmed changes their answers from the link in their email. Joining again with their address changes nothing and emails them that link, once (`waitlist_answers`), and the page says the same either way, so it doesn't tell whether an address is on the list. Changing the address makes a new signup; the first stays, unconfirmed, and the admin shows the two share a phone.
+- **Coming back.** The browser remembers that someone joined, so returning to the page shows their thank-you, with **Join with other details** for a second person on the same phone. Opening the confirmation link on the same browser changes it to "You're confirmed". The privacy page says so.
 - **Without JavaScript** every question shows below the poster, the form posts as one page and works the same; refused answers come back with the values kept.
 - **Bots** fill a hidden box and get the same thank-you with nothing stored. Turnstile runs too, so joining needs JavaScript, and `WAITLIST_LIMITER` allows 10 joins a minute per network.
 
@@ -59,14 +59,16 @@ Why it's built this way:
 
 Order: Marina's pick (shortlisted, none, not this time), then the score, then who joined first, then id. The score is points from what the data knows, worked out on each read so it's always current:
 
-| Signal                                               | Points           |
-| ---------------------------------------------------- | ---------------- |
-| On the hand-written priority list, by phone or email | 100              |
-| Collected a pass at a pop-up                         | 15 each, up to 2 |
-| Paid for a whole cake                                | 10               |
-| Confirmed their email                                | 15               |
-| A friend who joined with their link and confirmed    | 5 each, up to 3  |
-| Answered why: 40+ characters / 120+ characters       | 5 / 10           |
+| Signal                                            | Points           |
+| ------------------------------------------------- | ---------------- |
+| On the hand-written priority list                 | 100              |
+| Collected a pass at a pop-up                      | 15 each, up to 2 |
+| Paid for a whole cake                             | 10               |
+| Confirmed their email                             | 15               |
+| A friend who joined with their link and confirmed | 5 each, up to 3  |
+| Answered why: 40+ characters / 120+ characters    | 5 / 10           |
+
+The first three count only once the email is confirmed, and match by that email, because anyone can type someone else's. Until then, and for a match by phone alone, their page in the admin says what it might be, without points.
 
 The priority list outweighs everything else together (at most 85), as promised at the last pop-up. The weights are in `WEIGHTS` in `worker/domain/waitlist.js`.
 
@@ -74,7 +76,7 @@ The priority list outweighs everything else together (at most 85), as promised a
 
 An invitation is a `priority_list` row with `popup_id` (it counts only at that pop-up) and `waitlist_entry_id` (the signup). So the invitee buys through the pop-up's ordinary checkout, and the single guarded insert that already enforces stock, the per-person limit and one early pre-order per place enforces the invitation too. Nothing about payment, passes, the door or refunds is new.
 
-- The invitation link is `/popups/<id>?w=<signup>&k=<key>`. It fills in their name, email and phone and shows a welcome. It doesn't let them in by itself: checkout matches them by email or phone, as for the priority list, so a forwarded link doesn't help anyone else.
+- The invitation link is `/popups/<id>?w=<signup>&k=<key>`. It fills in their name, email and phone, shows a welcome and lets them in: the key proves the email reached them. Typing an invitee's email or phone without the link doesn't, and says nothing about whether they were invited. Each invitation makes one pre-order, so a forwarded link gives the place away, like giving away a pass.
 - Invitations are hidden from **Pop-ups → Priority list** and its numbering.
 - Someone on both the hand-written list and invited uses the invitation first, keeping their hand-written place for a later pop-up.
 - An invitation belongs to the pop-up the waitlist is for. If that pop-up is cancelled and she chooses another, everyone counts as not invited to the new one, and inviting them again replaces the old invitation and sends a new email. While the pop-up is still on and people hold unused invitations to it, the settings refuse to change it.
@@ -86,21 +88,23 @@ An invitation is a `priority_list` row with `popup_id` (it counts only at that p
 
 All go through the `notifications` ledger, so each person gets each one once, whoever triggers it.
 
-| Kind              | When                                                                                               |
-| ----------------- | -------------------------------------------------------------------------------------------------- |
-| `waitlist_joined` | On joining, with the confirm and share links. Retried by the cron for 2 days if it failed.         |
-| `waitlist_invite` | When invited: the first 40 at once, the rest by the cron.                                          |
-| `waitlist_nudge`  | Once, in the last 12 hours of early access, to invitees who haven't paid, invited 3+ hours before. |
-| `waitlist_regret` | When Marina sends "not this time" after the close.                                                 |
+| Kind               | When                                                                                               |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| `waitlist_joined`  | On joining, with the confirm and share links. Retried by the cron for 2 days if it failed.         |
+| `waitlist_resent`  | Once more, when they join again with the same email and phone before confirming.                   |
+| `waitlist_answers` | Once, when someone joins with an address that has already confirmed: the link to change answers.   |
+| `waitlist_invite`  | When invited: the first 40 at once, the rest by the cron.                                          |
+| `waitlist_nudge`   | Once, in the last 12 hours of early access, to invitees who haven't paid, invited 3+ hours before. |
+| `waitlist_regret`  | When Marina sends "not this time" after the close.                                                 |
 
 Marina's morning digest (email and Telegram) adds a line while the waitlist is open and for a week after: how many joined, how many since yesterday, invited and pre-ordered. It goes even on days with no cake orders.
 
-Each cron run sends at most `EMAIL_BATCH` (40) across all kinds, so 1,000 invitations take about four hours. **Cloudflare lets this account send 1,000 emails a day** (checked 26 December 2026), order emails included, so spread a wave bigger than that over two days. `npx cf email-sending limits get -z bakedinchelsea.com` shows the limit and today's use.
+Each cron run sends at most `EMAIL_BATCH` (40) across all kinds, so 1,000 invitations take about four hours. **Cloudflare lets this account send 1,000 emails a day** (checked 26 December 2026), order emails included, so the waitlist stops at 700 a day and carries on the next day by itself. Confirmations are capped too, and a network's joins after the first ten in a day get theirs from the cron ([operations.md](operations.md), "Limits"). An email that fails is tried again after ten minutes, then less and less often. `npx cf email-sending limits get -z bakedinchelsea.com` shows the limit and today's use.
 
 ## Data
 
-- `waitlists`: one per drop. `waitlist_entries`: one per person per waitlist (unique on the normalised email). Joining again with the same email and phone updates the answers; with a different phone it changes nothing, so knowing someone's email doesn't let you rewrite their answers.
-- `client_key` is a hash of the network address, never the address, for spotting many signups from one place (shown on a person's page from 5).
+- `waitlists`: one per drop. `waitlist_entries`: one per person per waitlist (unique on the normalised email). Joining again before confirming, with the same email and phone, updates the answers. After that only the link in their email does, so knowing someone's details doesn't let you rewrite their answers.
+- `client_key` is a code made from the network address with a Worker secret, never the address, for spotting many signups from one place (shown on a person's page from 5).
 - Signups and their ledger rows are deleted 12 months after their waitlist closes (`RETENTION.waitlistMonths`). The privacy page says so `[Marina to confirm]`.
 
 ## Code

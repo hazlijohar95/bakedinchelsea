@@ -5,7 +5,7 @@
 // choose slices there is no form, and the page only waits for the waitlist or the pop-up to move on.
 
 import { botCheck, newBotCheck } from "./bot-check.js";
-import { detailsError, loadPreorder, savePreorder, sessionStore } from "./details.js";
+import { detailsError, loadPaying, loadPreorder, savePaying, savePreorder, sessionStore } from "./details.js";
 import { detailsForm, goTo, pointerIntent } from "./details-form.js";
 
 const $ = (/** @type {string} */ id) => document.getElementById(id);
@@ -103,6 +103,28 @@ if (form) {
   };
 
   /**
+   * The waitlist invitation this page was opened from: its details fill the form until this tab has typed its own, and
+   * its link's two values, sent at checkout, are what use the invitation.
+   */
+  const invitee = (() => {
+    try {
+      const v = JSON.parse(form.dataset.invitee ?? "null");
+      return v && typeof v === "object"
+        ? {
+            name: String(v.name ?? ""),
+            email: String(v.email ?? ""),
+            phone: String(v.phone ?? ""),
+            link: { w: String(v.w ?? ""), k: String(v.k ?? "") },
+          }
+        : null;
+    } catch {
+      return null;
+    }
+  })();
+  /** What shows the shop who is buying: their invitation, and their own earlier checkout for this pop-up. */
+  const proof = () => ({ invite: invitee?.link ?? null, replaces: loadPaying(session, popupId) });
+
+  /**
    * In the early window, whether the email and phone typed have early access, asked as soon as both look right, so
    * someone without it learns before Pay. `key` is the email and phone it was asked for.
    * @type {{ key: string, state: "" | "checking" | "yes" | "no", message: string }}
@@ -125,7 +147,7 @@ if (form) {
         const response = await fetch("/api/popup-early", {
           method: "POST",
           headers: { "content-type": "application/json", accept: "application/json" },
-          body: JSON.stringify({ popupId, email, phone }),
+          body: JSON.stringify({ popupId, email, phone, ...proof() }),
         });
         const data = /** @type {{ early?: boolean, message?: string }} */ (await response.json());
         if (early.key !== key) return;
@@ -169,10 +191,11 @@ if (form) {
     /** @type {HTMLElement} */ ($("pop-total")).textContent = rm(n * price);
   };
 
-  // A change made without typing, such as taking the suggested email, is checked for early access too.
+  // A change made without typing, such as taking the suggested email, is kept and checked for early access too.
   const details = detailsForm(form, {
     missing,
     onChange: () => {
+      keep();
       checkEarly();
       render();
     },
@@ -187,18 +210,6 @@ if (form) {
       windowId: chosenWindow(),
       ...details.values(),
     });
-
-  /** The details from a waitlist invitation's link, which fill the form until this tab has typed its own. */
-  const invitee = (() => {
-    try {
-      const v = JSON.parse(form.dataset.invitee ?? "null");
-      return v && typeof v === "object"
-        ? { name: String(v.name ?? ""), email: String(v.email ?? ""), phone: String(v.phone ?? "") }
-        : null;
-    } catch {
-      return null;
-    }
-  })();
 
   /** Put back what was chosen in this tab, within what's left now and the limit. */
   const restore = () => {
@@ -315,13 +326,17 @@ if (form) {
           lines: [...qty].filter(([, q]) => q > 0).map(([slug, q]) => ({ slug, qty: q })),
           windowId: chosenWindow() || "any",
           ...details.values(),
+          ...proof(),
           ...(await botCheck(form)),
         }),
       });
-      const data = /** @type {{ url?: string, error?: string }} */ (await response.json().catch(() => ({})));
+      const data = /** @type {{ url?: string, orderId?: string, orderKey?: string, error?: string }} */ (
+        await response.json().catch(() => ({}))
+      );
       if (response.ok && data.url) {
         details.remember();
         savePreorder(session, null);
+        if (data.orderId && data.orderKey) savePaying(session, popupId, { id: data.orderId, key: data.orderKey });
         location.href = data.url;
         return;
       }

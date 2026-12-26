@@ -2,6 +2,7 @@ import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { RARE } from "../../../worker/admin/ui.js";
 import { Icon } from "../../components/Icon";
 import { Page, title } from "../../components/Page";
+import { SignOut } from "../../components/sign-out";
 import { A } from "../../components/ui";
 
 // The phone's way to the screens she opens weekly or less.
@@ -37,11 +38,7 @@ function More() {
           </li>
         ))}
       </ul>
-      <form className="after" method="post" action="/admin/logout">
-        <button type="submit" className="btn small">
-          Sign out
-        </button>
-      </form>
+      <SignOut className="after" button="btn small" />
     </Page>
   );
 }

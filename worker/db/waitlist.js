@@ -3,6 +3,8 @@
 // pop-up's guarded checkout is what decides who gets slices. See docs/waitlist.md.
 
 import { CONFIRMED, newAccessKey, randomCode } from "../domain/order.js";
+import { emailKey } from "../domain/popup.js";
+import { sendable } from "./ledger.js";
 import { holding, record } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
@@ -164,13 +166,15 @@ const UNIQUE_VIOLATION = "23505";
 
 /**
  * Add a signup, only while the waitlist is open: the window is checked inside the statement, so nothing lands after
- * the close. The same person joining again (same email key) updates their answers only when the phone matches too,
- * so someone who knows another person's email can't rewrite their answers. A share code from the same person, by
+ * the close. Joining again with the same email changes the answers only with proof: `link`, the signup's id and secret
+ * from an email we sent there, which also confirms the address. Until the address is confirmed the same phone will do,
+ * so a slip can be put right at once. Anyone else's attempt changes nothing. A share code from the same person, by
  * email or phone, doesn't count as a referral. Returns null when the waitlist isn't open.
  * @param {Database} db @param {string} waitlistId @param {Signup} s @param {string | null} clientKey @param {Date} now
+ * @param {{ id: string, key: string }} [link]
  * @returns {Promise<Joined | null>}
  */
-export async function joinWaitlist(db, waitlistId, s, clientKey, now) {
+export async function joinWaitlist(db, waitlistId, s, clientKey, now, link = { id: "", key: "" }) {
   const at = now.toISOString();
   const id = crypto.randomUUID();
   const run = (/** @type {string} */ code) =>
@@ -185,8 +189,11 @@ export async function joinWaitlist(db, waitlistId, s, clientKey, now) {
          WHERE w.id = ?2 AND instant(w.opens_at) <= instant(?18) AND instant(?18) < instant(w.closes_at)
          ON CONFLICT (waitlist_id, email_key) DO UPDATE SET name = excluded.name, been = excluded.been,
            flavours = excluded.flavours, slices = excluded.slices, why = excluded.why, source = excluded.source,
-           updates = excluded.updates, updated_at = excluded.updated_at
-         WHERE waitlist_entries.phone = excluded.phone`,
+           updates = excluded.updates, updated_at = excluded.updated_at, phone = excluded.phone,
+           confirmed_at = CASE WHEN waitlist_entries.id = ?19 AND waitlist_entries.access_key = ?20
+             THEN COALESCE(waitlist_entries.confirmed_at, ?18) END
+         WHERE (waitlist_entries.id = ?19 AND waitlist_entries.access_key = ?20)
+           OR (waitlist_entries.phone = excluded.phone AND waitlist_entries.confirmed_at IS NULL)`,
       )
       .bind(
         id,
@@ -207,6 +214,8 @@ export async function joinWaitlist(db, waitlistId, s, clientKey, now) {
         s.landing,
         clientKey,
         at,
+        link.id,
+        link.key,
       )
       .run();
   try {
@@ -263,21 +272,21 @@ export async function entryKeys(db, id) {
 }
 
 /**
- * Their paid pass for a pop-up, if they have one: one that used their invitation, or carries their email or phone.
- * So opening the invitation again after paying leads to the pass rather than to a second pre-order.
- * @param {Database} db @param {{ id: string, email: string, phone: string }} entry @param {string} popupId
+ * Their paid pass for a pop-up, if they have one, so opening the invitation again after paying leads to the pass rather
+ * than to a second pre-order. The invitation's link proves only the email it was sent to, and this opens the pass, so
+ * only a pass bought with that email counts: never one that merely has the same phone.
+ * @param {Database} db @param {{ email: string }} entry @param {string} popupId
  * @returns {Promise<{ id: string, accessKey: string } | null>}
  */
 export async function paidPassOf(db, entry, popupId) {
   const row = await db
     .prepare(
       `SELECT o.id, o.access_key FROM orders o
-       LEFT JOIN priority_list i ON i.waitlist_entry_id = ?1
-       WHERE o.kind = 'popup' AND o.popup_id = ?2 AND o.status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")})
-         AND ((i.id IS NOT NULL AND o.priority_id = i.id) OR lower(o.email) = ?3 OR o.phone = ?4)
+       WHERE o.kind = 'popup' AND o.popup_id = ?1 AND o.status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")})
+         AND o.email_key = ?2
        ORDER BY o.created_at LIMIT 1`,
     )
-    .bind(entry.id, popupId, entry.email.toLowerCase(), entry.phone)
+    .bind(popupId, emailKey(entry.email))
     .first();
   return row ? { id: text(row.id), accessKey: text(row.access_key) } : null;
 }
@@ -314,9 +323,10 @@ export async function confirmEntry(db, id, now) {
  * @property {string} note
  * @property {string | null} declinedAt
  * @property {string} createdAt
- * @property {boolean} priority  On the hand-written priority list.
+ * @property {boolean} priority  On the hand-written priority list, by the email they confirmed.
  * @property {number} stamps
  * @property {boolean} customer
+ * @property {string[]} hints  What their phone or unconfirmed email suggests. Unproven, so it never adds to the score.
  * @property {number} referrals  Confirmed signups who joined by their link.
  * @property {string | null} invitedAt
  * @property {string | null} inviteId  The priority_list row that is their invitation.
@@ -350,6 +360,11 @@ function toEntry(r) {
     declinedAt: nullable(r.declined_at),
     createdAt: text(r.created_at),
     priority: num(r.on_priority) > 0,
+    hints: [
+      num(r.maybe_priority) && !num(r.on_priority) ? "May be on the priority list" : "",
+      num(r.maybe_customer) && !num(r.customer) ? "May have ordered a cake" : "",
+      num(r.maybe_pass) && !r.pass_id ? "May have pre-ordered" : "",
+    ].filter(Boolean),
     stamps: num(r.stamps),
     customer: num(r.customer) > 0,
     referrals: num(r.referrals),
@@ -363,17 +378,33 @@ function toEntry(r) {
 }
 
 /**
+ * A pass (`o`) that is a signup's own (`e`): it carries both their email and phone. Either alone could be typed by
+ * someone else, who would then stop their invitation or reminder.
+ */
+const SAME_PERSON = "(o.email_key = e.email_key AND o.phone = e.phone)";
+/** The same, or a pass that used their invitation (`i`). */
+const OWN_PASS = `((i.id IS NOT NULL AND o.priority_id = i.id) OR ${SAME_PERSON})`;
+/** A hand-written place on the priority list (`p`) with their email. */
+const LISTED = `p.waitlist_entry_id IS NULL AND p.email_key <> '' AND p.email_key = e.email_key`;
+
+/**
  * Signups with everything ranking needs. `?1` now, `?2` the pop-up whose passes count as bought (may be null).
- * A pass counts when it used their invitation, or carries their email or phone. An invitation to a pop-up the waitlist
+ * What adds to the score needs the email it is known by to be confirmed: a typed phone or email could be anyone's. The
+ * `maybe_` columns are the looser matches, for Marina to judge. An invitation to a pop-up the waitlist
  * no longer invites to (cancelled, so she chose another) doesn't count: they can be invited again.
  */
 const ENTRY_SELECT = `SELECT e.*,
-    EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id IS NULL
-      AND ((p.phone <> '' AND p.phone = e.phone) OR (p.email_key <> '' AND p.email_key = e.email_key))) AS on_priority,
-    (SELECT COUNT(DISTINCT o.popup_id) FROM orders o
-      WHERE o.kind = 'popup' AND o.status = 'collected' AND o.email_key = e.email_key) AS stamps,
+    (e.confirmed_at IS NOT NULL AND EXISTS (SELECT 1 FROM priority_list p WHERE ${LISTED})) AS on_priority,
+    EXISTS (SELECT 1 FROM priority_list p WHERE (${LISTED})
+      OR (p.waitlist_entry_id IS NULL AND p.phone <> '' AND p.phone = e.phone)) AS maybe_priority,
+    (SELECT COUNT(DISTINCT o.popup_id) FROM orders o WHERE e.confirmed_at IS NOT NULL
+      AND o.kind = 'popup' AND o.status = 'collected' AND o.email_key = e.email_key) AS stamps,
+    (e.confirmed_at IS NOT NULL AND EXISTS (SELECT 1 FROM orders o WHERE o.kind <> 'popup' AND o.paid_at IS NOT NULL
+      AND lower(o.email) = e.email)) AS customer,
     EXISTS (SELECT 1 FROM orders o WHERE o.kind <> 'popup' AND o.paid_at IS NOT NULL
-      AND (lower(o.email) = e.email OR o.phone = e.phone)) AS customer,
+      AND (lower(o.email) = e.email OR o.phone = e.phone)) AS maybe_customer,
+    EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = ?2 AND ${holding("o")}
+      AND (o.email_key = e.email_key OR o.phone = e.phone)) AS maybe_pass,
     (SELECT COUNT(*) FROM waitlist_entries r WHERE r.referred_by = e.id AND r.confirmed_at IS NOT NULL) AS referrals,
     i.id AS invite_id, i.created_at AS invited_at, i.popup_id AS invite_popup_id,
     po.id AS pass_id, po.status AS pass_status,
@@ -383,8 +414,7 @@ const ENTRY_SELECT = `SELECT e.*,
   LEFT JOIN priority_list i ON i.waitlist_entry_id = e.id AND i.popup_id = ?2
   LEFT JOIN orders po ON po.id = (
     SELECT o.id FROM orders o
-    WHERE o.kind = 'popup' AND o.popup_id = ?2 AND ${holding("o")}
-      AND ((i.id IS NOT NULL AND o.priority_id = i.id) OR o.email_key = e.email_key OR o.phone = e.phone)
+    WHERE o.kind = 'popup' AND o.popup_id = ?2 AND ${holding("o")} AND ${OWN_PASS}
     ORDER BY o.status = 'pending_payment', o.created_at LIMIT 1)`;
 
 /**
@@ -451,7 +481,8 @@ const INVITE_KINDS = "('waitlist_invite', 'waitlist_nudge', 'waitlist_off')";
  * Invite signups to a pop-up: each gets a priority-list place that counts only at that pop-up. A signup already
  * invited to it is left as it is, so a double tap invites nobody twice; an invitation to an earlier pop-up is
  * replaced, and a "not this time" that hasn't gone yet is dropped, or it would go once the waitlist moves to its next
- * pop-up. Four statements however many people. Returns how many were invited.
+ * pop-up. The link in their email is what uses it, so their phone, which nobody has checked, isn't copied. Four
+ * statements however many people. Returns how many were invited.
  * @param {Database} db @param {string} waitlistId @param {string[]} ids @param {string} popupId @param {Date} now
  */
 export async function inviteEntries(db, waitlistId, ids, popupId, now) {
@@ -471,7 +502,7 @@ export async function inviteEntries(db, waitlistId, ids, popupId, now) {
     db
       .prepare(
         `INSERT INTO priority_list (id, position, name, phone, email, email_key, note, created_at, popup_id, waitlist_entry_id)
-         SELECT j.invite ->> 'id', 0, e.name, e.phone, e.email, e.email_key, '', ?3, ?4, e.id
+         SELECT j.invite ->> 'id', 0, e.name, '', e.email, e.email_key, '', ?3, ?4, e.id
          FROM jsonb_array_elements(?1::jsonb) AS j (invite) JOIN waitlist_entries e ON e.id = j.invite ->> 'entry'
          WHERE e.waitlist_id = ?2 AND NOT EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id = e.id)`,
       )
@@ -487,7 +518,8 @@ export async function inviteEntries(db, waitlistId, ids, popupId, now) {
 }
 
 /**
- * Take an invitation back, unless a pass already used it (paid, or still being paid). Returns whether they hold no
+ * Take an invitation back, unless a pass is using it (paid, or still being paid). Once that pass is cancelled the
+ * invitation would work again, so it can be taken back again. Returns whether they hold no
  * invitation now, so taking one back twice is fine. An email already sent stays sent.
  * @param {Database} db @param {string} entryId @param {Date} now
  */
@@ -496,7 +528,7 @@ export async function revokeInvite(db, entryId, now) {
     db
       .prepare(
         `DELETE FROM priority_list WHERE waitlist_entry_id = ?2
-           AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = priority_list.id AND (${holding("o")} OR o.paid_at IS NOT NULL))`,
+           AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = priority_list.id AND ${holding("o")})`,
       )
       .bind(now.toISOString(), entryId),
     db
@@ -532,7 +564,7 @@ export async function openInvitations(db, waitlistId, popupId, now) {
  */
 const LEFT_OUT = `NOT EXISTS (SELECT 1 FROM priority_list i WHERE i.waitlist_entry_id = e.id AND i.popup_id = w.popup_id)
   AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = w.popup_id AND ${holding("o")}
-    AND (o.email_key = e.email_key OR o.phone = e.phone))`;
+    AND ${SAME_PERSON})`;
 
 /**
  * Mark everyone left out, and not told yet, to hear "not this time". The cron sends the emails.
@@ -586,6 +618,7 @@ export async function invitesToSend(db, now, limit) {
        JOIN popups p ON p.id = i.popup_id
        WHERE p.status = 'published' AND instant(COALESCE(p.cutoff_at, p.starts_at)) > instant(?1) AND e.email <> ''
          AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id)
+         AND ${sendable("waitlist_invite", "e.id")}
        ORDER BY i.created_at, e.id LIMIT ?2`,
     )
     .bind(now.toISOString(), limit)
@@ -607,8 +640,8 @@ export async function nudgesToSend(db, popupId, now, minAgeMs, limit) {
          AND EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id)
          AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_nudge' AND n.ref = e.id)
          AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = ?2
-           AND (${holding("o")} OR o.paid_at IS NOT NULL)
-           AND (o.priority_id = i.id OR o.email_key = e.email_key OR o.phone = e.phone))
+           AND (${holding("o")} OR o.paid_at IS NOT NULL) AND ${OWN_PASS})
+         AND ${sendable("waitlist_nudge", "e.id")}
        ORDER BY i.created_at, e.id LIMIT ?4`,
     )
     .bind(now.toISOString(), popupId, new Date(now.getTime() - minAgeMs).toISOString(), limit)
@@ -631,7 +664,8 @@ export async function cancelledInvites(db, now, limit) {
          AND EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id)
          AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_off' AND n.ref = e.id)
          AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = p.id AND o.paid_at IS NOT NULL
-           AND (o.priority_id = i.id OR o.email_key = e.email_key OR o.phone = e.phone))
+           AND ${OWN_PASS})
+         AND ${sendable("waitlist_off", "e.id")}
        ORDER BY i.created_at, e.id LIMIT ?2`,
     )
     .bind(now.toISOString(), limit)
@@ -647,6 +681,7 @@ export async function declinesToSend(db, now, limit) {
        FROM waitlist_entries e JOIN waitlists w ON w.id = e.waitlist_id
        WHERE e.declined_at IS NOT NULL AND e.email <> '' AND ${LEFT_OUT}
          AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_regret' AND n.ref = e.id)
+         AND ${sendable("waitlist_regret", "e.id")}
        ORDER BY e.declined_at, e.id LIMIT ?2`,
     )
     .bind(now.toISOString(), limit)
@@ -655,7 +690,20 @@ export async function declinesToSend(db, now, limit) {
 }
 
 /**
- * Confirmation emails that failed when the signup was made, from the last two days, so the cron tries again.
+ * How many people joined from one network in the last day. Null, a network we couldn't tell, counts as none.
+ * @param {Database} db @param {string | null} clientKey @param {Date} now
+ */
+export async function joinsFrom(db, clientKey, now) {
+  const row = await db
+    .prepare("SELECT COUNT(*) AS n FROM waitlist_entries WHERE client_key = ? AND instant(created_at) > instant(?)")
+    .bind(clientKey, new Date(now.getTime() - 24 * 60 * 60_000).toISOString())
+    .first();
+  return num(row?.n);
+}
+
+/**
+ * Confirmation emails that didn't go when the signup was made, from the last two days, so the cron sends them. Each
+ * network's first signups come first, so hundreds from one place don't hold up everyone else's.
  * @param {Database} db @param {Date} now @param {number} limit
  */
 export async function confirmationsToRetry(db, now, limit) {
@@ -666,7 +714,8 @@ export async function confirmationsToRetry(db, now, limit) {
        WHERE e.confirmed_at IS NULL AND e.email <> '' AND instant(e.created_at) > instant(?1) - interval '2 days'
          AND instant(e.created_at) < instant(?1) - interval '5 minutes'
          AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_joined' AND n.ref = e.id)
-       ORDER BY e.created_at LIMIT ?2`,
+         AND ${sendable("waitlist_joined", "e.id")}
+       ORDER BY ROW_NUMBER() OVER (PARTITION BY COALESCE(e.client_key, e.id) ORDER BY e.created_at, e.id), e.created_at LIMIT ?2`,
     )
     .bind(now.toISOString(), limit)
     .all();
@@ -705,7 +754,7 @@ export async function waitlistDigest(db, now) {
          COUNT(i.id) AS invited,
          COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = ?3
            AND o.status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")})
-           AND ((i.id IS NOT NULL AND o.priority_id = i.id) OR o.email_key = e.email_key OR o.phone = e.phone))) AS bought
+           AND ${OWN_PASS})) AS bought
        FROM waitlist_entries e LEFT JOIN priority_list i ON i.waitlist_entry_id = e.id AND i.popup_id = ?3
        WHERE e.waitlist_id = ?1`,
     )

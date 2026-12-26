@@ -95,7 +95,7 @@ test("one person is every record with their email, however it was typed", async 
     assert.equal(p?.deeds.length, 6, `the same person from ${id}`);
     assert.equal(p?.cakes, 2);
     assert.equal(p?.spentSen, 78000);
-    assert.equal(p?.email, "miatan@gmail.com", "the latest record that has one");
+    assert.equal(p?.email, "miatan+cake@gmail.com", "the latest record they paid for");
     assert.equal(p?.onPriorityList, true);
   }
   const p = await loadCustomer(h.ctx(), "BIC-AAAAAA");
@@ -105,6 +105,24 @@ test("one person is every record with their email, however it was typed", async 
     "newest first",
   );
   assert.equal(p?.deeds[0].note, "front row");
+});
+
+test("a phone typed with someone's email doesn't replace the one they paid with", async () => {
+  const h = adminHarness();
+  await withWaitlist(h);
+  await order(h, { id: "BIC-AAAAAA" });
+  const typed = { name: "Not Mia", phone: "+60198765432" };
+  await insertRequest(h.db, request(typed));
+  await order(h, { id: "BIC-BBBBBB", ...typed, status: "expired", created_at: at(4) });
+  await signup(h, "11111111-aaaa", { ...typed, email: "mia@example.com", day: 5 });
+  const p = await loadCustomer(h.ctx(), "REQ-ABC234");
+  assert.deepEqual([p?.name, p?.phone, p?.otherPhones], ["Mia Tan", "+60123456789", ["+60198765432"]]);
+  const [listed] = (await loadCustomers(h.ctx(), {})).customers;
+  assert.deepEqual([listed.name, listed.phone], ["Mia Tan", "+60123456789"]);
+
+  await h.db.prepare("UPDATE waitlist_entries SET confirmed_at = ?").bind(at(6)).run();
+  const confirmed = await loadCustomer(h.ctx(), "BIC-AAAAAA");
+  assert.deepEqual([confirmed?.phone, confirmed?.otherPhones], ["+60198765432", []], "confirmed by email, and newer");
 });
 
 test("a shared phone doesn't make two people one, but is pointed out", async () => {

@@ -82,9 +82,20 @@ document.addEventListener("click", async (event) => {
   }, 2500);
 });
 
+/** Which signup a thank-you's markup is for. @param {string} html */
+const signupIn = (html) => /data-signup="([0-9a-f-]{36})"/.exec(html)?.[1] ?? "";
+
 // Their confirmation link opened here: from now on the waitlist page says they're confirmed, not to go and confirm.
+// Only for the signup made on this device: anyone can be sent a link to someone else's.
 const confirmed = /** @type {HTMLElement | null} */ (document.querySelector("[data-confirmed]"));
-if (confirmed) remember(confirmed.dataset.confirmed ?? "", confirmed.innerHTML);
+if (confirmed) {
+  try {
+    const kept = JSON.parse(local?.getItem(JOINED) ?? "null");
+    const signup = signupIn(confirmed.innerHTML);
+    if (signup && typeof kept?.html === "string" && signupIn(kept.html) === signup)
+      remember(confirmed.dataset.confirmed ?? "", confirmed.innerHTML);
+  } catch {}
+}
 
 // ---- The questions ----
 
@@ -847,7 +858,9 @@ function start(flow, form) {
   current = refused >= 0 ? refused : restore();
   limitFlavours();
   countWhy();
-  const before = refused < 0 ? remembered() : null;
+  // The email's "Change my answers" link is for answering again, so it opens the questions.
+  const changing = input("k").length > 0;
+  const before = refused < 0 && !changing ? remembered() : null;
   // Someone who joined on this device sees their thank-you and share link when they come back, not the questions.
   if (before) showJoined(before, true);
   else if (refused >= 0) openAt(refused);

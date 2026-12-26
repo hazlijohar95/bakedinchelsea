@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { forgetDevice, remembers, savedPass } from "../site/js/app/forget.js";
 import { LAUNCH_SCREENS, PWA_HEAD } from "../site/js/app/head.js";
 import {
   countVisit,
@@ -47,6 +48,7 @@ function memoryStorage(broken = false) {
       guard();
       data.delete(k);
     },
+    keys: () => data.keys(),
   };
 }
 
@@ -138,6 +140,41 @@ test("saving, loading and forgetting go through storage, and a broken storage ne
   assert.deepEqual(loadOrders(broken), []);
   assert.doesNotThrow(() => forgetOrders(broken));
   assert.deepEqual(loadOrders(undefined), []);
+});
+
+test("forgetting the device leaves nothing of the customer, and a broken storage never throws", async () => {
+  const [local, session] = [memoryStorage(), memoryStorage()];
+  assert.equal(remembers(local), false);
+  saveOrder(local, order("BIC-AAAAAA", todayInKL()));
+  for (const key of ["bic.details", "bic.box", "bic.placed", "bic.waitlist.joined"]) local.setItem(key, "{}");
+  for (const key of ["bic.checkout", "bic.preorder", "bic.paying", "bic.waitlist"]) session.setItem(key, "{}");
+  local.setItem("bic.install", "{}");
+  const saved = new Set(["bic-pass-v1", "bic-img"]);
+  const caches = {
+    has: async (/** @type {string} */ name) => saved.has(name),
+    delete: async (/** @type {string} */ name) => saved.delete(name),
+  };
+  assert.equal(remembers(local), true);
+  assert.equal(await savedPass(caches), true);
+  await forgetDevice({ local, session, caches });
+  assert.equal(remembers(local), false);
+  assert.equal(await savedPass(caches), false);
+  assert.deepEqual([...local.keys()], ["bic.install"], "whether the app is installed says nothing about anyone");
+  assert.deepEqual([...session.keys()], []);
+  assert.deepEqual([...saved], ["bic-img"]);
+  const broken = memoryStorage(true);
+  await assert.doesNotReject(() => forgetDevice({ local: broken, session: broken }));
+  assert.equal(remembers(broken), false);
+});
+
+test("every key this site stores about a customer is one that forgetting the device removes", () => {
+  const forget = read("js/app/forget.js");
+  const stored = ["box", "details", "waitlist"].flatMap((name) =>
+    [...read(`js/shop/${name}.js`).matchAll(/"(bic\.[a-z.]+)"/g)].map((m) => m[1]),
+  );
+  assert.ok(stored.length >= 8);
+  for (const key of stored) assert.ok(forget.includes(`"${key}"`), key);
+  assert.ok(forget.includes(read("js/shop/pass.js").match(/CACHE = ("[^"]+")/)?.[1] ?? "none"), "the saved passes");
 });
 
 test("the summary names each cake once with its quantity", () => {

@@ -9,7 +9,7 @@ import { read, write } from "./box.js";
 /** @typedef {Details & { popupId: string, lines: { slug: string, qty: number }[], windowId: string }} PreorderDraft */
 
 /** Mirror of worker/http.js isEmail. */
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL = /^[^\s@?&%]+@[^\s@?&%]+\.[^\s@?&%]+$/;
 /** @param {string} value */
 export const isEmail = (value) => value.length <= 254 && EMAIL.test(value);
 
@@ -84,6 +84,9 @@ export function suggestEmail(email) {
 const DETAILS_KEY = "bic.details";
 const DRAFT_KEY = "bic.checkout";
 const PREORDER_KEY = "bic.preorder";
+const PAYING_KEY = "bic.paying";
+/** Written by waitlist.js. */
+const WAITLIST_KEY = "bic.waitlist";
 
 /** @param {unknown} value */
 const str = (value) => (typeof value === "string" ? value.slice(0, 500) : "");
@@ -154,6 +157,33 @@ export function loadPreorder(storage, popupId) {
 
 /** @param {Storage | undefined} storage @param {PreorderDraft | null} draft  null clears it. */
 export const savePreorder = (storage, draft) => write(storage, PREORDER_KEY, draft ? JSON.stringify(draft) : null);
+
+/**
+ * Take the contact details out of what this tab keeps half-filled, on every page, and leave the cakes, slices and
+ * times chosen. The waitlist's answers go whole.
+ * @param {Storage | undefined} storage
+ */
+export function forgetTyped(storage) {
+  for (const key of [DRAFT_KEY, PREORDER_KEY]) {
+    const text = read(storage, key);
+    if (text !== null) write(storage, key, JSON.stringify({ ...parse(text), name: "", email: "", phone: "" }));
+  }
+  write(storage, WAITLIST_KEY, null);
+}
+
+/**
+ * The unpaid checkout this tab opened last, for the cakes or for one pop-up. Sent with the next one, its secret shows
+ * the shop that this buyer is changing their own checkout, so the earlier one is replaced.
+ * @param {Storage | undefined} storage @param {string} sale  "cakes", or the pop-up's id.
+ * @returns {{ id: string, key: string } | null}
+ */
+export function loadPaying(storage, sale) {
+  const raw = parse(read(storage, PAYING_KEY));
+  return raw.sale === sale && str(raw.id) && str(raw.key) ? { id: str(raw.id), key: str(raw.key) } : null;
+}
+
+/** @param {Storage | undefined} storage @param {string} sale @param {{ id: string, key: string }} checkout */
+export const savePaying = (storage, sale, { id, key }) => write(storage, PAYING_KEY, JSON.stringify({ sale, id, key }));
 
 /** sessionStorage, which throws in some private modes, guarded the same way as localStorage. */
 export function sessionStore() {

@@ -1,19 +1,31 @@
 // @ts-check
 // The public ordering endpoints: collection days, checkout, the return from CHIP and its callback.
 
-import { cancelPurchase, createPurchase, isFake, isPaid, purchaseStatus } from "../chip.js";
+import { createPurchase, isFake, isPaid, purchaseStatus } from "../chip.js";
 import { listProducts } from "../db/menu.js";
-import { getOrder, insertOrderIfRoom, liveHolds, moveOrder, orderIdForPayment, setPayment } from "../db/orders.js";
+import { getOrder, insertOrderIfRoom, liveHolds, orderIdForPayment, setPayment } from "../db/orders.js";
 import { capacityOn } from "../domain/calendar.js";
 import { isDate } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
-import { acceptsPayment, newAccessKey, newOrderId, OPEN_CHECKOUTS_PER_CLIENT, priceCart } from "../domain/order.js";
+import {
+  ALREADY_PAID,
+  acceptsPayment,
+  HELD_TOO_LONG,
+  holdEnd,
+  MIN_HOLD_MS,
+  newAccessKey,
+  newOrderId,
+  OPEN_CHECKOUTS_PER_CLIENT,
+  priceCart,
+  replacedCheckout,
+  UNPAID_CAKES_PER_DAY,
+} from "../domain/order.js";
 import { slotText } from "../domain/settings.js";
 import { clientKeyOf } from "../guard.js";
 import { html, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "../http.js";
 import { sameSecret } from "../security/secrets.js";
 import { availability, checkoutDays } from "./availability.js";
-import { confirmPayment } from "./commands.js";
+import { cancelUnpaid, confirmPayment, replaceCheckouts } from "./commands.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/order.js").Standing} Standing */
@@ -63,14 +75,14 @@ async function placeOrder(request, env) {
   const note = str(body.note, 500);
   const pickupDate = str(body.pickupDate, 10);
   const pickupSlot = str(body.pickupSlot, 20);
-  const clientKey = await clientKeyOf(request);
+  const clientKey = await clientKeyOf(request, env);
 
   // Everything checkout reads, asked for at once rather than one query after another, so it waits for the database
   // once, not four times. The checks below still run in their order, so a refusal reads the same as before.
   const [{ settings, days, overrides }, menu, holds] = await Promise.all([
     availability(env, now),
     listProducts(env.DB),
-    liveHolds(env.DB, { email, clientKey }, now),
+    liveHolds(env.DB, { email, phone, clientKey, replaces: replacedCheckout(body.replaces) }, now),
   ]);
   if (!settings.ordersOpen) return json({ error: "Ordering is paused for now. Check back soon." }, { status: 400 });
   // Everything up to here works as if the shop were open. `soon` has checkout say so kindly instead of as an error.
@@ -86,9 +98,9 @@ async function placeOrder(request, env) {
   if (!settings.slots.some((s) => s.id === pickupSlot))
     return json({ error: "Please choose a collection time." }, { status: 400 });
 
-  // A customer who goes back and checks out again replaces their earlier checkout instead of holding two days. Both the
-  // email and the phone must match, so knowing someone's email isn't enough to cancel the checkout they're paying for.
-  const mine = holds.filter((h) => h.email === email && h.phone === phone);
+  // A customer who goes back and checks out again replaces their earlier checkout instead of holding two days. It has
+  // to be theirs (see openCheckout in db/rows.js): knowing someone's email and phone isn't enough to cancel theirs.
+  const mine = holds.filter((h) => h.own);
   if (clientKey && holds.length - mine.length >= OPEN_CHECKOUTS_PER_CLIENT) {
     return json(
       { error: "There are already checkouts open from your connection. Finish paying for those, or try again later." },
@@ -106,8 +118,21 @@ async function placeOrder(request, env) {
         : `We can bake ${remaining} more cake${remaining === 1 ? "" : "s"} for that day. Please choose another day or fewer cakes.`;
     return json({ error }, { status: 409 });
   }
+  const unpaid = holds.filter((h) => !h.own && h.pickupDate === day.date).reduce((n, h) => n + h.cakes, 0);
+  if (clientKey && unpaid + priced.cakes > UNPAID_CAKES_PER_DAY)
+    return json(
+      {
+        error: `You can order up to ${UNPAID_CAKES_PER_DAY} cakes for one day here. For more, send Marina a custom request.`,
+      },
+      { status: 409 },
+    );
 
-  const holdUntil = new Date(now.getTime() + settings.holdMinutes * 60_000);
+  const holdUntil = holdEnd(
+    now,
+    settings.holdMinutes,
+    mine.map((h) => h.began),
+  );
+  if (holdUntil.getTime() - now.getTime() < MIN_HOLD_MS) return json({ error: HELD_TOO_LONG }, { status: 409 });
   const order = {
     id: newOrderId(),
     accessKey: newAccessKey(),
@@ -126,22 +151,14 @@ async function placeOrder(request, env) {
     clientKey,
     lines: priced.lines,
   };
-  // The earlier checkout gives up its cakes only now that nothing is wrong with the new one, and gets them back if the
-  // new one still fails.
-  /** @type {typeof mine} */
-  const released = [];
-  for (const hold of mine)
-    if (await moveOrder(env.DB, hold.id, ["pending_payment"], "cancelled", "customer", now)) released.push(hold);
-  const giveBack = () =>
-    Promise.all(released.map((h) => moveOrder(env.DB, h.id, ["cancelled"], "pending_payment", "customer", new Date())));
-
   const override = overrides.find((o) => o.date === pickupDate)?.capacity;
-  const placed = await insertOrderIfRoom(env.DB, order, capacityOn(settings, pickupDate, override), now, "customer");
-  if (!placed) {
-    await giveBack();
+  const capacity = capacityOn(settings, pickupDate, override);
+  const replaces = mine.map((h) => h.id);
+  if (!(await insertOrderIfRoom(env.DB, order, capacity, now, "customer", replaces)))
     return json({ error: "That day has just filled up. Please choose another." }, { status: 409 });
-  }
 
+  /** The new order as `cancelUnpaid` takes it. @type {{ id: string, paymentId: string | null }} */
+  const placed = { id: order.id, paymentId: null };
   try {
     const purchase = await createPurchase(env, {
       orderId: order.id,
@@ -154,13 +171,16 @@ async function placeOrder(request, env) {
       })),
       due: holdUntil,
     });
+    placed.paymentId = purchase.id;
     await setPayment(env.DB, order.id, purchase.id, purchase.checkoutUrl);
-    for (const hold of released) if (hold.paymentId) await cancelPurchase(env, hold.paymentId);
+    if (!(await replaceCheckouts(env, mine, new Date()))) {
+      await cancelUnpaid(env, placed, "system", new Date());
+      return json({ error: ALREADY_PAID }, { status: 409 });
+    }
     return json({ url: purchase.checkoutUrl, orderId: order.id, orderUrl: `/order/${order.id}?k=${order.accessKey}` });
   } catch (error) {
     console.error(error);
-    await moveOrder(env.DB, order.id, ["pending_payment"], "cancelled", "system", new Date());
-    await giveBack();
+    await cancelUnpaid(env, placed, "system", new Date());
     return json({ error: "We couldn't start the payment. Please try again in a minute." }, { status: 502 });
   }
 }

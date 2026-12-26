@@ -157,10 +157,17 @@ async function createPopup(id, over = {}, { publish = true } = {}) {
   return popup;
 }
 
-let ip = 0;
+/** Each buyer's own network, by the details they type. @type {Map<string, string>} */
+const networks = new Map();
+/** @param {string} email @param {string} phone */
+function networkOf(email, phone) {
+  const who = `${email} ${phone}`;
+  if (!networks.has(who)) networks.set(who, `10.0.0.${networks.size + 1}`);
+  return /** @type {string} */ (networks.get(who));
+}
 /**
  * Buy through the public API, as the page does.
- * @param {{ popupId?: string, email?: string, phone?: string, name?: string, lines?: { slug: string, qty: number }[], windowId?: string, from?: string }} [o]
+ * @param {{ popupId?: string, email?: string, phone?: string, name?: string, lines?: { slug: string, qty: number }[], windowId?: string, from?: string, replaces?: { id: string, key: string } }} [o]
  */
 async function buy(o = {}) {
   const url = new URL(`${ORIGIN}/api/popup-orders`);
@@ -171,11 +178,16 @@ async function buy(o = {}) {
     name: o.name ?? "Aisha Rahman",
     email: o.email ?? "aisha@example.com",
     phone: o.phone ?? "012-345 6789",
+    replaces: o.replaces ?? null,
   };
   const request = new Request(url, {
     method: "POST",
     body: JSON.stringify(body),
-    headers: { origin: ORIGIN, "content-type": "application/json", "cf-connecting-ip": o.from ?? `10.0.0.${++ip}` },
+    headers: {
+      origin: ORIGIN,
+      "content-type": "application/json",
+      "cf-connecting-ip": o.from ?? networkOf(body.email, body.phone),
+    },
   });
   const response = await popupRoutes(request, env, ctx, url);
   assert.ok(response);
@@ -420,7 +432,14 @@ test("the per-person limit holds across checkouts, by email and by phone", async
   await buyAndPay({ email: "Aisha.R@gmail.com", phone: "012-345 6789", lines: [{ slug: "mango", qty: 2 }] });
   const sameEmail = await buy({ email: "aishar+again@gmail.com", phone: "019-999 9999" });
   assert.equal(sameEmail.status, 409);
-  assert.match(sameEmail.body.error, /already have 2 slices/);
+  assert.match(sameEmail.body.error, /limit of 2 slices per person/);
+  assert.doesNotMatch(
+    sameEmail.body.error,
+    /already have/,
+    "one detail matching doesn't tell a stranger what they hold",
+  );
+  const both = await buy({ email: "aisha.r@gmail.com", phone: "012-345 6789" });
+  assert.match(both.body.error, /already have 2 slices/);
   const samePhone = await buy({ email: "someone.else@example.com", phone: "+60 12-345 6789" });
   assert.equal(samePhone.status, 409);
 
@@ -461,8 +480,62 @@ test("going back and checking out again replaces the unpaid checkout instead of 
   assert.equal(chip.get(firstPayment), "cancelled", "the old checkout can't be paid any more");
 
   const stranger = await buy({ phone: "0199999999", lines: [{ slug: "mango", qty: 1 }] });
-  assert.equal(stranger.status, 409, "the same email with another phone is held to the limit");
+  assert.equal(stranger.status, 200, "a checkout nobody has paid for doesn't use up the limit of the email it names");
   assert.equal(await statusOf(second.body.orderId), "pending_payment", "and can't cancel the real buyer's checkout");
+});
+
+test("only the buyer replaces their checkout: their network with both details, or the checkout's own secret", async () => {
+  await createPopup("popup-02");
+  const first = await buy({ from: "203.0.113.1" });
+  const elsewhere = await buy({ from: "203.0.113.2" });
+  assert.equal(elsewhere.status, 200, elsewhere.body.error);
+  assert.equal(await statusOf(first.body.orderId), "pending_payment", "the details alone cancel nothing");
+
+  const guessed = await buy({ from: "203.0.113.3", replaces: { id: first.body.orderId, key: "wrong" } });
+  assert.equal(guessed.status, 200, guessed.body.error);
+  assert.equal(await statusOf(first.body.orderId), "pending_payment", "nor does the wrong secret");
+
+  const moved = await buy({ from: "203.0.113.4", replaces: { id: first.body.orderId, key: first.body.orderKey } });
+  assert.equal(moved.status, 200, moved.body.error);
+  assert.equal(await statusOf(first.body.orderId), "cancelled", "a phone that changed network still replaces its own");
+});
+
+test("a checkout changed again and again runs out of time instead of holding slices for good", async () => {
+  await createPopup("popup-02");
+  const first = await buy();
+  const back = async (/** @type {string} */ id, /** @type {number} */ minutes) => {
+    const at = new Date(Date.now() - minutes * MIN).toISOString();
+    await env.DB.prepare("UPDATE order_events SET at = ? WHERE order_id = ?").bind(at, id).run();
+  };
+  await back(first.body.orderId, 30);
+  const second = await buy();
+  assert.equal(second.status, 200, second.body.error);
+  const held = Date.parse((await getOrder(env.DB, second.body.orderId))?.holdUntil ?? "") - Date.now();
+  assert.ok(held <= 10 * MIN && held > 8 * MIN, "two holds of 20 minutes, counted from the first checkout");
+  await back(second.body.orderId, 37);
+  const third = await buy();
+  assert.equal(third.status, 409);
+  assert.match(third.body.error, /as long as we can hold it/);
+  assert.equal(await statusOf(second.body.orderId), "pending_payment", "and can still be paid");
+});
+
+test("a checkout paid while it was being changed stands, and the new one is stopped", async () => {
+  await createPopup("popup-02");
+  const first = await buy();
+  const paying = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith("/purchases/") && init?.method === "POST")
+      await env.DB.prepare("UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ?")
+        .bind(new Date().toISOString(), first.body.orderId)
+        .run();
+    return paying(input, init);
+  };
+  const second = await buy({ lines: [{ slug: "mango", qty: 1 }] });
+  assert.equal(second.status, 409);
+  assert.match(second.body.error, /just paid for your earlier checkout/);
+  assert.equal(await statusOf(first.body.orderId), "paid");
+  const holding = (await passesOf(env.DB, "popup-02", new Date())).filter((x) => x.status === "pending_payment");
+  assert.deepEqual(holding, [], "nothing else is left holding slices");
 });
 
 test("a change that is refused leaves the buyer's checkout as it was", async () => {
@@ -1343,7 +1416,7 @@ async function askEarly(email, phone, popupId = "popup-02") {
 const priorityOf = async (/** @type {string} */ orderId) =>
   (await env.DB.prepare("SELECT priority_id FROM orders WHERE id = ?").bind(orderId).first())?.priority_id ?? null;
 
-test("the priority list opens the next pop-up early, once, by phone or by email", async () => {
+test("the priority list opens the next pop-up early, once, to whoever has every detail on it", async () => {
   const now = new Date();
   const nadia = await insertPriorityEntry(
     env.DB,
@@ -1358,12 +1431,10 @@ test("the priority list opens the next pop-up early, once, by phone or by email"
   );
   await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
 
-  assert.deepEqual(await askEarly("someone@example.com", "011-1111 111"), { early: true }, "the phone alone matches");
-  assert.deepEqual(
-    await askEarly("NadiaZ+pop@gmail.com", "0199999999"),
-    { early: true },
-    "so does the email, as matched",
-  );
+  const phoneOnly = await askEarly("someone@example.com", "011-1111 111");
+  assert.equal(phoneOnly.early, false, "with both on the list, the phone alone isn't enough");
+  assert.equal((await askEarly("nadia.z@gmail.com", "0199999999")).early, false, "nor the email alone");
+  assert.deepEqual(await askEarly("NadiaZ+pop@gmail.com", "011-1111 111"), { early: true }, "both, as matched");
   assert.deepEqual(await askEarly("cara@example.com", "0188888888"), { early: true });
   const stranger = await askEarly("x@example.com", "0177777777");
   assert.equal(stranger.early, false);

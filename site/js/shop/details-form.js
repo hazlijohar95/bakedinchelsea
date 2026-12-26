@@ -4,7 +4,15 @@
 // from the last order on this device. Each page keeps its own steps and says what comes next through `missing`.
 
 import { browserStorage } from "./box.js";
-import { detailsError, forgetDetails, loadDetails, saveDetails, suggestEmail } from "./details.js";
+import {
+  detailsError,
+  forgetDetails,
+  forgetTyped,
+  loadDetails,
+  saveDetails,
+  sessionStore,
+  suggestEmail,
+} from "./details.js";
 
 /** @typedef {import("./details.js").Details} Details */
 /** @typedef {keyof Details} DetailId */
@@ -150,6 +158,7 @@ export function detailsForm(form, { missing, onChange }) {
 
   el("forget").addEventListener("click", () => {
     forgetDetails(storage);
+    forgetTyped(sessionStore());
     for (const id of DETAILS) field(id).value = "";
     saved.hidden = true;
     onChange();

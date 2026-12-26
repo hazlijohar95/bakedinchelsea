@@ -11,6 +11,14 @@ import { newSecret, sha256Hex } from "../security/secrets.js";
 
 export const TOKEN_TTL_MS = 15 * 60_000;
 export const RESEND_GAP_MS = 60_000;
+/**
+ * After this many links to one address in a day, the next ones wait longer. Anyone can ask for one, and every email
+ * counts towards the day's limit that order emails share. It never locks her out: the last link is always in her inbox,
+ * and still works for most of the wait.
+ */
+export const BUSY_AFTER = 10;
+export const BUSY_GAP_MS = 10 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
 
 /** @param {string | null} header */
@@ -91,18 +99,21 @@ export function returnCookie(env) {
 const later = (now, ms) => new Date(now.getTime() + ms).toISOString();
 
 /**
- * Store a new sign-in token for `email`, unless one was issued in the last minute.
+ * Store a new sign-in token for `email`, unless one was issued in the last minute, or in the last ten on a busy day.
  * Returns the token to email, or null when throttled.
  * @param {Database} db @param {string} email @param {Date} now
  */
 export async function issueLoginToken(db, email, now) {
   const token = newSecret();
-  // login_tokens has no created_at: a token issued under a minute ago still has more than TTL minus a minute to live.
   const stored = await sessions.insertLoginToken(db, {
     tokenHash: await sha256Hex(token),
     email,
+    at: now.toISOString(),
     expiresAt: later(now, TOKEN_TTL_MS),
-    unlessExpiringAfter: later(now, TOKEN_TTL_MS - RESEND_GAP_MS),
+    gapFrom: later(now, -RESEND_GAP_MS),
+    busyAfter: BUSY_AFTER,
+    busyGapFrom: later(now, -BUSY_GAP_MS),
+    dayFrom: later(now, -DAY_MS),
   });
   return stored ? token : null;
 }
@@ -189,22 +200,45 @@ export async function renewSession(db, id, now) {
   if (seen && !signedOut.has(hash)) remember(hash, seen.email, now.getTime() + SESSION_TTL_MS, now);
 }
 
-/** @param {Database} db @param {string} id */
-export async function deleteSession(db, id) {
-  const hash = await sha256Hex(id);
+/** @param {string} hash */
+function forget(hash) {
   if (signedOut.size >= RECENT_MAX) signedOut.delete(signedOut.values().next().value ?? "");
   signedOut.add(hash);
   recent.delete(hash);
+}
+
+/** @param {Database} db @param {string} id */
+export async function deleteSession(db, id) {
+  const hash = await sha256Hex(id);
+  forget(hash);
   await sessions.deleteSession(db, hash);
+}
+
+/** Sign an address out on every device, this one included. @param {Database} db @param {string} email */
+export async function deleteSessionsOf(db, email) {
+  for (const [hash, session] of [...recent]) if (session.email === email) forget(hash);
+  await sessions.deleteSessionsOf(db, email);
+}
+
+/**
+ * Whether this isolate already knows the session is good, so work can start before the check ends. A cookie by itself
+ * proves nothing: anyone can send one.
+ * @param {string} id @param {Date} now
+ */
+export async function sessionKnown(id, now) {
+  const seen = recent.get(await sha256Hex(id));
+  const age = seen ? now.getTime() - seen.readAt : -1;
+  return seen !== undefined && age >= 0 && age < SESSION_RECHECK_MS && seen.expiresAt > now.getTime();
 }
 
 /** @param {Database} db @param {Date} now */
 export async function purgeExpired(db, now) {
-  await sessions.purgeExpired(db, now.toISOString());
+  await sessions.purgeExpired(db, now.toISOString(), later(now, -DAY_MS));
 }
 
 /**
- * Who is signed in to the admin, from the session cookie. Only an address still on ADMIN_EMAILS counts.
+ * Who is signed in to the admin, from the session cookie. Only an address still on ADMIN_EMAILS counts. One taken off
+ * it loses its sessions for good, so putting it back later doesn't bring an old device back in.
  * @param {Request} request @param {Env} env @param {Date} now
  * @returns {Promise<{ sessionId: string | null, admin: string | null, renew: boolean }>}
  */
@@ -212,7 +246,8 @@ export async function adminSession(request, env, now) {
   const sessionId = sessionCookie(env).read(request);
   const session = sessionId ? await checkSession(env.DB, sessionId, now) : null;
   const admin = session && adminEmails(env).includes(session.email) ? session.email : null;
-  return { sessionId, admin, renew: Boolean(session?.renew) };
+  if (session && !admin) await deleteSessionsOf(env.DB, session.email);
+  return { sessionId, admin, renew: Boolean(admin && session?.renew) };
 }
 
 /**

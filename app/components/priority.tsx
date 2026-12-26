@@ -11,7 +11,11 @@ export function EntryFields({ entry, submit }: { entry: PriorityFields; submit: 
         {(c) => <input type="text" maxLength={100} required autoComplete="off" {...c} defaultValue={entry.name} />}
       </Field>
       <div className="popup-pair">
-        <Field label="Phone" name="phone">
+        <Field
+          label="Phone"
+          name="phone"
+          help="Their pre-order has to use every detail written here, so leave out one you can't read."
+        >
           {(c) => <input type="tel" maxLength={30} autoComplete="off" {...c} defaultValue={entry.phone} />}
         </Field>
         <Field label="Email" name="email">

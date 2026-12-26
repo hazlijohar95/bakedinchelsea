@@ -10,6 +10,7 @@ type Known = {
   priority: boolean;
   stamps: number;
   customer: boolean;
+  hints: string[];
   confirmed: boolean;
   referrals: number;
   invited: boolean;
@@ -39,6 +40,7 @@ export const recordOf = (e: Known) =>
     e.stamps ? (e.stamps === 1 ? "Came to a pop-up" : `Came to ${e.stamps} pop-ups`) : "",
     e.customer ? "Cake customer" : "",
     e.referrals ? `Brought ${count(e.referrals, "friend")}` : "",
+    ...e.hints,
   ].filter(Boolean);
 
 /** A labelled bar per answer, widest first. Shares are of everyone who joined. */
@@ -142,7 +144,7 @@ export function InviteOne({
 
 /**
  * Their invitation link, to send again by hand when the email didn't arrive: copy it, or open WhatsApp with a message
- * ready. The link only fills in their details; checkout still matches them by their own email or phone.
+ * ready. The link is what lets them in early, so it goes to nobody else.
  */
 export function SendInvite({ url, message, phone }: { url: string; message: string; phone: string }) {
   const [copied, setCopied] = useState<"" | "done" | "failed">("");

@@ -5,6 +5,7 @@ import { cancelPurchase, createPurchase } from "../chip.js";
 import {
   addEvent,
   changeOrder,
+  closePaymentCheck,
   getOrder,
   insertOrderIfRoom,
   markOrderRefunded,
@@ -56,8 +57,23 @@ import { logEvent } from "../security/log.js";
  */
 export async function cancelUnpaid(env, order, actor, now) {
   const cancelled = await moveOrder(env.DB, order.id, ["pending_payment"], "cancelled", actor, now);
-  if (cancelled && order.paymentId) await cancelPurchase(env, order.paymentId);
+  if (cancelled && order.paymentId && (await cancelPurchase(env, order.paymentId)))
+    await closePaymentCheck(env.DB, order.id, now);
   return cancelled;
+}
+
+/**
+ * Cancel the customer's earlier checkouts, now that the one replacing them can be paid. Until then they keep their
+ * cakes or slices, so a new checkout that fails costs the customer nothing. Returns false when one of them was paid in
+ * the meantime: that order stands, and the new checkout must not.
+ * @param {Env} env @param {{ id: string, paymentId: string | null }[]} earlier @param {Date} now
+ */
+export async function replaceCheckouts(env, earlier, now) {
+  for (const checkout of earlier) {
+    if (await cancelUnpaid(env, checkout, "customer", now)) continue;
+    if ((await getOrder(env.DB, checkout.id))?.paidAt) return false;
+  }
+  return true;
 }
 
 /**

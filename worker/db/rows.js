@@ -37,6 +37,35 @@ export const holding = (alias) =>
   `(${alias}.status IN (${CONFIRMED_SQL}) OR (${alias}.status = 'pending_payment' AND ${alias}.hold_until > ?1))`;
 
 /**
+ * An unpaid checkout, for the open-checkout queries: whether it is the buyer's own, which a new one replaces, and when
+ * it began. It is theirs if they hold its secret, or if the network, email and phone all match: an email and a phone
+ * are no secret, so on their own they never touch someone else's checkout. `?1` now, `?2` the network, `?3` and `?4`
+ * the secret and id it was opened with, `?5` the phone, `?6` the email or email key in `email`.
+ * @param {string} email  The column the email is matched on.
+ */
+export const openCheckout = (email) => `id, payment_id,
+  ((id = ?4 AND access_key = ?3) OR (client_key IS NOT DISTINCT FROM ?2::text AND ${email} = ?6 AND phone = ?5)) AS own,
+  (SELECT MIN(e.at) FROM order_events e WHERE e.order_id = orders.id) AS began`;
+
+/** Which rows `openCheckout` reads: open checkouts of this network, or the one named by its secret. */
+export const OPEN_CHECKOUT = `status = 'pending_payment' AND hold_until > ?1
+  AND (client_key IS NOT DISTINCT FROM ?2::text OR (id = ?4 AND access_key = ?3))`;
+
+/**
+ * Leaves out the unpaid checkouts a new one replaces. One paid in the meantime still counts.
+ * @param {string} alias @param {string} ids  The placeholder holding their ids as JSON.
+ */
+export const notReplaced = (alias, ids) =>
+  `NOT (${alias}.status = 'pending_payment' AND ${alias}.id IN (SELECT jsonb_array_elements_text(${ids}::jsonb)))`;
+
+/**
+ * When a new checkout began: with the first one it replaces, or now. The first line of its history.
+ * @param {string} ids @param {string} at
+ */
+export const beganAt = (ids, at) => `LEAST(${at}::text, (SELECT MIN(e.at) FROM order_events e
+  WHERE e.order_id IN (SELECT jsonb_array_elements_text(${ids}::jsonb))))`;
+
+/**
  * An UPDATE of one order, and the line it leaves in the order's history: written only if the update found the order, so
  * the two can't disagree. The update's values come first, then the event's `at`, `status` and `actor`.
  * @param {string} update

@@ -7,6 +7,7 @@ import {
   checkText,
   codeInLink,
   doorHours,
+  doorIsDone,
   findGuests,
   guestPanel,
   linesList,
@@ -24,6 +25,13 @@ const DAY = 24 * HOUR;
 
 /** @typedef {import("../app/lib/door-view.js").Snapshot} Snapshot */
 /** @typedef {import("../app/lib/door-queue.js").Queued} Queued */
+
+test("a guest list is done with once its door has closed", () => {
+  const snap = snapshot();
+  const closes = Date.parse(snap.popup.doorClosesAt);
+  assert.equal(doorIsDone(snap, closes), false);
+  assert.equal(doorIsDone(snap, closes + 1), true);
+});
 
 // ---- The screen ----
 

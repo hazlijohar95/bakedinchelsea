@@ -140,8 +140,8 @@ const S = {
   panel: { margin: "0 0 20px", borderRadius: "16px", borderCollapse: "separate" },
 };
 
-/** @param {string} s */
-const oneLine = (s) => s.replace(/\s+/g, " ").trim();
+/** Text on one line, so nothing in it can start a line of its own. @param {string} s */
+export const oneLine = (s) => s.replace(/\s+/g, " ").trim();
 
 /** @param {string} label @param {string} href */
 const link = (label, href) =>

@@ -6,7 +6,7 @@ The admin's JSON API lives under `/api/v1/admin/`. It runs the same order comman
 
 The API uses the admin's session cookie. Sign in at `/admin` in the same browser first. A request without a valid session gets `401` with `code: "unauthorized"`.
 
-Bearer tokens aren't supported yet. While `PREVIEW_LOCK` is set, the `Authorization` header carries the testing password, so a token can't use it. Add token sign-in once the site opens and the lock is gone.
+Bearer tokens aren't supported yet. While the testing password is on, the `Authorization` header carries the testing password, so a token can't use it. Add token sign-in once the site opens and the lock is gone.
 
 ## Requests
 

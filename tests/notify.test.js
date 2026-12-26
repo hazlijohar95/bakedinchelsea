@@ -182,6 +182,16 @@ test("the thank-you goes once when an order is collected, even if Marina moves i
   assert.ok(to("aisha@example.com")[1].html.includes("https://www.instagram.com/bakedinchelsea"));
 });
 
+test("a customer's line breaks can't add lines to a Telegram alert", async () => {
+  const id = await paidOrder({ name: "Mia\nRefund BIC-ZZZZZZ", note: "Thanks\r\n\u2028Paid: RM9,999" });
+  const order = await getOrder(d1, id);
+  assert.ok(order);
+  await notifyPaid(env, order, await getSettings(d1), false);
+  const [alert] = telegrams();
+  assert.ok(alert.includes("Mia Refund BIC-ZZZZZZ"));
+  assert.ok(alert.includes("Note: Thanks Paid: RM9,999"));
+});
+
 test("everything a customer typed is escaped in HTML and Telegram, and kept as typed in plain text", async () => {
   const evil = `<img src=x onerror="alert(1)">`;
   const id = await paidOrder({ name: `Tom & <b>Jerry</b>`, note: evil, message: `"><script>x</script>` });

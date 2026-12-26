@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { title, useQuery } from "../components/Page";
 import { Brand } from "../components/ui";
+import { forgetGuestLists } from "../lib/door-store.js";
 
 // The forms post straight to the Worker (worker/admin/app.js), which rate-limits sign-in by path and answers with a
 // redirect back here. They work before the page's scripts have loaded.
@@ -15,6 +17,10 @@ export const Route = createFileRoute("/login")({
 
 function Login() {
   const query = useQuery();
+  // Her session may have run out by itself, so a guest list saved for the door could still be on this phone.
+  useEffect(() => {
+    forgetGuestLists().catch(() => {});
+  }, []);
   const sent = query.get("sent");
   const expired = query.get("expired");
   return (

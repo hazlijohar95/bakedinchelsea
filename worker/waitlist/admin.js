@@ -235,6 +235,7 @@ export async function loadWaitlist(c, query) {
       priority: e.priority,
       stamps: e.stamps,
       customer: e.customer,
+      hints: e.hints,
       confirmed: e.confirmedAt !== null,
       referrals: e.referrals,
       invited: e.inviteId !== null,
@@ -317,11 +318,11 @@ export async function loadWaitlistEntry(c, id) {
     /** Signups from the same network. Many from one can be a household, an office, or someone gaming the list. */
     sameNetwork: e.clientKey ? ranked.filter((x) => x.clientKey === e.clientKey).length : 0,
     inviteProblem: inviteProblem(live, c.now),
-    /** Their own invitation link, for Marina to send again by hand: it only fills in their details. */
+    /** Their own invitation link, for Marina to send again by hand. Whoever has it can use the invitation. */
     invite: link
       ? {
           url: link,
-          message: `Hi ${e.name}, here's your invitation to pre-order at ${live?.popup.title ?? "our pop-up"}: ${link} Use the email or phone number you joined the waitlist with.`,
+          message: `Hi ${e.name}, here's your invitation to pre-order at ${live?.popup.title ?? "our pop-up"}: ${link} Please keep the link to yourself: whoever opens it can use it.`,
         }
       : null,
   };
