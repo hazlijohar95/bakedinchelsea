@@ -212,6 +212,30 @@ test("checking out again replaces your earlier checkout instead of holding two d
   assert.equal((await getOrder(d1, first.orderId))?.status, "cancelled");
 });
 
+test("knowing someone's email isn't enough to cancel the checkout they are paying for", async () => {
+  const theirs = await (await order({}, "203.0.113.1")).json();
+  const other = await order({ phone: "019-876 5432" }, "203.0.113.2");
+  assert.equal(other.status, 200);
+  assert.equal((await getOrder(d1, theirs.orderId))?.status, "pending_payment");
+});
+
+test("a second checkout that is refused leaves the first one holding its day", async (t) => {
+  const { orderId } = await (await order()).json();
+  const status = async () => (await getOrder(d1, orderId))?.status;
+
+  assert.equal((await order({ pickupDate: "2020-01-01" })).status, 400);
+  assert.equal(await status(), "pending_payment", "a closed day");
+  const tooMany = ["black-forest", "mango-cream"].map((slug) => ({ slug, size: "9in", qty: 5 }));
+  assert.equal((await order({ lines: tooMany })).status, 409);
+  assert.equal(await status(), "pending_payment", "more cakes than the day has");
+
+  env.CHIP_SECRET_KEY = "key";
+  t.mock.method(console, "error", () => {});
+  t.mock.method(globalThis, "fetch", async () => new Response("down", { status: 503 }));
+  assert.equal((await order()).status, 502);
+  assert.equal(await status(), "pending_payment", "CHIP not answering");
+});
+
 test("one connection can't hold more than two open checkouts", async () => {
   const ip = "2001:db8:1:2::abcd";
   assert.equal((await order({ email: "one@example.com" }, ip)).status, 200);

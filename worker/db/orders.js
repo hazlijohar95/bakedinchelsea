@@ -374,12 +374,12 @@ export async function closePaymentCheck(db, id, now) {
 /**
  * Unpaid checkouts still holding cakes, opened by this email or from this network.
  * @param {Database} db @param {{ email: string, clientKey: string | null }} who @param {Date} now
- * @returns {Promise<{ id: string, email: string, clientKey: string | null, paymentId: string | null }[]>}
+ * @returns {Promise<{ id: string, email: string, phone: string, pickupDate: string, cakes: number, paymentId: string | null }[]>}
  */
 export async function liveHolds(db, { email, clientKey }, now) {
   const { results } = await db
     .prepare(
-      `SELECT id, email, client_key, payment_id FROM orders
+      `SELECT id, email, phone, pickup_date, cakes, payment_id FROM orders
        WHERE status = 'pending_payment' AND hold_until > ? AND kind = 'menu' AND (email = ? OR client_key = ?)`,
     )
     .bind(now.toISOString(), email, clientKey)
@@ -387,7 +387,9 @@ export async function liveHolds(db, { email, clientKey }, now) {
   return results.map((r) => ({
     id: text(r.id),
     email: text(r.email),
-    clientKey: nullable(r.client_key),
+    phone: text(r.phone),
+    pickupDate: text(r.pickup_date),
+    cakes: Number(r.cakes),
     paymentId: nullable(r.payment_id),
   }));
 }
