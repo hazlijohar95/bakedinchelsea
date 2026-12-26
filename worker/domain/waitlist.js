@@ -2,6 +2,7 @@
 // The waitlist as data: the questions and the answers they accept, the window it's open in, and how signups are
 // ranked for invitations. No I/O. worker/waitlist/ stores and serves it; docs/waitlist.md explains the choices.
 
+import { DRAWN } from "./catalog.js";
 import { emailKey, offersPreorders } from "./popup.js";
 
 /** @typedef {"before" | "open" | "closed"} WaitlistPhase */
@@ -13,7 +14,7 @@ import { emailKey, offersPreorders } from "./popup.js";
  * @property {string} opensAt  ISO instant with the Malaysia offset.
  * @property {string} closesAt
  * @property {string | null} popupId  The pop-up invitations are for.
- * @property {string[]} flavours  Choices Marina set; [] offers the menu.
+ * @property {string[]} flavours  Choices Marina set; [] offers the pop-up's cakes, or the menu until it is published.
  * @property {string} createdAt
  * @property {string} updatedAt
  */
@@ -36,7 +37,7 @@ export const SOURCES = /** @type {const} */ ({
   other: "Somewhere else",
 });
 
-/** Slices they would want. 4 stands for "4 or more". The pop-up's own limit decides what they can buy. */
+/** Slices they would want, as far as the pop-up lets one person buy. 4 stands for "4 or more" where it allows more. */
 export const SLICES = /** @type {const} */ ([1, 2, 3, 4]);
 
 /** The free-text answer Marina reads most closely. Long enough for a reason, short enough to read a thousand. */
@@ -93,11 +94,54 @@ export const opensBeforeWaitlistCloses = (p, w, now) =>
   now.getTime() < ms(w.closesAt) &&
   (p.opensAt ? ms(p.opensAt) : now.getTime()) < ms(w.closesAt);
 
+/** @typedef {{ slug: string, name: string }} Cake */
+
+/** A cake's name without what changes from list to list: capitals, punctuation and a leading "The". @param {string} name */
+const plain = (name) =>
+  name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .replace(/^the /, "");
+
 /**
- * The flavour choices on the form: Marina's list when she set one, else the cakes on the menu, then "Surprise me".
- * @param {string[]} set @param {string[]} menu
+ * Which drawing shows a cake, or "" when none does. The menu's names lead to them, however Marina writes one here:
+ * "The Black Forest" is the menu's "Black Forest", and "The Red Velvet" is the only cake there that starts that way.
+ * @param {Cake} cake @param {Cake[]} menu
  */
-export const flavourChoices = (set, menu) => [...new Set([...(set.length ? set : menu), SURPRISE])];
+function drawingOf({ slug, name }, menu) {
+  if (DRAWN.includes(slug)) return slug;
+  const drawn = menu.filter((c) => DRAWN.includes(c.slug));
+  const same = drawn.find((c) => plain(c.name) === plain(name));
+  if (same) return same.slug;
+  const longer = drawn.filter((c) => plain(c.name).startsWith(`${plain(name)} `));
+  return longer.length === 1 ? longer[0].slug : "";
+}
+
+/**
+ * What the form asks about, so it never offers what the pop-up won't sell: the cakes, each with its drawing, and how many
+ * slices someone may want. The cakes are Marina's list when she set one, else the published pop-up's, else the menu.
+ * @typedef {{ cakes: { name: string, drawing: string }[], slices: number[], more: boolean }} Offer
+ *   more: the last number means "or more".
+ * @param {Pick<Waitlist, "flavours">} w
+ * @param {Pick<import("./popup.js").Popup, "status" | "flavours" | "perPersonMax"> | null} popup  The one it's for.
+ * @param {Cake[]} menu @returns {Offer}
+ */
+export function offerOf(w, popup, menu) {
+  const sold = popup?.status === "published" ? popup : null;
+  const set = w.flavours.filter((name) => name !== SURPRISE).map((name) => ({ slug: "", name }));
+  const cakes = set.length ? set : sold?.flavours.length ? sold.flavours : menu;
+  const max = sold?.perPersonMax || Infinity;
+  const names = new Map(cakes.map((c) => [c.name, drawingOf(c, menu)]));
+  return {
+    cakes: Array.from(names, ([name, drawing]) => ({ name, drawing })),
+    slices: SLICES.filter((n) => n <= max),
+    more: max > SLICES[SLICES.length - 1],
+  };
+}
+
+/** Every answer the cake question takes. @param {Offer} offer */
+export const flavourChoices = (offer) => [...offer.cakes.map((c) => c.name), SURPRISE];
 
 /** Collapse runs of spaces and keep line breaks to one blank line. @param {string} s */
 const tidy = (s) =>
@@ -129,7 +173,7 @@ const tidy = (s) =>
  * the data holds only known codes and the offered flavours. Returns the first problem with the field to show it by.
  * @param {(key: string) => unknown} read  One value.
  * @param {(key: string) => unknown[]} readAll  Every value of a repeated field.
- * @param {{ flavours: string[], normalisePhone: (s: string) => string | null, isEmail: (s: string) => boolean }} rules
+ * @param {{ flavours: string[], slices: number[], normalisePhone: (s: string) => string | null, isEmail: (s: string) => boolean }} rules
  * @returns {{ ok: true, value: Signup } | { ok: false, error: string, field: string }}
  */
 export function parseSignup(read, readAll, rules) {
@@ -142,15 +186,17 @@ export function parseSignup(read, readAll, rules) {
   if (flavours.some((f) => !offered.has(f)))
     return {
       ok: false,
-      error: "One of those cakes isn't on the list any more. Please choose again.",
+      error: "The cakes have changed since you opened this page. Refresh it, then choose again.",
       field: "flavours",
     };
   if (flavours.length === 0)
     return { ok: false, error: "Choose at least one cake, or Surprise me.", field: "flavours" };
   if (flavours.length > FLAVOURS_MAX)
     return { ok: false, error: `Choose up to ${FLAVOURS_MAX} cakes.`, field: "flavours" };
-  const slices = Number(str(read("slices"), 2));
-  if (!(/** @type {readonly number[]} */ (SLICES).includes(slices)))
+  // With one each there is nothing to ask. A page opened before the limit came down can still send more than it.
+  const most = Math.max(...rules.slices);
+  const wanted = most === 1 ? 1 : Number(str(read("slices"), 2));
+  if (!(/** @type {readonly number[]} */ (SLICES).includes(wanted)))
     return { ok: false, error: "Choose how many slices you'd like.", field: "slices" };
   const why = tidy(str(read("why"), WHY_MAX * 2)).slice(0, WHY_MAX);
   const typedSource = str(read("source"), 20);
@@ -178,7 +224,7 @@ export function parseSignup(read, readAll, rules) {
       phone,
       been,
       flavours,
-      slices,
+      slices: Math.min(wanted, most),
       why,
       source,
       updates,

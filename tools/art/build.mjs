@@ -6,7 +6,7 @@
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { HOME_WINDOW } from "../../worker/domain/rooms.js";
-import { CAKE_BOX, drawCake, drawPieces } from "./cake.mjs";
+import { CAKE_BOX, drawCake, drawCovered, drawPieces } from "./cake.mjs";
 import { drawRoom } from "./room.mjs";
 import { STORY } from "./story.mjs";
 
@@ -63,4 +63,5 @@ for (const slug of CAKES) {
   // In its pieces, for the waitlist page to build.
   write(`pieces/${slug}.svg`, file(drawPieces(slug)));
 }
+write("cakes/covered.svg", file(drawCovered()));
 for (const [name, svg] of Object.entries(STORY)) write(`story/${name}.svg`, `${svg}\n`);

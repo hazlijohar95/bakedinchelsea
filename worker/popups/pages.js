@@ -104,7 +104,7 @@ function comingUp(v, invite) {
       <h2 class="h2">The slices</h2>
       <p><strong>${rm(v.priceSen)}</strong> a slice</p>
     </div>
-    <p class="pop-limit">${aboutSlices(v.slices)}, up to ${v.perPersonMax} each. Pay online, then collect at the pop-up.</p>
+    <p class="pop-limit">${aboutSlices(v.slices)}, ${v.perPersonMax === 1 ? "one" : `up to ${v.perPersonMax}`} each. Pay online, then collect at the pop-up.</p>
     <ul class="pop-flavours pop-flavours--names">${v.flavours.map((f) => html`<li>${f.name}</li>`)}</ul>`
         : ""
     }

@@ -28,8 +28,8 @@ import {
   BEEN,
   byRank,
   expectedSlices,
-  flavourChoices,
   inviteSuggestion,
+  offerOf,
   opensBeforeWaitlistCloses,
   SOURCES,
   scoreOf,
@@ -352,10 +352,9 @@ export async function loadWaitlistSettings(c, id) {
         }
       : null,
     popups: popups.map((p) => ({ id: p.id, title: p.title, status: p.status, startsAt: p.startsAt })),
-    menu: flavourChoices(
-      [],
-      menu.map((cake) => cake.name),
-    ),
+    /** What the form asks about when she lists nothing here, and the pop-up those cakes are from, if they are. */
+    offered: offerOf({ flavours: [] }, chosen, menu).cakes.map((cake) => cake.name),
+    offeredAt: chosen?.status === "published" && chosen.flavours.length ? chosen.title : null,
     waitlists: all.map((x) => ({ id: x.id, title: x.title, opensAt: x.opensAt, closesAt: x.closesAt })),
   };
 }
