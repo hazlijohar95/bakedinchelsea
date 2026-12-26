@@ -40,6 +40,10 @@
   max-width: var(--container-prose);
   margin-inline: auto;
 }
+/* The questions have moved out to open over the page, so their place closes up. */
+.wl-main:has(> .wl-panel:empty) {
+  display: none;
+}
 .wl-panel > p {
   margin: 12px 0 0;
   color: var(--color-muted);
