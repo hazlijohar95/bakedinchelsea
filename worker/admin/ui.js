@@ -112,6 +112,8 @@ export const FLASH = {
   orders_resumed: "Resumed.",
   cakes_open: "Cake orders are open. Customers can pay now.",
   cakes_soon: "Cake orders open soon. Customers can browse and fill a box, but not pay.",
+  website_popup: "The website now shows just the pop-up. The shop is put away, not deleted.",
+  website_shop: "The whole shop is back on the website.",
   saved_overbooked: "Saved. More cakes are booked than this day now takes; they stay booked.",
 };
 

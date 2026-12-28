@@ -26,8 +26,12 @@ export const useInstallEvent = () => {
 
 /* ---------- the installed app's tab bar ---------- */
 
-/** @param {string} path @returns {"menu" | "box" | "orders" | null} */
+/** Whether the website shows just the pop-up, with the shop put away (worker/website.js marks the page). */
+export const popupOnly = document.documentElement.dataset.website === "popup";
+
+/** @param {string} path @returns {"popup" | "menu" | "box" | "orders" | null} */
 export function currentTab(path) {
+  if (path === "/") return "popup";
   if (path === "/shop" || path.startsWith("/shop/")) return "menu";
   if (path === "/checkout") return "box";
   if (path === "/orders" || path.startsWith("/order/")) return "orders";
@@ -48,8 +52,12 @@ function tabBar() {
   nav.className = "tabbar";
   nav.setAttribute("aria-label", "App");
   nav.innerHTML = [
-    tab("menu", "/shop", icon("cake"), "Cakes"),
-    tab("box", "/checkout", icon("box"), "Box", '<span class="tabbar__count" hidden></span>'),
+    ...(popupOnly
+      ? [tab("popup", "/", icon("cake"), "Pop-up")]
+      : [
+          tab("menu", "/shop", icon("cake"), "Cakes"),
+          tab("box", "/checkout", icon("box"), "Box", '<span class="tabbar__count" hidden></span>'),
+        ]),
     tab("orders", "/orders", icon("bag"), "Orders"),
   ].join("");
   return nav;

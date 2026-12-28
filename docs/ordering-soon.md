@@ -14,6 +14,8 @@ A shop starts as **opening soon** until Marina taps **Open cake orders**, so a d
 
 Nothing on the menu, cake pages, box or checkout says orders are closed. Pressing Pay with a complete form opens a dialog: orders open soon, nothing has been charged, and their box and details are saved on that device. While the waitlist is open it offers the waitlist; otherwise it offers Instagram, where opening day is announced.
 
+While the website shows **just the pop-up**, whole cakes are put away whatever this card says, so it offers only the pause. See [just-the-pop-up.md](just-the-pop-up.md).
+
 ## How it works
 
 - `cakeOrders` (`"soon"` or `"open"`) in the settings, apart from `ordersOpen`, which pauses everything.

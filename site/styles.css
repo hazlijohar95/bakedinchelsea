@@ -698,6 +698,13 @@ textarea.input {
     color: inherit;
     overflow: visible;
   }
+  /* With just the pop-up showing there's no box button to stand clear of. */
+  [data-website="popup"] .nav__menu {
+    margin-right: 0;
+  }
+  [data-website="popup"] .nav__end {
+    display: none;
+  }
   .nav__links {
     display: flex;
     gap: 36px;

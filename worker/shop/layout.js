@@ -153,6 +153,23 @@ export function header({ shop = false } = {}) {
 </header>`;
 }
 
+/** The header while the website shows just the pop-up: the home page is the pop-up, and its questions are on it. */
+const popupHeader = () => html`<header class="nav">
+  <a class="nav__brand" href="/"><img class="nav__logo" src="/assets/brand/logo.svg" width="163" height="39" alt="Baked in Chelsea, home"></a>
+  <nav class="nav__menu" id="site-menu" popover aria-label="Main">
+    <button class="nav__close icon-btn" type="button" popovertarget="site-menu" popovertargetaction="hide">${raw(icon("close"))}<span class="visually-hidden">Close the menu</span></button>
+    <ul class="nav__links">
+      <li><a href="/">The pop-up</a></li>
+      <li><a href="/#questions">Questions</a></li>
+      <li><a href="/contact/">Contact</a></li>
+      <li class="nav__phone nav__quiet"><a href="/orders">My orders</a></li>
+    </ul>
+  </nav>
+  <div class="nav__end">
+    <button class="nav__toggle icon-btn" type="button" popovertarget="site-menu">${raw(icon("menu"))}<span class="visually-hidden">Menu</span></button>
+  </div>
+</header>`;
+
 const FOOT_LINKS = [
   [
     ["/shop", "Order a cake"],
@@ -169,6 +186,18 @@ const FOOT_LINKS = [
     ["/allergens/", "Allergens"],
     ["/contact/", "Contact"],
   ],
+];
+/** The same three columns while the website shows just the pop-up. */
+const POPUP_FOOT_LINKS = [
+  [
+    ["/", "The pop-up"],
+    ["/#questions", "Questions"],
+  ],
+  [
+    ["/allergens/", "Allergens"],
+    ["/contact/", "Contact"],
+  ],
+  [["/orders", "My orders"]],
 ];
 const LEGAL_LINKS = [
   ["/terms/", "Terms"],
@@ -196,7 +225,8 @@ const SOCIAL = [
   { url: SITE.links.threads, label: "Marina Malek on Threads", mark: logo("threads") },
 ];
 
-export function footer() {
+/** @param {string[][][]} [columns] */
+export function footer(columns = FOOT_LINKS) {
   /** @param {string[]} link */
   const link = ([href, text]) => html`<a href="${href}">${text}</a>`;
   return html`<footer class="foot">
@@ -209,7 +239,7 @@ export function footer() {
       </ul>
     </div>
     <nav class="foot__links" aria-label="Footer">
-      ${FOOT_LINKS.map((column) => html`<ul>${column.map((l) => html`<li>${link(l)}</li>`)}</ul>`)}
+      ${columns.map((column) => html`<ul>${column.map((l) => html`<li>${link(l)}</li>`)}</ul>`)}
     </nav>
     <div class="foot__legal">
       <p>© <span id="year">${new Date().getFullYear()}</span> Baked in Chelsea</p>
@@ -218,6 +248,23 @@ export function footer() {
   </div>
 </footer>`;
 }
+
+/** The page's own link, marked so a screen reader and the header can say where it is. @param {string} markup @param {string} path */
+export const markCurrent = (markup, path) =>
+  path === "/" ? markup : markup.replaceAll(`href="${path}"`, `href="${path}" aria-current="page"`);
+
+/**
+ * A finished page, static or rendered, with the shop put away: the pop-up's header and footer, and no box. The mark on
+ * <html> tells the page's scripts (site/js/app/chrome.js, app.js).
+ * @param {string} markup @param {string} path
+ */
+export const withoutShop = (markup, path) =>
+  markup
+    .replace('<html lang="en">', '<html lang="en" data-website="popup">')
+    .replace(/<header class="nav"[\s\S]*?<\/header>/, () => markCurrent(popupHeader().value, path))
+    .replace(/<footer class="foot"[\s\S]*?<\/footer>/, () => markCurrent(footer(POPUP_FOOT_LINKS).value, path))
+    .replace(/<dialog class="box" id="box"[\s\S]*?<\/dialog>\n?/, "")
+    .replace('<script type="module" src="/js/shop/shell.js"></script>\n', "");
 
 function drawer() {
   return html`<dialog class="box" id="box" aria-labelledby="box-title">

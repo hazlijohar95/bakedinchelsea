@@ -266,6 +266,8 @@ async function coverChoices(c) {
     flavourNames: products.map((p) => p.name),
     /** Cakes on the menu now, to add with a tap. */
     onMenu: products.filter((p) => p.active).map((p) => p.name),
+    /** For the preview, which finds each flavour's drawing by the menu's names, as the page does. */
+    menu: products.filter((p) => p.active).map(({ slug, name }) => ({ slug, name })),
   };
 }
 

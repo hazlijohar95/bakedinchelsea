@@ -590,6 +590,7 @@ function PopupPage() {
       covers={v.editor.covers}
       flavourNames={v.editor.flavourNames}
       onMenu={v.editor.onMenu}
+      menu={v.editor.menu}
       saved={{
         id: p.id,
         title: p.title,

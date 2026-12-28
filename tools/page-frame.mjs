@@ -4,7 +4,7 @@
 
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { PWA_HEAD } from "../site/js/app/head.js";
-import { FONT_LINKS, footer, header, ICON_LINKS } from "../worker/shop/layout.js";
+import { FONT_LINKS, footer, header, ICON_LINKS, markCurrent } from "../worker/shop/layout.js";
 
 const site = new URL("../site/", import.meta.url);
 export const STATIC_PAGES = [
@@ -15,10 +15,6 @@ export const STATIC_PAGES = [
     .map(String)
     .filter((f) => f.endsWith("/index.html")),
 ];
-
-/** The page's own link, marked so a screen reader and the header can say where it is. @param {string} markup @param {string} path */
-const markCurrent = (markup, path) =>
-  path === "/" ? markup : markup.replaceAll(`href="${path}"`, `href="${path}" aria-current="page"`);
 
 /** @param {string} html @param {string} page  Its path under site/, such as faq/index.html. */
 export function withFrame(html, page) {

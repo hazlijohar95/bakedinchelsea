@@ -26,11 +26,21 @@ test("every internal link and anchor on the static pages resolves", () => {
       if (/^(https?:|mailto:|tel:)/.test(href)) continue;
       assert.match(href, /^[/#]|^[\w.-]+(\/[\w.-]+)*$/, `${page}: unexpected link form ${href}`);
       const [path, hash] = href.split("#");
-      if (servedByWorker(path)) continue;
       const target = path === "" ? page : path.startsWith("/") ? fileFor(path) : path;
-      assert.ok(existsSync(new URL(target, site)), `${page}: ${href} points to a missing file`);
+      if (!existsSync(new URL(target, site))) {
+        assert.ok(servedByWorker(path), `${page}: ${href} points to a missing file`);
+        continue;
+      }
       if (hash) assert.ok(ids(read(target)).has(hash), `${page}: ${href} points to a missing anchor`);
     }
+  }
+});
+
+test("every static page passes the Worker, so the shop can be put away on it", () => {
+  // All but offline.html, which has no menu and shows when there's no Worker to ask.
+  for (const page of [...pages, "orders.html"]) {
+    const path = `/${page.replace(/(index)?\.html$/, "")}`;
+    assert.ok(servedByWorker(path), `add "${path}${path.endsWith("/") && path !== "/" ? "*" : ""}" to WORKER_PATHS`);
   }
 });
 

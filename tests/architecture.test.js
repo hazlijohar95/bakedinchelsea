@@ -14,7 +14,7 @@ const LAYERS = [
   ["commands", /^worker\/orders\/(availability|commands)\.js$/],
   ["jobs", /^worker\/(retention|orders\/jobs|popups\/schedule)\.js$/],
   ["routes", /^worker\/(admin|shop|popups|waitlist|orders|security)\//],
-  ["entry", /^worker\/index\.js$/],
+  ["entry", /^worker\/(index|website)\.js$/],
 ];
 
 const root = new URL("../", import.meta.url);
@@ -37,7 +37,7 @@ const sectionOf = (file) => file.split("/")[1];
 /** What one section may use from another: the admin's shared words and formats, and the shop's page shell. */
 const SHARED_MARKUP = new Set(["worker/admin/ui.js", "worker/shop/layout.js", "worker/shop/scene.js"]);
 /** Dispatchers, which wire other sections' routes in. */
-const DISPATCHERS = new Set(["worker/admin/app.js", "worker/index.js"]);
+const DISPATCHERS = new Set(["worker/admin/app.js", "worker/index.js", "worker/website.js"]);
 
 /** @param {string} file */
 const layerOf = (file) => {

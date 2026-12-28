@@ -109,7 +109,7 @@ const plain = (name) =>
  * "The Black Forest" is the menu's "Black Forest", and "The Red Velvet" is the only cake there that starts that way.
  * @param {Cake} cake @param {Cake[]} menu
  */
-function drawingOf({ slug, name }, menu) {
+export function drawingOf({ slug, name }, menu) {
   if (DRAWN.includes(slug)) return slug;
   const drawn = menu.filter((c) => DRAWN.includes(c.slug));
   const same = drawn.find((c) => plain(c.name) === plain(name));

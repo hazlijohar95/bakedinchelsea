@@ -16,6 +16,7 @@ import { errorFrames, errorName, logEvent } from "./security/log.js";
 import { shopRoutes } from "./shop/routes.js";
 import { runWaitlistSchedules } from "./waitlist/notify.js";
 import { waitlistRoutes } from "./waitlist/public.js";
+import { website } from "./website.js";
 
 /** @typedef {import("./env.js").Env} Env */
 /** @typedef {import("./guard.js").GuardEnv} GuardEnv */
@@ -51,11 +52,13 @@ async function staticFile(request, env) {
 async function route(request, env, ctx) {
   const url = new URL(request.url);
   try {
-    for (const routes of ROUTES) {
-      const response = await routes(request, env, ctx, url);
-      if (response) return response;
-    }
-    return await staticFile(request, env);
+    return await website(request, env, ctx, url, async (asked) => {
+      for (const routes of ROUTES) {
+        const response = await routes(asked, env, ctx, url);
+        if (response) return response;
+      }
+      return staticFile(asked, env);
+    });
   } catch (error) {
     const section = `/${url.pathname.split("/")[1] ?? ""}`;
     ctx.waitUntil(notifyOps(env, { kind: "site_error", section }, new Date()));

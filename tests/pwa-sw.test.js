@@ -31,7 +31,7 @@ test("each path gets the strategy the brief sets out", () => {
     ["/js/shop/shell.js", "shell", "/js/shop/shell.js"],
     ["/js/app/chrome.js", "shell", "/js/app/chrome.js"],
     ["/offline", "shell", "/offline"],
-    ["/orders?source=pwa-shortcut", "shell", "/orders"],
+    ["/orders?source=pwa-shortcut", "page", "/orders"],
     ["/assets/img/02_december01_studio_s.webp", "image", "/assets/img/02_december01_studio_s.webp"],
     ["/api/days", "days", "/api/days"],
   ];
@@ -138,7 +138,8 @@ test("the start URL and every shortcut open offline", () => {
   const opens = (/** @type {string} */ url) => {
     const r = route(url);
     return (
-      (r.strategy === "shell" && sw.PRECACHE.includes(r.key)) || (r.strategy === "page" && sw.WARM.includes(r.key))
+      // A page is found among the saved pages, or in the shell.
+      sw.PRECACHE.includes(r.key) || (r.strategy === "page" && sw.WARM.includes(r.key))
     );
   };
   assert.ok(opens(manifest.start_url), manifest.start_url);
@@ -246,8 +247,65 @@ test("a cake taken off the menu stops opening from the saved copy", async () => 
     fetch: async () => new Response("gone", { status: 404 }),
     seed: { [PAGES]: { "/shop/retired": answer("<title>Retired</title>") } },
   });
-  assert.equal(await (await h.get("/shop/retired"))?.text(), "<title>Retired</title>");
   assert.equal((await h.get("/shop/retired"))?.status, 404);
+  assert.equal(h.stores.get(PAGES)?.has("/shop/retired"), false, "nor offline, later");
+});
+
+/** The browser's own answer to a page that redirects: the visit follows it. */
+function redirected() {
+  const response = new Response(null, { status: 200 });
+  for (const [key, value] of Object.entries({ type: "opaqueredirect", status: 0, ok: false }))
+    Object.defineProperty(response, key, { value });
+  return response;
+}
+
+test("a page shows what the website says now, so putting the shop away reaches phones that saved it", async () => {
+  const home = harness({
+    fetch: async () => answer("<title>The pop-up</title>", "no-cache"),
+    seed: { [PAGES]: { "/": answer("<title>The shop</title>") } },
+  });
+  assert.equal(await (await home.get("/"))?.text(), "<title>The pop-up</title>");
+  assert.equal(await home.stores.get(PAGES)?.get("/")?.text(), "<title>The pop-up</title>", "and it's kept");
+
+  const menu = harness({
+    fetch: async () => redirected(),
+    seed: { [PAGES]: { "/shop": answer("<title>Cakes</title>") } },
+  });
+  assert.equal((await menu.get("/shop"))?.type, "opaqueredirect");
+  assert.equal(menu.stores.get(PAGES)?.has("/shop"), false, "a page that leads elsewhere isn't kept");
+});
+
+test("a saved page answers when the phone is offline, the network is slow, or the server is in trouble", async () => {
+  const saved = () => ({ [PAGES]: { "/shop": answer("<title>Saved</title>") } });
+  const text = async (/** @type {Response | undefined} */ r) => await r?.text();
+  const offline = harness({ fetch: async () => Promise.reject(new TypeError("offline")), seed: saved() });
+  assert.equal(await text(await offline.get("/shop")), "<title>Saved</title>");
+  const broken = harness({ fetch: async () => new Response("oops", { status: 500 }), seed: saved() });
+  assert.equal(await text(await broken.get("/shop")), "<title>Saved</title>");
+  const slow = harness({
+    fetch: () => new Promise((resolve) => setTimeout(() => resolve(answer("<title>Late</title>")), 40)),
+    seed: saved(),
+    impatient: true,
+  });
+  assert.equal(await text(await slow.get("/shop")), "<title>Saved</title>");
+  assert.equal(await slow.stores.get(PAGES)?.get("/shop")?.text(), "<title>Late</title>", "the late one is kept");
+  const orders = harness({
+    fetch: async () => Promise.reject(new TypeError("offline")),
+    seed: { [`bic-shell-${sw.VERSION}`]: { "/orders": answer("<title>My orders</title>") } },
+  });
+  assert.equal(await text(await orders.get("/orders")), "<title>My orders</title>", "opens before its first visit");
+});
+
+test("a page reached through a redirect is never saved as the page asked for", async () => {
+  const h = harness({
+    fetch: async () => {
+      const response = answer("<title>The pop-up</title>");
+      Object.defineProperty(response, "redirected", { value: true });
+      return response;
+    },
+  });
+  await h.get("/shop");
+  assert.equal(h.stores.get(PAGES)?.has("/shop") ?? false, false);
 });
 
 test("the admin offline shows its own note, and its files go straight to the network", async () => {

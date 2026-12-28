@@ -1,4 +1,5 @@
 // @ts-check
+import { isLink, isMapsLink } from "../../site/js/maps.js";
 import {
   cutoffFollowsDate,
   defaultCutoff,
@@ -37,7 +38,7 @@ export { cutoffFollowsDate, defaultCutoff, eveningBefore, ID, mytInstant, mytPar
  * @property {string} title
  * @property {string} venue
  * @property {string} area
- * @property {string} mapsQuery
+ * @property {string} mapsQuery  What to search Google Maps for, or a link from it. "" searches for the venue and area.
  * @property {string} startsAt  ISO instant with the Malaysia offset.
  * @property {string} endsAt
  * @property {{ icon: Icon, text: string }[]} notes
@@ -66,6 +67,8 @@ export { cutoffFollowsDate, defaultCutoff, eveningBefore, ID, mytInstant, mytPar
  */
 
 export const ICONS = /** @type {const} */ (["slice", "calendar", "clock", "pin", "coffee", "gelato"]);
+/** The longest Google Maps search or link a pop-up keeps. */
+export const MAPS_MAX = 1000;
 export const WINDOW_LENGTHS = /** @type {const} */ ([0, 15, 20]);
 export const STAMPS_FOR_REWARD = 5;
 /** A pass can be handed over from this long before the start until this long after the end. */
@@ -321,7 +324,12 @@ export function parsePopupForm(read, readAll) {
   const title = text("title", 80, "Give it a title.");
   const venue = text("venue", 120, "Add the venue.");
   const area = text("area", 120, "Add the area.");
-  const mapsQuery = text("mapsQuery", 200);
+  const place = read("mapsQuery");
+  const mapsQuery = isMapsLink(`https://${place}`) ? `https://${place}` : place;
+  // Cut short, a link opens the wrong place, so a long one is refused instead.
+  if (mapsQuery.length > MAPS_MAX) errors.mapsQuery = "That's too long. In Google Maps, tap Share, then Copy link.";
+  else if (isLink(mapsQuery) && !isMapsLink(mapsQuery))
+    errors.mapsQuery = "Paste a link from Google Maps, or type the place's name.";
   const { startsAt, endsAt } = eventTimes(read("date"), read("start"), read("end"));
   if (!startsAt) errors.start = "Choose a date and start time.";
   if (!endsAt) errors.end = "Choose an end time.";

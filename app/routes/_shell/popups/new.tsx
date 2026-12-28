@@ -38,6 +38,7 @@ function NewPopup() {
         covers={v.covers}
         flavourNames={v.flavourNames}
         onMenu={v.onMenu}
+        menu={v.menu}
         saved={null}
         now={v.now}
         guard={guard}
