@@ -132,7 +132,7 @@ It is off in development. To replace the secret, rotate it for the "Baked in Che
 
 ## www to apex
 
-The Worker redirects `www.bakedinchelsea.com` to `bakedinchelsea.com` for the paths it serves (`/shop`, `/admin`, `/api/…` and the others in `runWorkerFirst`). Static pages such as the home page are served by the assets layer without running the Worker, and the assets layer can't redirect by host. For a complete redirect, add a zone rule in the dashboard under **Rules** > **Redirect Rules**:
+The Worker redirects `www.bakedinchelsea.com` to `bakedinchelsea.com` for the paths it serves (`/shop`, `/admin`, `/api/…` and the others in `runWorkerFirst`). That includes the home page and the other static pages. Files such as stylesheets, scripts and pictures, and `/offline`, are served by the assets layer without running the Worker, and the assets layer can't redirect by host. For a complete redirect, add a zone rule in the dashboard under **Rules** > **Redirect Rules**:
 
 - When `Hostname` equals `www.bakedinchelsea.com`.
 - Dynamic redirect to `concat("https://bakedinchelsea.com", http.request.uri.path)`, status 301, preserving the query string.

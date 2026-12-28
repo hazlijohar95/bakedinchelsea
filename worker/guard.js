@@ -170,13 +170,16 @@ function previewLock(request, path, env) {
   });
 }
 
+/** Files that need no database. The Worker sees them only so the shop can be put away (worker/website.js). */
+const STATIC_PAGES = /^\/(?:|orders|(?:faq|contact|terms|refunds|privacy|allergens|brands)(?:\/.*)?)$/;
+
 /**
- * While the database is closed, everything but the health check waits, reads included: some of them write, such as
+ * While the database is closed, everything but the health check and the static pages waits, reads included: some of them write, such as
  * confirming a waitlist email. 503 has CHIP send a payment's result again.
  * @param {Request} request @param {string} path @param {GuardEnv} env
  */
 function databaseClosed(request, path, env) {
-  if (!env.DATABASE_CLOSED || path === "/api/health") return null;
+  if (!env.DATABASE_CLOSED || path === "/api/health" || STATIC_PAGES.test(path)) return null;
   return refuse(request, 503, "We're doing a quick bit of upkeep. Please try again in a few minutes.", {
     "retry-after": "120",
     "cache-control": "no-store",

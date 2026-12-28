@@ -23,6 +23,10 @@ npm run deploy
 
 Pop-ups are managed in the admin under **Pop-ups**: create a draft, which saves as you type with a live preview beside it, then publish. A published pop-up shows on the home page and gets its own page at `/popups/<id>`, where people pre-order slices and get a pass. While its waitlist is open, the page asks people to join instead. On the day, open **Door** on the pop-up to scan passes and count walk-ins. How it all works, and the rules behind it, are in [docs/popups.md](docs/popups.md).
 
+### Show just the pop-up
+
+In the admin's **Settings**, **The website shows** switches between the whole shop and just the pop-up, with no deploy. With just the pop-up, the home page is its page and the cakes are put away, not deleted. See [docs/just-the-pop-up.md](docs/just-the-pop-up.md).
+
 ### Run a waitlist
 
 The waitlist for the next drop is at `/waitlist`, managed in the admin under **Waitlist**: set when it opens and closes and which pop-up it invites to in **Settings**, read who joined, ranked, shortlist people, and invite them. An invitation is early access to that pop-up, bought through its ordinary checkout. How it works is in [docs/waitlist.md](docs/waitlist.md).
@@ -112,7 +116,7 @@ The admin is at <http://localhost:4173/admin>. Sign in with an address listed in
 
 ### The Worker
 
-`worker/index.js` sends each request through `guard.js`, then to the first section that answers its path, and runs the timed jobs from the cron. The code is in layers, lowest first. A module imports from its own layer or below, and one section's routes reach another's only through the admin's shared words and formats in `admin/ui.js` and the shop's page shell and drawn scenes in `shop/layout.js` and `shop/scene.js`. The admin app's server functions in `app/server/` call the loaders and actions in `worker/admin/`, `worker/popups/admin.js` and `worker/waitlist/admin.js`. `tests/architecture.test.js` fails when a module breaks a rule, or when anything outside `worker/db/` runs SQL, `app/server/` included.
+`worker/index.js` sends each request through `guard.js`, then `website.js`, which decides between the whole shop and just the pop-up, then to the first section that answers its path, and runs the timed jobs from the cron. The code is in layers, lowest first. A module imports from its own layer or below, and one section's routes reach another's only through the admin's shared words and formats in `admin/ui.js` and the shop's page shell and drawn scenes in `shop/layout.js` and `shop/scene.js`. The admin app's server functions in `app/server/` call the loaders and actions in `worker/admin/`, `worker/popups/admin.js` and `worker/waitlist/admin.js`. `tests/architecture.test.js` fails when a module breaks a rule, or when anything outside `worker/db/` runs SQL, `app/server/` included.
 
 | Layer    | Where                                                                                     | What it holds                                                                                    |
 | -------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |

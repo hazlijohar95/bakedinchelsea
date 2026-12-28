@@ -5,7 +5,7 @@
 import { icon } from "../icons.js";
 import { browserStorage } from "../shop/box.js";
 import { sessionStore } from "../shop/details.js";
-import { installEvent, standalone, useInstallEvent } from "./chrome.js";
+import { installEvent, popupOnly, standalone, useInstallEvent } from "./chrome.js";
 import { forgetDevice, remembers, savedPass } from "./forget.js";
 import { countVisit, installOffer, installPlatform, loadMemory, updateMemory } from "./install.js";
 import { loadOrders, orderLink, saveOrder, todayInKL } from "./orders.js";
@@ -158,6 +158,8 @@ function offerInstallOnOrder(where) {
 }
 
 function offerInstallWhileBrowsing() {
+  // The offer is about the shop, and would cover the pop-up's waitlist button.
+  if (popupOnly) return;
   const calm = location.pathname === "/" || location.pathname === "/shop";
   const offer = calm ? offerFor("browse") : null;
   if (offer && !document.querySelector("[data-install]")) dock().append(installCard(offer, "browse"));
@@ -232,7 +234,7 @@ function myOrdersPage() {
   <img src="/assets/art/story/boxes.svg" width="260" height="200" alt="">
   <h2 class="h3" tabindex="-1">No orders on this device yet</h2>
   <p>When you order here, it shows up on this page so you can follow it without searching your email.</p>
-  <a class="btn btn--ink" href="/shop">See the cakes</a>
+  ${popupOnly ? '<a class="btn btn--ink" href="/">See the pop-up</a>' : '<a class="btn btn--ink" href="/shop">See the cakes</a>'}
 </div>${pass || remembers(storage) ? forget : ""}`;
       document.getElementById("forget")?.addEventListener("click", confirmForget);
       return;

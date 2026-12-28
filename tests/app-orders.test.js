@@ -532,6 +532,7 @@ test("money paid after a cancel can be baked after all, with a warning when the 
 
 test("money paid after a cancel for a day that has passed can only be refunded", async () => {
   const h = harness();
+  await saveSettings(h.db, { ...DEFAULT_SETTINGS, pickupWeekdays: [0, 1, 2, 3, 4, 5, 6] });
   const id = await h.place({ status: "unpaid_cancelled", day: -1 });
   await addEvent(h.db, id, "cancelled", PAID_AFTER_CANCEL, h.now);
   const { refund } = await h.page(id);

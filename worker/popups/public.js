@@ -8,7 +8,7 @@ import { getPass, insertPassIfRoom, openCheckouts, passesOf, passportOf, slicesH
 import { getPopup, listPopups } from "../db/popups.js";
 import { priorityFor } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
-import { currentWaitlist, entryKeys, paidPassOf } from "../db/waitlist.js";
+import { currentWaitlist, entryKeys, menuCakes, paidPassOf } from "../db/waitlist.js";
 import { shortMoment } from "../domain/dates.js";
 import {
   ALREADY_PAID,
@@ -69,36 +69,72 @@ export async function popupRoutes(request, env, ctx, url) {
   }
   const show = path.match(/^\/popups\/([a-z0-9-]{2,40})$/);
   if (show && get) {
-    const found = await shown(env.DB, show[1], new Date());
+    const [found, menu, settings, invite] = await Promise.all([
+      shown(env.DB, show[1], new Date()),
+      menuCakes(env.DB),
+      getSettings(env.DB),
+      invitation(env.DB, url, show[1]),
+    ]);
     if (!found) return null;
-    const { popup, view } = found;
-    const invite = await invitation(env.DB, url, popup.id);
-    const options = {
-      turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? "",
-      cancelled: popup.status === "cancelled",
+    const markup = pageOf(found, env, url, {
+      menu,
+      slicesOnly: settings.website === "popup",
       invite,
       early: url.searchParams.has("early"),
-    };
-    const joining = view.waitlist?.phase === "open";
-    return page(
-      shell({
-        title: `${popup.title} · Baked in Chelsea`,
-        description: `${popup.title} at ${popup.venue}, ${popup.area}. ${joining ? "Join the waitlist to choose your slices first." : "Pre-order your slices, then just collect."}`,
-        body: popupPage(view, options),
-        noindex: invite !== null,
-        url,
-        script: "popup.js",
-        stylesheet: "popups.css",
-        dark: true,
-        bodyClass: hasBar(view, options) ? "has-bar" : "",
-        image: shareImage(popup.cover),
-      }),
-    );
+    });
+    return page(markup);
   }
   const pass = path.match(/^\/pass\/(BIC-[A-Z0-9]{6})(\/calendar\.ics)?$/);
   if (pass && get) return passRoute(env, url, pass[1], Boolean(pass[2]));
   return null;
 }
+
+/**
+ * @param {NonNullable<Awaited<ReturnType<typeof shown>>>} found @param {Env} env @param {URL} url
+ * @param {Pick<import("./pages.js").PageOptions, "menu" | "slicesOnly" | "invite" | "early">} more
+ */
+function pageOf({ popup, view }, env, url, more) {
+  const options = {
+    ...more,
+    turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? "",
+    cancelled: popup.status === "cancelled",
+  };
+  const next =
+    options.cancelled || view.phase === "done"
+      ? "Follow along for the next one."
+      : view.waitlist?.phase === "open"
+        ? "Join the waitlist to choose your slices first."
+        : view.preorders
+          ? "Pre-order your slices, then just collect."
+          : "Walk in while slices last.";
+  return shell({
+    title: `${popup.title} · Baked in Chelsea`,
+    description: `${popup.title} at ${popup.venue}, ${popup.area}. ${next}`,
+    body: popupPage(view, options),
+    noindex: Boolean(more.invite),
+    url,
+    script: "popup.js",
+    stylesheet: "popups.css",
+    dark: true,
+    bodyClass: hasBar(view, options) ? "has-bar" : "",
+    image: shareImage(popup.cover),
+  });
+}
+
+/**
+ * The home page while the website shows just the pop-up (worker/website.js): the pop-up's page, the same for everyone,
+ * so it can be kept. Null when the pop-up has gone.
+ * @param {Env} env @param {URL} url @param {string} id
+ */
+export async function popupHome(env, url, id) {
+  const [found, menu] = await Promise.all([shown(env.DB, id, new Date()), menuCakes(env.DB)]);
+  if (!found) return null;
+  const home = new URL("/", url);
+  return page(pageOf(found, env, home, { menu, slicesOnly: true }), { cache: HOME_CACHE });
+}
+
+/** A browser keeps the page but asks again each time, so flipping the switch in the admin shows on the next visit. */
+export const HOME_CACHE = "no-cache";
 
 /**
  * A pop-up and what the website shows of it, or null when there's nothing to show: no such pop-up, or a draft.

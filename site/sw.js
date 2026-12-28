@@ -5,7 +5,7 @@
 
 // A hash of this file and every precached file. tests/pwa-sw.test.js fails until it matches; update it with
 // `node tools/sw-version.mjs`. A new value is what makes browsers install the new worker.
-const VERSION = "c873cf355747";
+const VERSION = "a1bf3f006d37";
 
 // Pages are versioned with the shell so a saved page never runs against scripts from another release. Photos and
 // the days copy don't depend on the scripts, so they survive an update.
@@ -15,6 +15,7 @@ const IMAGES = "bic-img";
 const API = "bic-api";
 const IMAGE_LIMIT = 80;
 const DAYS_TIMEOUT_MS = 4000;
+const PAGE_TIMEOUT_MS = 3000;
 const OFFLINE = "/offline";
 
 /** Everything a shop or info page needs to render, plus the offline page. Install fails if one is missing. */
@@ -41,6 +42,7 @@ const PRECACHE = [
   "/assets/art/story/cloche.svg",
   "/content.js",
   "/js/main.js",
+  "/js/maps.js",
   "/js/pages.js",
   "/js/icons.js",
   "/js/schedule.js",
@@ -71,7 +73,7 @@ const INFO_PAGES = ["/faq/", "/terms/", "/refunds/", "/privacy/", "/allergens/",
 
 /**
  * @typedef {"shell" | "page" | "image" | "days" | "network" | "admin" | "browser"} Strategy
- *   shell: cache first from the precache. page: stale-while-revalidate. image: cache first, capped.
+ *   shell: cache first from the precache. page: network first with a timeout, then the saved copy. image: cache first, capped.
  *   days: network first with a timeout, then a copy marked stale. network: never cached; a failed navigation
  *   gets the offline page. admin: the shop admin and its files; pages are never cached and a failed one gets a
  *   note of its own, and its files aren't intercepted at all. browser: not intercepted at all.
@@ -99,10 +101,11 @@ function routeFor(request, origin) {
   if (url.searchParams.has("k") || url.searchParams.has("t")) return network;
   const path = url.pathname;
   if (path === "/api/days") return { strategy: "days", key: path };
+  const page = pageKey(url);
+  if (page) return { strategy: "page", key: page };
   if (PRECACHE.includes(path)) return { strategy: "shell", key: path };
   if (/^\/assets\/img\/[\w.-]+\.webp$/.test(path)) return { strategy: "image", key: path };
-  const page = pageKey(url);
-  return page ? { strategy: "page", key: page } : network;
+  return network;
 }
 
 /**
@@ -113,7 +116,11 @@ function routeFor(request, origin) {
 function pageKey(url) {
   const path = url.pathname;
   const isPage =
-    path === "/" || path === "/shop" || /^\/shop\/[a-z0-9-]{1,80}$/.test(path) || INFO_PAGES.includes(path);
+    path === "/" ||
+    path === "/orders" ||
+    path === "/shop" ||
+    /^\/shop\/[a-z0-9-]{1,80}$/.test(path) ||
+    INFO_PAGES.includes(path);
   if (!isPage) return null;
   const params = new URLSearchParams(url.search);
   params.delete("source");
@@ -127,7 +134,8 @@ function pageKey(url) {
 
 /** Only complete, same-origin answers the server allows to be stored. @param {Response} response */
 function storable(response) {
-  if (!response.ok || response.status !== 200 || response.type !== "basic") return false;
+  // A page reached through a redirect is another page, and a browser refuses one as the answer to a visit.
+  if (!response.ok || response.status !== 200 || response.type !== "basic" || response.redirected) return false;
   return !/no-store|private/.test(response.headers.get("cache-control") ?? "");
 }
 
@@ -187,7 +195,7 @@ async function handle(event, route) {
       return cached;
     }
     case "page":
-      return staleWhileRevalidate(event, route.key);
+      return networkFirstPage(event, route.key);
     case "image":
       return cacheFirstImage(event, route.key);
     case "days":
@@ -232,21 +240,33 @@ function keep(/** @type {FetchEvent} */ event, /** @type {Promise<unknown>} */ w
   event.waitUntil(work.catch(() => {}));
 }
 
-/** @param {FetchEvent} event @param {string} key */
-async function staleWhileRevalidate(event, key) {
+/**
+ * What the website shows can change from one visit to the next: Marina can put the shop away and show just the pop-up.
+ * So the network wins, and the saved copy is for a phone that's offline, a connection slower than PAGE_TIMEOUT_MS, or a
+ * server in trouble.
+ * @param {FetchEvent} event @param {string} key
+ */
+async function networkFirstPage(event, key) {
   const cache = await caches.open(PAGES);
-  const cached = await cache.match(key);
+  // My orders is saved with the shell, so it opens offline before it has ever been visited.
+  const cached = (await cache.match(key)) ?? (await caches.match(key, { cacheName: SHELL }));
   const fresh = network(event).then((response) => {
     if (storable(response)) keep(event, cache.put(key, response.clone()));
-    // A cake taken off the menu must stop opening from the saved copy.
-    else if (response.status === 404 || response.status === 410) keep(event, cache.delete(key));
+    // A cake taken off the menu, or a page that now leads elsewhere, must stop opening from the saved copy.
+    else if (response.status === 404 || response.status === 410 || response.type === "opaqueredirect")
+      keep(event, cache.delete(key));
     return response;
   });
-  if (cached) {
-    event.waitUntil(fresh.catch(() => {}));
-    return cached;
-  }
-  return fresh.catch(() => offlinePage());
+  if (!cached) return fresh.catch(() => offlinePage());
+  const answered = fresh.then(
+    (response) => (response.status >= 500 ? cached : response),
+    () => cached,
+  );
+  keep(event, answered);
+  return Promise.race([
+    answered,
+    /** @type {Promise<Response>} */ (new Promise((resolve) => setTimeout(() => resolve(cached), PAGE_TIMEOUT_MS))),
+  ]);
 }
 
 /** @param {FetchEvent} event @param {string} key */

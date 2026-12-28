@@ -16,7 +16,7 @@ import { Icon } from "../../components/Icon";
 import { Page, title } from "../../components/Page";
 import { SignOut } from "../../components/sign-out";
 import { Help } from "../../components/ui";
-import { getSettings, saveSettings, setCakeOrders, setOrdersOpen } from "../../server/settings";
+import { getSettings, saveSettings, setCakeOrders, setOrdersOpen, setWebsite } from "../../server/settings";
 
 export const Route = createFileRoute("/_shell/settings")({
   staticData: { section: "settings" },
@@ -94,25 +94,97 @@ function NumberField({
   );
 }
 
+/** The action, then `done`. */
+const andThen =
+  (action: Action, done: () => void): Action =>
+  async (opts) => {
+    const result = await action(opts);
+    done();
+    return result;
+  };
+
+type Website = Awaited<ReturnType<typeof getSettings>>["website"];
+
+/** What visitors find: the whole shop, or just the pop-up. Both choices show, with the one that's on marked. */
+function WebsiteSwitch({ website: { shows, popup }, done }: { website: Website; done: () => void }) {
+  const choices = [
+    {
+      value: "popup",
+      name: "Just the pop-up",
+      what: popup ? `The home page is ${popup}. The cakes are put away.` : "Publish a pop-up first.",
+      ask: `Show just the pop-up? Visitors won't see the cakes, custom cakes or the box until you switch back. Nothing is deleted.`,
+    },
+    {
+      value: "shop",
+      name: "The whole shop",
+      what: "Cakes, custom cakes, pop-ups and the story.",
+      ask: "Bring the whole shop back? Visitors will see the cakes straight away.",
+    },
+  ] as const;
+  return (
+    <section className="panel setup-site" aria-labelledby="setup-site">
+      <div className="setup-site__head">
+        <h2 id="setup-site">The website shows</h2>
+        <a href="/" target="_blank" rel="noopener">
+          See it
+        </a>
+      </div>
+      <div className="setup-site__choices">
+        {choices.map((c) => {
+          const on = shows === c.value;
+          return (
+            <ActionForm key={c.value} action={andThen(setWebsite, done)} hidden={{ website: c.value }}>
+              <button
+                type="submit"
+                className="setup-site__choice"
+                aria-pressed={on}
+                disabled={!on && c.value === "popup" && !popup}
+                data-confirm={on ? undefined : c.ask}
+                onClick={(e) => {
+                  if (on) e.preventDefault();
+                }}
+              >
+                <strong>{c.name}</strong>
+                <span>{c.what}</span>
+              </button>
+            </ActionForm>
+          );
+        })}
+      </div>
+      {shows === "popup" && !popup ? (
+        <p className="setup-site__note">No pop-up is published, so visitors see the whole shop until one is.</p>
+      ) : null}
+    </section>
+  );
+}
+
 /** What customers can pay for right now, and the taps that change it, apart from the long form. */
-function OrdersSwitch({ open, cakes, done }: { open: boolean; cakes: "soon" | "open"; done: () => void }) {
-  const then =
-    (action: Action): Action =>
-    async (opts) => {
-      const result = await action(opts);
-      done();
-      return result;
-    };
+function OrdersSwitch({
+  open,
+  cakes,
+  putAway,
+  done,
+}: {
+  open: boolean;
+  cakes: "soon" | "open";
+  /** The website shows just the pop-up, so nobody can reach the cakes. */
+  putAway: boolean;
+  done: () => void;
+}) {
   const soon = cakes === "soon";
   return (
     <section
-      className={`panel setup-switch ${!open ? "is-paused" : soon ? "is-soon" : "is-open"}`}
+      className={`panel setup-switch ${!open ? "is-paused" : soon && !putAway ? "is-soon" : "is-open"}`}
       aria-label="Taking orders"
     >
       <p className="setup-state">
         {!open ? (
           <>
             <strong>Everything is paused.</strong> Nobody can pay for cakes or pop-up slices.
+          </>
+        ) : putAway ? (
+          <>
+            <strong>Pop-up slices only.</strong> The cakes are put away while the website shows just the pop-up.
           </>
         ) : soon ? (
           <>
@@ -125,8 +197,8 @@ function OrdersSwitch({ open, cakes, done }: { open: boolean; cakes: "soon" | "o
         )}
       </p>
       <div className="row">
-        {open ? (
-          <ActionForm action={then(setCakeOrders)} hidden={{ cakes: soon ? "open" : "soon" }}>
+        {open && !putAway ? (
+          <ActionForm action={andThen(setCakeOrders, done)} hidden={{ cakes: soon ? "open" : "soon" }}>
             <button
               type="submit"
               className="btn"
@@ -136,7 +208,7 @@ function OrdersSwitch({ open, cakes, done }: { open: boolean; cakes: "soon" | "o
             </button>
           </ActionForm>
         ) : null}
-        <ActionForm action={then(setOrdersOpen)} hidden={{ open: open ? "0" : "1" }}>
+        <ActionForm action={andThen(setOrdersOpen, done)} hidden={{ open: open ? "0" : "1" }}>
           <button type="submit" className="btn">
             {open ? "Pause everything" : "Resume"}
           </button>
@@ -434,7 +506,13 @@ function Settings() {
       <header className="page-head">
         <h1>Settings</h1>
       </header>
-      <OrdersSwitch open={v.ordersOpen} cakes={v.cakeOrders} done={() => setQuiet(false)} />
+      <WebsiteSwitch website={v.website} done={() => setQuiet(false)} />
+      <OrdersSwitch
+        open={v.ordersOpen}
+        cakes={v.cakeOrders}
+        putAway={v.website.shows === "popup" && v.website.popup !== null}
+        done={() => setQuiet(false)}
+      />
       {v.notices.map((n) => (
         <p className="notice" key={n}>
           {n}

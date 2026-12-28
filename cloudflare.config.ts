@@ -12,7 +12,7 @@ const SENDER = "orders@bakedinchelsea.com";
 const PREVIEW_LOCKED: boolean = false;
 
 // true closes everything that uses the database, while it is moved or restored: those pages say to come back in a few
-// minutes, CHIP is told to try again, and the timed jobs wait. The home page stays up.
+// minutes, CHIP is told to try again, and the timed jobs wait. The home page and the other static pages stay up.
 const DATABASE_CLOSED: boolean = false;
 
 // The bot check on checkout, pop-up pre-orders, custom requests and the waitlist (docs/operations.md, "The bot check").
@@ -47,6 +47,16 @@ const WORKER_PATHS = [
   "/waitlist",
   "/waitlist/*",
   "/dev/*",
+  // The static pages, whose menu and footer change while the website shows just the pop-up (worker/website.js).
+  "/",
+  "/orders",
+  "/faq/*",
+  "/contact/*",
+  "/terms/*",
+  "/refunds/*",
+  "/privacy/*",
+  "/allergens/*",
+  "/brands/*",
 ];
 
 // Per client IP, per Cloudflare location, per minute. Namespaces are account-wide.

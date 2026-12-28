@@ -18,7 +18,7 @@ import { photoLabel } from "../../worker/admin/ui.js";
 import type { Status } from "../../worker/domain/order.js";
 import { ICONS, type Icon, mytParts, type Phase, type Usage } from "../../worker/domain/popup.js";
 import { POSTERS } from "../../worker/domain/posters.js";
-import type { PopupWaitlist } from "../../worker/domain/waitlist.js";
+import type { Cake, PopupWaitlist } from "../../worker/domain/waitlist.js";
 import { forget, keep, readKept } from "../lib/kept.js";
 import {
   beforePublishing,
@@ -433,6 +433,8 @@ export type EditorProps = {
   covers: string[];
   flavourNames: string[];
   onMenu: string[];
+  /** The shop's cakes, for the preview's drawings. */
+  menu: Cake[];
   /** The pop-up as stored; null for a new one. */
   saved: (Stored & { published: boolean; publishedAt: string | null; title: string }) | null;
   /** What passes and the table hold, for what the preview shows left. */
@@ -793,7 +795,7 @@ export function PopupEditor(props: EditorProps) {
         {text("venue", "Venue", { required: true, maxLength: 120, placeholder: "Paolo Paolo @ The Five" })}
         {text("area", "Area", { required: true, maxLength: 120, placeholder: "Bangsar, Kuala Lumpur" })}
         <details className="popup-more" open={Boolean(errors.id || errors.mapsQuery) || undefined}>
-          <summary>{isNew ? "Web address and map search" : "Map search"}</summary>
+          <summary>{isNew ? "Web address and map" : "Map"}</summary>
           <div className="stack">
             {isNew ? (
               <>
@@ -811,7 +813,7 @@ export function PopupEditor(props: EditorProps) {
                 <Live out="address" text={sum.address} className="popup-live--note" />
               </>
             ) : null}
-            {text("mapsQuery", "Google Maps search", { maxLength: 200, placeholder: "The venue and area" })}
+            {text("mapsQuery", "Google Maps link or search", { placeholder: "The venue and area" })}
           </div>
         </details>
       </fieldset>
@@ -1182,6 +1184,7 @@ export function PopupEditor(props: EditorProps) {
           publishedAt: saved?.publishedAt ?? null,
           now: clock,
           waitlist,
+          menu: props.menu,
         })
       }
     >

@@ -65,8 +65,15 @@ function PopupRow({ popup }: { popup: PopupDay }) {
 
 type TodayData = Awaited<ReturnType<typeof getToday>>;
 
-/** Cake orders not open yet, with the way to open them. A shop taking orders needs no saying, and a pause has its own notice. */
+/** The shop put away, or cake orders not open yet, with the way to change it. A shop taking orders needs no saying, and a pause has its own notice. */
 function OpeningSoon({ settings }: { settings: TodayData["settings"] }) {
+  if (settings.website === "popup")
+    return (
+      <A className="shop-status" href="/admin/settings">
+        The website shows just the pop-up
+        <Icon name="chevron" />
+      </A>
+    );
   if (!settings.ordersOpen || settings.cakeOrders !== "soon") return null;
   return (
     <A className="shop-status" href="/admin/settings">

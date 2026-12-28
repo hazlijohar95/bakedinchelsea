@@ -176,11 +176,11 @@
 }
 .pop-flavour {
   display: grid;
-  grid-template-areas: "name stepper" "left stepper";
-  grid-template-columns: 1fr auto;
+  grid-template-areas: "cake name stepper" "cake left stepper";
+  grid-template-columns: 56px 1fr auto;
   align-items: center;
-  gap: 0 16px;
-  padding: 14px 0;
+  gap: 0 14px;
+  padding: 12px 0;
   border-bottom: 1px solid var(--color-border);
 }
 .pop-flavour__name {
@@ -224,15 +224,80 @@
   font-weight: 400;
   line-height: var(--leading-caption);
 }
-/* Before a visitor can choose slices: the flavours by name, then who goes first and when. */
+/* A flavour's cake on its home room's colour: a small tile in the pre-order form, a large one before it opens. */
+.pop-cake {
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: var(--color-room-blush);
+}
+.pop-cake--butter {
+  background: var(--color-room-butter);
+}
+.pop-cake--sky {
+  background: var(--color-room-sky);
+}
+.pop-cake--sage {
+  background: var(--color-room-sage);
+}
+.pop-cake img {
+  width: 82%;
+  height: auto;
+}
+.pop-flavour .pop-cake {
+  grid-area: cake;
+  width: 56px;
+  height: 56px;
+}
+.pop-flavour.is-out .pop-cake img {
+  opacity: 0.45;
+}
+/* Before a visitor can choose slices: the flavours with their cakes, then who goes first and when. */
 .pop-soon {
   display: grid;
   gap: 28px;
 }
-.pop-flavours--names li {
-  padding: 16px 0;
-  border-bottom: 1px solid var(--color-border);
+.pop-cakes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pop-cakes li {
+  display: grid;
+  align-content: start;
+  gap: 10px;
   font-weight: 600;
+  line-height: var(--leading-sm);
+}
+.pop-cakes .pop-cake {
+  aspect-ratio: 1;
+  border-radius: var(--radius-lg);
+}
+@media (min-width: 600px) {
+  .pop-cakes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 28px 16px;
+  }
+}
+/* While the website shows just the pop-up: the answer to the question everyone asks. */
+.pop-only {
+  margin: 0;
+  padding: 16px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--color-blush);
+}
+.pop-questions {
+  width: 100%;
+  max-width: var(--container-prose);
+  margin-inline: auto;
+  scroll-margin-top: 24px;
+}
+.pop-questions > div {
+  margin-top: 12px;
+  border-top: 1px solid var(--color-border);
 }
 .pop-steps {
   margin: -8px 0 0;

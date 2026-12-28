@@ -1,6 +1,7 @@
 // @ts-check
 // The words of every pop-up message, as pure functions. worker/popups/notify.js decides when they go out.
 
+import { mapsUrl } from "../../site/js/maps.js";
 import { format, timeRange } from "../../site/js/schedule.js";
 import { DRAWN } from "../domain/catalog.js";
 import { rm } from "../domain/money.js";
@@ -37,10 +38,6 @@ export function windowText(p, windowId) {
   const w = windowsOf(p).find((x) => x.id === windowId);
   return w ? timeRange({ startAt: at(w.startsAt), endAt: at(w.endsAt) }) : null;
 }
-
-/** @param {Pick<Popup, "mapsQuery" | "venue" | "area">} p */
-export const mapsUrl = (p) =>
-  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.mapsQuery || `${p.venue} ${p.area}`)}`;
 
 /** @param {string} siteUrl @param {Pick<Pass, "id" | "accessKey">} pass */
 export const passUrl = (siteUrl, pass) => `${siteUrl}/pass/${pass.id}?k=${pass.accessKey}`;

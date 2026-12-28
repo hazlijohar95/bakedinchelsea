@@ -2841,6 +2841,74 @@ body:has(.door) .main {
 
 /* ---- Setup lane: settings, calendar and menu ---- */
 
+/* What the website shows: two choices side by side, the one that's on outlined and ticked. */
+.setup-site {
+  display: grid;
+  gap: 12px;
+  max-width: var(--form-w);
+  margin-bottom: 16px;
+}
+.setup-site__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+.setup-site__head h2 {
+  margin: 0;
+}
+.setup-site__choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px;
+}
+.setup-site__choices form {
+  display: grid;
+}
+.setup-site__choice {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 14px 44px 16px 16px;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-background);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.setup-site__choice span {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.setup-site__choice::after {
+  content: "";
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: 50%;
+}
+.setup-site__choice[aria-pressed="true"] {
+  border-color: var(--color-foreground);
+  background: var(--color-leaf-tint);
+  cursor: default;
+}
+.setup-site__choice[aria-pressed="true"]::after {
+  border: 6px solid var(--color-foreground);
+}
+.setup-site__choice:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.setup-site__note {
+  margin: 0;
+}
 .setup-switch {
   max-width: var(--form-w);
   display: flex;

@@ -14,6 +14,7 @@ import {
   actOnTicked as ticked,
 } from "../../worker/waitlist/admin.js";
 import { formInput, signedIn } from "./session";
+import { websiteChanged } from "./shop";
 
 const maybe = (value: unknown) => (typeof value === "string" ? value : undefined);
 
@@ -64,8 +65,14 @@ export const declineRest = createServerFn({ method: "POST" })
 
 export const saveWaitlist = createServerFn({ method: "POST" })
   .validator(formInput)
-  .handler(({ data, context }) => save(signedIn(context), data));
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return websiteChanged(c, await save(c, data));
+  });
 
 export const createWaitlist = createServerFn({ method: "POST" })
   .validator(formInput)
-  .handler(({ data, context }) => create(signedIn(context), data));
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return websiteChanged(c, await create(c, data));
+  });

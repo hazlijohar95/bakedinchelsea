@@ -2,20 +2,24 @@
 // Markup for the pop-up page and the pass. site/js/shop/popup.js and pass.js bring them to life.
 
 import { icon } from "../../site/js/icons.js";
+import { mapsUrl } from "../../site/js/maps.js";
 import { qrSvg } from "../../site/js/qr.js";
 import { format, timeRange } from "../../site/js/schedule.js";
 import { clock, dayMonth, shortMoment } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { BEARER_NOTE, DOOR_GRACE_MS, NO_SHOW_POLICY, STAMPS_FOR_REWARD } from "../domain/popup.js";
 import { isPoster, posterWords } from "../domain/posters.js";
-import { mapsUrl, whenText, windowText } from "../emails/popups.js";
+import { BUILDS } from "../domain/rooms.js";
+import { drawingOf } from "../domain/waitlist.js";
+import { whenText, windowText } from "../emails/popups.js";
 import { html, raw } from "../http.js";
 import { botCheckWidget, photo } from "../shop/layout.js";
-import { scene } from "../shop/scene.js";
+import { COVERED, cakeArt, scene } from "../shop/scene.js";
 
 /** @typedef {import("../../site/js/icons.js").IconName} IconName */
 /** @typedef {import("./live.js").PublicPopup} PublicPopup */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
+/** @typedef {import("../domain/waitlist.js").Cake} Cake */
 /** @typedef {import("../db/passes.js").Pass} Pass */
 /** @typedef {ReturnType<typeof import("../domain/popup.js").passport>} Passport */
 
@@ -43,11 +47,21 @@ function salesNote(v) {
 /** @param {number} n */
 const leftText = (n) => (n === 0 ? "Sold out" : `${n} left`);
 
-/** @param {PublicPopup} v @param {boolean} enabled */
-function flavourRows(v, enabled) {
+/**
+ * A flavour's cake in its home room's colour. One we haven't drawn stays under its cover.
+ * @param {{ slug: string, name: string }} flavour @param {Cake[]} menu
+ */
+function flavourArt(flavour, menu) {
+  const drawing = drawingOf(flavour, menu);
+  return html`<span class="pop-cake pop-cake--${drawing ? BUILDS[drawing].room : "butter"}"><img src="${drawing ? cakeArt(drawing) : COVERED}" width="310" height="326" alt="" loading="lazy" decoding="async"></span>`;
+}
+
+/** @param {PublicPopup} v @param {boolean} enabled @param {Cake[]} menu */
+function flavourRows(v, enabled, menu) {
   return html`<ul class="pop-flavours" id="pop-flavours">
   ${v.flavours.map(
     (f) => html`<li class="pop-flavour" data-slug="${f.slug}">
+    ${flavourArt(f, menu)}
     <span class="pop-flavour__name">${f.name}</span>
     <span class="pop-flavour__left" data-left>${leftText(f.left)}</span>
     <div class="stepper stepper--sm" role="group" aria-label="${f.name} slices">
@@ -66,9 +80,9 @@ const aboutSlices = (n) => (n < 20 ? `${n} slice${n === 1 ? "" : "s"}` : `About 
 /**
  * What's coming and how to get it, before this visitor can choose slices: the flavours without counts or buttons, and
  * who goes first. The step happening now is marked.
- * @param {PublicPopup} v @param {Invitee | null} invite
+ * @param {PublicPopup} v @param {PageOptions} options
  */
-function comingUp(v, invite) {
+function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
   const w = v.waitlist;
   const early = v.phase === "early";
   // With no slices listed yet, the opening time may be only when she published. Then the waitlist comes first.
@@ -105,7 +119,8 @@ function comingUp(v, invite) {
       <p><strong>${rm(v.priceSen)}</strong> a slice</p>
     </div>
     <p class="pop-limit">${aboutSlices(v.slices)}, ${v.perPersonMax === 1 ? "one" : `up to ${v.perPersonMax}`} each. Pay online, then collect at the pop-up.</p>
-    <ul class="pop-flavours pop-flavours--names">${v.flavours.map((f) => html`<li>${f.name}</li>`)}</ul>`
+    <ul class="pop-cakes">${v.flavours.map((f) => html`<li>${flavourArt(f, menu)}<span>${f.name}</span></li>`)}</ul>
+    ${slicesOnly ? SLICES_ONLY : ""}`
         : ""
     }
     <h2 class="h3">How to get yours</h2>
@@ -114,6 +129,49 @@ function comingUp(v, invite) {
     </ol>
     ${early ? html`<p class="pop-soon__early">On the priority list, or have five passport stamps? <a href="/popups/${v.id}?early#sale-title">Choose your slices now</a></p>` : ""}
   </div>`;
+}
+
+const SLICES_ONLY = html`<p class="pop-only"><strong>Slices only for this one.</strong> Whole cakes are coming soon.</p>`;
+
+/**
+ * What people ask, answered on the page so they needn't message. While the website shows just the pop-up, the menu's
+ * Questions lead here.
+ * @param {PublicPopup} v @param {PageOptions} options
+ */
+function questions(v, { cancelled, slicesOnly = false }) {
+  const over = cancelled || v.phase === "done";
+  /** @type {[string, string | import("../http.js").Html][]} */
+  const all = [
+    ...(slicesOnly
+      ? /** @type {[string, string][]} */ ([
+          [
+            "Can I order a whole cake?",
+            "Not yet. We’re only selling slices at the pop-up for now. Whole cakes are coming soon, so follow us on Instagram to hear when.",
+          ],
+        ])
+      : []),
+    ...(over || !v.preorders
+      ? []
+      : /** @type {[string, string][]} */ ([
+          [
+            "What if I miss out on a pre-order?",
+            "Come along on the day. Walk-ins are welcome at the table while slices last.",
+          ],
+          [
+            "Can a friend collect for me?",
+            "Yes. Forward them the link to your pass. Whoever shows it collects the slices.",
+          ],
+          ["What if I can’t make it?", NO_SHOW_POLICY],
+        ])),
+    [
+      "Are the cakes halal? What’s in them?",
+      html`Our kitchen is not halal-certified. Every cake contains egg, dairy and gluten, and our kitchen handles nuts. Read our <a href="/allergens/">allergen information</a> before you order.`,
+    ],
+  ];
+  return html`<section class="pop-questions" id="questions" aria-labelledby="questions-title">
+    <h2 class="h2" id="questions-title">Good to know</h2>
+    <div>${all.map(([q, a]) => html`<details class="acc"><summary>${q}</summary><p>${a}</p></details>`)}</div>
+  </section>`;
 }
 
 /** @param {PublicPopup} v */
@@ -136,8 +194,8 @@ function windowPicker(v) {
  * @typedef {{ name: string, email: string, phone: string, w: string, k: string, pass: string | null }} Invitee
  */
 
-/** @param {PublicPopup} v @param {string} turnstileSiteKey @param {Invitee | null} invite */
-function preorderForm(v, turnstileSiteKey, invite) {
+/** @param {PublicPopup} v @param {PageOptions} options */
+function preorderForm(v, { turnstileSiteKey, invite = null, menu = [] }) {
   const enabled = v.selling;
   return html`<form class="pop-form" id="pop-form" data-popup="${v.id}" data-price="${v.priceSen}" data-max="${v.perPersonMax}" ${invite && !invite.pass ? html`data-invitee="${JSON.stringify({ name: invite.name, email: invite.email, phone: invite.phone, w: invite.w, k: invite.k })}"` : ""} novalidate>
   <div class="pop-form__head">
@@ -145,7 +203,7 @@ function preorderForm(v, turnstileSiteKey, invite) {
     <p><strong>${rm(v.priceSen)}</strong> a slice</p>
   </div>
   <p class="pop-limit" id="pop-limit">Up to <strong>${v.perPersonMax}</strong> slice${v.perPersonMax === 1 ? "" : "s"} per person, across all your passes.</p>
-  ${flavourRows(v, enabled)}
+  ${flavourRows(v, enabled, menu)}
   ${windowPicker(v)}
   <div class="pop-details" ${enabled ? "" : raw("hidden")}>
     <p class="saved" id="saved" hidden>Filled in from your last order on this device. <button class="link-btn" type="button" id="forget">Forget my details</button></p>
@@ -214,6 +272,8 @@ function invitation(v, invite) {
  * @property {string} turnstileSiteKey
  * @property {boolean} cancelled
  * @property {Invitee | null} [invite]
+ * @property {Cake[]} [menu]  The shop's cakes, whose names lead to each flavour's drawing.
+ * @property {boolean} [slicesOnly]  The website shows just the pop-up, so the page says whole cakes aren't on sale.
  * @property {boolean} [early]  They said they have early access, so the form shows. Checkout still checks.
  */
 
@@ -244,7 +304,7 @@ function joinBar(v) {
 
 /** @param {PublicPopup} v @param {PageOptions} options */
 export function popupPage(v, options) {
-  const { turnstileSiteKey, cancelled, invite = null } = options;
+  const { cancelled, invite = null, slicesOnly = false } = options;
   const soon = waiting(v, options);
   const start = new Date(v.start);
   const live = v.phase === "live";
@@ -283,12 +343,14 @@ export function popupPage(v, options) {
           ? html`<section class="pop-sale" aria-labelledby="sale-title">
     <h2 class="visually-hidden" id="sale-title">Pre-order</h2>
     ${invite && v.phase !== "sold_out" ? invitation(v, invite) : ""}
-    ${soon ? comingUp(v, invite) : html`<div id="pop-note">${invite && v.phase === "early" ? "" : salesNote(v)}</div>`}
+    ${soon ? comingUp(v, options) : html`<div id="pop-note">${invite && v.phase === "early" ? "" : salesNote(v)}</div>`}
     ${live || v.phase === "closed" || v.phase === "sold_out" ? html`<p class="pop-table" id="pop-table" ${v.atTable > 0 ? "" : raw("hidden")}><span data-at-table>${v.atTable}</span> slices at the table right now.</p>` : ""}
-    ${soon ? "" : preorderForm(v, turnstileSiteKey, invite)}
+    ${soon ? "" : html`${slicesOnly ? SLICES_ONLY : ""}${preorderForm(v, options)}`}
   </section>`
           : html`<div class="notice"><p><strong>No pre-orders for this one.</strong> Come along and buy at the table while slices last.</p></div>`
   }
+
+  ${questions(v, options)}
 </article>`;
 }
 

@@ -17,6 +17,7 @@ import {
   unpublishPopup as unpublish,
 } from "../../worker/popups/admin.js";
 import { formInput, signedIn } from "./session";
+import { websiteChanged } from "./shop";
 
 export const getPopupList = createServerFn({ method: "GET" })
   .validator((d: { all: boolean }) => d)
@@ -38,7 +39,10 @@ export const createPopup = createServerFn({ method: "POST" })
 
 export const savePopup = createServerFn({ method: "POST" })
   .validator(formInput)
-  .handler(({ data, context }) => save(signedIn(context), data));
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return websiteChanged(c, await save(c, data));
+  });
 
 export const autosavePopup = createServerFn({ method: "POST" })
   .validator(formInput)
@@ -46,15 +50,24 @@ export const autosavePopup = createServerFn({ method: "POST" })
 
 export const publishPopup = createServerFn({ method: "POST" })
   .validator(formInput)
-  .handler(({ data, context }) => publish(signedIn(context), data));
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return websiteChanged(c, await publish(c, data));
+  });
 
 export const unpublishPopup = createServerFn({ method: "POST" })
   .validator(formInput)
-  .handler(({ data, context }) => unpublish(signedIn(context), data));
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return websiteChanged(c, await unpublish(c, data));
+  });
 
 export const cancelPopup = createServerFn({ method: "POST" })
   .validator(formInput)
-  .handler(({ data, context }) => cancel(signedIn(context), data));
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return websiteChanged(c, await cancel(c, data));
+  });
 
 export const deletePopup = createServerFn({ method: "POST" })
   .validator(formInput)

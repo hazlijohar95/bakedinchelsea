@@ -4,6 +4,7 @@
 
 import { slotBookings } from "../db/calendar.js";
 import { getSettings, saveSettings } from "../db/settings.js";
+import { websiteNow } from "../db/website.js";
 import { todayInMalaysia } from "../domain/dates.js";
 import { parseRm } from "../domain/money.js";
 import { BOUNDS, parseSettings, sameTime } from "../domain/settings.js";
@@ -289,8 +290,9 @@ export function settingsNotices(s, bookings) {
  * @param {AdminCtx} c
  */
 export async function loadSettings(c) {
-  const [settings, bookings] = await Promise.all([
+  const [settings, site, bookings] = await Promise.all([
     getSettings(c.env.DB),
+    websiteNow(c.env.DB, c.now),
     slotBookings(c.env.DB, todayInMalaysia(c.now), c.now),
   ]);
   /** @type {Record<string, number>} */
@@ -300,6 +302,8 @@ export async function loadSettings(c) {
     draft: settingsDraft(settings),
     ordersOpen: settings.ordersOpen,
     cakeOrders: settings.cakeOrders,
+    /** What she chose, and the pop-up that shows: null while none is published, when visitors get the whole shop. */
+    website: { shows: settings.website, popup: site.popup?.title ?? null },
     notices: settingsNotices(settings, bookings),
     upcoming,
   };
@@ -337,4 +341,16 @@ export async function setCakeOrders(c, form) {
   const current = await getSettings(c.env.DB);
   await saveSettings(c.env.DB, { ...current, cakeOrders });
   return { to: withFlash("/admin/settings", cakeOrders === "open" ? "cakes_open" : "cakes_soon") };
+}
+
+/**
+ * Show visitors the whole shop, or just the current pop-up with the shop put away (worker/website.js).
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<{ to: string } | FormError>}
+ */
+export async function setWebsite(c, form) {
+  const website = field(form, "website", 5) === "popup" ? "popup" : "shop";
+  const [current, site] = await Promise.all([getSettings(c.env.DB), websiteNow(c.env.DB, c.now)]);
+  if (website === "popup" && !site.popup) return { error: "Publish a pop-up first, so there's something to show." };
+  await saveSettings(c.env.DB, { ...current, website });
+  return { to: withFlash("/admin/settings", website === "popup" ? "website_popup" : "website_shop") };
 }

@@ -4,10 +4,11 @@
 // invitations can outnumber them and the first to pay get them. Names are used in full, as in every email: the first
 // word of a Malaysian Chinese name is the surname.
 
+import { mapsUrl } from "../../site/js/maps.js";
 import { rm } from "../domain/money.js";
 import { cutoffAt, earlyFrom, opensAt } from "../domain/popup.js";
 import { moment, renderEmail } from "./layout.js";
-import { mapsUrl, NEXT_POPUP, whenText } from "./popups.js";
+import { NEXT_POPUP, whenText } from "./popups.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */

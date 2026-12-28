@@ -3,6 +3,7 @@
 import { CAKES, PRESS, SITE } from "../content.js";
 import { icsFor } from "./calendar.js";
 import { icon } from "./icons.js";
+import { mapsUrl } from "./maps.js";
 import { createMusic } from "./music.js";
 import { countdown, format, schedule, shortTime, stateAt, timeRange } from "./schedule.js";
 
@@ -38,9 +39,6 @@ function renderAnnouncement({ next, phase }, waitlist) {
   } else return;
   bar.hidden = false;
 }
-
-const mapsUrl = (popup) =>
-  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(popup.mapsQuery || `${popup.venue} ${popup.area}`)}`;
 
 const fact = (name, body) => `<li class="row">${icon(name)}<span>${body}</span></li>`;
 
@@ -160,7 +158,7 @@ function popupCard(next, phase) {
         <div class="actions">
           ${waitlist ? `<a class="btn btn--ink" href="${escapeHtml(waitlist.url)}">${waitlistLabel(waitlist)}</a>` : ""}
           ${next.url && (next.preorders || waitlist) ? `<a class="btn${waitlist ? "" : " btn--ink"}" href="${escapeHtml(next.url)}">${next.preorders ? preorderLabel(next.phase) : "See the pop-up"}</a>` : ""}
-          ${waitlist ? "" : `<a class="btn${next.preorders || live ? "" : " btn--ink"}" href="${mapsUrl(next)}" ${external}>Directions<span class="visually-hidden"> (opens in a new tab)</span></a>`}
+          ${waitlist ? "" : `<a class="btn${next.preorders || live ? "" : " btn--ink"}" href="${escapeHtml(mapsUrl(next))}" ${external}>Directions<span class="visually-hidden"> (opens in a new tab)</span></a>`}
           <button class="btn" type="button" id="add-cal">Add to calendar</button>
         </div>
       </div>
