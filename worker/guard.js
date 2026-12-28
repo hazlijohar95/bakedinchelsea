@@ -174,8 +174,8 @@ function previewLock(request, path, env) {
 const STATIC_PAGES = /^\/(?:|orders|(?:faq|contact|terms|refunds|privacy|allergens|brands)(?:\/.*)?)$/;
 
 /**
- * While the database is closed, everything but the health check and the static pages waits, reads included: some of them write, such as
- * confirming a waitlist email. 503 has CHIP send a payment's result again.
+ * While the database is closed, everything but the health check and the static pages waits, reads included: some of
+ * them write, such as confirming a waitlist email. 503 has CHIP send a payment's result again.
  * @param {Request} request @param {string} path @param {GuardEnv} env
  */
 function databaseClosed(request, path, env) {
