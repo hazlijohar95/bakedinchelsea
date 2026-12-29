@@ -48,6 +48,17 @@
 .pop-hero__art--poster > img {
   aspect-ratio: 4 / 5;
 }
+/* On a laptop it takes its size from the window's height, so it's seen whole without scrolling, with 48px below it. */
+@media (min-width: 900px) {
+  .pop-hero:has(.pop-hero__art--poster) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .pop-hero__art--poster > img {
+    display: block;
+    width: clamp(320px, calc((100svh - var(--nav-h) - 72px) * 4 / 5), min(45vw, 620px));
+    height: auto;
+  }
+}
 @media (min-width: 641px) and (max-width: 899px) {
   .pop-hero__art--poster {
     max-height: none;
