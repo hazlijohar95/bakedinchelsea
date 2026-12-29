@@ -32,7 +32,7 @@ Server functions are served under `/admin/_fn/…`, behind the same gate. They r
 **Look and layout**: a screen is built from the same few parts, so a new one should need no new CSS.
 
 - `.room` is a block of the shop's colour at the top of a screen, once: yellow for Today, pink (`.is-blush`) for a pop-up and its waitlist. `.figures` are the big numbers inside it.
-- `.split` is a main column (`.split-main`) with a narrower one beside it (`.split-side`) from 1100px. On a phone they stack in the order they are written, so put first what she needs first.
+- `.split` is a main column (`.split-main`) with a narrower one beside it (`.split-side`) from 1100px. On a phone they stack in the order they are written, so put first what she needs first. Today puts the day's orders first there, under a line that counts what is in **To sort out**; an order says its cake and plaque in a line above the button that acts on them (`.order-gist`).
 - `.card` is a section under a hairline; `.panel` is a filled box in the side column. `.panel.is-next` is yellow and holds the one next step.
 - `.rows` is a list of things to open. Add `.table` and a `--lanes` rule to make each row one line on a wide screen.
 - `.pill` says where something stands, in the colours of `TONE`. Show one only when it isn't what the list already implies: Upcoming leaves out "To bake", Past leaves out "Collected". Give a screen one `.btn.primary`, and label buttons with what they do ("Mark ready"), not with a status.
@@ -52,7 +52,7 @@ The sidebar's groups, set apart by space, are `NAV_GROUPS` in `worker/admin/ui.j
 
 An id an action works on comes from a hidden field, not from the URL. `ActionForm` sends the `hidden` fields with the form, and the pressed button's own `name`/`value` too. After a rejected form it focuses the field the error names (`#f-<field>`). A form with something typed and not saved asks before she leaves, and any other form's action on the page asks first too. `guard={false}` turns that off, for a form with nothing to lose or its own guard. A private note saves itself instead of asking (`useSaveOnLeave`). `noValidate` leaves checking to the server, which lists every problem at once.
 
-A loader that finds nothing returns `null`, and its server function throws `notFound()`. One that belongs at another address returns `{ to }` or `{ redirect }`, and its server function throws `redirect()`.
+A loader that finds nothing returns `null`, and its server function throws `notFound()`. The page then says so inside the frame, with a button to the section's list; `app/routes/_shell/$.tsx` does the same for an address no screen has. One that belongs at another address returns `{ to }` or `{ redirect }`, and its server function throws `redirect()`.
 
 **Server functions** must be written out at the top level of a module, one `createServerFn(...)` call each: Start's compiler finds them by their shape, so a helper that builds them won't compile. Actions validate their input with `formInput`. Loaders that take arguments validate a small object, such as `.validator((d: { id: string }) => d)`.
 

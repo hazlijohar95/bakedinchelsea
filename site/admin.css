@@ -1371,8 +1371,8 @@ h2 + .section-link,
 .pickup h4 a {
   display: inline-block;
   min-width: 44px;
-  margin-block: -11px;
-  padding-block: 11px;
+  margin-block: -12px;
+  padding-block: 12px;
   text-decoration: none;
 }
 .pickup h4 a:hover {
@@ -1466,8 +1466,8 @@ h2 + .section-link,
     margin-block: -4px;
   }
 }
-.today-hint {
-  margin: -4px 0 12px;
+.today .today-hint {
+  margin: 0 0 12px;
 }
 
 /* ---- An order ---- */
@@ -1689,7 +1689,7 @@ mark {
 }
 .day-cell {
   display: grid;
-  grid-template-columns: 8.5em minmax(0, 1fr) auto;
+  grid-template-columns: 6em minmax(0, 1fr) auto;
   gap: 4px 12px;
   align-items: center;
   min-height: 56px;
