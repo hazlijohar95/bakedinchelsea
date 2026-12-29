@@ -352,23 +352,23 @@
   font-weight: 400;
   line-height: var(--leading-caption);
 }
-/* A flavour's cake on its home room's colour: a small tile in the pre-order form, a large one before it opens. */
+/* A flavour's slice, photographed on its own colour: a small tile in the pre-order form, a large one before it opens. */
 .pop-cake {
   display: grid;
   place-items: center;
+  overflow: hidden;
   border-radius: var(--radius-sm);
-  background: var(--color-room-blush);
-}
-.pop-cake--butter {
-  background: var(--color-room-butter);
-}
-.pop-cake--sky {
-  background: var(--color-room-sky);
-}
-.pop-cake--sage {
-  background: var(--color-room-sage);
 }
 .pop-cake img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 70%;
+}
+.pop-cake--covered {
+  background: var(--color-room-butter);
+}
+.pop-cake--covered img {
   width: 82%;
   height: auto;
 }
@@ -390,6 +390,31 @@
   display: grid;
   gap: 24px;
 }
+/* All of them together, on our raspberry, with the photo fading in under the words. It stays pink after dark, so its words
+   stay dark. On a phone it runs to the screen's edges, as the poster does. */
+.pop-group {
+  --color-foreground: var(--color-blackberry);
+  --color-muted: var(--color-blackberry);
+  overflow: hidden;
+  margin: 0 calc(-1 * var(--gutter-r)) 0 calc(-1 * var(--gutter-l));
+  background: var(--color-raspberry);
+  color: var(--color-blackberry);
+}
+.pop-group__words {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 24px;
+  padding: 28px var(--gutter-r) 0 var(--gutter-l);
+}
+.pop-group > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: -8%;
+  -webkit-mask-image: linear-gradient(transparent, #000 24%);
+  mask-image: linear-gradient(transparent, #000 24%);
+}
 .pop-cakes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -406,7 +431,7 @@
   line-height: var(--leading-sm);
 }
 .pop-cakes .pop-cake {
-  aspect-ratio: 1;
+  aspect-ratio: 4 / 5;
   border-radius: var(--radius-lg);
 }
 @media (min-width: 600px) {
@@ -486,6 +511,16 @@
   }
   .pop-soon {
     gap: 80px;
+  }
+  .pop-group {
+    margin: 0;
+    border-radius: var(--radius-2xl);
+  }
+  .pop-group__words {
+    padding: 40px 48px 0;
+  }
+  .pop-group > img {
+    margin-top: -12%;
   }
   .pop-cakes {
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));

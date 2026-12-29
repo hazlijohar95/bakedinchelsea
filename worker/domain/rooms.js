@@ -200,6 +200,18 @@ export const BUILDS = {
       "and the walnuts",
     ],
   },
+  "the-vamp": {
+    room: "sky",
+    tops: [277, 234, 221, 221, 179, 169, 157, 99],
+    notes: [
+      "now the cream",
+      "a dark berry drip",
+      "another layer",
+      "more cream",
+      "swirls on top",
+      "strawberries and nuts",
+    ],
+  },
 };
 
 /** What is written above a cake after 0 to 7 pieces. Every cake starts the same way. @param {string} slug */

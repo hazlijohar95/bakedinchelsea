@@ -1,5 +1,6 @@
-// The ten cakes on the menu, drawn. This is the Cake component of the design system in Paper, ported as it stands: each
-// part is a function returning paths ({ f: fill, s: stroke, w: stroke width, d }). tools/art/build.mjs writes the files.
+// The ten cakes on the menu and the Vamp, drawn. This is the Cake component of the design system in Paper, ported as it
+// stands, with the Vamp added here in the same way. Each part is a function returning paths ({ f: fill, s: stroke,
+// w: stroke width, d }). tools/art/build.mjs writes the files.
 
 /**
  * `k` is the piece a path belongs to, numbered in the order the cake is built, for the waitlist page, where each answer
@@ -1148,6 +1149,76 @@ function paths(cake, beside) {
     ];
   };
 
+  const theVamp = () => {
+    const cream = ["#E3BC8C", "#BF9160", "#F6DDB8"];
+    const run = ([x, y, h]) => `M${x} ${y}a4.5 4.5 0 0 1 9 0v${h}a4.5 4.5 0 0 1-9 0Z`;
+    const berries = [
+      [92, 250],
+      [110, 255],
+      [133, 253],
+      [153, 257],
+      [174, 254],
+      [196, 254],
+      [215, 250],
+    ]
+      .map(([x, y]) => oval(x, y, 7, 4.5))
+      .join("");
+    return [
+      ...at(1, chocTier(247, 43)),
+      ...cap(1, 4, chocCrust(247)),
+      ...at(2, drape(235, cream[0], cream[1])),
+      ...cap(2, 4, spread(235, cream[0], cream[2])),
+      ...at(3, [
+        p(
+          "#4A1838",
+          K,
+          1.8,
+          [
+            [96, 248, 14],
+            [128, 252, 30],
+            [169, 253, 18],
+            [203, 249, 26],
+          ]
+            .map(run)
+            .join(""),
+        ),
+        p("#4A1838", K, 1.6, berries),
+        p("", "#9C3A6A", 2, "M89 249h4M108 254h4M131 252h4M151 256h4M172 253h4M194 253h4M132 262v18M207 260v14"),
+      ]),
+      ...at(4, chocTier(192, 43)),
+      ...cap(4, 5, chocCrust(192)),
+      ...at(5, [...drape(182, cream[0], cream[1]), p(cream[0], K, 2, oval(155, 185, 84, 14))]),
+      ...at(
+        6,
+        [
+          [92, 177],
+          [120, 170],
+          [190, 170],
+          [218, 177],
+        ].flatMap(([x, y]) => swirl(x, y, 19, 13, ...cream)),
+      ),
+      ...at(7, [
+        ...strawberry(120, 154, 1.1, -0.45),
+        ...strawberry(142, 146, 1.15, -0.05),
+        ...walnut(172, 148, 1.15, 0.2),
+        ...walnut(194, 156, 1.1, -0.6),
+        ...bar("m134 134 62-26 6 3-2 6-60 26Z", "m140 134 54-23"),
+        ...bar("m166 150-20-44 2-7 7 1 20 44Z", "m167 143-16-37"),
+        ...strawberry(104, 170, 1.1, -0.35),
+        ...strawberry(128, 168, 1.15, 0.15),
+        ...strawberry(148, 166, 1.05, 0.3),
+        ...walnut(174, 168, 1.1, 0.9),
+        ...walnut(204, 170, 1.1, 0.4),
+        ...swirl(82, 188, 17, 12, ...cream),
+        ...swirl(228, 188, 17, 12, ...cream),
+        ...strawberry(116, 184, 1.05, -0.2),
+        ...strawberry(140, 185, 1.1, 0.2),
+        ...walnut(166, 187, 1.1, -0.5),
+        ...walnut(192, 185, 1.05, 0.6),
+      ]),
+    ];
+  };
+
   // See-through, so it is a shadow on the evening's cloth as well as the day's.
   const shadow = (x, y, a) => ({ ...p("#5E30004D", "", 0, oval(x, y, a, 6)), still: true });
   const flame = (x, y, s) => [
@@ -1254,6 +1325,7 @@ function paths(cake, beside) {
       p("", "#F6DDB0", 2.2, "M28 352Q30 348 34 346"),
       ...walnut(82, 364, 1.15, 0.25),
     ],
+    "the-vamp": () => [shadow(60, 374, 40), ...strawberry(44, 358, 1.25, 0.5), ...walnut(76, 363, 1.15, 0.25)],
   };
   const extras = {
     none: () => [],
@@ -1330,6 +1402,7 @@ function paths(cake, beside) {
     "chocolate-meringue": chocolateMeringue,
     "pandan-berries": pandanBerries,
     "caramel-walnut": caramelWalnut,
+    "the-vamp": theVamp,
   };
   return [...stand, ...art[cake](), ...at(8, extras[beside]())];
 }

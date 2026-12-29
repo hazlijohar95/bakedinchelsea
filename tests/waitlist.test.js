@@ -428,7 +428,8 @@ test("a cake finds its drawing however its name is written, and never the wrong 
   assert.equal(drawn("The Black Forest"), "black-forest");
   assert.equal(drawn("the chocolat"), "triple-chocolate");
   assert.equal(drawn("The Red Velvet"), "red-velvet-rose");
-  assert.equal(drawn("The Vamp"), "");
+  assert.equal(drawn("The Vamp"), "the-vamp", "drawn, though it isn't on the menu");
+  assert.equal(drawn("The Pistachio"), "");
   assert.equal(drawn("The Caramel"), "caramel-walnut", "whole words only, so not The Caramelo");
   assert.equal(drawn("Red"), "red-velvet-rose");
   assert.equal(drawn("The"), "");

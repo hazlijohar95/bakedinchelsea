@@ -8,6 +8,7 @@ import { loadSettings, saveSettingsForm, setWebsite } from "../worker/admin/sett
 import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { getSettings, saveSettings } from "../worker/db/settings.js";
 import { websiteNow } from "../worker/db/website.js";
+import { DRAWN } from "../worker/domain/catalog.js";
 import { parsePopupForm } from "../worker/domain/popup.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { venueLogo } from "../worker/domain/venues.js";
@@ -133,8 +134,13 @@ test("with just the pop-up, the home page is the pop-up and the shop's pages lea
   assert.match(home.text, /<link rel="canonical" href="https:\/\/bakedinchelsea\.com\/">/);
   assert.match(home.text, /Slices only for this one\.<\/strong> Whole cakes are coming soon\./);
   assert.match(home.text, /Can I order a whole cake\?/);
-  assert.match(home.text, /pop-cake--\w+"><img src="\/assets\/art\/cakes\/black-forest/, "drawn");
-  assert.match(home.text, /pop-cake--butter"><img src="\/assets\/art\/cakes\/covered\.svg/, "one we haven't drawn");
+  assert.match(home.text, /class="pop-cake"><img src="\/assets\/slices\/black-forest_s\.webp/, "photographed");
+  assert.match(
+    home.text,
+    /class="pop-cake"><img src="\/assets\/slices\/the-vamp_s\.webp/,
+    "one that isn't on the menu",
+  );
+  assert.doesNotMatch(home.text, /slices\/six/, "the group photo shows cakes this one won't have");
   assert.equal(home.headers.get("cache-control"), "no-cache");
   for (const path of ["/shop", "/shop/", "/shop/black-forest", "/shop?c=fruit", "/checkout", "/custom"]) {
     const { status, headers } = await visit(path);
@@ -142,6 +148,39 @@ test("with just the pop-up, the home page is the pop-up and the shop's pages lea
   }
   assert.equal((await visit("/faq/")).headers.get("location"), "/#questions");
   assert.match(home.text, /id="questions"/, "where the menu's Questions goes");
+});
+
+test("the group photo shows only when the pop-up sells exactly the cakes in it", async () => {
+  const named = (/** @type {string[]} */ names) =>
+    names.map((name) => ({ slug: name.toLowerCase().replaceAll(" ", "-"), name, stock: 6 }));
+  const six = [
+    "The Vamp",
+    "Black Forest",
+    "Caramel Walnut",
+    "Salted Caramel Popcorn",
+    "Chocolate & Berries",
+    "The Red Velvet",
+  ];
+  await popup("six", 30, { flavours: named(six) });
+  assert.match((await visit("/popups/six")).text, /slices\/six\.webp/);
+  await popup("five", 31, { flavours: named(six.slice(1)) });
+  assert.doesNotMatch((await visit("/popups/five")).text, /slices\/six/);
+  await popup("new", 32, { flavours: named([...six.slice(1), "Pistachio"]) });
+  const other = (await visit("/popups/new")).text;
+  assert.doesNotMatch(other, /slices\/six/);
+  assert.match(other, /pop-cake--covered"><img src="\/assets\/art\/cakes\/covered\.svg/, "one we have no photo of");
+});
+
+test("every drawn cake has its drawings and its slice's photo", () => {
+  const files = DRAWN.flatMap((cake) => [
+    `art/cakes/${cake}.svg`,
+    `art/cakes/${cake}-table.svg`,
+    `art/pieces/${cake}.svg`,
+    `slices/${cake}.webp`,
+    `slices/${cake}_s.webp`,
+  ]);
+  for (const file of [...files, "slices/six.webp", "slices/six_s.webp"])
+    assert.ok(existsSync(new URL(`assets/${file}`, SITE)), file);
 });
 
 test("every page that stays loses the shop's links and box, and keeps the ones the payment company asks for", async () => {

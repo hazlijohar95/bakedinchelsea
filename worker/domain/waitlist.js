@@ -107,6 +107,7 @@ const plain = (name) =>
 /**
  * Which drawing shows a cake, or "" when none does. The menu's names lead to them, however Marina writes one here:
  * "The Black Forest" is the menu's "Black Forest", and "The Red Velvet" is the only cake there that starts that way.
+ * One that isn't on the menu, like the Vamp, goes by its drawing's own name.
  * @param {Cake} cake @param {Cake[]} menu
  */
 export function drawingOf({ slug, name }, menu) {
@@ -115,7 +116,8 @@ export function drawingOf({ slug, name }, menu) {
   const same = drawn.find((c) => plain(c.name) === plain(name));
   if (same) return same.slug;
   const longer = drawn.filter((c) => plain(c.name).startsWith(`${plain(name)} `));
-  return longer.length === 1 ? longer[0].slug : "";
+  if (longer.length === 1) return longer[0].slug;
+  return DRAWN.find((d) => plain(d) === plain(name)) ?? "";
 }
 
 /**
