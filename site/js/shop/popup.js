@@ -16,7 +16,7 @@ const form = /** @type {HTMLFormElement | null} */ ($("pop-form"));
  * @typedef {object} Live  GET /api/popups/:id, the parts this page reads.
  * @property {string} phase
  * @property {boolean} selling
- * @property {{ slug: string, left: number, atTable: number }[]} flavours
+ * @property {{ slug: string, left: number, forOthers: number, atTable: number }[]} flavours
  * @property {{ id: string, left: number }[]} windows
  * @property {number} atTable
  * @property {{ phase: string } | null} waitlist
@@ -79,6 +79,11 @@ if (form) {
   );
   let selling = !(/** @type {HTMLElement} */ (pay.closest(".pay-bar")).hidden);
   let submitting = false;
+  /** This buyer's early access isn't a place on the priority list, so the slices kept for the list aren't theirs to take. */
+  let offList = form.hasAttribute("data-off-list");
+  /** Flavours down to the slices kept for the list. @type {Set<string>} */
+  const kept = new Set(rows.filter((r) => r.querySelector("[data-kept]")).map((r) => r.dataset.slug ?? ""));
+  let saidKept = false;
   const rm = (/** @type {number} */ sen) => `RM${(sen / 100).toFixed(sen % 100 ? 2 : 0)}`;
   const total = () => [...qty.values()].reduce((a, b) => a + b, 0);
   const windowsGroup = $("pop-windows");
@@ -165,7 +170,7 @@ if (form) {
           headers: { "content-type": "application/json", accept: "application/json" },
           body: JSON.stringify({ popupId, email, phone, ...proof() }),
         });
-        const data = /** @type {{ early?: boolean, message?: string }} */ (await response.json());
+        const data = /** @type {{ early?: boolean, onList?: boolean, message?: string }} */ (await response.json());
         if (early.key !== key) return;
         // An answer that isn't a clear no lets checkout decide, as it always has.
         Object.assign(
@@ -174,6 +179,11 @@ if (form) {
             ? { state: "no", message: data.message ?? "" }
             : { state: "yes", message: "" },
         );
+        // Which slices are open to them depends on how they got in, so the counts may change.
+        if (response.ok && data.early && offList !== !data.onList) {
+          offList = !data.onList;
+          refresh();
+        }
       } catch {
         if (early.key === key) early.state = "yes";
       }
@@ -191,7 +201,8 @@ if (form) {
       const l = left.get(slug) ?? 0;
       const [minus, plus] = /** @type {HTMLButtonElement[]} */ (Array.from(row.querySelectorAll("[data-step]")));
       /** @type {HTMLElement} */ (row.querySelector("[data-qty]")).textContent = String(q);
-      /** @type {HTMLElement} */ (row.querySelector("[data-left]")).textContent = l === 0 ? "Sold out" : `${l} left`;
+      /** @type {HTMLElement} */ (row.querySelector("[data-left]")).textContent =
+        l > 0 ? `${l} left` : kept.has(slug) ? "None left for now" : "Sold out";
       row.classList.toggle("is-chosen", q > 0);
       row.classList.toggle("is-out", l === 0);
       // aria-disabled, not disabled: a press to the limit, or a refresh that sells out, must not throw away the focus.
@@ -283,9 +294,18 @@ if (form) {
   /** @param {Live} live */
   const apply = (live) => {
     selling = live.selling;
+    kept.clear();
     for (const f of live.flavours) {
-      left.set(f.slug, f.left);
-      if ((qty.get(f.slug) ?? 0) > f.left) qty.set(f.slug, f.left);
+      const theirs = offList ? f.forOthers : f.left;
+      if (f.left > 0 && theirs === 0) kept.add(f.slug);
+      left.set(f.slug, theirs);
+      if ((qty.get(f.slug) ?? 0) > theirs) qty.set(f.slug, theirs);
+    }
+    if (kept.size && [...left.values()].every((n) => n === 0) && live.phase === "early" && !saidKept) {
+      saidKept = true;
+      fail(
+        `The slices left are kept for the priority list. Any they don't take open to everyone ${form.dataset.opens}.`,
+      );
     }
     for (const w of live.windows) {
       const input = /** @type {HTMLInputElement | null} */ (

@@ -34,6 +34,7 @@ async function nextPopup(h, id, over = {}) {
     priceSen: 3000,
     perPersonMax: 4,
     walkinReserve: 0,
+    listReserve: 0,
     opensAt: null,
     cutoffAt: null,
     earlyHours: 0,

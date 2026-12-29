@@ -7,7 +7,7 @@ import { defaultCutoff } from "../../site/js/popup-rules.js";
 import { productFromDraft, SIZE_IDS } from "../../worker/admin/menu.js";
 import { sizesOf } from "../../worker/domain/catalog.js";
 import { addDays, todayInMalaysia } from "../../worker/domain/dates.js";
-import { inventory, parsePopupForm, phaseOf } from "../../worker/domain/popup.js";
+import { inventory, keptForList, parsePopupForm, phaseOf } from "../../worker/domain/popup.js";
 import { publicView } from "../../worker/popups/live.js";
 import { popupPage } from "../../worker/popups/pages.js";
 import { cakePage } from "../../worker/shop/cake.js";
@@ -28,6 +28,7 @@ const POPUP_STAND_INS = /** @type {Record<string, { values: Partial<PopupDraft>,
   price: { values: { price: "30" }, name: "price" },
   perPersonMax: { values: { perPersonMax: "2" }, name: "most per person" },
   walkinReserve: { values: { walkinReserve: "0" }, name: "slices for walk-ins" },
+  listReserve: { values: { listReserve: "0" }, name: "slices for the priority list" },
   earlyHours: { values: { earlyHours: "0" }, name: "early access" },
   windowCapacity: { values: { windowMinutes: "0" }, name: "passes per window" },
   opens: { values: { opensDate: "", opensTime: "" }, name: "when pre-orders open" },
@@ -116,9 +117,12 @@ export function popupPreview(typed, { usage, publishedAt, now, waitlist = null, 
     createdAt: at,
     updatedAt: at,
   };
-  const held = usage ?? { flavours: new Map(), held: 0, passes: 0, windows: new Map() };
+  const held = usage ?? { flavours: new Map(), held: 0, listHeld: 0, passes: 0, windows: new Map() };
   const inv = inventory(popup, held);
-  const view = publicView({ popup, usage: held, inv, phase: phaseOf(popup, inv, now) }, waitlist);
+  const view = publicView(
+    { popup, usage: held, inv, kept: keptForList(popup, inv, held, now), phase: phaseOf(popup, inv, now) },
+    waitlist,
+  );
   return { body: popupPage(view, { turnstileSiteKey: "", cancelled: false, menu }).value, missing: [...missing] };
 }
 

@@ -7,7 +7,7 @@
 import { mapsUrl } from "../../site/js/maps.js";
 import { rm } from "../domain/money.js";
 import { cutoffAt, earlyFrom, opensAt, sliceWord } from "../domain/popup.js";
-import { moment, renderEmail } from "./layout.js";
+import { moment, ownWords, renderEmail } from "./layout.js";
 import { NEXT_POPUP, whenText } from "./popups.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */
@@ -112,10 +112,10 @@ export function earlyWindowText(p, now) {
 
 /**
  * @param {Outgoing} e @param {Popup} p @param {{ total: number, invited: number }} counts
- * @param {string} siteUrl @param {Date} now
+ * @param {string} siteUrl @param {Date} now @param {string} [note]  Marina's own words.
  * @returns {Rendered}
  */
-export function invitation(e, p, counts, siteUrl, now) {
+export function invitation(e, p, counts, siteUrl, now, note = "") {
   const until = opensAt(p);
   // The email can go late: a big wave leaves in batches, and she may move the opening. Then it promises no head start.
   const early = !until || now.getTime() < Date.parse(until);
@@ -134,6 +134,7 @@ export function invitation(e, p, counts, siteUrl, now) {
     heading: `You're invited, ${e.name}.`,
     lede: `We read your answers, and we'd love to see you at ${p.title}.${early ? ` You get to choose your ${sliceWord(p.perPersonMax)} before pre-orders open to everyone.` : ""}`,
     blocks: [
+      ...ownWords(note),
       ...(window ? [{ kind: /** @type {const} */ ("note"), text: window }] : []),
       { kind: "facts", rows: popupFacts(p) },
       { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: inviteUrl(siteUrl, e, p.id) },
@@ -141,7 +142,7 @@ export function invitation(e, p, counts, siteUrl, now) {
       {
         kind: "list",
         items: [
-          "Slices go in the order people pay, so don't leave it too long.",
+          `Choose your ${sliceWord(p.perPersonMax)} and pay online to reserve ${p.perPersonMax === 1 ? "it" : "them"}. Slices go in the order people pay, so don't leave it too long.`,
           "Your invitation is for one pre-order. Order from the button above, and keep the link to yourself: whoever opens it can use it.",
           "Once you've paid, your pass comes by email. Show it at the table and collect, with no queue to pay.",
           ...(counts.total > counts.invited && counts.invited > 0

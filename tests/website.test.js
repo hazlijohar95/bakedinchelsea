@@ -77,6 +77,7 @@ async function popup(id, days, over = {}, db = env.DB) {
     priceSen: 3000,
     perPersonMax: 1,
     walkinReserve: 0,
+    listReserve: 0,
     opensAt: iso(Date.now() + DAY),
     cutoffAt: null,
     earlyHours: 0,

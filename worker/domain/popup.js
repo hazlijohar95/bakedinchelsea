@@ -13,6 +13,7 @@ import {
   slugify,
   windowsOf,
 } from "../../site/js/popup-rules.js";
+import { shortMoment } from "./dates.js";
 
 export { cutoffFollowsDate, defaultCutoff, eveningBefore, ID, mytInstant, mytParts, newPopupId, slugify, windowsOf };
 // Pop-ups as data: what Marina stores, and everything derived from it and the clock. No I/O. Stored state is only
@@ -47,6 +48,7 @@ export { cutoffFollowsDate, defaultCutoff, eveningBefore, ID, mytInstant, mytPar
  * @property {number} priceSen  Per slice.
  * @property {number} perPersonMax  Slices one person may pre-order across all their passes.
  * @property {number} walkinReserve  Slices pre-orders may never take.
+ * @property {number} listReserve  Slices only the priority list may take until pre-orders open to everyone.
  * @property {string | null} opensAt  Pre-orders open; null opens them on publish.
  * @property {string | null} cutoffAt  Pre-orders close; null closes them at the start.
  * @property {number} earlyHours  The priority list and passport holders may pre-order this long before opensAt. 0 turns it off.
@@ -62,6 +64,7 @@ export { cutoffFollowsDate, defaultCutoff, eveningBefore, ID, mytInstant, mytPar
  * @typedef {object} Usage  What passes and the tally already hold, from the store.
  * @property {Map<string, { held: number, tally: number }>} flavours  Per flavour slug.
  * @property {number} held  Slices on passes that hold stock.
+ * @property {number} listHeld  Those of them on passes that used a place on the priority list.
  * @property {number} passes  Passes that hold stock, paid or within their hold.
  * @property {Map<string, number>} windows  Holding passes per window id.
  */
@@ -148,6 +151,19 @@ export function inventory(p, usage) {
 }
 
 /**
+ * Slices still kept for the priority list, which nobody else may take: the reserve less what the list has. None once
+ * pre-orders open to everyone, so what the list leaves is never wasted, and none without early access to use them in.
+ * @param {Popup} p @param {Inventory} inv @param {Usage} usage @param {Date} now
+ */
+export function keptForList(p, inv, usage, now) {
+  if (!earlyFrom(p) || now.getTime() >= ms(opensAt(p) ?? p.startsAt)) return 0;
+  return Math.min(inv.poolLeft, Math.max(0, p.listReserve - usage.listHeld));
+}
+
+/** What someone off the priority list could still pre-order. @param {Pick<Live, "inv" | "kept">} live */
+export const leftForOthers = ({ inv, kept }) => inv.poolLeft - kept;
+
+/**
  * What passes and the tally would hold without these passes: a buyer's own unpaid checkout, which a new checkout
  * replaces, so the new one is judged as if the old one had already let go.
  * @param {Usage} usage @param {{ lines: { slug: string, qty: number }[], slices: number, windowId: string }[]} passes
@@ -167,14 +183,18 @@ export function usageWithout(usage, passes) {
     held = Math.max(0, held - pass.slices);
     count = Math.max(0, count - 1);
   }
-  return { flavours, held, passes: count, windows };
+  return { flavours, held, listHeld: Math.min(held, usage.listHeld), passes: count, windows };
 }
 
 /**
  * @typedef {"draft" | "upcoming" | "early" | "open" | "sold_out" | "closed" | "live" | "done" | "cancelled"} Phase
  */
 
-/** A pop-up as it stands right now: its record, what is held, what is left and its phase. popups/live.js builds it. @typedef {{ popup: Popup, usage: Usage, inv: Inventory, phase: Phase }} Live */
+/**
+ * A pop-up as it stands right now: its record, what is held, what is left, how much of that is `kept` for the priority
+ * list (see keptForList), and its phase. popups/live.js builds it.
+ * @typedef {{ popup: Popup, usage: Usage, inv: Inventory, kept: number, phase: Phase }} Live
+ */
 
 /**
  * Where the pop-up stands now. Only draft and cancelled are stored; the rest follows from the clock and the stock.
@@ -272,6 +292,13 @@ export function editProblem(current, next, usage) {
       error: `Pre-orders already hold ${usage.held} slices, so total stock minus the walk-in reserve can't be less than that.`,
       field: "walkinReserve",
     };
+  const others = usage.held - usage.listHeld;
+  // Only when she keeps more: once the list's slices open to everyone, others may hold them, and that mustn't stop a save.
+  if (next.listReserve > current.listReserve && stock - next.walkinReserve - next.listReserve < others)
+    return {
+      error: `Other people already hold ${slicesText(others)}, so you can keep up to ${Math.max(0, stock - next.walkinReserve - others)} for the priority list.`,
+      field: "listReserve",
+    };
   if (usage.passes > 0 && next.windowMinutes !== current.windowMinutes)
     return {
       error: "Collection windows can't be changed once passes are sold, because passes are booked into them.",
@@ -348,6 +375,7 @@ export function parsePopupForm(read, readAll) {
   if (priceSen < 100 || priceSen > 100_000) errors.price = "A price from RM1 to RM1,000.";
   const perPersonMax = whole("perPersonMax", 1, 20);
   const walkinReserve = whole("walkinReserve", 0, 2000);
+  const listReserve = whole("listReserve", 0, 2000);
   const earlyHours = whole("earlyHours", 0, 168);
   const windowRaw = Number(read("windowMinutes"));
   const windowMinutes = /** @type {0 | 15 | 20} */ (
@@ -384,8 +412,11 @@ export function parsePopupForm(read, readAll) {
     else flavours.push({ slug, name, stock });
   });
   const stock = flavours.reduce((n, f) => n + f.stock, 0);
-  if (!errors.walkinReserve && !Object.keys(errors).some((k) => k.startsWith("flavour-")) && walkinReserve > stock)
-    errors.walkinReserve = "The walk-in reserve can't be more than the slices you have.";
+  if (!errors.walkinReserve && !Object.keys(errors).some((k) => k.startsWith("flavour-"))) {
+    if (walkinReserve > stock) errors.walkinReserve = "The walk-in reserve can't be more than the slices you have.";
+    else if (!errors.listReserve && listReserve > stock - walkinReserve)
+      errors.listReserve = `That's more than the ${slicesText(stock - walkinReserve)} you have for pre-orders.`;
+  }
 
   /** @type {{ icon: Icon, text: string }[]} */
   const notes = [];
@@ -432,6 +463,7 @@ export function parsePopupForm(read, readAll) {
       priceSen,
       perPersonMax,
       walkinReserve,
+      listReserve,
       opensAt,
       cutoffAt,
       earlyHours,
@@ -495,14 +527,18 @@ export const slicesText = (n) => `${n} ${sliceWord(n)}`;
 /** "slice" or "slices", for how many one person may have as well as how many there are. @param {number} n */
 export const sliceWord = (n) => (n === 1 ? "slice" : "slices");
 
+/** What someone off the priority list hears once only its slices are left. */
+export const LIST_ONLY = "The slices left are kept for the priority list.";
+
 /**
  * Why this pre-order can't be placed right now, or null if it fits. The store re-checks the same rules atomically;
  * this only finds the words.
- * @param {Popup} p @param {{ inv: Inventory, usage: Usage }} live @param {Preorder} order
+ * @param {Popup} p @param {Pick<Live, "inv" | "usage" | "kept">} live @param {Preorder} order
  * @param {{ slices: number, theirs: boolean }} person  Slices already on this person's passes for the pop-up. Unless
  *   they are all `theirs`, by email and phone together, the answer doesn't say how many: one of the two is easily known.
+ * @param {boolean} onList  The pass would use a place on the priority list, so the slices kept for the list are open to it.
  */
-export function preorderProblem(p, { inv, usage }, order, person) {
+export function preorderProblem(p, { inv, usage, kept }, order, person, onList) {
   if (person.slices + order.slices > p.perPersonMax) {
     if (!person.theirs)
       return `This goes over the limit of ${slicesText(p.perPersonMax)} per person for this pop-up, counting any passes with this email or phone.`;
@@ -524,5 +560,10 @@ export function preorderProblem(p, { inv, usage }, order, person) {
     return inv.poolLeft === 0
       ? "Pre-orders have just sold out. Walk-ins are welcome while slices last."
       : `Only ${slicesText(inv.poolLeft)} left to pre-order. Please choose fewer.`;
+  const forOthers = leftForOthers({ inv, kept });
+  if (!onList && forOthers < order.slices)
+    return forOthers === 0
+      ? `${LIST_ONLY} Any they don't take open to everyone ${shortMoment(opensAt(p) ?? p.startsAt)}.`
+      : `Only ${slicesText(forOthers)} left for now. The rest are kept for the priority list. Please choose fewer.`;
   return null;
 }

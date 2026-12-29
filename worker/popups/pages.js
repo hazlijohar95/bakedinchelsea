@@ -45,8 +45,15 @@ function salesNote(v) {
   }
 }
 
-/** @param {number} n */
-const leftText = (n) => (n === 0 ? "Sold out" : `${n} left`);
+/** Whether this visitor came with a waitlist invitation, which can't take the slices kept for the priority list. @param {Invitee | null} [invite] */
+const offList = (invite) => Boolean(invite && !invite.onList);
+
+/** What this visitor could take of a flavour, in words. @param {PublicPopup["flavours"][number]} f @param {boolean} off */
+const leftText = (f, off) =>
+  f.left === 0 ? "Sold out" : off && f.forOthers === 0 ? "None left for now" : `${off ? f.forOthers : f.left} left`;
+
+/** Only the slices kept for the priority list are left. @param {PublicPopup} v */
+const onlyListLeft = (v) => v.flavours.some((f) => f.left > 0) && v.flavours.every((f) => f.forOthers === 0);
 
 /** The photos of slices, in two sizes: one for every cake we've drawn. */
 const SLICES = "/assets/slices";
@@ -62,18 +69,18 @@ function flavourPhoto(flavour, menu, sizes) {
     : html`<span class="pop-cake pop-cake--covered"><img src="${COVERED}" width="310" height="326" alt="" loading="lazy" decoding="async"></span>`;
 }
 
-/** @param {PublicPopup} v @param {boolean} enabled @param {Cake[]} menu */
-function flavourRows(v, enabled, menu) {
+/** @param {PublicPopup} v @param {boolean} enabled @param {Cake[]} menu @param {boolean} off  See offList. */
+function flavourRows(v, enabled, menu, off) {
   return html`<ul class="pop-flavours" id="pop-flavours">
   ${v.flavours.map(
     (f) => html`<li class="pop-flavour" data-slug="${f.slug}">
     ${flavourPhoto(f, menu, "56px")}
     <span class="pop-flavour__name">${f.name}</span>
-    <span class="pop-flavour__left" data-left>${leftText(f.left)}</span>
+    <span class="pop-flavour__left" data-left ${off && f.left > 0 && f.forOthers === 0 ? raw("data-kept") : ""}>${leftText(f, off)}</span>
     <div class="stepper stepper--sm" role="group" aria-label="${f.name} slices">
       <button class="stepper__btn" type="button" data-step="-1" aria-label="${v.perPersonMax === 1 ? "Remove" : "One fewer"} ${f.name}" aria-disabled="true">${raw(icon("minus"))}</button>
       <output class="stepper__value" data-qty>0</output>
-      <button class="stepper__btn" type="button" data-step="1" aria-label="${v.perPersonMax === 1 ? "Choose" : "One more"} ${f.name}" aria-disabled="${String(!(enabled && f.left > 0))}">${raw(icon("plus"))}</button>
+      <button class="stepper__btn" type="button" data-step="1" aria-label="${v.perPersonMax === 1 ? "Choose" : "One more"} ${f.name}" aria-disabled="${String(!(enabled && (off ? f.forOthers : f.left) > 0))}">${raw(icon("plus"))}</button>
     </div>
   </li>`,
   )}
@@ -214,13 +221,13 @@ function windowPicker(v) {
 /** @param {PublicPopup} v @param {PageOptions} options */
 function preorderForm(v, { turnstileSiteKey, invite = null, menu = [] }) {
   const enabled = v.selling;
-  return html`<form class="pop-form" id="pop-form" data-popup="${v.id}" data-price="${v.priceSen}" data-max="${v.perPersonMax}" ${invite && !invite.pass ? html`data-invitee="${JSON.stringify({ name: invite.name, email: invite.email, phone: invite.phone, link: invite.link })}"` : ""} novalidate>
+  return html`<form class="pop-form" id="pop-form" data-popup="${v.id}" data-price="${v.priceSen}" data-max="${v.perPersonMax}" data-opens="${shortMoment(v.opensAt)}" ${offList(invite) ? raw("data-off-list") : ""} ${invite && !invite.pass ? html`data-invitee="${JSON.stringify({ name: invite.name, email: invite.email, phone: invite.phone, link: invite.link })}"` : ""} novalidate>
   <div class="pop-form__head">
     <h2 class="h2">Choose your ${sliceWord(v.perPersonMax)}</h2>
     <p><strong>${rm(v.priceSen)}</strong> a slice</p>
   </div>
   <p class="pop-limit" id="pop-limit">${v.perPersonMax === 1 ? html`<strong>One</strong> slice` : html`Up to <strong>${v.perPersonMax}</strong> slices`} per person, across all your passes.</p>
-  ${flavourRows(v, enabled, menu)}
+  ${flavourRows(v, enabled, menu, offList(invite))}
   ${windowPicker(v)}
   <div class="pop-details" ${enabled ? "" : raw("hidden")}>
     <p class="saved" id="saved" hidden>Filled in from your last order on this device. <button class="link-btn" type="button" id="forget">Forget my details</button></p>
@@ -271,13 +278,15 @@ function invitation(v, invite) {
     <p><a class="btn btn--ink" href="${invite.pass}">Open my pass</a></p>
   </div>`;
   const when =
-    v.phase === "early"
-      ? html`Your early access is open until <strong>${shortMoment(v.opensAt)}</strong>, while slices last.`
-      : v.phase === "upcoming" && v.earlyFrom
-        ? html`Your early access opens <strong>${shortMoment(v.earlyFrom)}</strong>, before everyone else.`
-        : v.phase === "open"
-          ? html`Pre-orders are open to everyone now, so choose soon while slices last.`
-          : html`Pre-orders aren't open right now.`;
+    v.phase === "early" && !invite.onList && onlyListLeft(v)
+      ? html`The slices for invited guests have gone. The ones left are kept for the priority list, and any they don't take open to everyone <strong>${shortMoment(v.opensAt)}</strong>.`
+      : v.phase === "early"
+        ? html`Your early access is open until <strong>${shortMoment(v.opensAt)}</strong>, while slices last.`
+        : v.phase === "upcoming" && v.earlyFrom
+          ? html`Your early access opens <strong>${shortMoment(v.earlyFrom)}</strong>, before everyone else.`
+          : v.phase === "open"
+            ? html`Pre-orders are open to everyone now, so choose soon while slices last.`
+            : html`Pre-orders aren't open right now.`;
   return html`<div class="pop-invite" role="note">
     <h2 class="h3">${invite.onList ? "You’re on the priority list" : "You’re invited"}, ${invite.name}</h2>
     <p>${when} We've filled in your details. Your ${invite.onList ? "place" : "invitation"} is for one pre-order, made from this page.</p>

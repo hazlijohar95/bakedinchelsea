@@ -36,6 +36,7 @@ const popup = (over = {}) => ({
   priceSen: 3000,
   perPersonMax: 2,
   walkinReserve: 0,
+  listReserve: 0,
   opensAt: null,
   cutoffAt: null,
   earlyHours: 0,
@@ -58,7 +59,7 @@ const popup = (over = {}) => ({
 const usage = (byFlavour = {}, windows = {}) => {
   const flavours = new Map(Object.entries(byFlavour).map(([slug, [held, tally]]) => [slug, { held, tally }]));
   const held = [...flavours.values()].reduce((n, f) => n + f.held, 0);
-  return { flavours, held, passes: held ? 1 : 0, windows: new Map(Object.entries(windows)) };
+  return { flavours, held, listHeld: 0, passes: held ? 1 : 0, windows: new Map(Object.entries(windows)) };
 };
 
 test("the QR encoder matches the standard's worked examples", () => {
@@ -125,6 +126,7 @@ test("an end time earlier than the start means the next day", () => {
     price: "30",
     perPersonMax: "2",
     walkinReserve: "0",
+    listReserve: "0",
     earlyHours: "0",
     windowMinutes: "0",
   };
@@ -189,6 +191,12 @@ test("stock can't be edited below what is sold, and windows can't move under boo
   assert.match(editProblem(p, next({ flavours: [p.flavours[1]] }), sold)?.error ?? "", /can't be removed/);
   assert.match(editProblem(p, next({ windowMinutes: 15 }), sold)?.error ?? "", /windows can't be changed/);
   assert.match(editProblem(p, next({ windowCapacity: 2 }), sold)?.error ?? "", /capacity/);
+  assert.match(editProblem(p, next({ listReserve: 18 }), sold)?.error ?? "", /Other people already hold 3 slices/);
+  assert.equal(
+    editProblem({ ...p, listReserve: 18 }, next({ listReserve: 18 }), sold),
+    null,
+    "only when she keeps more",
+  );
   assert.match(editProblem(p, next({ walkinReserve: 18 }), sold)?.error ?? "", /Pre-orders already hold 3/);
   assert.equal(editProblem(p, next({ title: "New name" }), sold), null);
 });

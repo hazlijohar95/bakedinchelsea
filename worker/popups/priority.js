@@ -91,12 +91,14 @@ export async function loadPriorityList(c) {
   const [list, next] = await Promise.all([listPriority(c.env.DB, c.now), nextPopup(c)]);
   const reachable = linkable(next, c.now);
   const open = c.now.getTime() >= Date.parse((reachable && earlyFrom(reachable)) ?? "");
-  const { started, told } = reachable
+  const { started, told, failed } = reachable
     ? await priorityEmails(c.env.DB, open ? "priority_open" : "priority_soon", reachable.id)
-    : { started: false, told: new Set() };
+    : { started: false, told: new Set(), failed: new Set() };
   const entries = list.map((e) => ({
     ...e,
     told: told.has(e.id),
+    /** The last email to them failed, and the cron will try again. */
+    failed: failed.has(e.id) && !told.has(e.id) && !e.usedBy,
     message: reachable && !e.email && e.phone && !e.usedBy ? placeMessage(e, reachable, c.env.SITE_URL, c.now) : null,
   }));
   const byEmail = entries.filter((e) => e.email && (e.told || !e.usedBy));
@@ -109,6 +111,8 @@ export async function loadPriorityList(c) {
           published: next.status === "published",
           earlyFrom: earlyFrom(next),
           opensAt: next.opensAt,
+          /** Slices kept for the list until then. */
+          listReserve: next.listReserve,
         }
       : null,
     emails: reachable ? { open, started, told: byEmail.filter((e) => e.told).length, of: byEmail.length } : null,

@@ -4,7 +4,18 @@
 import { PAID_AFTER_CANCEL } from "../domain/order.js";
 import { OPEN_PASSES_PER_CLIENT, STAMPS_FOR_REWARD } from "../domain/popup.js";
 import { TALLY_OF_FLAVOUR } from "./popups.js";
-import { beganAt, holding, notReplaced, nullable, num, OPEN_CHECKOUT, openCheckout, text, withEvent } from "./rows.js";
+import {
+  beganAt,
+  holding,
+  notReplaced,
+  nullable,
+  num,
+  OPEN_CHECKOUT,
+  onList,
+  openCheckout,
+  text,
+  withEvent,
+} from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
@@ -30,6 +41,7 @@ import { beganAt, holding, notReplaced, nullable, num, OPEN_CHECKOUT, openChecko
  * @property {string} holdUntil
  * @property {string | null} clientKey
  * @property {string | null} [priorityId]  The priority-list entry whose early access this pass uses.
+ * @property {boolean} [onList]  That entry is a place on the list, not a waitlist invitation: the list's slices are open to it.
  * @property {boolean} [passport]  It uses a passport reward for early access.
  * @property {string[]} [replaces]  Ids of the buyer's own unpaid checkouts this one takes the place of.
  */
@@ -61,11 +73,12 @@ const passportCounts = (p) => ({
 
 /**
  * Insert an unpaid pass only if, in the same statement: the pop-up is published, every flavour on it has the slices
- * left (stock minus passes minus the tally), the pre-order pool has room after the walk-in reserve, the person stays
- * within the limit across their passes, the collection window has room, their network stays within its open checkouts
- * (a place on the list or an invitation needs no such limit), and the early access it uses, if any, is still there and
- * unused. The checkouts it replaces don't count: they are cancelled once it can be paid. Writes run one at a time (see
- * worker/database.js), so two buyers can never both take the last slice, nor two checkouts the same early access.
+ * left (stock minus passes minus the tally), the pre-order pool has room after the walk-in reserve and, for anyone off
+ * the priority list, after what is still kept for the list, the person stays within the limit across their passes, the
+ * collection window has room, their network stays within its open checkouts (a place on the list or an invitation needs
+ * no such limit), and the early access it uses, if any, is still there and unused. The checkouts it replaces don't
+ * count: they are cancelled once it can be paid. Writes run one at a time (see worker/database.js), so two buyers can
+ * never both take the last slice, nor two checkouts the same early access.
  * Returns false when any check fails.
  * @param {Database} db @param {NewPass} p @param {Date} now
  */
@@ -91,7 +104,10 @@ export async function insertPassIfRoom(db, p, now) {
              WHERE o.client_key = ?12 AND o.kind = 'popup' AND o.status = 'pending_payment' AND o.priority_id IS NULL
                AND ${others}) < ?19::int)
            AND (SELECT COALESCE(SUM(stock), 0) FROM popup_flavours WHERE popup_id = ?13) - p.walkin_reserve
-             - (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?13 AND ${others}) >= ?9
+             - (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?13 AND ${others})
+             - CASE WHEN ?20::int = 1 OR p.opens_at IS NULL OR p.early_hours <= 0 OR instant(?1) >= instant(p.opens_at) THEN 0
+                 ELSE GREATEST(0, p.list_reserve - (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o
+                   WHERE o.popup_id = ?13 AND ${onList("o")} AND ${others})) END >= ?9
            AND (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o
              WHERE ${personPasses({ popup: "?13", emailKey: "?14", phone: "?6", clientKey: "?12", replaces: "?17" })}) + ?9 <= p.per_person_max
            AND (?8 = 'any' OR (SELECT COUNT(*) FROM orders o
@@ -126,6 +142,7 @@ export async function insertPassIfRoom(db, p, now) {
         ids,
         p.passport ? 1 : 0,
         OPEN_PASSES_PER_CLIENT,
+        p.onList ? 1 : 0,
       ),
     ...p.lines.map((l, i) =>
       db

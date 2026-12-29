@@ -310,17 +310,17 @@ const notEarly = (popup) =>
  * is about to replace, so replacing an early checkout doesn't spend early access twice.
  * @param {Database} d1 @param {string} popupId @param {{ emailKey: string, phone: string, invite: unknown }} who
  * @param {Date} now @param {string[]} except
- * @returns {Promise<{ priorityId: string | null, passport: boolean } | null>}
+ * @returns {Promise<{ priorityId: string | null, onList: boolean, passport: boolean } | null>}
  */
 async function earlyAccessOf(d1, popupId, { emailKey, phone, invite }, now, except) {
   const invited = await invitee(d1, invite, popupId, now);
   const [signupId, placeId] = [invited?.signupId ?? null, invited?.placeId ?? null];
-  const [priorityId, card] = await Promise.all([
+  const [place, card] = await Promise.all([
     priorityFor(d1, { emailKey, phone, signupId, placeId }, popupId, now, except),
     passportOf(d1, { emailKey, phone }, now, except),
   ]);
-  if (priorityId) return { priorityId, passport: false };
-  return passport(card.stamps, card.used).rewards > 0 ? { priorityId: null, passport: true } : null;
+  if (place) return { priorityId: place.id, onList: place.onList, passport: false };
+  return passport(card.stamps, card.used).rewards > 0 ? { priorityId: null, onList: false, passport: true } : null;
 }
 
 /** A JSON body as an object: empty when it's anything else. @param {Request} request @returns {Promise<Record<string, unknown> | null>} */
@@ -358,7 +358,7 @@ async function earlyCheck(request, env) {
   if (popup?.status !== "published") return refuse("Not found", 404);
   const mine = open.filter((o) => o.own && o.popupId === popup.id).map((o) => o.id);
   const early = await earlyAccessOf(env.DB, popup.id, { emailKey: key, phone, invite: body.invite }, now, mine);
-  return json(early ? { early: true } : { early: false, message: notEarly(popup) });
+  return json(early ? { early: true, onList: early.onList } : { early: false, message: notEarly(popup) });
 }
 
 /** @param {Request} request @param {Env} env */
@@ -432,7 +432,14 @@ async function placePreorder(request, env) {
     );
 
   const who = { emailKey: key, phone, clientKey };
-  const before = preorderProblem(popup, live, preorder, await slicesHeldBy(env.DB, popup.id, who, replaces, now));
+  const onList = early?.onList ?? false;
+  const before = preorderProblem(
+    popup,
+    live,
+    preorder,
+    await slicesHeldBy(env.DB, popup.id, who, replaces, now),
+    onList,
+  );
   if (before) return refuse(before, 409);
 
   const pass = {
@@ -451,6 +458,7 @@ async function placePreorder(request, env) {
     holdUntil: holdUntil.toISOString(),
     clientKey,
     priorityId: early?.priorityId ?? null,
+    onList,
     passport: early?.passport ?? false,
     replaces,
   };
@@ -466,7 +474,8 @@ async function placePreorder(request, env) {
       now,
     );
     return refuse(
-      preorderProblem(popup, left, preorder, slices) ?? "Those slices have just gone. Please refresh and choose again.",
+      preorderProblem(popup, left, preorder, slices, onList) ??
+        "Those slices have just gone. Please refresh and choose again.",
       409,
     );
   }

@@ -24,6 +24,8 @@ import { sendEmail } from "../worker/notify.js";
 import * as orders from "../worker/orders/commands.js";
 import { reconcilePayments } from "../worker/orders/jobs.js";
 import { publishPopup } from "../worker/popups/admin.js";
+import { loadPopupEmails, saveNote, sendTest } from "../worker/popups/emails.js";
+import { emailPriority, loadPriorityList } from "../worker/popups/priority.js";
 import { popupRoutes } from "../worker/popups/public.js";
 import { removePersonalData } from "../worker/retention.js";
 import {
@@ -144,6 +146,7 @@ async function earlyPopup(id = "popup-02", over = {}) {
     priceSen: 3000,
     perPersonMax: 4,
     walkinReserve: 0,
+    listReserve: 0,
     opensAt: myt(hourFrom(Date.now() + DAY)),
     cutoffAt: null,
     earlyHours: 48,
@@ -765,7 +768,7 @@ test("the list ranks the priority list first, then a considered answer, then who
   assert.equal(v.stats.joined, 3);
   assert.equal(v.plan.problem, null);
   assert.equal(v.popup?.poolLeft, 12);
-  assert.equal(v.plan.suggestion, 3, "two slices each, twelve left: all three");
+  assert.equal(v.plan.suggestion, 2, "twelve left: both of those without a place on the priority list already");
   assert.deepEqual(
     v.demand.flavours.map((f) => [f.label, f.count]),
     [["Black Forest", 3]],
@@ -850,8 +853,9 @@ test("an invitee buys in early access with their link; nobody else can, and the 
   await openWaitlist({ popupId: "popup-02" });
   await threeSignups();
 
-  // Invite the top two by count: Nadia (priority list) and Cara.
-  const result = await run(invite, { waitlistId: "waitlist-01", count: "2" });
+  // Nadia has a place on the priority list, so inviting by count skips her: Marina ticks her to invite her as well.
+  const ids = [(await entryOf("cara@example.com")).id, (await entryOf("nadia@example.com")).id];
+  const result = await run(invite, { waitlistId: "waitlist-01", ids });
   assert.ok("to" in result, JSON.stringify(result));
   assert.match(result.to, /m=invited/);
   const cara = await entryOf("cara@example.com");
@@ -1190,6 +1194,132 @@ test("a replaced pop-up: people invited to the old one can be invited to the new
     invite: { w: cara.id, k: cara.access_key },
   });
   assert.equal(bought.status, 200, bought.body.error);
+});
+
+/** An early pop-up of three slices with some kept for the priority list, and two people invited from its waitlist. */
+async function splitPopup(listReserve = 2) {
+  await earlyPopup("popup-02", {
+    flavours: [{ slug: "black-forest", name: "Black Forest", stock: 3 }],
+    perPersonMax: 1,
+    listReserve,
+    opensAt: myt(hourFrom(Date.now() + 6 * HOUR)),
+  });
+  await openWaitlist({ popupId: "popup-02" });
+  const invited = [];
+  for (const [i, name] of ["Ben", "Cara"].entries()) {
+    const who = { email: `${name.toLowerCase()}@example.com`, phone: `011 2000 000${i}`, name };
+    await join(who);
+    const e = await entryOf(who.email);
+    invited.push({ ...who, id: e.id, invite: { w: e.id, k: e.access_key } });
+  }
+  assert.ok("to" in (await run(invite, { waitlistId: "waitlist-01", ids: invited.map((x) => x.id) })));
+  return invited;
+}
+const oneSlice = { lines: [{ slug: "black-forest", qty: 1 }] };
+
+test("slices kept for the priority list: only the list may take them, until pre-orders open to everyone", async () => {
+  const [ben, cara] = await splitPopup();
+  // Both invited press Pay at the same moment, for the one slice that isn't kept.
+  const tries = await Promise.all([buy({ ...ben, ...oneSlice }), buy({ ...cara, ...oneSlice })]);
+  assert.deepEqual(tries.map((t) => t.status).sort(), [200, 409]);
+  assert.match(tries.find((t) => t.status === 409)?.body.error, /kept for the priority list.*open to everyone/);
+  const loser = tries[0].status === 409 ? ben : cara;
+  await pay(tries.find((t) => t.status === 200)?.body.orderId);
+
+  const url = new URL(`${ORIGIN}/popups/popup-02?w=${loser.invite.w}&k=${loser.invite.k}`);
+  const theirs = (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
+  assert.match(theirs, /The slices for invited guests have gone/);
+  assert.match(theirs, /None left for now/);
+  const api = new URL(`${ORIGIN}/api/popups/popup-02`);
+  const live = await (await popupRoutes(new Request(api), env, ctx, api))?.json();
+  assert.deepEqual([live.phase, live.flavours[0].left, live.flavours[0].forOthers], ["early", 2, 0]);
+
+  // No more invitations or reminders for slices they couldn't take.
+  await join({ email: "dee@example.com", phone: "011 2000 0009", name: "Dee" });
+  assert.match(
+    (await run(invite, { waitlistId: "waitlist-01", count: "1" })).error ?? "",
+    /only slices left are the 2/,
+  );
+  emails = [];
+  await runWaitlistSchedules(env, new Date(Date.now() + 3 * HOUR + MIN));
+  assert.deepEqual(emails, []);
+
+  const nadia = { name: "Nadia", phone: "+601111111111", email: "nadia@example.com" };
+  await insertPriorityEntry(env.DB, { ...nadia, note: "" }, new Date());
+  assert.equal((await buy({ ...nadia, ...oneSlice })).status, 200, "the list still has its own");
+  assert.equal((await buy({ ...loser, ...oneSlice })).status, 409, "one is still kept");
+
+  await sql()
+    .prepare("UPDATE popups SET opens_at = ?")
+    .bind(myt(Date.now() - HOUR))
+    .run();
+  assert.equal((await buy({ ...loser, ...oneSlice })).status, 200, "what the list leaves is anyone's");
+});
+
+test("a pop-up's emails can be read, added to and tested before any goes, and carry her words when they do", async () => {
+  await splitPopup(0);
+  await insertPriorityEntry(env.DB, { name: "Nadia", phone: "", email: "nadia@example.com", note: "" }, new Date());
+  emails = [];
+  const v = await loadPopupEmails(signedIn(), "popup-02");
+  assert.deepEqual(
+    v?.emails.map((e) => e.kind),
+    ["priority_soon", "priority_open", "waitlist_invite", "waitlist_nudge"],
+  );
+  assert.deepEqual(emails, [], "looking sends nothing");
+
+  assert.match(
+    (await run(saveNote, { id: "popup-02", audience: "list", note_list: "x".repeat(601) })).error ?? "",
+    /600/,
+  );
+  const words = "Six new cakes!\nSee you <b>there</b>.";
+  assert.match((await run(saveNote, { id: "popup-02", audience: "list", note_list: words })).to ?? "", /emails\?m=/);
+  const after = await loadPopupEmails(signedIn(), "popup-02");
+  assert.equal(
+    after?.emails.filter((e) => e.html.includes("Six new cakes!")).length,
+    2,
+    "the list's two, not the others",
+  );
+  assert.ok(after?.emails[0].html.includes("See you &lt;b&gt;there&lt;/b&gt;."), "her words are words, never markup");
+
+  await run(sendTest, { id: "popup-02", kind: "priority_open" });
+  assert.deepEqual(
+    emails.map((m) => m.to),
+    [ADMIN],
+  );
+  assert.match(emails[0].subject, /^Test: It's your turn/);
+  await run(emailPriority, { popupId: "popup-02" });
+  assert.match(
+    mailsTo("nadia@example.com", /your turn/)[0]?.text ?? "",
+    /Six new cakes!/,
+    "a test doesn't use up the real one",
+  );
+
+  await run(saveNote, { id: "popup-02", audience: "list", note_list: " " });
+  assert.equal((await loadPopupEmails(signedIn(), "popup-02"))?.notes.list, "");
+  env.EMAIL.send = async () => {
+    throw new Error("down");
+  };
+  assert.match((await run(sendTest, { id: "popup-02", kind: "priority_open" })).error ?? "", /couldn't be sent/);
+});
+
+test("an email that fails is shown to Marina and tried again", async () => {
+  await earlyPopup("popup-02");
+  await insertPriorityEntry(env.DB, { name: "Nadia", phone: "", email: "nadia@example.com", note: "" }, new Date());
+  const send = env.EMAIL.send;
+  env.EMAIL.send = async () => {
+    throw new Error("down");
+  };
+  await run(emailPriority, { popupId: "popup-02" });
+  assert.deepEqual(
+    (await loadPriorityList(signedIn())).entries.map((e) => [e.told, e.failed]),
+    [[false, true]],
+  );
+  env.EMAIL.send = send;
+  await runWaitlistSchedules(env, new Date(Date.now() + 11 * MIN));
+  assert.deepEqual(
+    (await loadPriorityList(signedIn())).entries.map((e) => [e.told, e.failed]),
+    [[true, false]],
+  );
 });
 
 test("'not this time' never goes to someone who has already pre-ordered", async () => {

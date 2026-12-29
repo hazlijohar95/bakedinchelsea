@@ -2,6 +2,7 @@
 // When pop-up messages go out. Every send goes through the once-only ledger in worker/notify.js, so the payment
 // callback, the return redirect and the cron can all call these without anyone hearing twice.
 
+import { emailNotes } from "../db/email-notes.js";
 import { moveOrder } from "../db/orders.js";
 import { getPass, passesOf } from "../db/passes.js";
 import { getPopup, listPopups } from "../db/popups.js";
@@ -176,15 +177,17 @@ export async function sendPriorityEmails(env, now, limit) {
     const news = tried < most ? await priorityNews(env, popup, now) : null;
     if (!news) continue;
     const due = await priorityToTell(env.DB, news, popup.id, now, most - tried);
+    if (!due.length) continue;
     tried += due.length;
+    const note = (await emailNotes(env.DB, popup.id)).list;
     await settle(
       popup.id,
       due.map((e) => {
         const mail =
           news === "priority_soon"
-            ? yourTurnSoon(e, popup, env.SITE_URL)
+            ? yourTurnSoon(e, popup, env.SITE_URL, note)
             : news === "priority_open"
-              ? yourTurnNow(e, popup, env.SITE_URL)
+              ? yourTurnNow(e, popup, env.SITE_URL, note)
               : turnOff(popup, env.SITE_URL);
         return waitlistEmail(env, news, { id: priorityRef(e.id, popup.id), email: e.email }, mail);
       }),

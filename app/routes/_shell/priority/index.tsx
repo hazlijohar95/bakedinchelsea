@@ -43,7 +43,10 @@ function EarlyNotice({ next }: { next: Next }) {
   return (
     <p className="notice" role="note">
       For {link}, everyone here can pre-order from {dateTime(next.earlyFrom)}. Everyone else from{" "}
-      {dateTime(next.opensAt ?? next.earlyFrom)}.
+      {dateTime(next.opensAt ?? next.earlyFrom)}.{" "}
+      {next.listReserve
+        ? `${next.listReserve} slices are kept for this list until then.`
+        : "No slices are kept for this list, so other early guests could take them all. Set how many in the pop-up."}
     </p>
   );
 }
@@ -54,16 +57,22 @@ function EarlyNotice({ next }: { next: Next }) {
  */
 function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & { next: NonNullable<Next> }) {
   const byHand = entries.filter((e) => e.message);
+  const failed = entries.filter((e) => e.failed);
   if (!emails || !(emails.of || byHand.length)) return null;
   const opens = next.earlyFrom ? dateTime(next.earlyFrom) : "";
   const people = `${emails.of} ${emails.of === 1 ? "person" : "people"}`;
   return (
     <section className="card stack" aria-labelledby="tell-h">
       <h2 id="tell-h">Tell them</h2>
+      <p>
+        <A className="tap" href={`/admin/popups/${next.id}/emails`}>
+          See the emails, and add your own words
+        </A>
+      </p>
       {emails.of === 0 ? null : emails.started ? (
         <p>
           {emails.told} of {people} emailed {emails.open ? "that it's open to them" : "when their turn is"}.
-          {emails.told < emails.of ? " The rest go in batches, every 10 minutes." : ""}
+          {emails.told + failed.length < emails.of ? " The rest go in batches, every 10 minutes." : ""}
           {emails.open ? "" : ` Whoever hasn't pre-ordered hears again when it opens to them, ${opens}.`}
         </p>
       ) : (
@@ -85,6 +94,18 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
           </ActionForm>
         </>
       )}
+      {failed.length ? (
+        <p className="alert" role="note">
+          We couldn't reach{" "}
+          {failed.map((e, i) => (
+            <span key={e.id}>
+              {i ? ", " : ""}
+              <A href={`/admin/priority/${e.id}`}>{e.name}</A>
+            </span>
+          ))}
+          . We keep trying, but check the address, or send their link by WhatsApp from their page.
+        </p>
+      ) : null}
       {byHand.length ? (
         <details className="fold">
           <summary>
@@ -112,7 +133,12 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
 }
 
 function UsedPill({ entry }: { entry: Entry }) {
-  if (!entry.usedBy) return entry.told ? <span className="pill">Emailed</span> : null;
+  if (!entry.usedBy)
+    return entry.failed ? (
+      <span className="pill wait">Email failed</span>
+    ) : entry.told ? (
+      <span className="pill">Emailed</span>
+    ) : null;
   return entry.usedBy.status === "pending_payment" ? (
     <span className="pill wait">Paying now</span>
   ) : (
