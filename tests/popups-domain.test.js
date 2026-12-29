@@ -16,7 +16,7 @@ import {
   windowsOf,
 } from "../worker/domain/popup.js";
 import { parseItem } from "../worker/popups/door.js";
-import { passportCard } from "../worker/popups/pages.js";
+import { passportCard } from "../worker/shop/member.js";
 
 const HOUR = 60 * 60_000;
 
@@ -293,7 +293,7 @@ test("the passport card fills to five, stays full while its reward waits, and st
       text: out.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
     };
   };
-  assert.match(card(0, 0).text, /Collect this pass for your first stamp/);
+  assert.match(card(0, 0).text, /Collect a pass at a pop-up for your first stamp/);
   assert.deepEqual([card(3, 0).stamped, /3 of 5 stamps\. 2 more/.test(card(3, 0).text)], [3, true]);
   assert.deepEqual([card(5, 0).stamped, /earned early access/.test(card(5, 0).text)], [5, true]);
   assert.equal(card(5, 1).stamped, 0, "a used reward doesn't leave a full card");

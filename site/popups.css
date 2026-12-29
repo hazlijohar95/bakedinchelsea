@@ -674,33 +674,6 @@
   margin: 0;
   font-weight: 500;
 }
-.passport {
-  padding: 20px;
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-}
-.passport__stamps {
-  display: flex;
-  gap: 10px;
-  margin: 14px 0;
-  padding: 0;
-  list-style: none;
-}
-.passport__stamp {
-  width: 36px;
-  height: 36px;
-  border: 2px dashed var(--color-border-strong);
-  border-radius: 50%;
-}
-.passport__stamp.is-stamped {
-  border: 0;
-  background: var(--color-accent);
-}
-.passport__text {
-  margin: 0;
-  font-size: var(--text-base);
-  line-height: var(--leading-base);
-}
 .pass__links {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);

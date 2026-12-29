@@ -41,6 +41,7 @@ import { longMoment } from "../domain/dates.js";
  *   | { kind: "link", label: string, href: string }
  *   | { kind: "note", text: string }
  *   | { kind: "section", text: string }
+ *   | { kind: "code", code: string }
  *   | { kind: "list", items: string[], label?: string }} Block
  * @typedef {{ siteUrl: string, subject: string, preheader: string, art?: Art, heading: string, lede?: string,
  *   blocks: Block[] }} Email  `siteUrl` is the origin the pictures and fonts are served from.
@@ -213,6 +214,29 @@ function BlockView({ siteUrl, block }) {
         Section,
         { className: "panel", style: { ...S.panel, padding: "16px 20px", backgroundColor: TINT } },
         h(Text, { className: "fg", style: { ...S.text, margin: 0, fontSize: "15px", lineHeight: "23px" } }, block.text),
+      );
+    case "code":
+      // Unbroken digits, so a phone can offer to fill them in, and a tap or a double click takes all six.
+      return h(
+        Section,
+        { className: "panel", style: { ...S.panel, padding: "20px", backgroundColor: PANEL } },
+        h(
+          Text,
+          {
+            className: "fg",
+            style: {
+              ...S.text,
+              margin: 0,
+              fontSize: "38px",
+              fontWeight: "bold",
+              lineHeight: "44px",
+              letterSpacing: ".18em",
+              textIndent: ".18em",
+              textAlign: "center",
+            },
+          },
+          block.code,
+        ),
       );
     case "list":
       return h(
@@ -466,6 +490,8 @@ function blockText(block) {
       return block.text;
     case "section":
       return `${block.text.toUpperCase()}\n${"-".repeat(Math.min(block.text.length, 60))}`;
+    case "code":
+      return block.code;
     case "note":
       return `> ${block.text}`;
     case "list":

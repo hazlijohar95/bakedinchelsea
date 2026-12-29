@@ -950,6 +950,15 @@ body:has(.wl-done__room) .wl-faq {
   text-underline-offset: 3px;
   cursor: pointer;
 }
+.wl-done__words .code-form {
+  margin-top: 20px;
+}
+.wl-done__words .wl-done__resend {
+  margin-top: 12px;
+}
+.wl-done__words .wl-done__open {
+  margin-top: 20px;
+}
 .wl-done__actions {
   position: fixed;
   z-index: 15;

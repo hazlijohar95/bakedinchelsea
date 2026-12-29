@@ -19,6 +19,7 @@ import { BEEN, FLAVOURS_MAX, SHOW_COUNT_FROM, SOURCES, SURPRISE, WHY_MAX } from 
 import { shareOnWhatsApp } from "../emails/waitlist.js";
 import { html, raw } from "../http.js";
 import { botCheckWidget, logo } from "../shop/layout.js";
+import { codeForm } from "../shop/member.js";
 import { COVERED, cakeArt, room, roomStyle, scene } from "../shop/scene.js";
 
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
@@ -231,8 +232,11 @@ export function joinedPanel(done, w, cake) {
     ${
       done.confirmed
         ? html`<p>That’s everything for now. If you’re invited, we’ll email you a link to order before pre-orders open to everyone.${done.change ? html` <a href="${done.change}">Change my answers</a>` : ""}</p>`
-        : html`<p>Tap the link we emailed${done.email ? html` to <span class="wl-done__email">${done.email}</span>` : " you"}, so we know an invitation will reach you. You’ll also get your own link to share there, for a better chance. <button class="wl-done__change" type="button" data-change hidden>Use a different email</button></p>`
+        : html`<p>We’ve emailed a code${done.email ? html` to <span class="wl-done__email">${done.email}</span>` : ""}. Enter it to open your account, where you’ll see your place, your invitation and your pass. <button class="wl-done__change" type="button" data-change hidden>Use a different email</button></p>
+    ${codeForm()}
+    <p class="wl-done__resend"><a href="/account?new">Get a new code</a></p>`
     }
+    ${done.confirmed ? html`<p><a href="/account">Open my account</a></p>` : ""}
   </div>
   ${
     done.share
@@ -289,12 +293,12 @@ const QUESTIONS = [
   ],
   [
     "How can I improve my chances?",
-    "Confirm your email, and share the link in it. Each friend who joins with it and confirms their email moves you up, for up to three friends.",
+    "Enter the code we email you, and share the link in your account. Each friend who joins with it and enters their code moves you up, for up to three friends.",
   ],
   ["What if I’m not invited?", "Any slices left go on sale to everyone, and to walk-ins at the table."],
   [
-    "My confirmation email never came",
-    "Check your spam folder, or join again with the same email and phone number and we’ll send it once more.",
+    "My code never came",
+    html`You’re still on the list. Check your spam folder, or <a href="/account?new">get a new code</a>.`,
   ],
 ];
 

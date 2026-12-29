@@ -4,6 +4,7 @@
 
 import * as sessions from "../db/sessions.js";
 import { adminEmails } from "../env.js";
+import { parseCookies } from "../http.js";
 import { newSecret, sha256Hex } from "../security/secrets.js";
 
 /** @typedef {import("../database.js").Database} Database */
@@ -20,19 +21,6 @@ export const BUSY_AFTER = 10;
 export const BUSY_GAP_MS = 10 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
-
-/** @param {string | null} header */
-export function parseCookies(header) {
-  /** @type {Map<string, string>} */
-  const cookies = new Map();
-  for (const part of (header ?? "").split(";")) {
-    const eq = part.indexOf("=");
-    if (eq < 1) continue;
-    const name = part.slice(0, eq).trim();
-    if (!cookies.has(name)) cookies.set(name, part.slice(eq + 1).trim());
-  }
-  return cookies;
-}
 
 /**
  * The session cookie's name and attributes. `__Host-` requires Secure, which http://localhost can't set, so DEV drops both.

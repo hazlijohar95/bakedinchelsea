@@ -526,7 +526,7 @@ test("the page follows the phone's dark mode, with an evening for every room it 
       assert.ok(existsSync(new URL(`../site/assets/art/room-${room}-${format}-evening.svg`, import.meta.url)), room);
 });
 
-test("joining: stored once, a confirmation email, the count only once there are enough, and a bot gets nothing", async () => {
+test("joining: stored once, an email with a code, the count only once there are enough, and a bot gets nothing", async () => {
   await openWaitlist();
   const page = await get("/waitlist?ref=ABC234&utm_source=ig");
   assert.match(page.text, /id="wl-form"/);
@@ -553,8 +553,9 @@ test("joining: stored once, a confirmation email, the count only once there are 
   assert.doesNotMatch(row.client_key, /10\.0\.0/);
 
   const [mail] = mailsTo("aisha@example.com", /./);
-  assert.ok(mail, "a confirmation email");
-  assert.match(mail.text, new RegExp(`/waitlist/confirm\\?w=${row.id}&k=${row.access_key}`));
+  assert.match(mail.subject, /^\d{6} is your code/, "the code opens their account");
+  assert.match(joined.body.html, /action="\/account\/code"/, "and the thank-you asks for it");
+  assert.doesNotMatch(joined.body.html, /\d{6} is|access_key/, "without giving it away");
   assert.match(mail.text, new RegExp(`/waitlist\\?ref=${row.code}`), "their share link comes with it");
 
   const bot = await join({ email: "bot@example.com", website: "http://spam" });
@@ -569,39 +570,44 @@ test("joining: stored once, a confirmation email, the count only once there are 
   assert.equal(api.waitlist.count, null, "one person isn't social proof");
 });
 
-test("joining again updates the answers only with the same phone, and resends the confirmation once", async () => {
+/** As if every code so far went a while ago, so another may go. */
+const codesWereEarlier = () =>
+  sql()
+    .prepare("UPDATE account_codes SET sent_at = ?")
+    .bind(new Date(Date.now() - 2 * MIN).toISOString())
+    .run();
+
+test("joining again updates the answers only with the same phone, and emails another code", async () => {
   await openWaitlist();
   await join();
   const again = await join({ slices: "4", name: "Aisha R." });
   assert.equal(again.status, 200);
   assert.equal((await entryOf("aisha@example.com")).slices, 4);
   assert.equal((await entryOf("aisha@example.com")).name, "Aisha R.");
-  assert.equal(mailsTo("aisha@example.com", /./).length, 2, "one more copy, for a first one that went missing");
+  assert.equal(emails.length, 1, "not another code in the same minute");
+  await codesWereEarlier();
   await join({ slices: "4" });
-  assert.equal(mailsTo("aisha@example.com", /./).length, 2, "and only one more");
+  assert.equal(mailsTo("aisha@example.com", /^\d{6} is your/).length, 2);
+  assert.doesNotMatch(emails[1].text, /kept your first answers/);
 
+  await codesWereEarlier();
   const stranger = await join({ slices: "1", name: "Not Aisha", phone: "019 999 9999" });
   assert.equal(stranger.status, 200, "no hint that the email is on the list");
   assert.equal((await entryOf("aisha@example.com")).slices, 4, "someone else's phone can't rewrite her answers");
   assert.equal((await entryOf("aisha@example.com")).phone, "+60123456789");
   assert.equal((await sql().prepare("SELECT COUNT(*) AS n FROM waitlist_entries").first()).n, 1);
   assert.doesNotMatch(stranger.body.html, new RegExp((await entryOf("aisha@example.com")).id), "nor in the markup");
-  const [told, more] = mailsTo("aisha@example.com", /already on/);
-  assert.ok(told, "the owner of the address hears of it, with a link to change the answers");
-  assert.equal(more, undefined);
-  assert.doesNotMatch(told.text, /Not Aisha/, "but nothing the stranger typed");
-  await join({ slices: "1", phone: "019 999 9999" });
-  assert.equal(mailsTo("aisha@example.com", /./).length, 3, "once");
+  assert.match(emails[2].text, /kept your first answers/, "the owner of the address hears that nothing changed");
+  assert.doesNotMatch(emails[2].text, /Not Aisha/, "and nothing the stranger typed");
 });
 
-test("the emailed link lets the owner of an address change what a stranger signed it up with, and confirms it", async () => {
+test("the account's link lets the owner of an address change what a stranger signed it up with, and confirms it", async () => {
   await openWaitlist();
   await join({ name: "A Stranger", phone: "019 999 9999" });
   const row = await entryOf("aisha@example.com");
   await join({ name: "Aisha", slices: "3" });
   assert.equal((await entryOf("aisha@example.com")).name, "A Stranger", "the form alone proves nothing");
   const link = `/waitlist?w=${row.id}&k=${row.access_key}`;
-  assert.ok(mailsTo("aisha@example.com", /already on/)[0].text.includes(link));
   assert.match((await get(link)).text, new RegExp(`name="k" value="${row.access_key}"`), "carried into the form");
 
   await join({ name: "Aisha", slices: "3", w: row.id, k: "wrong" });
@@ -618,15 +624,17 @@ test("the emailed link lets the owner of an address change what a stranger signe
 
 test("confirmation emails: a few at once per network, the rest by the cron, and never past the day's limit", async () => {
   await openWaitlist();
-  for (let i = 0; i < 14; i++)
+  for (let i = 0; i < 34; i++)
     await join(
       { email: `n${i}@example.com`, phone: `011 4000 ${String(i).padStart(4, "0")}` },
       { from: "203.0.113.7" },
     );
-  assert.equal(emails.length, 10);
+  assert.equal(emails.length, 30);
   const later = new Date(Date.now() + 10 * MIN);
   await runWaitlistSchedules(env, later);
-  assert.equal(emails.length, 14, "the cron sends the others");
+  assert.equal(emails.length, 34, "the cron sends the others");
+  const last = await entryOf(emails[33].to);
+  assert.ok(emails[33].text.includes(`/waitlist/confirm?w=${last.id}&k=${last.access_key}`), "with a link, not a code");
 
   await sql()
     .prepare(

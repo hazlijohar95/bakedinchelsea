@@ -237,6 +237,15 @@ export function emailKey(email) {
 }
 
 /**
+ * An address without its "+tag": the mailbox that key belongs to, wherever the tag would have sent it.
+ * @param {string} email
+ */
+export function mailbox(email) {
+  const [local = "", domain = ""] = email.trim().toLowerCase().split("@");
+  return `${local.split("+")[0]}@${domain}`;
+}
+
+/**
  * The pop-up passport: a stamp per pop-up collected, and an early-access pass for every five.
  * @param {number} stamps @param {number} used  Early-access passes already bought.
  */
@@ -566,4 +575,20 @@ export function preorderProblem(p, { inv, usage, kept }, order, person, onList) 
       ? `${LIST_ONLY} Any they don't take open to everyone ${shortMoment(opensAt(p) ?? p.startsAt)}.`
       : `Only ${slicesText(forOthers)} left for now. The rest are kept for the priority list. Please choose fewer.`;
   return null;
+}
+
+/** Where a pass stands for whoever holds it. @typedef {"pay" | "lapsed" | "ready" | "collected" | "missed" | "cancelled"} PassStage */
+
+/**
+ * @param {{ status: import("./order.js").Status, holdUntil: string | null }} pass
+ * @param {Pick<Popup, "status" | "endsAt">} popup @param {Date} now @returns {PassStage}
+ */
+export function passStage(pass, popup, now) {
+  if (pass.status === "collected") return "collected";
+  if (pass.status === "cancelled" || popup.status === "cancelled") return "cancelled";
+  if (pass.status === "pending_payment")
+    return pass.holdUntil && Date.parse(pass.holdUntil) > now.getTime() ? "pay" : "lapsed";
+  if (pass.status === "expired") return "lapsed";
+  if (now.getTime() > Date.parse(popup.endsAt) + DOOR_GRACE_MS) return "missed";
+  return "ready";
 }

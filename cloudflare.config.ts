@@ -46,6 +46,8 @@ const WORKER_PATHS = [
   "/custom",
   "/waitlist",
   "/waitlist/*",
+  "/account",
+  "/account/*",
   "/dev/*",
   // The static pages, whose menu and footer change while the website shows just the pop-up (worker/website.js).
   "/",
@@ -109,6 +111,7 @@ export default defineConfig(({ mode }) => {
         CHIP_LIMITER: rateLimit(1004, 300),
         WAITLIST_LIMITER: rateLimit(1005, 30),
         POPUP_LIMITER: rateLimit(1006, 60),
+        ACCOUNT_LIMITER: rateLimit(1007, 30),
         TURNSTILE_SECRET: bindings.secret(),
         TURNSTILE_SITE_KEY: bindings.text(development ? "" : TURNSTILE_SITE_KEY),
         CF_VERSION_METADATA: bindings.versionMetadata(),

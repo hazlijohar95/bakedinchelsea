@@ -3,6 +3,7 @@
 // and blanked rather than deleted, so capacity, sales history and order links still add up. Idempotent: a Time
 // Travel restore is wiped again by the next run.
 
+import { purgeSignIns } from "./account/session.js";
 import { redactDue } from "./db/retention.js";
 import { hourInMalaysia } from "./domain/dates.js";
 import { logEvent } from "./security/log.js";
@@ -60,6 +61,7 @@ export const removePersonalData = (db, now) => redactDue(db, cutoffs(now), RETEN
 /** The cron entry point: runs during RETENTION.hour only. @param {Env} env @param {Date} now */
 export async function enforceRetention(env, now) {
   if (hourInMalaysia(now) !== RETENTION.hour) return;
+  await purgeSignIns(env.DB, now);
   const removed = await removePersonalData(env.DB, now);
   if (removed.orders || removed.requests || removed.priority || removed.waitlist)
     logEvent("personal_data_removed", removed);

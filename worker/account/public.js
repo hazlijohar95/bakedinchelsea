@@ -1,0 +1,147 @@
+// @ts-check
+// A customer's account: signing in with an emailed code, the page itself, and receipts. Everyone who has joined a
+// waitlist or bought something has one already, so there is no sign-up. Asking for a code answers the same for every
+// address, so nobody can find out who is a customer. docs/accounts.md explains it.
+
+import { recordsOfAccount } from "../db/accounts.js";
+import { getOrder } from "../db/orders.js";
+import { passportOf } from "../db/passes.js";
+import { listPopups } from "../db/popups.js";
+import { getSettings } from "../db/settings.js";
+import { emailKey, passport } from "../domain/popup.js";
+import { isEmail, json, page, redirect, sameOrigin } from "../http.js";
+import { liveState, publicView } from "../popups/live.js";
+import { shell } from "../shop/layout.js";
+import { codeEmail, deliverCode } from "./notify.js";
+import { accountPage, noReceipt, receiptPage, signInPage } from "./pages.js";
+import { accountSession, codeCookie, codeWaiting, issueCode, redeemCode, signOut } from "./session.js";
+
+/** @typedef {import("../env.js").Env} Env */
+/** @typedef {import("../http.js").Html} Html */
+/** @typedef {import("../http.js").Routes} Routes */
+
+const HOME = "/account";
+const WRONG_CODE = "That code isn’t right. Check the email and try again.";
+const CODE_OVER = "That code has run out. Get a new one below.";
+
+/** @param {URL} url @param {string} title @param {Html} body @param {{ status?: number, cookie?: string | null }} [options] */
+const show = (url, title, body, { status = 200, cookie = null } = {}) =>
+  page(
+    shell({
+      title: `${title} · Baked in Chelsea`,
+      description: "Your place on the waitlist, your passes and your receipts.",
+      body,
+      url,
+      script: "account.js",
+      stylesheet: "account.css",
+      dark: true,
+      noindex: true,
+    }),
+    { status, headers: cookie ? { "set-cookie": cookie } : {} },
+  );
+
+/** @type {Routes} */
+export async function accountRoutes(request, env, _ctx, url) {
+  const path = url.pathname.replace(/\/+$/, "");
+  if (path !== HOME && !path.startsWith(`${HOME}/`)) return null;
+  const now = new Date();
+  if (request.method === "POST") {
+    if (!sameOrigin(request)) return json({ error: "Please sign in from bakedinchelsea.com." }, { status: 403 });
+    if (path === `${HOME}/sign-in`) return askForCode(request, env, url, now);
+    if (path === `${HOME}/code`) return enterCode(request, env, url, now);
+    if (path === `${HOME}/sign-out`) return redirect(HOME, { "set-cookie": await signOut(request, env) });
+    return null;
+  }
+  if (path === `${HOME}/sign-in` || path === `${HOME}/code` || path === `${HOME}/sign-out`) return redirect(HOME);
+
+  const receipt = /^\/account\/receipt\/(BIC-[A-Z0-9]{6})$/.exec(path);
+  if (path !== HOME && !receipt) return null;
+  const session = await accountSession(request, env, now);
+  if (!session) {
+    const sentTo = url.searchParams.has("new") ? null : await codeWaiting(request, env);
+    return show(url, "Sign in", signIn(env, { sentTo }));
+  }
+  const cookie = session.renewal;
+  if (!receipt) return show(url, "My account", await account(env, session, now), { cookie });
+  const order = await getOrder(env.DB, receipt[1]);
+  // Someone else's order answers as if it weren't there.
+  if (!order?.paidAt || !order.email || emailKey(order.email) !== session.emailKey)
+    return show(url, "Receipt", noReceipt(), { status: 404, cookie });
+  const { receiptDetails } = await getSettings(env.DB);
+  return show(url, `Receipt ${order.id}`, receiptPage(order, receiptDetails), { cookie });
+}
+
+/** @param {Env} env @param {Omit<Parameters<typeof signInPage>[0], "turnstileSiteKey">} v */
+const signIn = (env, v) => signInPage({ ...v, turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? "" });
+
+/** @param {Request} request @param {string} name */
+async function typed(request, name) {
+  const type = request.headers.get("content-type") ?? "";
+  if (type.includes("application/json")) {
+    /** @type {unknown} */
+    const body = await request.json().catch(() => null);
+    const value = body !== null && typeof body === "object" ? Reflect.get(body, name) : "";
+    return typeof value === "string" ? value.trim().slice(0, 254) : "";
+  }
+  const value = (await request.formData().catch(() => null))?.get(name);
+  return typeof value === "string" ? value.trim().slice(0, 254) : "";
+}
+
+/** Email a code, then ask for it. @param {Request} request @param {Env} env @param {URL} url @param {Date} now */
+async function askForCode(request, env, url, now) {
+  const email = await typed(request, "email");
+  /** @param {string} error @param {number} status */
+  const refuse = (error, status) => show(url, "Sign in", signIn(env, { sentTo: null, email, error }), { status });
+  if (!isEmail(email)) return refuse("Enter your email, like name@example.com.", 400);
+  const issued = await issueCode(env.DB, email, now);
+  if (!issued)
+    return refuse("We sent a code to that address a short while ago. Use that one, or try again in a while.", 429);
+  if (!(await deliverCode(env, issued, codeEmail(env))))
+    return refuse("We couldn’t send the email just now. Please try again in a few minutes.", 503);
+  return redirect(HOME, { "set-cookie": codeCookie(env).set(issued.secret) });
+}
+
+/** @param {Request} request @param {Env} env @param {URL} url @param {Date} now */
+async function enterCode(request, env, url, now) {
+  const script = request.headers.get("accept")?.includes("application/json");
+  const result = await redeemCode(request, env, await typed(request, "code"), now);
+  if (typeof result === "object") {
+    const headers = new Headers({ "set-cookie": result.cookie });
+    headers.append("set-cookie", codeCookie(env).clear());
+    return script ? json({ ok: true, url: HOME }, { headers }) : redirect(HOME, headers);
+  }
+  const over = result === "over";
+  if (script) return json({ error: over ? CODE_OVER : WRONG_CODE, over }, { status: 400 });
+  const sentTo = over ? null : await codeWaiting(request, env);
+  return show(
+    url,
+    "Sign in",
+    signIn(env, { sentTo, error: over ? "That code has run out. Ask for a new one." : WRONG_CODE }),
+    {
+      status: 400,
+    },
+  );
+}
+
+/** @param {Env} env @param {{ email: string, emailKey: string }} who @param {Date} now */
+async function account(env, who, now) {
+  const [records, popups] = await Promise.all([
+    recordsOfAccount(env.DB, who.emailKey, now),
+    listPopups(env.DB, { statuses: ["published"], endedAfter: now.toISOString() }),
+  ]);
+  const passes = records.orders.filter((o) => o.kind === "popup");
+  // A stamp needs the email and phone of the pass that earned it, so the card is read with their latest pass's phone.
+  const phone = (passes.find((o) => o.status === "collected") ?? passes[0])?.phone;
+  const [stamps, live] = await Promise.all([
+    phone ? passportOf(env.DB, { emailKey: who.emailKey, phone }, now) : { stamps: 0, used: 0 },
+    Promise.all(popups.map(async (p) => publicView(await liveState(env.DB, p, now), null))),
+  ]);
+  return accountPage({
+    email: who.email,
+    records,
+    popups: live,
+    passport: passport(stamps.stamps, stamps.used),
+    siteUrl: env.SITE_URL,
+    now,
+  });
+}

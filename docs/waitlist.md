@@ -48,10 +48,10 @@ Why it's built this way:
 - **Questions that do two jobs.** Flavours and slices tell Marina what to bake and let the screen suggest how many to invite. "Had our cake" and "found us" show where the demand comes from. The optional "why" is what Marina reads when she picks; it's never required, so it never costs a signup.
 - **Truthful scarcity.** The page says slices are limited and that it isn't first come, first served (joining early only breaks a tie). The deadline and a countdown are real. The count of people on the list only shows from 25, because a small number reads as nobody coming.
 - **No promises the system can't keep.** Nothing says how many will be invited or that an invitation guarantees slices; the invitation email says slices go to whoever pays first.
-- **Double opt-in.** The confirmation email's link marks the email confirmed, which adds to the score. The share link comes with that email and the page it opens, not on joining, so an address someone else typed shares nothing. An address that never confirms still gets an invitation: it's the same address, and many people don't click. Joining again with the same email and phone before confirming sends the email once more (`waitlist_resent`).
+- **Double opt-in, by a code.** The first email has a 6-digit code, and the thank-you has the box for it. It opens their account ([accounts.md](accounts.md)) and marks the email confirmed, which adds to the score. The share link comes in that email and in the account, not on joining, so an address someone else typed shares nothing. An address that never confirms still gets an invitation: it's the same address, and some people skip the code. Emails from before accounts, and those the cron sends late, have a link that confirms instead (`/waitlist/confirm`).
 - **Referrals capped.** Each joined friend who confirms adds a little, up to three, so sharing helps but can't buy a place.
-- **The right address.** The invitation is only as good as the email, so a likely typo (gmial.com) is asked about once before going on, and the thank-you names the address with **Change it** beside it. Someone who has confirmed changes their answers from the link in their email. Joining again with their address changes nothing and emails them that link, once (`waitlist_answers`), and the page says the same either way, so it doesn't tell whether an address is on the list. Changing the address makes a new signup; the first stays, unconfirmed, and the admin shows the two share a phone.
-- **Coming back.** The browser remembers that someone joined, so returning to the page shows their thank-you, with **Join with other details** for a second person on the same phone. Opening the confirmation link on the same browser changes it to "You're confirmed". The privacy page says so.
+- **The right address.** The invitation is only as good as the email, so a likely typo (gmial.com) is asked about once before going on, and the thank-you names the address with **Use a different email** beside it. Someone who has confirmed changes their answers from their account, or by joining again while signed in. Joining again without signing in changes nothing and emails the owner a code, saying so. The page answers the same either way, so it doesn't tell whether an address is on the list. Changing the address makes a new signup; the first stays, unconfirmed, and the admin shows the two share a phone.
+- **Coming back.** The browser remembers that someone joined, so returning to the page shows their thank-you with **Open my account**, and **Join with other details** for a second person on the same phone. The privacy page says so.
 - **Without JavaScript** every question shows below the poster, the form posts as one page and works the same; refused answers come back with the values kept.
 - **Bots** fill a hidden box and get the same thank-you with nothing stored. Turnstile runs too, so joining needs JavaScript, and `WAITLIST_LIMITER` allows 30 joins a minute per network.
 
@@ -88,22 +88,21 @@ An invitation is a `priority_list` row with `popup_id` (it counts only at that p
 
 All go through the `notifications` ledger, so each person gets each one once, whoever triggers it.
 
-| Kind               | When                                                                                               |
-| ------------------ | -------------------------------------------------------------------------------------------------- |
-| `waitlist_joined`  | On joining, with the confirm and share links. Retried by the cron for 2 days if it failed.         |
-| `waitlist_resent`  | Once more, when they join again with the same email and phone before confirming.                   |
-| `waitlist_answers` | Once, when someone joins with an address that has already confirmed: the link to change answers.   |
-| `waitlist_invite`  | When invited: the first 40 at once, the rest by the cron.                                          |
-| `waitlist_nudge`   | Once, in the last 12 hours of early access, to invitees who haven't paid, invited 3+ hours before. |
-| `waitlist_regret`  | When Marina sends "not this time" after the close.                                                 |
+| Kind              | When                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------ |
+| `waitlist_joined` | On joining, with the code and share links. If it failed, the cron sends one with a confirm link, for 2 days. |
+| `account_code`    | Each time a code is asked for, or someone joins again ([accounts.md](accounts.md)).                          |
+| `waitlist_invite` | When invited: the first 40 at once, the rest by the cron.                                                    |
+| `waitlist_nudge`  | Once, in the last 12 hours of early access, to invitees who haven't paid, invited 3+ hours before.           |
+| `waitlist_regret` | When Marina sends "not this time" after the close.                                                           |
 
 Marina's morning digest (email and Telegram) adds a line while the waitlist is open and for a week after: how many joined, how many since yesterday, invited and pre-ordered. It goes even on days with no cake orders.
 
-Each cron run sends at most `EMAIL_BATCH` (40) across all kinds, the priority list's first, so 1,000 invitations take about four hours. **Cloudflare lets this account send 1,000 emails a day** (checked 26 December 2026), order emails included, so the waitlist and the priority list together stop at 700 a day and carries on the next day by itself. Confirmations are capped too, and a network's joins after the first ten in a day get theirs from the cron ([operations.md](operations.md), "Limits"). An email that fails is tried again after ten minutes, then less and less often. `npx cf email-sending limits get -z bakedinchelsea.com` shows the limit and today's use.
+Each cron run sends at most `EMAIL_BATCH` (40) across all kinds, the priority list's first, so 1,000 invitations take about four hours. **Cloudflare lets this account send 1,000 emails a day** (checked 26 December 2026), order emails included, so the waitlist and the priority list together stop at 700 a day and carries on the next day by itself. Confirmations are capped too, and a network's joins after the first 30 in a day get theirs from the cron, with a link instead of a code ([operations.md](operations.md), "Limits"). An email that fails is tried again after ten minutes, then less and less often. `npx cf email-sending limits get -z bakedinchelsea.com` shows the limit and today's use.
 
 ## Data
 
-- `waitlists`: one per drop. `waitlist_entries`: one per person per waitlist (unique on the normalised email). Joining again before confirming, with the same email and phone, updates the answers. After that only the link in their email does, so knowing someone's details doesn't let you rewrite their answers.
+- `waitlists`: one per drop. `waitlist_entries`: one per person per waitlist (unique on the normalised email). Joining again before confirming, with the same email and phone, updates the answers. After that only their account does, so knowing someone's details doesn't let you rewrite their answers.
 - `client_key` is a code made from the network address with a Worker secret, never the address, for spotting many signups from one place (shown on a person's page from 5).
 - Signups and their ledger rows are deleted 12 months after their waitlist closes (`RETENTION.waitlistMonths`). The privacy page says so `[Marina to confirm]`.
 

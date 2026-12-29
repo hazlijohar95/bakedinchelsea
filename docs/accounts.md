@@ -1,0 +1,51 @@
+# Customer accounts
+
+Everyone who joins a waitlist or buys something has an account at `/account`. There is no sign-up and no password. The page shows where they are: on the waitlist, invited (with the slices left and **Choose my slice**), paid (the pass with its QR code), and afterwards their stamps, past orders, refunds and receipts.
+
+## What the customer does
+
+1. They answer the waitlist's questions. Their place is saved then, whatever happens next.
+2. The thank-you asks for the 6-digit code in the email they've just been sent.
+3. The code opens their account, signed in. It also confirms their email, which counts in the waitlist's ranking.
+
+Skipping the code loses nothing: they're on the list, and can sign in at `/account` any time with the same email. Buying never needs signing in. Invitation, pass and order links work on their own, as before.
+
+## An account is an email address
+
+There is no table of accounts. An account is every record with the same `emailKey` (`worker/domain/popup.js`), as on the admin's Customers page. So everyone who joined or bought before accounts existed has one too, and nothing can fall out of step.
+
+An account holds passes, which work for whoever shows them, so typing an email never opens one. Only the code does.
+
+## Signing in
+
+`worker/account/session.js` has the rules:
+
+- **A code, not a link.** Many people join from Instagram's own browser. A link in an email would open, and sign in, another one.
+- **Only in the browser that asked.** It keeps a secret in a cookie, and the code is checked together with it. Nobody else can guess at a code, or use up its tries.
+- **15 minutes, five tries, once.** Then a new one is needed. Trying a code counts the try in the same statement, so guesses sent together don't get more.
+- **A minute between codes** to one address, and 30 minutes after the fifth in a day. Someone could make a stranger wait by asking for codes to their address; their emailed links still work.
+- **To the mailbox itself.** `emailKey` ignores a "+tag", so the code goes to the address without it.
+- **180 days** on a device from its last visit. **Sign out** is on the account, and **Forget this device** under My orders signs out too.
+- **The same answer for every address**, known or not, so the page doesn't tell who is a customer.
+
+The admin's sign-in is separate: another cookie, other tables, and only the addresses in `ADMIN_EMAILS`.
+
+Only hashes of the cookies and codes are stored, in `account_codes` and `account_sessions` (`postgres/0003_accounts.sql`). The nightly retention job clears used-up ones (`purgeSignIns`).
+
+## Receipts
+
+`/account/receipt/<order>` is for signed-in customers only, and its address has no key in it, so a printed one can go to an employer. It shows what the order recorded: the items, the amount, when it was paid, and any refund.
+
+**Settings → Receipts** in the admin holds the business's registered name, number and address for the top of every receipt. While it is empty a receipt says only "Baked in Chelsea". `[Marina to fill in, and to check with her accountant what a receipt or e-Invoice must say]`
+
+## Code
+
+| Where                                                          | What                                                                          |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `worker/account/session.js`, `notify.js`                       | Codes, sessions and cookies, and sending the code                             |
+| `worker/account/public.js`, `pages.js`                         | `/account`, signing in and out, and receipts                                  |
+| `worker/db/accounts.js`                                        | Every query                                                                   |
+| `worker/shop/member.js`                                        | The code box and the passport, which other pages show too                     |
+| `worker/emails/account.js`, `joined()` in `emails/waitlist.js` | The code's own email, and the one a new signup gets                           |
+| `site/account.css`, `site/js/shop/account.js`, `code.js`       | The look, fresh counts, printing, and the code box sending itself             |
+| `tests/accounts.test.js`                                       | Joining to account to invitation to pass to receipt, and the sign-in's limits |

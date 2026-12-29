@@ -327,7 +327,7 @@ test("My orders and the offline page link only to pages that exist", () => {
     for (const [, href] of html.matchAll(/\s(?:href|src)="(\/[^"#]*)"/g)) {
       const path = href.split("?")[0];
       const served =
-        ["/shop", "/custom", "/checkout", "/orders", "/"].includes(path) ||
+        ["/shop", "/custom", "/checkout", "/orders", "/account", "/"].includes(path) ||
         existsSync(new URL(path.endsWith("/") ? `${path.slice(1)}index.html` : path.slice(1), site));
       assert.ok(served, `${page}: ${href}`);
     }

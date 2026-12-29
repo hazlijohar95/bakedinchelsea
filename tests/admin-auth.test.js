@@ -7,12 +7,12 @@ import {
   createSession,
   deleteSession,
   issueLoginToken,
-  parseCookies,
   purgeExpired,
   redeemLoginToken,
   SESSION_RECHECK_MS,
   sessionCookie,
 } from "../worker/admin/auth.js";
+import { parseCookies } from "../worker/http.js";
 import { newSecret, sha256Hex } from "../worker/security/secrets.js";
 
 const MIN = 60_000;

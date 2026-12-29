@@ -30,21 +30,18 @@ export const NUDGE_BEFORE_MS = 12 * 60 * 60_000;
 export const NUDGE_MIN_AGE_MS = 3 * 60 * 60_000;
 
 /**
- * The join confirmation, with the confirm and share links. `waitlist_resent` is the one extra copy someone gets by
- * joining again with the same email and phone before confirming: each kind goes once.
- * @param {Env} env @param {Outgoing} e @param {Waitlist} w @param {"waitlist_joined" | "waitlist_resent"} [kind]
+ * The first email to someone who has just joined, with the code for the page they are on. It goes to `to`, the address
+ * the code proves (issueCode). Returns whether it went; if not, the cron sends one with a link instead.
+ * @param {Env} env @param {Outgoing} e @param {Waitlist} w @param {{ to: string, code: string }} issued
  */
-export const sendJoined = (env, e, w, kind = "waitlist_joined") =>
-  settle(e.id, [waitlistEmail(env, kind, e, words.joined(e, w, env.SITE_URL), FORM_LIMITS.joined)]);
-
-/**
- * To someone whose answers we didn't change when their email joined again, because nothing showed it was them. Once.
- * @param {Env} env @param {Outgoing} e @param {Waitlist} w
- */
-export const sendAnswersLink = (env, e, w) =>
-  settle(e.id, [
-    waitlistEmail(env, "waitlist_answers", e, words.changeAnswers(e, w, env.SITE_URL), FORM_LIMITS.joined),
-  ]);
+export const sendJoined = (env, e, w, { to, code }) =>
+  waitlistEmail(
+    env,
+    "waitlist_joined",
+    { ...e, email: to },
+    words.joined(e, w, env.SITE_URL, code),
+    FORM_LIMITS.joined,
+  );
 
 /** Lookups shared across one run, so a batch of 40 reads each pop-up and waitlist once. @param {Env} env */
 function cache(env) {
@@ -119,7 +116,7 @@ export async function runWaitlistSchedules(env, now) {
     "waitlist_joined",
     retries.map(async (e) => {
       const w = await c.waitlist(e.waitlistId);
-      if (w) await waitlistEmail(env, "waitlist_joined", e, words.joined(e, w, env.SITE_URL), FORM_LIMITS.joined);
+      if (w) await waitlistEmail(env, "waitlist_joined", e, words.joined(e, w, env.SITE_URL, null), FORM_LIMITS.joined);
     }),
   );
 

@@ -137,7 +137,7 @@ export function header({ shop = false } = {}) {
       <li><a href="/#popups">Pop-ups</a></li>
       <li><a href="/custom">Custom cakes</a></li>
       <li><a href="/#story">Story</a></li>
-      <li class="nav__phone nav__quiet"><a href="/orders">My orders</a></li>
+      <li class="nav__phone nav__quiet"><a href="/account">My account</a></li>
       <li class="nav__phone nav__quiet"><a href="/faq/">Questions</a></li>
       <li class="nav__phone nav__quiet"><a href="/contact/">Contact</a></li>
     </ul>
@@ -162,7 +162,7 @@ const popupHeader = () => html`<header class="nav">
       <li><a href="/">The pop-up</a></li>
       <li><a href="/#questions">Questions</a></li>
       <li><a href="/contact/">Contact</a></li>
-      <li class="nav__phone nav__quiet"><a href="/orders">My orders</a></li>
+      <li class="nav__phone nav__quiet"><a href="/account">My account</a></li>
     </ul>
   </nav>
   <div class="nav__end">
@@ -174,7 +174,7 @@ const FOOT_LINKS = [
   [
     ["/shop", "Order a cake"],
     ["/custom", "Custom cakes"],
-    ["/orders", "My orders"],
+    ["/account", "My account"],
   ],
   [
     ["/#popups", "Pop-ups"],
@@ -197,7 +197,7 @@ const POPUP_FOOT_LINKS = [
     ["/allergens/", "Allergens"],
     ["/contact/", "Contact"],
   ],
-  [["/orders", "My orders"]],
+  [["/account", "My account"]],
 ];
 const LEGAL_LINKS = [
   ["/terms/", "Terms"],

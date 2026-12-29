@@ -1,0 +1,140 @@
+// @ts-check
+// Signing a customer in: a six-digit code by email, then a cookie that keeps the device signed in. No passwords.
+// A code rather than a link, because people join from Instagram's own browser, and a link in an email would open, and
+// sign in, a different one.
+//
+// The browser that asks for a code keeps a secret (the `code` cookie), and the code works only beside it. So nobody can
+// guess at, or use up the tries of, a code someone else asked for. These cookies and tables are apart from the admin's.
+
+import * as accounts from "../db/accounts.js";
+import { emailKey, mailbox } from "../domain/popup.js";
+import { parseCookies } from "../http.js";
+import { newSecret, sha256Hex } from "../security/secrets.js";
+
+/** @typedef {import("../database.js").Database} Database */
+/** @typedef {import("../env.js").Env} Env */
+
+const MIN_MS = 60_000;
+const DAY_MS = 24 * 60 * MIN_MS;
+
+export const CODE_TTL_MS = 15 * MIN_MS;
+/**
+ * Wrong codes before it takes a new one. With the gaps below, someone asking for codes to another person's address gets
+ * at most a few hundred guesses a day at one in a million, and that person gets an email for every five.
+ */
+export const CODE_TRIES = 5;
+/** Between two codes to one address, and, after BUSY_AFTER of them in a day, the longer wait between the rest. */
+export const RESEND_GAP_MS = MIN_MS;
+export const BUSY_AFTER = 5;
+export const BUSY_GAP_MS = 30 * MIN_MS;
+/** A device stays signed in this long after its last visit. */
+export const SESSION_TTL_MS = 180 * DAY_MS;
+
+/** `__Host-` requires Secure, which http://localhost can't set, so DEV drops both. @param {Pick<Env, "DEV">} env @param {string} name @param {number} maxAgeMs */
+function cookie(env, name, maxAgeMs) {
+  const dev = env.DEV === "1";
+  const full = dev ? name : `__Host-${name}`;
+  const attrs = `Path=/; HttpOnly; SameSite=Lax${dev ? "" : "; Secure"}`;
+  return {
+    /** @param {Request} request */
+    read: (request) => parseCookies(request.headers.get("cookie")).get(full) ?? "",
+    /** @param {string} value */
+    set: (value) => `${full}=${value}; ${attrs}; Max-Age=${maxAgeMs / 1000}`,
+    clear: () => `${full}=; ${attrs}; Max-Age=0`,
+  };
+}
+/** @param {Pick<Env, "DEV">} env */
+export const codeCookie = (env) => cookie(env, "bic_code", CODE_TTL_MS);
+/** @param {Pick<Env, "DEV">} env */
+export const sessionCookie = (env) => cookie(env, "bic_account", SESSION_TTL_MS);
+
+/** @param {Date} now @param {number} ms */
+const later = (now, ms) => new Date(now.getTime() + ms).toISOString();
+
+/** The browser's secret goes in too, so a copy of the database can't be used to work a code out. @param {string} secret @param {string} code */
+const codeHash = (secret, code) => sha256Hex(`${secret}:${code}`);
+
+/**
+ * A new code for an address, unless it has had one too recently. It always goes to the plain mailbox: an account is
+ * matched without any "+tag", so the code has to prove that address.
+ * @param {Database} db @param {string} email @param {Date} now
+ * @returns {Promise<{ to: string, code: string, secret: string } | null>}  `secret` is for the browser's cookie.
+ */
+export async function issueCode(db, email, now) {
+  const to = mailbox(email);
+  const secret = newSecret();
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
+  const stored = await accounts.insertCode(db, {
+    idHash: await sha256Hex(secret),
+    codeHash: await codeHash(secret, code),
+    email: to,
+    emailKey: emailKey(to),
+    at: now.toISOString(),
+    expiresAt: later(now, CODE_TTL_MS),
+    gapFrom: later(now, -RESEND_GAP_MS),
+    busyAfter: BUSY_AFTER,
+    busyGapFrom: later(now, -BUSY_GAP_MS),
+    dayFrom: later(now, -DAY_MS),
+  });
+  return stored ? { to, code, secret } : null;
+}
+
+/** Forget a code whose email didn't go. @param {Database} db @param {string} secret */
+export const dropCode = async (db, secret) => accounts.deleteCode(db, await sha256Hex(secret));
+
+/** Where this browser's code went, or null when it has none waiting. @param {Request} request @param {Env} env */
+export async function codeWaiting(request, env) {
+  const secret = codeCookie(env).read(request);
+  return secret ? accounts.codeSentTo(env.DB, await sha256Hex(secret)) : null;
+}
+
+/**
+ * Sign this browser in with the code typed into it. Returns the new session's cookie, or why not.
+ * @param {Request} request @param {Env} env @param {string} typed @param {Date} now
+ * @returns {Promise<{ cookie: string } | "wrong" | "over">}
+ */
+export async function redeemCode(request, env, typed, now) {
+  const secret = codeCookie(env).read(request);
+  if (!secret) return "over";
+  const code = typed.replace(/\D/g, "");
+  // Not a code at all, such as an empty box: it costs no try.
+  if (code.length !== 6) return "wrong";
+  const at = now.toISOString();
+  const who = await accounts.tryCode(env.DB, await sha256Hex(secret), await codeHash(secret, code), at, CODE_TRIES);
+  if (typeof who === "string") return who;
+  const id = newSecret();
+  await accounts.insertSession(
+    env.DB,
+    { ...who, idHash: await sha256Hex(id), expiresAt: later(now, SESSION_TTL_MS) },
+    at,
+  );
+  return { cookie: sessionCookie(env).set(id) };
+}
+
+/**
+ * Who is signed in on this browser, or null. `renewal` is the cookie to send again once half its time has gone, so a
+ * device in use stays signed in.
+ * @param {Request} request @param {Env} env @param {Date} now
+ * @returns {Promise<{ email: string, emailKey: string, renewal: string | null } | null>}
+ */
+export async function accountSession(request, env, now) {
+  const id = sessionCookie(env).read(request);
+  if (!id) return null;
+  const idHash = await sha256Hex(id);
+  const found = await accounts.findSession(env.DB, idHash, now.toISOString());
+  if (!found) return null;
+  const { email, emailKey: key, expiresAt } = found;
+  if (Date.parse(expiresAt) - now.getTime() >= SESSION_TTL_MS / 2) return { email, emailKey: key, renewal: null };
+  await accounts.extendSession(env.DB, idHash, later(now, SESSION_TTL_MS));
+  return { email, emailKey: key, renewal: sessionCookie(env).set(id) };
+}
+
+/** Sign this browser out. Returns the cookie that clears its own. @param {Request} request @param {Env} env */
+export async function signOut(request, env) {
+  const id = sessionCookie(env).read(request);
+  if (id) await accounts.deleteSession(env.DB, await sha256Hex(id));
+  return sessionCookie(env).clear();
+}
+
+/** Sign-ins that have run out, and codes from before yesterday. @param {Database} db @param {Date} now */
+export const purgeSignIns = (db, now) => accounts.purgeSignIns(db, now.toISOString(), later(now, -DAY_MS));

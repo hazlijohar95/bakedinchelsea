@@ -1,0 +1,244 @@
+/* A customer's account, signing in to it, and receipts (worker/account/pages.js). */
+
+.acct {
+  display: grid;
+  gap: 32px;
+  max-width: var(--container-wide);
+  margin: 0 auto;
+  padding-block: 32px 72px;
+}
+.acct > *,
+.acct__now > *,
+.acct-pass > * {
+  min-width: 0;
+}
+.acct p {
+  margin: 0;
+}
+.acct a:not(.btn) {
+  text-decoration-color: var(--color-accent);
+  text-underline-offset: 4px;
+}
+.acct--slim {
+  gap: 20px;
+  max-width: var(--container-form);
+}
+.acct--slim form {
+  margin-top: 8px;
+}
+.acct__email {
+  overflow-wrap: anywhere;
+}
+.acct__sign-in .btn {
+  width: 100%;
+  margin-top: 20px;
+}
+.acct__sign-in .cf-turnstile {
+  margin-top: 20px;
+}
+.acct__head {
+  display: grid;
+  gap: 8px;
+}
+.acct__head .h1 {
+  overflow-wrap: anywhere;
+}
+.acct__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  color: var(--color-muted);
+}
+.acct__who .link-btn {
+  min-height: 44px;
+}
+.acct__now {
+  display: grid;
+  gap: 20px;
+}
+
+.acct-card {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 14px;
+  padding: 24px 20px;
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+}
+.acct-card--blush {
+  background: var(--color-blush-tint);
+}
+.acct-card :is(h2, .label) {
+  margin: 0;
+}
+.acct-card .label + .h2 {
+  margin-top: -8px;
+}
+.acct-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.acct-card__price {
+  margin-left: 12px;
+  white-space: nowrap;
+}
+.acct-left {
+  justify-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.acct-left li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-border);
+}
+.acct-left li > :last-child {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.acct-share {
+  display: grid;
+  gap: 14px;
+}
+
+.acct-pass {
+  justify-items: stretch;
+}
+.acct-pass > :last-child {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+/* White in dark mode too, for the scanner. */
+.acct-pass__qr {
+  justify-self: center;
+  width: min(100%, 260px);
+  padding: 20px 20px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--color-paper);
+  color: var(--color-blackberry);
+  font: 500 var(--text-lg) / 1.4 var(--font-mono);
+  text-align: center;
+}
+.acct-pass__qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 10px;
+}
+
+.acct__orders ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.acct-order {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.acct-order > :first-child {
+  min-width: 0;
+}
+.acct-order > :last-child {
+  flex: none;
+  font-weight: 600;
+}
+.acct-order__status {
+  margin-left: 6px;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+.acct-order__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+.acct-order__links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+@media (min-width: 900px) {
+  .acct {
+    gap: 40px;
+    padding-block: 48px 96px;
+  }
+  .acct-card {
+    padding: 32px;
+  }
+  .acct__now:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .acct__now > .acct-pass {
+    grid-column: 1 / -1;
+    grid-template-columns: 260px minmax(0, 1fr);
+    gap: 32px;
+  }
+}
+
+/* ---------- receipts ---------- */
+.receipt {
+  display: grid;
+  gap: 24px;
+  max-width: var(--container-prose);
+  margin: 0 auto;
+  padding-block: 24px 72px;
+}
+.receipt p {
+  margin: 0;
+}
+.receipt dl {
+  margin: 0;
+}
+.receipt__back a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+.receipt__head {
+  display: grid;
+  gap: 12px;
+}
+.receipt__lines {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.receipt__lines :is(th, td) {
+  padding: 12px 0 12px 16px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.receipt__lines :is(th, td):first-child {
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+}
+.receipt__lines tfoot :is(th, td) {
+  font-weight: 600;
+}
+
+@media print {
+  .nav,
+  .foot,
+  .skip,
+  .tabbar,
+  .receipt__back,
+  .receipt__print {
+    display: none !important;
+  }
+}

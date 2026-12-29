@@ -163,6 +163,19 @@ export function sameOrigin(request) {
   return origin === null || origin === new URL(request.url).origin;
 }
 
+/** A request's cookies, by name. @param {string | null} header */
+export function parseCookies(header) {
+  /** @type {Map<string, string>} */
+  const cookies = new Map();
+  for (const part of (header ?? "").split(";")) {
+    const eq = part.indexOf("=");
+    if (eq < 1) continue;
+    const name = part.slice(0, eq).trim();
+    if (!cookies.has(name)) cookies.set(name, part.slice(eq + 1).trim());
+  }
+  return cookies;
+}
+
 /** @param {FormData} form @param {string} key @param {number} [max] */
 export function field(form, key, max = 500) {
   const v = form.get(key);
