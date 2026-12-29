@@ -93,10 +93,10 @@ export async function purchaseStatus(env, purchaseId) {
 }
 
 /**
- * Refund a paid purchase in full: `amountSen` is the whole amount, sent so CHIP refuses rather than refunds a
- * different sum. CHIP answers 200 when it has taken the refund, with a Purchase whose status is "pending_refund" when
- * the money is still on its way; anything else throws. Its error body can echo the customer's details, so only the
- * status is kept. Docs: https://docs.chip-in.asia/chip-collect/api-reference/purchases/refund
+ * Refund a paid purchase, all of it or part: `amountSen` is always sent, because CHIP refunds everything without it,
+ * and it refuses more than it still holds. CHIP answers 200 when it has taken the refund, with a Purchase whose status
+ * is "pending_refund" when the money is still on its way; anything else throws. Its error body can echo the customer's
+ * details, so only the status is kept. Docs: https://docs.chip-in.asia/chip-collect/api-reference/purchases/refund
  * @param {Env} env @param {string} purchaseId @param {number} amountSen
  * @returns {Promise<{ pending: boolean }>}
  */

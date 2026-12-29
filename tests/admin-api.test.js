@@ -216,6 +216,17 @@ test("notes, bookings and refunds go through the same commands as the admin page
   assert.ok((await getOrder(h.db, id)).refundedAt);
 });
 
+test("the refund routes check the amount, and can close an order without one", async () => {
+  const h = harness();
+  await h.signIn();
+  const id = await h.place(["paid", "cancelled"]);
+  assert.deepEqual((await h.call(`/orders/${id}/refund`, { body: {} })).json.field, "amountSen");
+  const unpaid = await h.call(`/orders/${id}/refund`, { body: { amountSen: 100 } });
+  assert.equal(unpaid.status, 409, "it has no CHIP payment to refund");
+  assert.equal((await h.call(`/orders/${id}/keep-payment`, { body: {} })).status, 200);
+  assert.equal((await h.call(`/orders/${id}/keep-payment`, { body: {} })).status, 409);
+});
+
 test("lists filter by day and status, search finds by name, and bad filters say which", async () => {
   const h = harness();
   await h.signIn();

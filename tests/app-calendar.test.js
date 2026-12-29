@@ -12,6 +12,7 @@ import {
 } from "../worker/admin/calendar.js";
 import { dayOverrides } from "../worker/db/calendar.js";
 import { insertOrderIfRoom } from "../worker/db/orders.js";
+import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { getSettings, saveSettings } from "../worker/db/settings.js";
 import { addDays, todayInMalaysia } from "../worker/domain/dates.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
@@ -342,4 +343,52 @@ test("To bake leaves out cakes already made, and the print sheet has a block per
     "the sheet is in the order of the day, unpaid orders left off",
   );
   assert.equal(day.sheet[1].items[0].message, "Happy 7th Sara");
+});
+
+test("a pop-up shows on its day, drafts said so and cancelled ones left out", async () => {
+  const h = adminHarness();
+  const date = addDays(today(), 6);
+  const at = (/** @type {string} */ time) => `${date}T${time}:00+08:00`;
+  const popup = (/** @type {string} */ title) => ({
+    title,
+    venue: "Paolo Paolo",
+    area: "Kuala Lumpur",
+    mapsQuery: "",
+    startsAt: at("00:30"),
+    endsAt: at("03:00"),
+    notes: [],
+    partners: [],
+    cover: "",
+    priceSen: 3000,
+    perPersonMax: 4,
+    walkinReserve: 0,
+    listReserve: 0,
+    opensAt: null,
+    cutoffAt: null,
+    earlyHours: 0,
+    windowMinutes: /** @type {0} */ (0),
+    windowCapacity: 0,
+    flavours: [
+      { slug: "black-forest", name: "Black Forest", stock: 6 },
+      { slug: "mango", name: "Mango", stock: 8 },
+    ],
+  });
+  const now = new Date();
+  for (const id of ["sunday", "maybe", "off"]) await insertPopup(h.db, id, popup(id), now);
+  await setPopupStatus(h.db, "sunday", ["draft"], "published", now);
+  await setPopupStatus(h.db, "off", ["draft"], "cancelled", now);
+  const v = await loadCalendar(h.ctx(), {});
+  const shown = v.days.filter((d) => d.popups.length);
+  assert.deepEqual(
+    shown.map((d) => d.date),
+    [date],
+    "on its Malaysian day, though it is still the day before in UTC",
+  );
+  const expected = [
+    { id: "maybe", title: "maybe", slices: 14, draft: true },
+    { id: "sunday", title: "sunday", slices: 14, draft: false },
+  ];
+  const byId = (/** @type {{ id: string }[]} */ list) => list.toSorted((a, b) => a.id.localeCompare(b.id));
+  assert.deepEqual(byId(shown[0].popups), expected);
+  assert.deepEqual(byId((await loadDay(h.ctx(), date))?.popups ?? []), expected);
 });

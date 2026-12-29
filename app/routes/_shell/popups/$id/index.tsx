@@ -12,7 +12,6 @@ import { PassStatus, PhasePill, PopupEditor, TableScroll, useEditorGuard } from 
 import { A, Calm, Contact } from "../../../../components/ui";
 import {
   cancelPass,
-  cancelPopup,
   deletePopup,
   duplicatePopup,
   getPopup,
@@ -590,15 +589,9 @@ function OtherActions({ v, onError, guard }: { v: View; onError: OnError; guard:
         />
       ) : null}
       {open ? (
-        <Button
-          action={cancelPopup}
-          id={p.id}
-          label="Cancel pop-up"
-          className="danger"
-          confirm={`Cancel ${p.title}? Every pass holder is emailed that it's off and they'll be refunded. This can't be undone.`}
-          onError={onError}
-          guard={guard}
-        />
+        <Link className="btn danger" to="/popups/$id/cancel" params={{ id: p.id }}>
+          Cancel pop-up
+        </Link>
       ) : null}
       {remove ? (
         <Button

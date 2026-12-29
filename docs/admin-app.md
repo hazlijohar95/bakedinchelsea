@@ -50,7 +50,7 @@ The sidebar's groups, set apart by space, are `NAV_GROUPS` in `worker/admin/ui.j
 - `{ to: "/admin/orders/BIC-ABC234?m=moved" }`: where to go next. `?m=` names one of the messages in `FLASH` (`worker/admin/ui.js`), so a link can't make the admin say anything else.
 - `{ error, field? }`: what was wrong with the form. It stays on screen beside the named field, with what she typed.
 
-An id an action works on comes from a hidden field, not from the URL. `ActionForm` sends the `hidden` fields with the form, and the pressed button's own `name`/`value` too. After a rejected form it focuses the field the error names (`#f-<field>`). A form with `guard` asks before she leaves with unsaved changes, and any other form's action on the page asks first too. `noValidate` leaves checking to the server, which lists every problem at once.
+An id an action works on comes from a hidden field, not from the URL. `ActionForm` sends the `hidden` fields with the form, and the pressed button's own `name`/`value` too. After a rejected form it focuses the field the error names (`#f-<field>`). A form with something typed and not saved asks before she leaves, and any other form's action on the page asks first too. `guard={false}` turns that off, for a form with nothing to lose or its own guard. A private note saves itself instead of asking (`useSaveOnLeave`). `noValidate` leaves checking to the server, which lists every problem at once.
 
 A loader that finds nothing returns `null`, and its server function throws `notFound()`. One that belongs at another address returns `{ to }` or `{ redirect }`, and its server function throws `redirect()`.
 
@@ -65,6 +65,8 @@ A loader that finds nothing returns `null`, and its server function throws `notF
 **Saving as she types**: a draft pop-up and a hidden cake save themselves (`useAutosave`, over `app/lib/autosave.js`); what customers can already see saves only when she says. Each save carries `base`, the version she was editing, and one over a newer version is refused. A save whose answer was lost isn't a newer version: a pop-up remembers which open editor saved it last (`savedBy`), and a cake's form also sends the versions it never heard back about. Typing not stored yet is kept on the device (`app/lib/kept.js`).
 
 **Previews** (`app/components/preview.tsx`) are drawn in the browser by the functions that draw the public pages, through `app/lib/preview.js`, inside a frame that runs no scripts.
+
+**Refunds** on a cancelled cake start at what the refund policy gives back (`refundByPolicy` in `worker/domain/order.js`), from the day it was cancelled. She can change the amount, because the policy promises all of it when she is the one cancelling. `REFUND_TIERS` repeats the tiers on `site/refunds/index.html`, and a test fails when they differ. The amount sent is in the order's history, after her name.
 
 **Customers** have no table. `worker/db/customers.js` puts a person together from every record with the same email, read as `emailKey()` reads it. A shared phone is pointed out, never merged. Anyone can type someone else's email into a form, so the name and phone shown come from records that were paid for, confirmed by email or written down by Marina, and another number given with the email is listed as not confirmed. A person's address is the id of any of their records, so no email or phone ends up in a link.
 

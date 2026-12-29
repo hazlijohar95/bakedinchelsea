@@ -1,11 +1,13 @@
 import { notFound, redirect } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import {
+  keepPayment,
   loadCancel,
   loadEdit,
   loadOrder,
   loadOrders,
   moveOrder as move,
+  refundOrder as refund,
   markRefunded as refunded,
   reinstate,
   resend,
@@ -50,6 +52,14 @@ export const moveOrder = createServerFn({ method: "POST" })
 export const saveOrderNote = createServerFn({ method: "POST" })
   .validator(formInput)
   .handler(({ data, context }) => saveNote(signedIn(context), data));
+
+export const refundOrder = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => refund(signedIn(context), data));
+
+export const keepOrderPayment = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => keepPayment(signedIn(context), data));
 
 export const markOrderRefunded = createServerFn({ method: "POST" })
   .validator(formInput)

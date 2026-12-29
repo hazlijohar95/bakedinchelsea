@@ -34,7 +34,7 @@ import { beganAt, holding, notReplaced, nullable, num, OPEN_CHECKOUT, openChecko
  * @property {string | null} pickupSlotLabel  The time as booked; null on orders from before it was kept.
  * @property {string} adminNote  Marina's private note.
  * @property {"no_show" | null} closedReason  Why a cancelled order closed, when not an ordinary cancel.
- * @property {string | null} refundedAt  When Marina recorded the refund in CHIP.
+ * @property {string | null} refundedAt  When its refund was settled: made, or closed without one (a "kept" event).
  * @property {number} cakes
  * @property {number} totalSen
  * @property {string | null} holdUntil
@@ -49,7 +49,8 @@ import { beganAt, holding, notReplaced, nullable, num, OPEN_CHECKOUT, openChecko
  * @property {{ at: string, status: EventKind, actor: string }[]} events
  *
  * A history entry: the standing the order arrived at, or something Marina did that left its status alone.
- * @typedef {Standing | "refunded" | "changed"} EventKind
+ * "kept" closes a cancelled order without giving its money back.
+ * @typedef {Standing | "refunded" | "kept" | "changed"} EventKind
  */
 
 /** A collection time's place in the day, as Settings lists the times. Times no longer listed sort last. */
@@ -191,7 +192,7 @@ function toLine(r) {
 }
 
 /** @param {string} s @returns {s is EventKind} */
-const isEventKind = (s) => isStanding(s) || s === "refunded" || s === "changed";
+const isEventKind = (s) => isStanding(s) || s === "refunded" || s === "kept" || s === "changed";
 
 /** @param {Database} db @param {string} id @returns {Promise<Order | null>} */
 export async function getOrder(db, id) {
@@ -434,8 +435,12 @@ export async function setNoShow(db, id, noShow, actor, now) {
   return meta.changes === 1;
 }
 
-/** Marina refunded a cancelled order in CHIP. Returns false if it was already marked. @param {Database} db @param {string} id @param {string} actor @param {Date} now */
-export async function markOrderRefunded(db, id, actor, now) {
+/**
+ * Settle a cancelled order's refund, once: "refunded", or "kept" when no money goes back. Returns false if it was
+ * already settled.
+ * @param {Database} db @param {string} id @param {string} actor @param {Date} now @param {"refunded" | "kept"} [how]
+ */
+export async function settleRefund(db, id, actor, now, how = "refunded") {
   const at = now.toISOString();
   const { meta } = await db
     .prepare(
@@ -443,9 +448,21 @@ export async function markOrderRefunded(db, id, actor, now) {
         "UPDATE orders SET refunded_at = ?, updated_at = ? WHERE id = ? AND status = 'cancelled' AND refunded_at IS NULL",
       ),
     )
-    .bind(at, at, id, at, "refunded", actor)
+    .bind(at, at, id, at, how, actor)
     .run();
   return meta.changes === 1;
+}
+
+/**
+ * Take back a refund mark that CHIP then refused, so the order or pass is owed again. Only the mark made at `at`.
+ * @param {Database} db @param {string} id @param {Date} at
+ */
+export async function clearRefunded(db, id, at) {
+  const iso = at.toISOString();
+  await db.batch([
+    db.prepare("DELETE FROM order_events WHERE order_id = ? AND status = 'refunded' AND at = ?").bind(id, iso),
+    db.prepare("UPDATE orders SET refunded_at = NULL WHERE id = ? AND refunded_at = ?").bind(id, iso),
+  ]);
 }
 
 /** @param {Database} db @param {string} id @param {string} note */

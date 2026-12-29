@@ -4,10 +4,12 @@
 
 import { bookedByDay, dayOverrides, setDayOverride } from "../db/calendar.js";
 import { listOrders } from "../db/orders.js";
+import { listPopups } from "../db/popups.js";
 import { getSettings } from "../db/settings.js";
 import { capacityOn } from "../domain/calendar.js";
 import { addDays, isDate, todayInMalaysia, weekday } from "../domain/dates.js";
 import { CONFIRMED } from "../domain/order.js";
+import { eventDate } from "../domain/popup.js";
 import { field } from "../http.js";
 import { count, withFlash } from "./ui.js";
 
@@ -111,9 +113,29 @@ const calendarHref = ({ long, past }) => {
   return `/admin/calendar${s ? `?${s}` : ""}`;
 };
 
+/** A pop-up on a day, so she doesn't fill a day she is out selling. @typedef {{ id: string, title: string, slices: number, draft: boolean }} DayPopup */
+
+/**
+ * The pop-ups on each day from `first` to `last`, drafts included and cancelled ones not.
+ * @param {import("../env.js").Env["DB"]} db @param {string} first @param {string} last
+ * @returns {Promise<Map<string, DayPopup[]>>}
+ */
+async function popupsByDay(db, first, last) {
+  /** @type {Map<string, DayPopup[]>} */
+  const days = new Map();
+  for (const p of await listPopups(db, { statuses: ["draft", "published"], endedAfter: `${first}T00:00:00+08:00` })) {
+    if (!p.startsAt) continue;
+    const date = eventDate(p);
+    if (date < first || date > last) continue;
+    const slices = p.flavours.reduce((n, f) => n + f.stock, 0);
+    days.set(date, [...(days.get(date) ?? []), { id: p.id, title: p.title, slices, draft: p.status === "draft" }]);
+  }
+  return days;
+}
+
 /**
  * A day on the calendar, with what its cell says.
- * @typedef {CalendarDay & { weekday: number, status: string, past: boolean, today: boolean }} CalendarCell
+ * @typedef {CalendarDay & { weekday: number, status: string, past: boolean, today: boolean, popups: DayPopup[] }} CalendarCell
  */
 
 /**
@@ -130,10 +152,11 @@ export async function loadCalendar(c, query) {
   // Whole weeks, so the grid's last row is complete.
   const sunday = addDays(today, (7 - weekday(today)) % 7);
   const last = addDays(sunday, ((long ? WEEKS.long : WEEKS.short) - 1) * 7);
-  const [settings, overrides, booked] = await Promise.all([
+  const [settings, overrides, booked, popups] = await Promise.all([
     getSettings(db),
     dayOverrides(db, first, last),
     bookedByDay(db, first, last, c.now),
+    popupsByDay(db, first, last),
   ]);
   const overrideOn = new Map(overrides.map((o) => [o.date, o]));
   /** @type {CalendarCell[]} */
@@ -146,6 +169,7 @@ export async function loadCalendar(c, query) {
       status: statusLine(day),
       past: date < today,
       today: date === today,
+      popups: popups.get(date) ?? [],
     });
   }
   return {
@@ -166,11 +190,12 @@ export async function loadDay(c, date) {
   // isDate throws on a well-formed string that isn't a day ("2026-13-45"), so that is ruled out first.
   if (Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || !isDate(date)) return null;
   const db = c.env.DB;
-  const [settings, overrides, booked, orders] = await Promise.all([
+  const [settings, overrides, booked, orders, popups] = await Promise.all([
     getSettings(db),
     dayOverrides(db, date, date),
     bookedByDay(db, date, date, c.now),
     listOrders(db, { from: date, to: date, statuses: [...CONFIRMED, "pending_payment"] }),
+    popupsByDay(db, date, date),
   ]);
   const today = todayInMalaysia(c.now);
   const day = calendarDay(settings, date, overrides[0], booked.get(date) ?? 0);
@@ -188,6 +213,7 @@ export async function loadDay(c, date) {
     day,
     past,
     status: statusLine(day),
+    popups: popups.get(date) ?? [],
     orders,
     /** What to bake, or on a past day what was baked. */
     list: bakingList(orders, past ? CONFIRMED : TO_BAKE),

@@ -138,7 +138,7 @@ export function orderCancelled(order, ctx) {
 
 /**
  * Marina has refunded a cancelled order in CHIP. It names no amount: a late cancellation gets part of the total back,
- * and the shop doesn't record how much.
+ * and the shop doesn't know how much when the refund was made in the CHIP portal.
  * @param {Order} order @param {Context} ctx @returns {Rendered}
  */
 export function orderRefunded(order, ctx) {

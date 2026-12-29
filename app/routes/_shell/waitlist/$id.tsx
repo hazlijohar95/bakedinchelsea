@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { dateTime } from "../../../../worker/domain/dates.js";
-import { ActionForm, Field } from "../../../components/forms";
+import { ActionForm, Field, useSaveOnLeave } from "../../../components/forms";
 import { Page, title } from "../../../components/Page";
 import { A, Contact } from "../../../components/ui";
 import { InviteOne, Known, PickButtons, SendInvite } from "../../../components/waitlist";
@@ -12,6 +12,23 @@ export const Route = createFileRoute("/_shell/waitlist/$id")({
   head: ({ loaderData }) => title(loaderData?.entry.name ?? "Waitlist"),
   component: WaitlistEntry,
 });
+
+function NoteForm({ id, waitlistId, note }: { id: string; waitlistId: string; note: string }) {
+  const hidden = { id, waitlistId };
+  const leaving = useSaveOnLeave(saveEntryNote, hidden);
+  return (
+    <ActionForm action={saveEntryNote} hidden={hidden} className="card stack" {...leaving}>
+      <Field label="Private note" name="note">
+        {(c) => <input type="text" maxLength={300} autoComplete="off" {...c} key={note} defaultValue={note} />}
+      </Field>
+      <div>
+        <button type="submit" className="btn small">
+          Save note
+        </button>
+      </div>
+    </ActionForm>
+  );
+}
 
 function WaitlistEntry() {
   const v = Route.useLoaderData();
@@ -146,16 +163,7 @@ function WaitlistEntry() {
             ) : null}
           </section>
 
-          <ActionForm action={saveEntryNote} hidden={{ id: e.id, waitlistId: v.waitlist.id }} className="card stack">
-            <Field label="Private note" name="note">
-              {(c) => <input type="text" maxLength={300} autoComplete="off" {...c} defaultValue={e.note} />}
-            </Field>
-            <div>
-              <button type="submit" className="btn small">
-                Save note
-              </button>
-            </div>
-          </ActionForm>
+          <NoteForm id={e.id} waitlistId={v.waitlist.id} note={e.note} />
         </div>
         <div className="split-side">
           <section className="panel stack" aria-labelledby="invite-h">

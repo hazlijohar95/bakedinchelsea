@@ -7,8 +7,8 @@ import { timeRange } from "../../site/js/schedule.js";
 import { withFlash } from "../admin/ui.js";
 import { ChipError, refundPurchase } from "../chip.js";
 import { listProducts } from "../db/menu.js";
-import { moveOrder } from "../db/orders.js";
-import { clearPassRefunded, getPass, passesOf, setPassRefunded } from "../db/passes.js";
+import { clearRefunded, moveOrder } from "../db/orders.js";
+import { getPass, passesOf, setPassRefunded } from "../db/passes.js";
 import {
   deleteDraft,
   getPopup,
@@ -416,7 +416,7 @@ function passListOf(p, passes, filter, now) {
     q,
     waitingOnly,
     // One pass can be cancelled, usually because its holder asked, until the pop-up ends.
-    cancellable: p.status === "published" && Date.parse(p.endsAt) > now.getTime(),
+    cancellable: cancellable(p, now),
     shown: shown.map((x) => passRow(p, x)),
   };
 }
@@ -485,6 +485,31 @@ export async function loadPopup(c, id, { q = "", show = "" } = {}) {
             /** People emailed if its time or place changes. */
             holders: passes.filter((x) => x.status === "paid").length,
           },
+  };
+}
+
+/** Whether it can still be cancelled: published, and not over. @param {Popup} p @param {Date} now */
+const cancellable = (p, now) => p.status === "published" && Date.parse(p.endsAt) > now.getTime();
+
+/**
+ * The confirmation before a pop-up is cancelled: who hears about it and what goes back to them. One that can't be
+ * cancelled any more goes back to its page.
+ * @param {AdminCtx} c @param {string} id
+ */
+export async function loadCancelPopup(c, id) {
+  if (!ID.test(id)) return null;
+  const [popup, passes] = await Promise.all([getPopup(c.env.DB, id), passesOf(c.env.DB, id, c.now)]);
+  if (!popup) return null;
+  if (!cancellable(popup, c.now)) return { redirect: `/admin/popups/${popup.id}` };
+  const paid = passes.filter((x) => x.status === "paid");
+  return {
+    popup: { id: popup.id, title: popup.title, when: whenText(popup) },
+    holders: paid.length,
+    slices: slicesOf(paid),
+    owedSen: paid.reduce((n, x) => n + x.totalSen, 0),
+    /** Handed over already, so they keep their slices and get nothing back. */
+    collected: passes.filter((x) => x.status === "collected").length,
+    paying: passes.filter((x) => x.status === "pending_payment").length,
   };
 }
 
@@ -774,7 +799,7 @@ export async function refundPass(c, form) {
     const { pending } = await refundPurchase(c.env, pass.paymentId, pass.totalSen);
     return { to: withFlash(`/admin/popups/${popup.id}`, pending ? "refund_pending" : "refund_sent", "refunds") };
   } catch (error) {
-    await clearPassRefunded(c.env.DB, pass.id, c.now);
+    await clearRefunded(c.env.DB, pass.id, c.now);
     logEvent("chip_refund_failed", {
       orderId: pass.id,
       status: error instanceof ChipError ? error.status : undefined,

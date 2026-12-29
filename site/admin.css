@@ -1675,6 +1675,26 @@ mark {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+/* A pop-up on that day: she is out selling, so the cake count alone would mislead. */
+.day-popup {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  grid-column: 2;
+  color: var(--color-foreground);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.day-popup svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.day-popup__more {
+  display: block;
+  font-weight: 400;
+}
 /* How often an answer was given, against everyone who answered. */
 .meter {
   height: 6px;
@@ -1696,10 +1716,14 @@ mark {
   .cal-head {
     list-style: none;
     margin: 0 0 8px;
-    padding: 0 12px;
+    padding: 0;
     font-size: var(--text-xs);
     font-weight: 500;
     color: var(--color-muted);
+  }
+  /* On each name, not the row, so every column stays above its days. */
+  .cal-head > * {
+    padding-inline: 12px;
   }
   .cal li,
   .cal li.week-start {
@@ -2794,13 +2818,23 @@ body:has(.door) .main {
   grid-column: 2;
   margin: 0;
 }
+.refund-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.refund-form > .flash,
+.refund-form > .field:has(.field-error) {
+  flex-basis: 100%;
+}
 .order-alert .row {
   gap: 8px;
 }
 .order-alert .row form {
   margin: 0;
 }
-.order-alert .btn.small {
+.order-alert .btn:not(.quiet) {
   background: var(--color-background);
 }
 .order-tools {
@@ -3020,6 +3054,10 @@ body:has(.door) .main {
 .day-cell.warn {
   border-color: var(--color-raspberry-ink);
   background: var(--color-blush-tint);
+}
+/* Today keeps its colour; the border still says something is wrong. */
+.day-cell.warn.today {
+  background: var(--color-butter);
 }
 .day-cell.past {
   color: var(--color-muted);

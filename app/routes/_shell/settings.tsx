@@ -326,7 +326,6 @@ function SettingsForm({
       <ActionForm
         action={submit}
         className="stack"
-        guard
         alert={false}
         onError={(e) => {
           if (!isSettingsError(e)) setFailure(e);

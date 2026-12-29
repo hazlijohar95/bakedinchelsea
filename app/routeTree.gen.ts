@@ -37,6 +37,7 @@ import { Route as ShellOrdersIdIndexRouteImport } from './routes/_shell/orders/$
 import { Route as ShellOrdersIdCancelRouteImport } from './routes/_shell/orders/$id/cancel'
 import { Route as ShellOrdersIdEditRouteImport } from './routes/_shell/orders/$id/edit'
 import { Route as ShellPopupsIdIndexRouteImport } from './routes/_shell/popups/$id/index'
+import { Route as ShellPopupsIdCancelRouteImport } from './routes/_shell/popups/$id/cancel'
 import { Route as ShellPopupsIdDoorRouteImport } from './routes/_shell/popups/$id/door'
 import { Route as ShellPopupsIdEmailsRouteImport } from './routes/_shell/popups/$id/emails'
 import { Route as ShellPopupsIdPrepRouteImport } from './routes/_shell/popups/$id/prep'
@@ -180,6 +181,11 @@ const ShellPopupsIdIndexRoute = ShellPopupsIdIndexRouteImport.update({
   path: '/popups/$id/',
   getParentRoute: () => ShellRoute,
 } as any)
+const ShellPopupsIdCancelRoute = ShellPopupsIdCancelRouteImport.update({
+  id: '/popups/$id/cancel',
+  path: '/popups/$id/cancel',
+  getParentRoute: () => ShellRoute,
+} as any)
 const ShellPopupsIdDoorRoute = ShellPopupsIdDoorRouteImport.update({
   id: '/popups/$id/door',
   path: '/popups/$id/door',
@@ -221,6 +227,7 @@ export interface FileRoutesByFullPath {
   '/menu/$slug/delete': typeof ShellMenuSlugDeleteRoute
   '/orders/$id/cancel': typeof ShellOrdersIdCancelRoute
   '/orders/$id/edit': typeof ShellOrdersIdEditRoute
+  '/popups/$id/cancel': typeof ShellPopupsIdCancelRoute
   '/popups/$id/door': typeof ShellPopupsIdDoorRoute
   '/popups/$id/emails': typeof ShellPopupsIdEmailsRoute
   '/popups/$id/prep': typeof ShellPopupsIdPrepRoute
@@ -253,6 +260,7 @@ export interface FileRoutesByTo {
   '/menu/$slug/delete': typeof ShellMenuSlugDeleteRoute
   '/orders/$id/cancel': typeof ShellOrdersIdCancelRoute
   '/orders/$id/edit': typeof ShellOrdersIdEditRoute
+  '/popups/$id/cancel': typeof ShellPopupsIdCancelRoute
   '/popups/$id/door': typeof ShellPopupsIdDoorRoute
   '/popups/$id/emails': typeof ShellPopupsIdEmailsRoute
   '/popups/$id/prep': typeof ShellPopupsIdPrepRoute
@@ -287,6 +295,7 @@ export interface FileRoutesById {
   '/_shell/menu/$slug/delete': typeof ShellMenuSlugDeleteRoute
   '/_shell/orders/$id/cancel': typeof ShellOrdersIdCancelRoute
   '/_shell/orders/$id/edit': typeof ShellOrdersIdEditRoute
+  '/_shell/popups/$id/cancel': typeof ShellPopupsIdCancelRoute
   '/_shell/popups/$id/door': typeof ShellPopupsIdDoorRoute
   '/_shell/popups/$id/emails': typeof ShellPopupsIdEmailsRoute
   '/_shell/popups/$id/prep': typeof ShellPopupsIdPrepRoute
@@ -321,6 +330,7 @@ export interface FileRouteTypes {
     | '/menu/$slug/delete'
     | '/orders/$id/cancel'
     | '/orders/$id/edit'
+    | '/popups/$id/cancel'
     | '/popups/$id/door'
     | '/popups/$id/emails'
     | '/popups/$id/prep'
@@ -353,6 +363,7 @@ export interface FileRouteTypes {
     | '/menu/$slug/delete'
     | '/orders/$id/cancel'
     | '/orders/$id/edit'
+    | '/popups/$id/cancel'
     | '/popups/$id/door'
     | '/popups/$id/emails'
     | '/popups/$id/prep'
@@ -386,6 +397,7 @@ export interface FileRouteTypes {
     | '/_shell/menu/$slug/delete'
     | '/_shell/orders/$id/cancel'
     | '/_shell/orders/$id/edit'
+    | '/_shell/popups/$id/cancel'
     | '/_shell/popups/$id/door'
     | '/_shell/popups/$id/emails'
     | '/_shell/popups/$id/prep'
@@ -598,6 +610,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellPopupsIdIndexRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/_shell/popups/$id/cancel': {
+      id: '/_shell/popups/$id/cancel'
+      path: '/popups/$id/cancel'
+      fullPath: '/popups/$id/cancel'
+      preLoaderRoute: typeof ShellPopupsIdCancelRouteImport
+      parentRoute: typeof ShellRoute
+    }
     '/_shell/popups/$id/door': {
       id: '/_shell/popups/$id/door'
       path: '/popups/$id/door'
@@ -645,6 +664,7 @@ interface ShellRouteChildren {
   ShellMenuSlugDeleteRoute: typeof ShellMenuSlugDeleteRoute
   ShellOrdersIdCancelRoute: typeof ShellOrdersIdCancelRoute
   ShellOrdersIdEditRoute: typeof ShellOrdersIdEditRoute
+  ShellPopupsIdCancelRoute: typeof ShellPopupsIdCancelRoute
   ShellPopupsIdDoorRoute: typeof ShellPopupsIdDoorRoute
   ShellPopupsIdEmailsRoute: typeof ShellPopupsIdEmailsRoute
   ShellPopupsIdPrepRoute: typeof ShellPopupsIdPrepRoute
@@ -676,6 +696,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellMenuSlugDeleteRoute: ShellMenuSlugDeleteRoute,
   ShellOrdersIdCancelRoute: ShellOrdersIdCancelRoute,
   ShellOrdersIdEditRoute: ShellOrdersIdEditRoute,
+  ShellPopupsIdCancelRoute: ShellPopupsIdCancelRoute,
   ShellPopupsIdDoorRoute: ShellPopupsIdDoorRoute,
   ShellPopupsIdEmailsRoute: ShellPopupsIdEmailsRoute,
   ShellPopupsIdPrepRoute: ShellPopupsIdPrepRoute,

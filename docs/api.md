@@ -33,19 +33,21 @@ The guard answers some requests before the API sees them: `405` for a method no 
 
 ## Endpoints
 
-| Method | Path                     | Body                                                | Answer                                               |
-| ------ | ------------------------ | --------------------------------------------------- | ---------------------------------------------------- |
-| GET    | `/me`                    |                                                     | `{ email }`                                          |
-| GET    | `/today`                 |                                                     | Today's collections, baking list, inbox and pop-ups. |
-| GET    | `/orders`                |                                                     | `{ orders, limit, offset }`. See the filters below.  |
-| GET    | `/orders/{id}`           |                                                     | `{ order }`, including `moves` and `events`.         |
-| POST   | `/orders/{id}/move`      | `{ from, to }`                                      | `{ ok: true }`                                       |
-| POST   | `/orders/{id}/booking`   | `{ pickupDate, pickupSlot, messages? }`             | `{ ok: true, changed }`                              |
-| POST   | `/orders/{id}/note`      | `{ note }`                                          | `{ ok: true }`                                       |
-| POST   | `/orders/{id}/refunded`  | `{}`                                                | `{ ok: true }`                                       |
-| POST   | `/orders/{id}/reinstate` | `{}`                                                | `{ ok: true }`                                       |
-| POST   | `/orders/{id}/resend`    | `{ what }`                                          | `{ ok: true }`                                       |
-| POST   | `/requests/{id}/quote`   | `{ totalSen, pickupDate, pickupSlot, description }` | `201` and `{ ok: true, orderId }`                    |
+| Method | Path                        | Body                                                | Answer                                               |
+| ------ | --------------------------- | --------------------------------------------------- | ---------------------------------------------------- |
+| GET    | `/me`                       |                                                     | `{ email }`                                          |
+| GET    | `/today`                    |                                                     | Today's collections, baking list, inbox and pop-ups. |
+| GET    | `/orders`                   |                                                     | `{ orders, limit, offset }`. See the filters below.  |
+| GET    | `/orders/{id}`              |                                                     | `{ order }`, including `moves` and `events`.         |
+| POST   | `/orders/{id}/move`         | `{ from, to }`                                      | `{ ok: true }`                                       |
+| POST   | `/orders/{id}/booking`      | `{ pickupDate, pickupSlot, messages? }`             | `{ ok: true, changed }`                              |
+| POST   | `/orders/{id}/note`         | `{ note }`                                          | `{ ok: true }`                                       |
+| POST   | `/orders/{id}/refund`       | `{ amountSen }`                                     | `{ ok: true, pending }`                              |
+| POST   | `/orders/{id}/keep-payment` | `{}`                                                | `{ ok: true }`                                       |
+| POST   | `/orders/{id}/refunded`     | `{}`                                                | `{ ok: true }`                                       |
+| POST   | `/orders/{id}/reinstate`    | `{}`                                                | `{ ok: true }`                                       |
+| POST   | `/orders/{id}/resend`       | `{ what }`                                          | `{ ok: true }`                                       |
+| POST   | `/requests/{id}/quote`      | `{ totalSen, pickupDate, pickupSlot, description }` | `201` and `{ ok: true, orderId }`                    |
 
 ### Filters on `GET /orders`
 
@@ -54,6 +56,10 @@ The guard answers some requests before the API sees them: `405` for a method no 
 - `status`: one or more of `pending_payment`, `paid`, `baking`, `ready`, `collected`, `expired`, `cancelled`, comma-separated.
 - `order`: `asc` (default) or `desc` by collection day. Any other value gets `422`.
 - `limit` (at most 200) and `offset`.
+
+### Refunding an order
+
+All three settle a cancelled order's refund, once. `refund` sends the money through CHIP, up to what they paid, and `pending` says CHIP is still processing it. `refunded` records a refund already made in the CHIP portal. Both email the customer. `keep-payment` closes the order without a refund and emails nobody.
 
 ### Moving an order
 
