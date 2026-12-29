@@ -7,6 +7,7 @@ import { getOrder, listOrders, searchOrders } from "../db/orders.js";
 import { isDate } from "../domain/dates.js";
 import { isStanding, isStatus, MOVES, STATUSES, standingOf } from "../domain/order.js";
 import { json, sameOrigin } from "../http.js";
+import { actOf } from "../result.js";
 import { adminSession, withRenewal } from "./auth.js";
 import { loadToday } from "./today.js";
 
@@ -322,13 +323,13 @@ export function createAdminApi(deps) {
     const body = await bodyOf(request);
     if (!body) return problem(415, "bad_body", "Send a JSON object with content-type application/json.");
     /** @param {Promise<unknown>} work */
-    const later = (work) => ctx.waitUntil(work);
+    const waitUntil = (work) => ctx.waitUntil(work);
     const response = await route.handle({
       env,
       url,
       params: path.match(route.path)?.slice(1) ?? [],
       body,
-      act: { actor: session.admin, now, later },
+      act: actOf(session.admin, now, waitUntil, deps.wait),
       deps,
     });
     return withRenewal(response, env, session, now);

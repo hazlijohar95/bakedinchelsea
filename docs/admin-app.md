@@ -70,6 +70,10 @@ A loader that finds nothing returns `null`, and its server function throws `notF
 
 **Previews** (`app/components/preview.tsx`) are drawn in the browser by the functions that draw the public pages, through `app/lib/preview.js`, inside a frame that runs no scripts.
 
+**Undo and the customer's email**: marking an order ready or collected holds its email for 20 seconds (`EMAIL_HOLD_MS` in `worker/result.js`), and an undo in that time stops it. The command passes the email to `act.hold`, which looks at the order again before sending. After an undo, the message says whether the customer had already been emailed. If the Worker stops while it waits, for a deploy or a crash, the next cron run sends it (`sendHeldEmails`). The wait can't be much longer: Cloudflare ends a request's leftover work 30 seconds after the reply.
+
+**Asking first**: a one-tap question is `data-confirm` on the button. A form whose question depends on what she typed has the action answer with the question on `CONFIRM_FIELD`, and shows it with `ConfirmAlert`: moving an order to a full or closed day, and every quote, with its price, day and time. Her yes covers only what she was asked about.
+
 **Refunds** on a cancelled cake start at what the refund policy gives back (`refundByPolicy` in `worker/domain/order.js`), from the day it was cancelled. She can change the amount, because the policy promises all of it when she is the one cancelling. `REFUND_TIERS` repeats the tiers on `site/refunds/index.html`, and a test fails when they differ. The amount sent is in the order's history, after her name.
 
 **Customers** have no table. `worker/db/customers.js` puts a person together from every record with the same email, read as `emailKey()` reads it. A shared phone is pointed out, never merged. Anyone can type someone else's email into a form, so the name and phone shown come from records that were paid for, confirmed by email or written down by Marina, and another number given with the email is listed as not confirmed. A person's address is the id of any of their records, so no email or phone ends up in a link.

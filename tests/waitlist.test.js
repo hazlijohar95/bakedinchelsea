@@ -27,6 +27,7 @@ import { publishPopup } from "../worker/popups/admin.js";
 import { loadPopupEmails, saveNote, sendTest } from "../worker/popups/emails.js";
 import { emailPriority, loadPriorityList } from "../worker/popups/priority.js";
 import { popupRoutes } from "../worker/popups/public.js";
+import { actOf } from "../worker/result.js";
 import { removePersonalData } from "../worker/retention.js";
 import {
   actOnTicked,
@@ -216,10 +217,10 @@ function signedIn(now = new Date()) {
   return {
     env,
     admin: ADMIN,
-    deps: { sendEmail, orders },
+    deps: { sendEmail, orders, wait: async () => {} },
     now,
     waitUntil,
-    act: { actor: ADMIN, now, later: waitUntil },
+    act: actOf(ADMIN, now, waitUntil, async () => {}),
   };
 }
 

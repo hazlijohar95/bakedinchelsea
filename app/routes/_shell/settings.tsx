@@ -219,7 +219,11 @@ function OrdersSwitch({
           </ActionForm>
         ) : null}
         <ActionForm action={andThen(setOrdersOpen, done)} hidden={{ open: open ? "0" : "1" }}>
-          <button type="submit" className="btn">
+          <button
+            type="submit"
+            className="btn"
+            data-confirm={open ? "Pause everything? Customers can't pay for anything until you resume." : undefined}
+          >
             {open ? "Pause everything" : "Resume"}
           </button>
         </ActionForm>

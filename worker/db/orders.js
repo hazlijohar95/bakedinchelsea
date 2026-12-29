@@ -505,6 +505,28 @@ export async function changeOrder(db, id, change, actor, now) {
  */
 
 /**
+ * Orders made ready or collected in a window whose email never went: it is held for a few seconds after the move, and
+ * a Worker stopped in that time takes it along. One that was tried and failed is Marina's to send again.
+ * @param {Database} db @param {{ from: Date, to: Date }} window @returns {Promise<string[]>}
+ */
+export async function unsentMoveEmails(db, { from, to }) {
+  const { results } = await db
+    .prepare(
+      `SELECT o.id FROM (
+         SELECT id, CASE status WHEN 'ready' THEN 'ready' ELSE 'thank_you' END AS kind,
+           (SELECT MAX(e.at) FROM order_events e WHERE e.order_id = orders.id AND e.status = orders.status) AS moved_at
+         FROM orders WHERE kind <> 'popup' AND status IN ('ready', 'collected') AND email <> '' AND updated_at >= ?1) AS o
+       WHERE o.moved_at >= ?1 AND o.moved_at <= ?2
+         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = o.kind AND n.ref = o.id)
+         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'ops' AND n.ref = 'email_failed:' || o.kind || ':' || o.id)
+       ORDER BY o.moved_at LIMIT 100`,
+    )
+    .bind(from.toISOString(), to.toISOString())
+    .all();
+  return results.map((r) => String(r.id));
+}
+
+/**
  * Cancelled orders and passes whose money Marina still holds and hasn't marked refunded: paid, then cancelled since
  * `cancelledSince`, or a pass paid after it was cancelled since `paidLateSince`. The SQL twin of `refundOwed` in
  * domain/order.js. `bakeable`: paid late, with its day today or ahead.

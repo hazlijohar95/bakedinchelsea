@@ -9,7 +9,7 @@ import { capacityOn } from "../domain/calendar.js";
 import { dateTime, daysBetween, isDate, longDate, shortDate, todayInMalaysia } from "../domain/dates.js";
 import { parseRm, rm } from "../domain/money.js";
 import { field, mailto } from "../http.js";
-import { dayLoadHint } from "./orders.js";
+import { CONFIRM_FIELD, dayLoad, dayLoadHint, overWarning } from "./orders.js";
 import { whatsapp, withFlash } from "./ui.js";
 
 /** @typedef {import("../database.js").Database} Database */
@@ -242,7 +242,18 @@ export async function loadRequest(c, id) {
 }
 
 /**
- * Send a quote: a payable order and an email with its link. The request comes from the form's hidden `id`.
+ * What her yes to a quote covers: the price, day and time as typed. Changing one asks again.
+ * @param {{ get: (key: string) => unknown }} source
+ */
+export const quoteKey = (source) => {
+  const d = quoteDraftFromForm(source);
+  return `${d.amount} ${d.pickupDate} ${d.pickupSlot}`;
+};
+
+/**
+ * Send a quote: a payable order and an email with its link. The request comes from the form's hidden `id`. The first
+ * try answers with what the customer will be sent, on CONFIRM_FIELD, because an email with a wrong price can't be
+ * taken back; the form sends her yes back in that field.
  * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
  */
 export async function quoteRequest(c, form) {
@@ -253,6 +264,13 @@ export async function quoteRequest(c, form) {
   if (!QUOTE_STATE[quoteState(request, c.now)].canQuote) return { to: `/admin/requests/${request.id}` };
   const parsed = quoteFromDraft(quoteDraftFromForm(form), settings, todayInMalaysia(c.now));
   if (!parsed.ok) return { error: parsed.error, field: parsed.field };
+  if (field(form, CONFIRM_FIELD, 60) !== quoteKey(form)) {
+    const { totalSen, pickupDate, pickupSlot } = parsed.quote;
+    const slot = settings.slots.find((s) => s.id === pickupSlot)?.label ?? pickupSlot;
+    const warning = overWarning(await dayLoad(c, pickupDate, settings), 1, "Quoting it");
+    const question = `Send ${request.name} a quote for ${rm(totalSen)}, collecting ${longDate(pickupDate)}, ${slot}?`;
+    return { error: warning ? `${question} ${warning}` : question, field: CONFIRM_FIELD };
+  }
   const result = await c.deps.orders.quote(c.env, { requestId: request.id, ...parsed.quote }, c.act);
   // The form asks for an amount in ringgit; the command names it in sen.
   if (!result.ok) return { error: result.error, field: result.field === "totalSen" ? "amount" : result.field };

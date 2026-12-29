@@ -6,7 +6,7 @@ import { adminApi, adminRoutes } from "./admin/routes.js";
 import { database } from "./database.js";
 import { guard } from "./guard.js";
 import { notifyOps } from "./notify.js";
-import { expireHolds, reconcilePayments, runSchedules } from "./orders/jobs.js";
+import { expireHolds, reconcilePayments, runSchedules, sendHeldEmails } from "./orders/jobs.js";
 import { devPayRoutes, handleChipCallback, orderApi } from "./orders/routes.js";
 import { popupRoutes } from "./popups/public.js";
 import { runPopupSchedules } from "./popups/schedule.js";
@@ -92,6 +92,7 @@ export default {
         reconcilePayments(env, now)
           .catch(report("payment check"))
           .then(() => expireHolds(env).catch(report("hold expiry"))),
+        sendHeldEmails(env, now).catch(report("held emails")),
         runSchedules(env, now).catch(report("digest and reminders")),
         runPopupSchedules(env, now).catch(report("pop-ups")),
         runWaitlistSchedules(env, now).catch(report("waitlist")),

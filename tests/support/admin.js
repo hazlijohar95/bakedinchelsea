@@ -3,6 +3,7 @@
 
 import { localDb } from "../../tools/local-db.mjs";
 import * as orders from "../../worker/orders/commands.js";
+import { actOf } from "../../worker/result.js";
 
 export const ORIGIN = "http://localhost:8787";
 export const ADMIN = "marina@example.com";
@@ -28,8 +29,8 @@ export function landed(result) {
 }
 
 /**
- * @param {{ orders?: Partial<Deps["orders"]>, env?: Record<string, unknown> }} [over]  Order commands to fake, such
- *   as `move` or `quote`, and extra env values.
+ * @param {{ orders?: Partial<Deps["orders"]>, env?: Record<string, unknown>, wait?: Deps["wait"] }} [over]  Order
+ *   commands to fake, such as `move` or `quote`, extra env values, and how an email is held; by default it isn't.
  */
 export function adminHarness(over = {}) {
   const db = localDb();
@@ -43,12 +44,13 @@ export function adminHarness(over = {}) {
   const deps = {
     sendEmail: async (_env, mail) => void mails.push(mail),
     orders: { ...orders, ...over.orders },
+    wait: over.wait ?? (async () => {}),
   };
   /** A signed-in admin at `now`. @param {Date} [now] @returns {AdminCtx} */
   const ctx = (now = new Date()) => {
     /** @param {Promise<unknown>} work */
     const waitUntil = (work) => void pending.push(work);
-    return { env, admin: ADMIN, deps, now, waitUntil, act: { actor: ADMIN, now, later: waitUntil } };
+    return { env, admin: ADMIN, deps, now, waitUntil, act: actOf(ADMIN, now, waitUntil, deps.wait) };
   };
   /** Wait for the emails and other work actions leave running after they answer. */
   const settled = () => Promise.all(pending.splice(0));

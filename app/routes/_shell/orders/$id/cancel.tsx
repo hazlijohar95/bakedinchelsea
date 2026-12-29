@@ -17,7 +17,7 @@ export const Route = createFileRoute("/_shell/orders/$id/cancel")({
 const EXACT = { exact: true };
 
 function CancelOrder() {
-  const { order, standing, policy } = Route.useLoaderData();
+  const { order, standing, dateWord, when, policy } = Route.useLoaderData();
   const id = order.id;
   const name = nameOf(order);
   return (
@@ -28,6 +28,9 @@ function CancelOrder() {
         </Link>
       </p>
       <h1>Cancel {name}'s order?</h1>
+      <p className="lede">
+        {dateWord} <strong>{when}</strong>
+      </p>
       <div className="card">
         <ItemList items={order.items} />
         <p>

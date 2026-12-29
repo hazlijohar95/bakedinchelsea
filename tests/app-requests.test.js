@@ -1,14 +1,17 @@
 // Custom requests' loaders and actions: the list, a request's page, quoting and declining.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { CONFIRM_FIELD } from "../worker/admin/orders.js";
 import {
   declineRequest,
   loadDayLoad,
   loadRequest,
   loadRequests,
   quoteFromDraft,
+  quoteKey,
   quoteRequest,
 } from "../worker/admin/requests.js";
+import { setDayOverride } from "../worker/db/calendar.js";
 import { getRequest, insertRequest } from "../worker/db/requests.js";
 import { addDays, todayInMalaysia } from "../worker/domain/dates.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
@@ -48,7 +51,10 @@ const request = (h, id, over = {}) =>
 const collectDay = () => new Date(Date.now() + 10 * DAY + 8 * HOUR).toISOString().slice(0, 10);
 /** @param {string} id */
 const quoteForm = (id) =>
-  form({ id, amount: "420", pickupDate: collectDay(), pickupSlot: "11-13", description: "Chocolate floral" });
+  saidYes({ id, amount: "420", pickupDate: collectDay(), pickupSlot: "11-13", description: "Chocolate floral" });
+
+/** A quote she has already said yes to. @param {Record<string, string>} fields */
+const saidYes = (fields) => form({ ...fields, [CONFIRM_FIELD]: quoteKey(form(fields)) });
 
 /** The order a quote landed on. @param {import("./support/admin.js").ActionResult} result */
 const orderOf = (result) => landed(result).pathname.match(/BIC-[A-Z0-9]{6}/)?.[0];
@@ -85,7 +91,7 @@ test("a quote needs a price, a date from today and a real slot", async () => {
   await request(h, "REQ-ABC234", { name: "Hana", wantedDate: "2026-12-20" });
   const sent = await quoteRequest(
     h.ctx(),
-    form({
+    saidYes({
       id: "REQ-ABC234",
       amount: "420",
       pickupDate: addDays(todayInMalaysia(new Date()), 5),
@@ -120,12 +126,39 @@ test("a command's complaint about the amount lands beside the price box", async 
   });
   await request(h, "REQ-AMT234");
   assert.deepEqual(
-    await quoteRequest(h.ctx(), form({ ...Object.fromEntries(quoteForm("REQ-AMT234")), amount: "0.5" })),
+    await quoteRequest(h.ctx(), saidYes({ ...Object.fromEntries(quoteForm("REQ-AMT234")), amount: "0.5" })),
     {
       error: "Enter an amount of at least RM1.",
       field: "amount",
     },
   );
+});
+
+test("a quote asks before it goes: the price, the day, and whether the day has room", async () => {
+  const h = adminHarness();
+  await request(h, "REQ-ASK234");
+  const typed = {
+    id: "REQ-ASK234",
+    amount: "38",
+    pickupDate: collectDay(),
+    pickupSlot: "11-13",
+    description: "Floral",
+  };
+  const asked = await quoteRequest(h.ctx(), form(typed));
+  assert.ok("error" in asked);
+  assert.equal(asked.field, CONFIRM_FIELD);
+  assert.match(asked.error, /^Send Hana Yusof a quote for RM38, collecting .+, 11am–1pm\?$/);
+  assert.equal(await orderCount(h), 0, "nothing is sent yet");
+
+  const yes = quoteKey(form(typed));
+  const repriced = await quoteRequest(h.ctx(), form({ ...typed, amount: "380", [CONFIRM_FIELD]: yes }));
+  assert.match("error" in repriced ? repriced.error : "", /RM380/, "her yes was to the other price");
+
+  await setDayOverride(h.db, typed.pickupDate, 0, "Family wedding");
+  const closed = await quoteRequest(h.ctx(), form(typed));
+  assert.match("error" in closed ? closed.error : "", /is closed \(Family wedding\)\. Quoting it adds 1 cake anyway\.$/);
+  landed(await quoteRequest(h.ctx(), saidYes(typed)));
+  assert.equal(await orderCount(h), 1);
 });
 
 test("an unknown request is not found, and acting on one goes to its page", async () => {

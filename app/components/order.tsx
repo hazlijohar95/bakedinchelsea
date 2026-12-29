@@ -1,7 +1,7 @@
 // An order's pieces that more than one screen draws: its cakes, the buttons that move it, and the card on Today.
 
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ListedOrder } from "../../worker/admin/orders.js";
 import { ARRIVED, BACK, dayName, FORWARD, itemSummary, nameOf } from "../../worker/admin/orders.js";
 import { count, STATUS_LABEL, whatsapp } from "../../worker/admin/ui.js";
@@ -10,6 +10,7 @@ import { rm } from "../../worker/domain/money.js";
 import { type Standing, standingOf } from "../../worker/domain/order.js";
 import { type Settings, slotText } from "../../worker/domain/settings.js";
 import { whatsappText } from "../../worker/emails/messages.js";
+import { EMAIL_HOLD_MS } from "../../worker/result.js";
 import { moveOrder, startBaking } from "../server/orders";
 import { ActionForm } from "./forms";
 import { Icon } from "./Icon";
@@ -109,25 +110,48 @@ export function StartAll({
 }
 
 /** What to say after a move: who and where it stands now, with a way back while there is one. */
-export function MovedFlash({
+export /** Whether the customer's email can still be stopped. `due` is when it goes, by the server's clock. */
+function EmailDue({ due }: { due: number }) {
+  // A phone's clock can be wrong, so it never counts down from more than the whole wait.
+  const [left] = useState(() => Math.min(due - Date.now(), EMAIL_HOLD_MS));
+  const [gone, setGone] = useState(left <= 0);
+  useEffect(() => {
+    if (left <= 0) return;
+    const timer = setTimeout(() => setGone(true), left);
+    return () => clearTimeout(timer);
+  }, [left]);
+  return gone ? "Their email is on its way." : `Undo within ${EMAIL_HOLD_MS / 1000} seconds to stop their email.`;
+}
+
+function MovedFlash({
   order,
   standing,
   back,
+  due,
 }: {
   order: Pick<ListedOrder, "id" | "name">;
   standing: Standing;
   back: string;
+  /** When the customer's email goes, if this move sends one that Undo can stop; otherwise 0. */
+  due: number;
 }) {
   const undo = BACK[standing];
   return (
     <>
       <span>
-        <strong>{nameOf(order)}</strong>: {ARRIVED[standing] ?? STATUS_LABEL[standing]}.
+        <strong>{nameOf(order)}</strong>: {ARRIVED[standing] ?? STATUS_LABEL[standing]}.{" "}
+        {due ? <EmailDue key={due} due={due} /> : null}
       </span>
       {undo ? <MoveForm id={order.id} from={standing} to={undo.to} back={back} label="Undo" cls="small" undo /> : null}
     </>
   );
 }
+
+/** What an undo adds, by whether the customer had already been emailed about the step it undid. */
+const UNDONE: Record<string, string> = {
+  "0": " The customer wasn't emailed.",
+  "1": " The customer has already been emailed about it, so let them know.",
+};
 
 /**
  * The message a moved card or the order page carries after a move, if the move was about this order. A "moved"
@@ -143,12 +167,13 @@ export function useOrderNotice(
   const m = query.get("m");
   const standing = standingOf(order);
   if (m === "moved") {
-    return query.get("s") === standing ? <MovedFlash order={order} standing={standing} back={back} /> : null;
+    const due = Number(query.get("due"));
+    return query.get("s") === standing ? <MovedFlash order={order} standing={standing} back={back} due={due} /> : null;
   }
   if (m === "undone") {
     return (
       <span>
-        <strong>{nameOf(order)}</strong>: undone.
+        <strong>{nameOf(order)}</strong>: undone.{UNDONE[query.get("told") ?? ""] ?? ""}
       </span>
     );
   }

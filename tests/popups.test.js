@@ -23,6 +23,7 @@ import { doorApiRoutes } from "../worker/popups/door.js";
 import { emailPriority, loadPriorityList, removePriority, savePriority } from "../worker/popups/priority.js";
 import { popupRoutes } from "../worker/popups/public.js";
 import { runPopupSchedules } from "../worker/popups/schedule.js";
+import { actOf } from "../worker/result.js";
 import { removePersonalData } from "../worker/retention.js";
 import { shopRoutes } from "../worker/shop/routes.js";
 import { runWaitlistSchedules } from "../worker/waitlist/notify.js";
@@ -239,10 +240,10 @@ function signedIn() {
   return {
     env,
     admin: ADMIN,
-    deps: { sendEmail, orders },
+    deps: { sendEmail, orders, wait: async () => {} },
     now,
     waitUntil,
-    act: { actor: ADMIN, now, later: waitUntil },
+    act: actOf(ADMIN, now, waitUntil, async () => {}),
   };
 }
 

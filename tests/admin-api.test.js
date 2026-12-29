@@ -28,7 +28,11 @@ function harness(fakes = {}) {
     EMAIL: { send: async (mail) => void sent.push(mail) },
   };
   const links = [];
-  const deps = { orders: { ...orders, ...fakes }, sendEmail: async (_env, mail) => void links.push(mail) };
+  const deps = {
+    orders: { ...orders, ...fakes },
+    sendEmail: async (_env, mail) => void links.push(mail),
+    wait: async () => {},
+  };
   const admin = createAdminRoutes(deps);
   const api = createAdminApi(deps);
   let cookie = "";
