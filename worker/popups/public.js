@@ -6,7 +6,7 @@ import { createPurchase } from "../chip.js";
 import { setPayment } from "../db/orders.js";
 import { getPass, insertPassIfRoom, openCheckouts, passesOf, passportOf, slicesHeldBy } from "../db/passes.js";
 import { getPopup, listPopups } from "../db/popups.js";
-import { priorityFor } from "../db/priority.js";
+import { priorityFor, priorityPlace } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
 import { currentWaitlist, entryKeys, menuCakes, paidPassOf } from "../db/waitlist.js";
 import { shortMoment } from "../domain/dates.js";
@@ -206,37 +206,48 @@ async function shown(d1, id, now) {
 }
 
 /**
- * The invitee whose link opened the page (`?w=<signup>&k=<key>`), when it's their invitation to this pop-up, so the
- * page can greet them and fill in their details, or once they have paid, point them to their pass. The page sends the
- * link's two values back at checkout: they, and not the details typed, are what use the invitation.
+ * The invitee whose link opened the page, from the waitlist (`?w=<signup>&k=<key>`) or the priority list
+ * (`?p=<place>`), so the page can greet them and fill in their details, or once they have paid, point them to their
+ * pass. The page sends the link's values back at checkout: they, and not the details typed, are what use the
+ * invitation or the place.
  * @param {Database} d1 @param {URL} url @param {string} popupId
  * @returns {Promise<import("./pages.js").Invitee | null>}
  */
 async function invitation(d1, url, popupId) {
-  const link = { w: url.searchParams.get("w"), k: url.searchParams.get("k") };
-  const entry = await invitee(d1, link, popupId);
-  if (!entry) return null;
-  const pass = await paidPassOf(d1, entry, popupId);
+  const link = Object.fromEntries(["w", "k", "p"].map((name) => [name, url.searchParams.get(name)]));
+  const who = await invitee(d1, link, popupId, new Date());
+  if (!who) return null;
+  const pass = await paidPassOf(d1, who, popupId);
+  const { name, email, phone, link: proof, placeId } = who;
   return {
-    name: entry.name,
-    email: entry.email,
-    phone: entry.phone,
-    w: entry.id,
-    k: entry.accessKey,
+    name,
+    email,
+    phone,
+    link: proof,
+    onList: placeId !== null,
     pass: pass ? `/pass/${pass.id}?k=${pass.accessKey}` : null,
   };
 }
 
+const ID = /^[0-9a-f-]{36}$/;
+
 /**
- * The signup an invitation link names, when its secret is right and it is an invitation to this pop-up.
- * @param {Database} d1 @param {unknown} link  `{ w, k }`, as the link and the page's checkout carry them.
- * @param {string} popupId
+ * Who a personal link was sent to: the signup its secret proves, when it is an invitation to this pop-up, or the place
+ * on the priority list it names.
+ * @param {Database} d1 @param {unknown} link  `{ w, k }` or `{ p }`, as the link and the page's checkout carry them.
+ * @param {string} popupId @param {Date} now
  */
-async function invitee(d1, link, popupId) {
-  const { w, k } = link !== null && typeof link === "object" ? /** @type {Record<string, unknown>} */ (link) : {};
-  if (typeof w !== "string" || typeof k !== "string" || !/^[0-9a-f-]{36}$/.test(w)) return null;
+async function invitee(d1, link, popupId, now) {
+  const { w, k, p } = link !== null && typeof link === "object" ? /** @type {Record<string, unknown>} */ (link) : {};
+  if (typeof p === "string" && ID.test(p)) {
+    const place = await priorityPlace(d1, p, popupId, now);
+    return place && { ...place, link: { p }, signupId: null, placeId: place.id };
+  }
+  if (typeof w !== "string" || typeof k !== "string" || !ID.test(w)) return null;
   const entry = await entryKeys(d1, w);
-  return entry && entry.invitePopupId === popupId && sameSecret(k, entry.accessKey) ? entry : null;
+  if (!entry || entry.invitePopupId !== popupId || !sameSecret(k, entry.accessKey)) return null;
+  const { name, email, phone } = entry;
+  return { name, email, phone, link: { w, k }, signupId: entry.id, placeId: null };
 }
 
 /** Published pop-ups for the home page, oldest first, as the content.js list used to be. @param {Env} env */
@@ -290,7 +301,7 @@ const refuse = (error, status = 400) => json({ error }, { status });
 
 /** Why a buyer can't pre-order in the early window. @param {Popup} popup */
 const notEarly = (popup) =>
-  `No early access on these details. Pre-orders open to everyone ${shortMoment(opensAt(popup))}. Until then they're for people invited from the waitlist, people on the priority list, and passport holders with five stamps. If you were invited, open the link in your invitation email. Otherwise use the email and phone you gave us before.`;
+  `No early access on these details. Pre-orders open to everyone ${shortMoment(opensAt(popup))}. Until then they're for people invited from the waitlist, people on the priority list, and passport holders with five stamps. If we sent you a link, open that. Otherwise use the email and phone you gave us before.`;
 
 /**
  * How a buyer may pre-order in an early window: with their waitlist invitation or a place on the priority list, which
@@ -301,9 +312,10 @@ const notEarly = (popup) =>
  * @returns {Promise<{ priorityId: string | null, passport: boolean } | null>}
  */
 async function earlyAccessOf(d1, popupId, { emailKey, phone, invite }, now, except) {
-  const invited = await invitee(d1, invite, popupId);
+  const invited = await invitee(d1, invite, popupId, now);
+  const [signupId, placeId] = [invited?.signupId ?? null, invited?.placeId ?? null];
   const [priorityId, card] = await Promise.all([
-    priorityFor(d1, { emailKey, phone, signupId: invited?.id ?? null }, popupId, now, except),
+    priorityFor(d1, { emailKey, phone, signupId, placeId }, popupId, now, except),
     passportOf(d1, { emailKey, phone }, now, except),
   ]);
   if (priorityId) return { priorityId, passport: false };

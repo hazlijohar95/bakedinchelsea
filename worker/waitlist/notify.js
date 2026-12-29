@@ -3,7 +3,6 @@
 // the cron can all call these without anyone hearing twice. Invitations and "not this time" go in batches from the
 // 10-minute cron, so inviting a thousand people never sends a thousand emails from one request.
 
-import { waitlistEmailsSent } from "../db/ledger.js";
 import { getPopup, listPopups } from "../db/popups.js";
 import {
   cancelledInvites,
@@ -16,24 +15,15 @@ import {
 } from "../db/waitlist.js";
 import { earlyFrom, opensAt } from "../domain/popup.js";
 import * as words from "../emails/waitlist.js";
-import { FORM_LIMITS, settle, waitlistEmail } from "../notify.js";
+import { allowance, FORM_LIMITS, settle, waitlistEmail } from "../notify.js";
 import { liveState } from "../popups/live.js";
+import { sendPriorityEmails } from "../popups/notify.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("../db/waitlist.js").Outgoing} Outgoing */
 
-/**
- * Emails per run, across every kind. Each costs a ledger write and a send; at one run every 10 minutes this is 240 an
- * hour. The account's daily limit is in docs/waitlist.md.
- */
-export const EMAIL_BATCH = 40;
-/**
- * Waitlist emails in 24 hours, invitations included. The account sends 1,000 a day at most, and the rest are for orders,
- * passes and signing in. A wave bigger than this carries on the next day by itself.
- */
-export const EMAILS_PER_DAY = 700;
 /** The reminder goes in the last hours of early access, to invitees told at least a few hours before. */
 export const NUDGE_BEFORE_MS = 12 * 60 * 60_000;
 export const NUDGE_MIN_AGE_MS = 3 * 60 * 60_000;
@@ -45,10 +35,6 @@ export const NUDGE_MIN_AGE_MS = 3 * 60 * 60_000;
  */
 export const sendJoined = (env, e, w, kind = "waitlist_joined") =>
   settle(e.id, [waitlistEmail(env, kind, e, words.joined(e, w, env.SITE_URL), FORM_LIMITS.joined)]);
-
-/** How many emails may go now: a batch, or what is left of the day's. @param {Env} env @param {Date} now */
-const allowance = async (env, now) =>
-  Math.max(0, Math.min(EMAIL_BATCH, EMAILS_PER_DAY - (await waitlistEmailsSent(env.DB, now))));
 
 /**
  * To someone whose answers we didn't change when their email joined again, because nothing showed it was them. Once.
@@ -106,10 +92,16 @@ export async function sendInvitations(env, now, limit) {
   return due.length;
 }
 
-/** The cron's waitlist step. Safe to repeat: every email goes through the ledger. @param {Env} env @param {Date} now */
+/**
+ * The cron's emails to the priority list and the waitlist. They share an allowance, and the priority list comes first.
+ * Safe to repeat: every email goes through the ledger.
+ * @param {Env} env @param {Date} now
+ */
 export async function runWaitlistSchedules(env, now) {
   let budget = await allowance(env, now);
   if (!budget) return;
+  budget -= await sendPriorityEmails(env, now, budget);
+  if (budget <= 0) return;
   const c = cache(env);
 
   const retries = await confirmationsToRetry(env.DB, now, Math.min(10, budget));

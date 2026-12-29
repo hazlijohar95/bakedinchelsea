@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { buildDigest } from "../worker/emails/digest.js";
 import * as m from "../worker/emails/messages.js";
 import * as pp from "../worker/emails/popups.js";
+import * as pl from "../worker/emails/priority.js";
 import * as wl from "../worker/emails/waitlist.js";
 
 const out = resolve(process.argv[2] ?? join(tmpdir(), "bakedinchelsea-emails"));
@@ -234,6 +235,9 @@ const emails = {
   "waitlist-last-call": wl.lastCall(signup, popup, ctx.siteUrl),
   "waitlist-not-this-time": wl.notThisTime(signup, waitlist, popup, ctx.siteUrl, new Date("2027-01-08T09:00:00+08:00")),
   "waitlist-popup-cancelled": wl.invitationOff(popup, ctx.siteUrl),
+  "priority-turn-soon": pl.yourTurnSoon(signup, popup, ctx.siteUrl),
+  "priority-turn-now": pl.yourTurnNow(signup, popup, ctx.siteUrl),
+  "priority-popup-cancelled": pl.turnOff(popup, ctx.siteUrl),
   "popup-pass": pp.passConfirmed(popup, pass, ctx.siteUrl),
   "popup-reminder": pp.passReminder(popup, pass, ctx.siteUrl),
   "popup-changed": pp.popupChanged(popup, pass, ctx.siteUrl),

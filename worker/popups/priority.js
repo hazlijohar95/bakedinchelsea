@@ -10,16 +10,21 @@ import {
   getPriorityEntry,
   insertPriorityEntry,
   listPriority,
+  priorityEmails,
+  startPriorityEmails,
   updatePriorityEntry,
 } from "../db/priority.js";
 import { earlyFrom } from "../domain/popup.js";
+import { placeMessage, placeUrl } from "../emails/priority.js";
 import { field, isEmail, normalisePhone } from "../http.js";
+import { sendPriorityEmails } from "./notify.js";
 
 /** @typedef {import("../admin/app.js").AdminCtx} AdminCtx */
 /** @typedef {import("../admin/app.js").ActionResult} ActionResult */
 /** @typedef {import("../admin/ui.js").FormError} FormError */
 /** @typedef {import("../db/priority.js").PriorityEntry} PriorityEntry */
 /** @typedef {import("../db/priority.js").PriorityFields} PriorityFields */
+/** @typedef {import("../domain/popup.js").Popup} Popup */
 
 /** An entry's id: a UUID. */
 const ENTRY = /^[0-9a-f-]{36}$/;
@@ -52,22 +57,99 @@ export function priorityFields(d) {
 }
 
 /**
- * The list, with the next pop-up that isn't cancelled: the list only matters in its early window, which needs an
- * opening time and early access hours.
+ * The pop-up, if someone on the list could use their own link to it: it's on the website, and its early access is still
+ * to come or still on.
+ * @param {Popup | null} p @param {Date} now
+ */
+const linkable = (p, now) =>
+  p?.status === "published" && earlyFrom(p) && p.opensAt && now.getTime() < Date.parse(p.opensAt) ? p : null;
+
+/**
+ * The pop-up the list is for: the next one its places would work at, or else the next on the website or in draft, so
+ * the page can say what is missing.
+ * @param {AdminCtx} c
+ */
+async function nextPopup(c) {
+  const { current } = await popupsForList(c.env.DB, c.now, 0);
+  const popups = current.map((x) => x.popup);
+  return (
+    popups.find((p) => linkable(p, c.now)) ??
+    popups.find((p) => p.status === "published") ??
+    popups.find((p) => p.status === "draft") ??
+    null
+  );
+}
+
+/**
+ * The list, with the next pop-up: the list only matters in its early window, which needs an opening time and early
+ * access hours. Then `emails` says how telling them is going (that their turn is coming, or once it's `open`, that it has
+ * come), and whoever can only be told by WhatsApp has the
+ * `message` to send.
  * @param {AdminCtx} c
  */
 export async function loadPriorityList(c) {
-  const [entries, { current }] = await Promise.all([listPriority(c.env.DB, c.now), popupsForList(c.env.DB, c.now, 0)]);
-  const next = current.map((x) => x.popup).find((p) => p.status !== "cancelled");
+  const [list, next] = await Promise.all([listPriority(c.env.DB, c.now), nextPopup(c)]);
+  const reachable = linkable(next, c.now);
+  const open = c.now.getTime() >= Date.parse((reachable && earlyFrom(reachable)) ?? "");
+  const { started, told } = reachable
+    ? await priorityEmails(c.env.DB, open ? "priority_open" : "priority_soon", reachable.id)
+    : { started: false, told: new Set() };
+  const entries = list.map((e) => ({
+    ...e,
+    told: told.has(e.id),
+    message: reachable && !e.email && e.phone && !e.usedBy ? placeMessage(e, reachable, c.env.SITE_URL, c.now) : null,
+  }));
+  const byEmail = entries.filter((e) => e.email && (e.told || !e.usedBy));
   return {
     entries,
-    next: next ? { id: next.id, title: next.title, earlyFrom: earlyFrom(next), opensAt: next.opensAt } : null,
+    next: next
+      ? {
+          id: next.id,
+          title: next.title,
+          published: next.status === "published",
+          earlyFrom: earlyFrom(next),
+          opensAt: next.opensAt,
+        }
+      : null,
+    emails: reachable ? { open, started, told: byEmail.filter((e) => e.told).length, of: byEmail.length } : null,
   };
 }
 
-/** One entry to edit, or null when there is no such entry. @param {AdminCtx} c @param {string} id */
+/**
+ * One entry to edit, with their own link to the next pop-up while it would let them in early, or null when there is no
+ * such entry.
+ * @param {AdminCtx} c @param {string} id
+ */
 export async function loadPriorityEntry(c, id) {
-  return ENTRY.test(id) ? getPriorityEntry(c.env.DB, id, c.now) : null;
+  if (!ENTRY.test(id)) return null;
+  const [entry, next] = await Promise.all([getPriorityEntry(c.env.DB, id, c.now), nextPopup(c)]);
+  if (!entry) return null;
+  const popup = entry.usedBy ? null : linkable(next, c.now);
+  const link = popup && {
+    url: placeUrl(c.env.SITE_URL, entry.id, popup.id),
+    message: placeMessage(entry, popup, c.env.SITE_URL, c.now),
+    popup: popup.title,
+  };
+  return { ...entry, link };
+}
+
+/**
+ * Start a pop-up's emails to the list: everyone with an email is told when their turn is, then again when it comes.
+ * The first batch goes at once and the cron sends the rest, to people added later too.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
+ */
+export async function emailPriority(c, form) {
+  const next = await nextPopup(c);
+  // The pop-up is the one the page showed her: the next one may have changed since.
+  if (!next || next.id !== field(form, "popupId", 40))
+    return { error: "The next pop-up has changed. Refresh the page and check it first." };
+  if (next.status !== "published")
+    return { error: `Publish ${next.title} first, so its page is there when the emails arrive.` };
+  if (!linkable(next, c.now))
+    return { error: `${next.title} has no early access left, so there's nothing to tell them.` };
+  await startPriorityEmails(c.env.DB, next.id, c.now);
+  c.waitUntil(sendPriorityEmails(c.env, c.now));
+  return { to: withFlash("/admin/priority", "priority_emailed") };
 }
 
 /** @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>} */

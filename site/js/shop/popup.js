@@ -119,8 +119,8 @@ if (form) {
   };
 
   /**
-   * The waitlist invitation this page was opened from: its details fill the form until this tab has typed its own, and
-   * its link's two values, sent at checkout, are what use the invitation.
+   * The waitlist invitation or priority-list link this page was opened from: its details fill the form until this tab
+   * has typed its own, and its link's values, sent at checkout, are what use the invitation or the place.
    */
   const invitee = (() => {
     try {
@@ -130,7 +130,7 @@ if (form) {
             name: String(v.name ?? ""),
             email: String(v.email ?? ""),
             phone: String(v.phone ?? ""),
-            link: { w: String(v.w ?? ""), k: String(v.k ?? "") },
+            link: v.link ?? null,
           }
         : null;
     } catch {

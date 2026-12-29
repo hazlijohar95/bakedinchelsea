@@ -116,7 +116,7 @@ One network can also hold only so much without paying: two unpaid cake checkouts
 | Custom request, to Marina              | 100    | 50             |
 | Waitlist confirmations and their links | 400    | 6              |
 
-All waitlist emails together, invitations included, stop at 700 a day (`EMAILS_PER_DAY` in `worker/waitlist/notify.js`) and carry on the next day. Sign-in links to one address wait a minute between each, and ten minutes after the tenth in a day. Nothing is lost when an email doesn't go: the request is in the admin and Marina's Telegram alert still arrives, and the cron sends waitlist confirmations when there is room.
+All waitlist and priority-list emails together, invitations included, stop at 700 a day (`EMAILS_PER_DAY` in `worker/notify.js`) and carry on the next day. Sign-in links to one address wait a minute between each, and ten minutes after the tenth in a day. Nothing is lost when an email doesn't go: the request is in the admin and Marina's Telegram alert still arrives, and the cron sends waitlist confirmations when there is room.
 
 Methods other than GET, HEAD and POST get a `405`. So does a GET to a POST-only endpoint.
 

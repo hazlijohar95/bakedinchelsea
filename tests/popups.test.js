@@ -20,10 +20,12 @@ import { confirmPayment } from "../worker/orders/commands.js";
 import { expireHolds, reconcilePayments } from "../worker/orders/jobs.js";
 import { cancelPass, cancelPopup, loadPopup, savePopup, unpublishPopup } from "../worker/popups/admin.js";
 import { doorApiRoutes } from "../worker/popups/door.js";
+import { emailPriority, loadPriorityList, removePriority, savePriority } from "../worker/popups/priority.js";
 import { popupRoutes } from "../worker/popups/public.js";
 import { runPopupSchedules } from "../worker/popups/schedule.js";
 import { removePersonalData } from "../worker/retention.js";
 import { shopRoutes } from "../worker/shop/routes.js";
+import { runWaitlistSchedules } from "../worker/waitlist/notify.js";
 import { moveNow } from "./support/act.js";
 
 const ORIGIN = "https://bakedinchelsea.com";
@@ -1469,6 +1471,155 @@ test("the priority list opens the next pop-up early, once, to whoever has every 
       [3, "Cara", null],
     ],
     "asking whether she has early access didn't spend Cara's",
+  );
+});
+
+/** A pop-up's page as someone opens it from their own link. @param {string} popupId @param {string} placeId */
+async function openLink(popupId, placeId) {
+  const url = new URL(`${ORIGIN}/popups/${popupId}?p=${placeId}`);
+  return (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
+}
+
+/** Buy with a priority-list link's proof, as the page does. @param {string} placeId @param {{ popupId?: string, email: string, phone: string }} who */
+async function buyByLink(placeId, who) {
+  const url = new URL(`${ORIGIN}/api/popup-orders`);
+  const body = { popupId: "popup-02", lines: [{ slug: "mango", qty: 1 }], windowId: "any", name: "N", ...who };
+  const request = new Request(url, {
+    method: "POST",
+    body: JSON.stringify({ ...body, invite: { p: placeId } }),
+    headers: {
+      origin: ORIGIN,
+      "content-type": "application/json",
+      "cf-connecting-ip": networkOf(who.email, who.phone),
+    },
+  });
+  const response = await popupRoutes(request, env, ctx, url);
+  assert.ok(response);
+  return { status: response.status, body: await response.json() };
+}
+
+test("a priority-list link lets them in whatever details they type, once, and then leads to their pass", async () => {
+  const misread = await insertPriorityEntry(
+    env.DB,
+    { name: "Nadia", phone: "+60111111117", email: "nadla@example.com", note: "" },
+    new Date(),
+  );
+  await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
+  await createPopup("popup-03", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
+  const page = await openLink("popup-02", misread);
+  assert.match(page, /You’re on the priority list, Nadia/);
+  assert.match(page, /noindex/);
+  assert.match(page, /id="pop-form"/, "straight to choosing slices");
+  assert.doesNotMatch(
+    await openLink("popup-02", crypto.randomUUID()),
+    /You’re on the priority list/,
+    "a made-up link is nobody's",
+  );
+
+  const right = { email: "nadia@example.com", phone: "011-1111 1111" };
+  assert.equal((await buy(right)).status, 403, "her real details aren't the ones on the list");
+  const bought = await buyByLink(misread, right);
+  assert.equal(bought.status, 200, bought.body.error);
+  assert.equal(await priorityOf(bought.body.orderId), misread);
+  await pay(bought.body.orderId);
+  assert.match(await openLink("popup-02", misread), new RegExp(`/pass/${bought.body.orderId}`), "back to her pass");
+  const friend = await buyByLink(misread, { email: "friend@example.com", phone: "0133333333" });
+  assert.equal(friend.status, 403, "one pre-order per place");
+  assert.doesNotMatch(
+    await openLink("popup-03", misread),
+    /You’re on the priority list/,
+    "used, so not at the next pop-up",
+  );
+});
+
+test("Marina starts the list's emails: when their turn is, then that it's come, each once, and never to someone who has bought", async () => {
+  const now = new Date();
+  /** @param {string} name @param {string} email @param {string} phone */
+  const add = (name, email, phone) => insertPriorityEntry(env.DB, { name, email, phone, note: "" }, now);
+  const ben = await add("Ben", "ben@example.com", "+60122222222");
+  await add("Cara", "cara@example.com", "");
+  const dee = await add("Dee", "", "+60144444444");
+  const from = hourFrom(Date.now() + DAY);
+  await createPopup("popup-02", { opensAt: myt(from + 48 * HOUR), earlyHours: 48 });
+
+  await runWaitlistSchedules(env, now);
+  assert.deepEqual(emails, [], "nothing goes before she says so");
+  const before = await loadPriorityList(signedIn());
+  assert.deepEqual(before.emails, { open: false, started: false, told: 0, of: 2 });
+  assert.match(before.entries.find((e) => e.id === dee)?.message ?? "", new RegExp(`popup-02\\?p=${dee}`));
+  assert.equal(before.entries.find((e) => e.id === ben)?.message, null, "he hears by email");
+
+  assert.match((await run(emailPriority, { popupId: "popup-01" })).error, /has changed/);
+  assert.ok("to" in (await run(emailPriority, { popupId: "popup-02" })));
+  assert.deepEqual(emails.map((m) => m.to).sort(), ["ben@example.com", "cara@example.com"]);
+  assert.ok(emails.every((m) => /^Your turn to pre-order for/.test(m.subject)));
+  assert.match(emails.find((m) => m.to === "ben@example.com")?.text ?? "", new RegExp(`popup-02\\?p=${ben}`));
+  assert.deepEqual((await loadPriorityList(signedIn())).emails, { open: false, started: true, told: 2, of: 2 });
+
+  // Added later: the cron tells her too, and nobody else twice.
+  emails = [];
+  await add("Eve", "eve@example.com", "");
+  await runWaitlistSchedules(env, now);
+  await runWaitlistSchedules(env, now);
+  assert.deepEqual(
+    emails.map((m) => m.to),
+    ["eve@example.com"],
+  );
+
+  // Early access opens. Ben has already bought by the time the next run comes.
+  emails = [];
+  const opened = myt(Date.now() - MIN);
+  await env.DB.prepare("UPDATE popups SET opens_at = ? WHERE id = 'popup-02'")
+    .bind(myt(Date.parse(opened) + 48 * HOUR))
+    .run();
+  const bought = await buyByLink(ben, { email: "ben@example.com", phone: "0122222222" });
+  assert.equal(bought.status, 200, bought.body.error);
+  await pay(bought.body.orderId);
+  emails = [];
+  await runWaitlistSchedules(env, new Date());
+  await runWaitlistSchedules(env, new Date());
+  assert.deepEqual(emails.map((m) => m.to).sort(), ["cara@example.com", "eve@example.com"]);
+  assert.ok(emails.every((m) => /^It's your turn/.test(m.subject)));
+
+  // Cancelled: whoever was told and hasn't bought hears once. Ben hears about his refund instead.
+  emails = [];
+  await env.DB.prepare("UPDATE popups SET status = 'cancelled' WHERE id = 'popup-02'").run();
+  await runWaitlistSchedules(env, new Date());
+  await runWaitlistSchedules(env, new Date());
+  assert.deepEqual(emails.map((m) => m.to).sort(), ["cara@example.com", "eve@example.com"]);
+  assert.ok(emails.every((m) => /is cancelled$/.test(m.subject)));
+
+  await run(removePriority, { id: ben });
+  const kept = await env.DB.prepare("SELECT COUNT(*) AS n FROM notifications WHERE ref LIKE ?").bind(`${ben}%`).first();
+  assert.equal(kept?.n, 0, "removing someone removes the record of their emails, which holds the address");
+});
+
+test("the list isn't told to come while it's sold out, and a corrected address gets its own email", async () => {
+  const one = [{ slug: "mango", name: "Mango", stock: 1 }];
+  const ben = await insertPriorityEntry(
+    env.DB,
+    { name: "Ben", phone: "", email: "ben@example.com", note: "" },
+    new Date(),
+  );
+  const cara = await insertPriorityEntry(
+    env.DB,
+    { name: "Cara", phone: "", email: "cara@exmple.com", note: "" },
+    new Date(),
+  );
+  await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48, flavours: one });
+  const bought = await buyByLink(ben, { email: "ben@example.com", phone: "0122222222" });
+  assert.equal(bought.status, 200, bought.body.error);
+  await run(emailPriority, { popupId: "popup-02" });
+  assert.deepEqual(emails, [], "his unpaid checkout holds the last slice");
+  await env.DB.prepare("UPDATE orders SET status = 'expired' WHERE id = ?").bind(bought.body.orderId).run();
+  await runWaitlistSchedules(env, new Date());
+  assert.deepEqual(emails.map((m) => m.to).sort(), ["ben@example.com", "cara@exmple.com"], "it came back");
+  emails = [];
+  await run(savePriority, { id: cara, name: "Cara", phone: "", email: "cara@example.com", note: "" });
+  await runWaitlistSchedules(env, new Date());
+  assert.deepEqual(
+    emails.map((m) => m.to),
+    ["cara@example.com"],
   );
 });
 

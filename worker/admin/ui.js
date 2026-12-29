@@ -90,6 +90,7 @@ export const FLASH = {
   deleted: "Draft deleted.",
   priority_added: "Added to the priority list.",
   priority_removed: "Removed from the priority list.",
+  priority_emailed: "Their emails go out over the next few minutes, a batch at a time.",
   invited: "Invited. Their emails go out over the next few minutes, a batch at a time.",
   shortlisted: "Shortlisted. They're at the top of the list now.",
   invite_revoked: "Invitation taken back. They can't pre-order early with it any more.",

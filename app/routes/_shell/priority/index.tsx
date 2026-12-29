@@ -1,12 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
+import { whatsapp } from "../../../../worker/admin/ui.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import { ActionForm } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
 import { Page, title } from "../../../components/Page";
 import { EntryFields } from "../../../components/priority";
 import { A, Calm } from "../../../components/ui";
-import { addPriority, getPriorityList } from "../../../server/priority";
+import { addPriority, emailPriority, getPriorityList } from "../../../server/priority";
 
 export const Route = createFileRoute("/_shell/priority/")({
   staticData: { section: "priority" },
@@ -15,8 +16,9 @@ export const Route = createFileRoute("/_shell/priority/")({
   component: PriorityList,
 });
 
-type Next = Awaited<ReturnType<typeof getPriorityList>>["next"];
-type Entry = Awaited<ReturnType<typeof getPriorityList>>["entries"][number];
+type List = Awaited<ReturnType<typeof getPriorityList>>;
+type Next = List["next"];
+type Entry = List["entries"][number];
 
 /**
  * Whether the list can do anything at the next pop-up: it only matters in an early window, which needs an opening
@@ -46,8 +48,71 @@ function EarlyNotice({ next }: { next: Next }) {
   );
 }
 
+/**
+ * Telling the list about the next pop-up: one button starts the emails, and whoever left only a phone number gets
+ * theirs from her, by WhatsApp.
+ */
+function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & { next: NonNullable<Next> }) {
+  const byHand = entries.filter((e) => e.message);
+  if (!emails || !(emails.of || byHand.length)) return null;
+  const opens = next.earlyFrom ? dateTime(next.earlyFrom) : "";
+  const people = `${emails.of} ${emails.of === 1 ? "person" : "people"}`;
+  return (
+    <section className="card stack" aria-labelledby="tell-h">
+      <h2 id="tell-h">Tell them</h2>
+      {emails.of === 0 ? null : emails.started ? (
+        <p>
+          {emails.told} of {people} emailed {emails.open ? "that it's open to them" : "when their turn is"}.
+          {emails.told < emails.of ? " The rest go in batches, every 10 minutes." : ""}
+          {emails.open ? "" : ` Whoever hasn't pre-ordered hears again when it opens to them, ${opens}.`}
+        </p>
+      ) : (
+        <>
+          <p>
+            {emails.open
+              ? "It's open to them now. Email each of them their own link."
+              : `Email each of them their own link and when their turn is. They hear again when it opens to them, ${opens}.`}{" "}
+            The link lets them in whatever details they type. Nothing is sent until you press this.
+          </p>
+          <ActionForm action={emailPriority} hidden={{ popupId: next.id }}>
+            <button
+              type="submit"
+              className="btn primary"
+              data-confirm={`Email ${people} about ${next.title}? Check its date, price and times first.`}
+            >
+              Email {people}
+            </button>
+          </ActionForm>
+        </>
+      )}
+      {byHand.length ? (
+        <details className="fold">
+          <summary>
+            {byHand.length === 1 ? "1 person has" : `${byHand.length} people have`} no email. Send their link on
+            WhatsApp
+          </summary>
+          <div className="row">
+            {byHand.map((e) => (
+              <a
+                key={e.id}
+                className="btn small wa"
+                href={whatsapp(e.phone, e.message ?? "")}
+                target="_blank"
+                rel="noopener"
+              >
+                <Icon name="whatsapp" />
+                {e.name}
+              </a>
+            ))}
+          </div>
+        </details>
+      ) : null}
+    </section>
+  );
+}
+
 function UsedPill({ entry }: { entry: Entry }) {
-  if (!entry.usedBy) return null;
+  if (!entry.usedBy) return entry.told ? <span className="pill">Emailed</span> : null;
   return entry.usedBy.status === "pending_payment" ? (
     <span className="pill wait">Paying now</span>
   ) : (
@@ -158,6 +223,7 @@ function PriorityList() {
         </ActionForm>
       </section>
       <EarlyNotice next={v.next} />
+      {v.next ? <TellThem next={v.next} emails={v.emails} entries={v.entries} /> : null}
       {v.entries.length ? <Entries entries={v.entries} /> : <Calm>Nobody on the list yet.</Calm>}
     </Page>
   );

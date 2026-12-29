@@ -199,15 +199,15 @@ function windowPicker(v) {
 }
 
 /**
- * `w` and `k`: their invitation link's two values, which checkout asks for. `pass`: their paid pass's link, once
- * they've pre-ordered.
- * @typedef {{ name: string, email: string, phone: string, w: string, k: string, pass: string | null }} Invitee
+ * `link`: their personal link's values, which checkout asks for. `onList`: it's a place on the priority list, not a
+ * waitlist invitation. `pass`: their paid pass's link, once they've pre-ordered.
+ * @typedef {{ name: string, email: string, phone: string, link: { w: string, k: string } | { p: string }, onList: boolean, pass: string | null }} Invitee
  */
 
 /** @param {PublicPopup} v @param {PageOptions} options */
 function preorderForm(v, { turnstileSiteKey, invite = null, menu = [] }) {
   const enabled = v.selling;
-  return html`<form class="pop-form" id="pop-form" data-popup="${v.id}" data-price="${v.priceSen}" data-max="${v.perPersonMax}" ${invite && !invite.pass ? html`data-invitee="${JSON.stringify({ name: invite.name, email: invite.email, phone: invite.phone, w: invite.w, k: invite.k })}"` : ""} novalidate>
+  return html`<form class="pop-form" id="pop-form" data-popup="${v.id}" data-price="${v.priceSen}" data-max="${v.perPersonMax}" ${invite && !invite.pass ? html`data-invitee="${JSON.stringify({ name: invite.name, email: invite.email, phone: invite.phone, link: invite.link })}"` : ""} novalidate>
   <div class="pop-form__head">
     <h2 class="h2">Choose your slices</h2>
     <p><strong>${rm(v.priceSen)}</strong> a slice</p>
@@ -253,7 +253,7 @@ function preorderForm(v, { turnstileSiteKey, invite = null, menu = [] }) {
 }
 
 /**
- * Greets someone who opened the page from their waitlist invitation, by phase: what they can do now and until when.
+ * Greets someone who opened the page from their waitlist invitation or priority-list link, by phase: what they can do now and until when.
  * @param {PublicPopup} v @param {Invitee} invite
  */
 function invitation(v, invite) {
@@ -272,8 +272,8 @@ function invitation(v, invite) {
           ? html`Pre-orders are open to everyone now, so choose soon while slices last.`
           : html`Pre-orders aren't open right now.`;
   return html`<div class="pop-invite" role="note">
-    <h2 class="h3">You’re invited, ${invite.name}</h2>
-    <p>${when} We've filled in your details. Your invitation is for one pre-order, made from this page.</p>
+    <h2 class="h3">${invite.onList ? "You’re on the priority list" : "You’re invited"}, ${invite.name}</h2>
+    <p>${when} We've filled in your details. Your ${invite.onList ? "place" : "invitation"} is for one pre-order, made from this page.</p>
   </div>`;
 }
 

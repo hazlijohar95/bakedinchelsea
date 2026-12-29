@@ -3,7 +3,7 @@
 // it is recorded in the sent ledger before sending, and released if the send fails so a later run can retry.
 // A failed notification is logged, never fatal to the order.
 
-import { claim, claimWithin, recordFailure, release } from "./db/ledger.js";
+import { claim, claimWithin, recordFailure, release, waitlistEmailsSent } from "./db/ledger.js";
 import * as messages from "./emails/messages.js";
 import { adminEmails } from "./env.js";
 import { errorName, logEvent } from "./security/log.js";
@@ -88,8 +88,8 @@ export const email = async (env, kind, ref, to, rendered, limit) => {
 };
 
 /**
- * A waitlist email, whose failure is remembered so the next run tries other people first.
- * @param {Env} env @param {Kind} kind @param {{ id: string, email: string }} to  The signup.
+ * A waitlist or priority-list email, whose failure is remembered so the next run tries other people first.
+ * @param {Env} env @param {Kind} kind @param {{ id: string, email: string }} to  The signup, or a priorityRef.
  * @param {Rendered} rendered @param {Limit} [limit]
  */
 export const waitlistEmail = (env, kind, to, rendered, limit) =>
@@ -97,6 +97,21 @@ export const waitlistEmail = (env, kind, to, rendered, limit) =>
     await recordFailure(env.DB, kind, to.id, new Date());
     throw error;
   });
+
+/**
+ * Emails per run, across every kind. Each costs a ledger write and a send; at one run every 10 minutes this is 240 an
+ * hour. The account's daily limit is in docs/waitlist.md.
+ */
+export const EMAIL_BATCH = 40;
+/**
+ * Waitlist and priority-list emails in 24 hours, invitations included. The account sends 1,000 a day at most, and the
+ * rest are for orders, passes and signing in. A wave bigger than this carries on the next day by itself.
+ */
+export const EMAILS_PER_DAY = 700;
+
+/** How many of those may go now: a batch, or what is left of the day's. @param {Env} env @param {Date} now */
+export const allowance = async (env, now) =>
+  Math.max(0, Math.min(EMAIL_BATCH, EMAILS_PER_DAY - (await waitlistEmailsSent(env.DB, now))));
 
 /** @param {Env} env @param {Kind} kind @param {string} ref @param {string} text */
 export const alert = (env, kind, ref, text) =>

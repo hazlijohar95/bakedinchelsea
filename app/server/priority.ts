@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import {
   addPriority as add,
+  emailPriority as emailAll,
   loadPriorityEntry,
   loadPriorityList,
   removePriority as remove,
@@ -27,3 +28,7 @@ export const savePriority = createServerFn({ method: "POST" })
 export const removePriority = createServerFn({ method: "POST" })
   .validator(formInput)
   .handler(({ data, context }) => remove(signedIn(context), data));
+
+export const emailPriority = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => emailAll(signedIn(context), data));

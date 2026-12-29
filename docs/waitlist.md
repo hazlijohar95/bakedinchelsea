@@ -99,7 +99,7 @@ All go through the `notifications` ledger, so each person gets each one once, wh
 
 Marina's morning digest (email and Telegram) adds a line while the waitlist is open and for a week after: how many joined, how many since yesterday, invited and pre-ordered. It goes even on days with no cake orders.
 
-Each cron run sends at most `EMAIL_BATCH` (40) across all kinds, so 1,000 invitations take about four hours. **Cloudflare lets this account send 1,000 emails a day** (checked 26 December 2026), order emails included, so the waitlist stops at 700 a day and carries on the next day by itself. Confirmations are capped too, and a network's joins after the first ten in a day get theirs from the cron ([operations.md](operations.md), "Limits"). An email that fails is tried again after ten minutes, then less and less often. `npx cf email-sending limits get -z bakedinchelsea.com` shows the limit and today's use.
+Each cron run sends at most `EMAIL_BATCH` (40) across all kinds, the priority list's first, so 1,000 invitations take about four hours. **Cloudflare lets this account send 1,000 emails a day** (checked 26 December 2026), order emails included, so the waitlist and the priority list together stop at 700 a day and carries on the next day by itself. Confirmations are capped too, and a network's joins after the first ten in a day get theirs from the cron ([operations.md](operations.md), "Limits"). An email that fails is tried again after ten minutes, then less and less often. `npx cf email-sending limits get -z bakedinchelsea.com` shows the limit and today's use.
 
 ## Data
 

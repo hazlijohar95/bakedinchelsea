@@ -18,7 +18,7 @@ import { NEXT_POPUP, whenText } from "./popups.js";
 /** @typedef {import("./layout.js").Fact} Fact */
 
 /** The waitlist page's own room and cake, so an email from it looks like where they joined. */
-const ART = /** @type {const} */ ({ room: "blush", cake: "red-velvet-rose" });
+export const ART = /** @type {const} */ ({ room: "blush", cake: "red-velvet-rose" });
 
 /** @param {string} siteUrl @param {Pick<Outgoing, "id" | "accessKey">} e */
 export const confirmUrl = (siteUrl, e) => `${siteUrl}/waitlist/confirm?w=${e.id}&k=${e.accessKey}`;
@@ -87,7 +87,7 @@ export function joined(e, w, siteUrl) {
 }
 
 /** @param {Popup} p @returns {Fact[]} */
-const popupFacts = (p) => [
+export const popupFacts = (p) => [
   { label: "When", value: whenText(p) },
   { label: "Where", value: `${p.venue}, ${p.area}`, href: mapsUrl(p) },
   { label: "Price", value: `${rm(p.priceSen)} a slice` },

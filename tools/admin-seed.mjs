@@ -331,6 +331,11 @@ async function seedWaitlist(db, now) {
     now,
   );
   await insertPriorityEntry(db, { name: "Nadia Zain", phone: "+60111111111", email: "", note: "Pop-up №1 sheet" }, now);
+  await insertPriorityEntry(
+    db,
+    { name: "Omar Aziz", phone: "+60133333333", email: "omar@example.com", note: "Pop-up №1 sheet" },
+    now,
+  );
   const why = [
     "",
     "My mum's 60th is the week after and she still talks about the black forest from the first pop-up.",
