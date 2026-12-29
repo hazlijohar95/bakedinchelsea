@@ -768,6 +768,8 @@ test("the list ranks the priority list first, then a considered answer, then who
   assert.equal(v.stats.joined, 3);
   assert.equal(v.plan.problem, null);
   assert.equal(v.popup?.poolLeft, 12);
+  assert.deepEqual(v.plan.names, ["Cara", "First In"], "who the next invitations go to, in order");
+  assert.deepEqual(v.plan.unconfirmed, [0, 1], "neither has confirmed their address");
   assert.equal(v.plan.suggestion, 2, "twelve left: both of those without a place on the priority list already");
   assert.deepEqual(
     v.demand.flavours.map((f) => [f.label, f.count]),
@@ -1111,6 +1113,9 @@ test("ticked people can be shortlisted together, even before invitations can go"
       ["Nadia Z", 0],
     ],
   );
+  const aside = await run(actOnTicked, { waitlistId: "waitlist-01", do: "pass", ids: [ids[0]] });
+  assert.ok(aside.to?.includes("m=set_aside"), JSON.stringify(aside));
+  assert.equal((await entryOf("first@example.com")).pick, -1);
   const refused = await run(actOnTicked, { waitlistId: "waitlist-01", do: "invite", ids });
   assert.match(refused.error ?? "", /Choose the pop-up/, "inviting still waits for the pop-up");
   assert.equal(

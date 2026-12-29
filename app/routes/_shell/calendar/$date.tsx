@@ -4,7 +4,7 @@ import { count } from "../../../../worker/admin/ui.js";
 import { longDate, shortDate } from "../../../../worker/domain/dates.js";
 import { BakingList, PrintButton, PrintSheet } from "../../../components/bake";
 import { ActionForm, Field } from "../../../components/forms";
-import { OrderRows } from "../../../components/order";
+import { OrderRows, StartAll } from "../../../components/order";
 import { Page, title } from "../../../components/Page";
 import { A, Calm } from "../../../components/ui";
 import { getDay, saveDay } from "../../../server/calendar";
@@ -116,7 +116,12 @@ function Day() {
           <PrintSheet orders={v.sheet} settings={v.settings} />
           {v.orders.length ? (
             <section className="card no-print">
-              <h2>Orders</h2>
+              <div className="row spread">
+                <h2>Orders</h2>
+                {past ? null : (
+                  <StartAll orders={v.orders} day={shortDate(v.date)} back={`/admin/calendar/${v.date}`} />
+                )}
+              </div>
               <OrderRows
                 orders={v.orders}
                 settings={v.settings}

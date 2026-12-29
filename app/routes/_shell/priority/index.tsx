@@ -4,6 +4,7 @@ import { whatsapp } from "../../../../worker/admin/ui.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import { ActionForm } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
+import { Matching, SearchBox } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
 import { EntryFields } from "../../../components/priority";
 import { A, Calm } from "../../../components/ui";
@@ -11,6 +12,9 @@ import { addPriority, emailPriority, getPriorityList } from "../../../server/pri
 
 export const Route = createFileRoute("/_shell/priority/")({
   staticData: { section: "priority" },
+  validateSearch: (search: Record<string, unknown>): { q?: string } => ({
+    q: typeof search.q === "string" || typeof search.q === "number" ? String(search.q) : undefined,
+  }),
   loader: () => getPriorityList(),
   head: () => title("Priority list"),
   component: PriorityList,
@@ -176,33 +180,20 @@ function EntryRow({ e }: { e: Entry }) {
   );
 }
 
-function Entries({ entries }: { entries: Entry[] }) {
+function Entries({ entries, query }: { entries: Entry[]; query: string }) {
   // The whole list is already here, so finding someone needs no trip to the server.
-  const [query, setQuery] = useState("");
   const found = entries.filter((e) => matches(e, query));
   return (
     <>
       <div className="list-tools">
-        <search className="search">
-          <label className="sr-only" htmlFor="f-q">
-            Find someone on the list
-          </label>
-          <Icon name="search" />
-          <input
-            type="search"
-            id="f-q"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Name, phone, email or note"
-            autoComplete="off"
-            autoCapitalize="off"
-            spellCheck={false}
-          />
-        </search>
-        <p className="muted" role="status">
-          {query.trim() ? `${found.length} of ${entries.length}` : ""}
-        </p>
+        <SearchBox
+          label="Find someone on the list"
+          placeholder="Name, phone, email or note"
+          query={query}
+          href={(q) => `/admin/priority${q ? `?q=${encodeURIComponent(q)}` : ""}`}
+        />
       </div>
+      {query ? <Matching query={query} found={found.length > 0} /> : null}
       {found.length ? (
         <>
           <div className="table-head priority-table" aria-hidden="true">
@@ -218,15 +209,14 @@ function Entries({ entries }: { entries: Entry[] }) {
             ))}
           </ul>
         </>
-      ) : (
-        <Calm>Nobody matches “{query.trim()}”.</Calm>
-      )}
+      ) : null}
     </>
   );
 }
 
 function PriorityList() {
   const v = Route.useLoaderData();
+  const { q = "" } = Route.useSearch();
   const [adding, setAdding] = useState(false);
   return (
     <Page>
@@ -250,7 +240,7 @@ function PriorityList() {
       </section>
       <EarlyNotice next={v.next} />
       {v.next ? <TellThem next={v.next} emails={v.emails} entries={v.entries} /> : null}
-      {v.entries.length ? <Entries entries={v.entries} /> : <Calm>Nobody on the list yet.</Calm>}
+      {v.entries.length ? <Entries entries={v.entries} query={q.trim()} /> : <Calm>Nobody on the list yet.</Calm>}
     </Page>
   );
 }

@@ -41,7 +41,7 @@ import {
   view,
   walkinBar,
 } from "../lib/door-view.js";
-import { A } from "./ui";
+import { A, headingOf } from "./ui";
 
 const LEAVE = "Taps saved on this phone haven't synced yet. Leave door mode anyway?";
 
@@ -628,7 +628,7 @@ const Frame = memo(function Frame({ id, title }: { id: string; title: string }) 
           <p className="crumb">
             <A href={`/admin/popups/${id}`}>Exit door mode</A>
           </p>
-          <h1>{title}</h1>
+          <h1>{headingOf(title)}</h1>
         </div>
         <div className="door-head__sync">
           <p className="door-sync" id="door-sync" role="status" aria-live="polite">

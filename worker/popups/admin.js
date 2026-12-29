@@ -81,6 +81,10 @@ const holdingAny = (passes) =>
 /** @param {{ slices: number }[]} xs */
 const slicesOf = (xs) => xs.reduce((n, x) => n + x.slices, 0);
 
+/** Slices of one flavour on these passes. @param {Pass[]} xs @param {string} slug */
+const qtyOf = (xs, slug) =>
+  xs.reduce((n, x) => n + x.lines.filter((l) => l.slug === slug).reduce((m, l) => m + l.qty, 0), 0);
+
 /** "2 Black Forest, 1 Mango". @param {Pass} x */
 const linesText = (x) => x.lines.map((l) => `${l.qty} ${l.name}`).join(", ");
 
@@ -312,19 +316,31 @@ const passRow = (p, x) => ({
 
 /** @typedef {ReturnType<typeof passRow>} PassRow */
 
-/** What has sold, on every page but a draft's. @param {Live} l @param {Pass[]} passes */
+/**
+ * What has sold, on every page but a draft's. Slices are `paid` on passes paid for (collected ones too), or `held` by
+ * a checkout still being paid.
+ * @param {Live} l @param {Pass[]} passes
+ */
 function salesOf(l, passes) {
   const p = l.popup;
   const paid = passes.filter(paidOrCollected);
   return {
     paid: paid.length,
     collected: passes.filter((x) => x.status === "collected").length,
-    held: l.usage.held,
+    paidSlices: slicesOf(paid),
+    heldSlices: Math.max(0, l.usage.held - slicesOf(paid)),
     preorderStock: Math.max(0, l.inv.stock - p.walkinReserve),
     /** Slices kept for the priority list now, what others can take, and when the kept ones open to everyone. */
     kept: l.kept ? { list: l.kept, others: leftForOthers(l), until: opensAt(p) } : null,
     takenSen: paid.reduce((n, x) => n + x.totalSen, 0),
-    flavours: l.inv.flavours.map((f) => ({ name: f.name, stock: f.stock, held: f.held, tally: f.tally, left: f.left })),
+    flavours: l.inv.flavours.map((f) => ({
+      name: f.name,
+      stock: f.stock,
+      paid: qtyOf(paid, f.slug),
+      held: Math.max(0, f.held - qtyOf(paid, f.slug)),
+      tally: f.tally,
+      left: f.left,
+    })),
     windows: windowsOf(p).map((w) => ({ label: rangeOf(w), passes: l.usage.windows.get(w.id) ?? 0 })),
     capacity: p.windowCapacity,
   };
@@ -545,7 +561,9 @@ export async function createPopup(c, form) {
   const id = newPopupId(one(draft, "id"), one(draft, "title"));
   /** @type {Record<string, string>} */
   const errors = parsed.ok ? {} : { ...parsed.errors };
-  if (!id) errors.id = "Use lower-case letters, numbers and dashes, like popup-02.";
+  // Without a title there is nothing to make an address from, and the title's own complaint says so.
+  if (!id && (one(draft, "id").trim() || one(draft, "title").trim()))
+    errors.id = "Use lower-case letters, numbers and dashes, like popup-02.";
   if (!id || !parsed.ok || Object.keys(errors).length) return editorError(draft, errors);
   const fields = { ...parsed.value, cutoffAt: parsed.value.cutoffAt ?? defaultCutoff(parsed.value, c.now) };
   const typed = Boolean(one(draft, "id").trim());
@@ -878,9 +896,6 @@ export async function loadPrep(c, id) {
   const { popup } = l;
   const passes = all.filter(paidOrCollected).sort(tableOrder);
   const unpaid = all.filter((x) => x.status === "pending_payment");
-  /** Slices of each flavour on these passes. @param {Pass[]} xs @param {string} slug */
-  const qtyOf = (xs, slug) =>
-    xs.reduce((n, x) => n + x.lines.filter((li) => li.slug === slug).reduce((m, li) => m + li.qty, 0), 0);
   const windows = windowsOf(popup);
   return {
     popup: { id: popup.id, title: popup.title, venue: popup.venue },

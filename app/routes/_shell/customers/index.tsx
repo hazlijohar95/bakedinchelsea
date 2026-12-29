@@ -1,7 +1,7 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
-import type { FormEvent } from "react";
+import { createFileRoute } from "@tanstack/react-router";
 import { FILTERS } from "../../../../worker/admin/customers.js";
 import { Icon } from "../../../components/Icon";
+import { Matching, Pager, SearchBox } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
 import { A, Calm } from "../../../components/ui";
 import { getCustomers } from "../../../server/customers";
@@ -42,43 +42,29 @@ function address(show: string, q: string, page = 1) {
 
 function Customers() {
   const v = Route.useLoaderData();
-  const router = useRouter();
-  function search(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const q = new FormData(event.currentTarget).get("q");
-    void router.navigate({ href: address(v.filter, typeof q === "string" ? q.trim() : "") });
-  }
   return (
     <Page>
       <header className="page-head">
         <h1>Customers</h1>
-        {/* biome-ignore lint/a11y/useSemanticElements: the form itself is the search landmark admin.css styles as .search */}
-        <form className="search" role="search" method="get" action="/admin/customers" onSubmit={search}>
-          <label className="sr-only" htmlFor="f-q">
-            Search customers
-          </label>
-          <Icon name="search" />
-          <input
-            key={v.query}
-            type="search"
-            id="f-q"
-            name="q"
-            defaultValue={v.query}
-            placeholder="Name, phone or email"
-            autoComplete="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            enterKeyHint="search"
-          />
-        </form>
+        <SearchBox
+          label="Search customers"
+          placeholder="Name, phone or email"
+          query={v.query}
+          href={(q) => address("all", q)}
+        />
       </header>
-      <nav className="chips" aria-label="Which customers">
-        {Object.entries(FILTERS).map(([id, label]) => (
-          <A key={id} href={address(id, v.query)} aria-current={id === v.filter ? "page" : undefined}>
-            {label}
-          </A>
-        ))}
-      </nav>
+      {v.query ? (
+        <Matching query={v.query} found={v.customers.length > 0} />
+      ) : (
+        <nav className="chips" aria-label="Which customers">
+          {Object.entries(FILTERS).map(([id, label]) => (
+            <A key={id} href={address(id, "")} aria-current={id === v.filter ? "page" : undefined}>
+              {label}
+            </A>
+          ))}
+        </nav>
+      )}
+      {v.customers.length ? <p className="muted list-note">Most recent first.</p> : null}
       {v.customers.length ? (
         <ul className="rows table customers-table">
           {v.customers.map((p) => (
@@ -90,33 +76,18 @@ function Customers() {
                 </span>
                 <span className="cell-extra spaced">
                   {p.phone ? <span>{p.phone}</span> : null}
-                  {p.email ? <span>{p.email}</span> : null}
+                  {/* One way to reach them is enough on a phone. */}
+                  {p.email ? <span className={p.phone ? "wide-only" : undefined}>{p.email}</span> : null}
                 </span>
                 <Icon name="chevron" />
               </A>
             </li>
           ))}
         </ul>
-      ) : (
-        <Calm>{v.query ? `Nobody matches “${v.query}”.` : v.page > 1 ? "That's everyone." : EMPTY[v.filter]}</Calm>
+      ) : v.query ? null : (
+        <Calm>{v.page > 1 ? "That's everyone." : EMPTY[v.filter]}</Calm>
       )}
-      <p className="after row">
-        {v.page > 1 ? (
-          <A className="tap" href={address(v.filter, v.query, v.page - 1)}>
-            Newer
-          </A>
-        ) : null}
-        {v.older ? (
-          <A className="tap" href={address(v.filter, v.query, v.page + 1)}>
-            Show older
-          </A>
-        ) : null}
-        {v.query ? (
-          <A className="tap" href={address(v.filter, "")}>
-            Clear search
-          </A>
-        ) : null}
-      </p>
+      <Pager page={v.page} pages={v.pages} href={(page) => address(v.filter, v.query, page)} />
     </Page>
   );
 }

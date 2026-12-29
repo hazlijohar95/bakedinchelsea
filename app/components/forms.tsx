@@ -10,6 +10,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -25,6 +26,8 @@ const FAILED: FormError = {
 };
 
 const ErrorContext = createContext<FormError | undefined>(undefined);
+/** What the ids of the fields inside a form start with, so two forms on a page can ask for the same thing. */
+const IdsContext = createContext("");
 
 type Flush = () => Promise<boolean>;
 
@@ -108,6 +111,8 @@ type ActionFormProps = {
   /** Called with the complaint as well as showing it, for forms that react to it. */
   onError?: (error: FormError) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLFormElement>) => void;
+  /** Put before the ids of its fields, for a second form on the page with the same ones. */
+  ids?: string;
   /** Leave checking to the server, which lists every problem at once. */
   noValidate?: boolean;
   className?: string;
@@ -131,6 +136,7 @@ export function ActionForm({
   alert = true,
   onError,
   onKeyDown,
+  ids = "",
   noValidate,
   className,
   id,
@@ -154,12 +160,18 @@ export function ActionForm({
     if (stored) forget();
   }, [stored, forget]);
 
-  // A rejected form puts focus on the field it names, as the server-drawn page did with autofocus.
-  useEffect(() => {
-    if (!error?.field) return;
-    const control = formRef.current?.querySelector<HTMLElement>(`#f-${CSS.escape(error.field)}`);
+  // A rejected form puts focus on the field it names. One complaint said beside its field isn't said at the top too.
+  const [beside, setBeside] = useState(false);
+  useLayoutEffect(() => {
+    const at = (prefix: string) =>
+      error?.field
+        ? formRef.current?.querySelector<HTMLElement>(`#${CSS.escape(`${ids}${prefix}-${error.field}`)}`)
+        : null;
+    setBeside(Boolean(error && at("e") && problemsOf(error).length < 2));
+    const field = at("f");
+    const control = field?.matches("fieldset") ? field.querySelector<HTMLElement>("input, select, textarea") : field;
     control?.focus();
-  }, [error]);
+  }, [error, ids]);
 
   useBlocker({
     shouldBlockFn: async () => {
@@ -228,27 +240,67 @@ export function ActionForm({
 
   return (
     <ErrorContext.Provider value={error}>
-      <form
-        method="post"
-        ref={formRef}
-        noValidate={noValidate}
-        className={className}
-        id={id}
-        aria-busy={busy || undefined}
-        onSubmit={submit}
-        onKeyDown={onKeyDown}
-        onInput={edited}
-        onChange={markDirty}
-      >
-        {alert && error ? <FormAlert error={error} /> : null}
-        {children}
-      </form>
+      <IdsContext.Provider value={ids}>
+        <form
+          method="post"
+          ref={formRef}
+          noValidate={noValidate}
+          className={className}
+          id={id}
+          aria-busy={busy || undefined}
+          onSubmit={submit}
+          onKeyDown={onKeyDown}
+          onInput={edited}
+          onChange={markDirty}
+        >
+          {alert && error && !beside ? <FormAlert error={error} /> : null}
+          {children}
+        </form>
+      </IdsContext.Provider>
     </ErrorContext.Provider>
+  );
+}
+
+/** Everything a refused form has wrong with it: a form that checks all its fields sends the whole list in `errors`. */
+export function problemsOf(error: FormError): FormError[] {
+  const all: unknown = "errors" in error ? error.errors : null;
+  if (typeof all !== "object" || all === null) return [error];
+  const list: [string, unknown][] = Array.isArray(all)
+    ? all.map((e: FormError) => [e.field ?? "", e.error])
+    : Object.entries(all);
+  const problems = list.flatMap(([field, text]) => (typeof text === "string" ? [{ field, error: text }] : []));
+  return problems.length ? problems : [error];
+}
+
+/** Several complaints at the top of a long form, each a link to its field. */
+export function ErrorSummary({ errors }: { errors: FormError[] }) {
+  const ids = useContext(IdsContext);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+  return (
+    <div className="flash error error-summary" role="alert" ref={ref}>
+      <p>{errors.length === 1 ? "One thing to fix before saving:" : `${errors.length} things to fix before saving:`}</p>
+      <ul>
+        {errors.map((e) => (
+          <li key={e.field}>
+            <a href={`#${ids}f-${e.field}`}>{e.error}</a>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
 /** The complaint at the top, linking to the field it is about. */
 export function FormAlert({ error }: { error: FormError }) {
+  const problems = problemsOf(error);
+  return problems.length > 1 ? <ErrorSummary errors={problems} /> : <OneAlert error={error} />;
+}
+
+function OneAlert({ error }: { error: FormError }) {
+  const ids = useContext(IdsContext);
   const ref = useRef<HTMLParagraphElement>(null);
   // Braces, so the effect returns nothing: scrollIntoView answers with a promise in newer browsers, which React would
   // call as the clean-up and take the page down.
@@ -257,7 +309,7 @@ export function FormAlert({ error }: { error: FormError }) {
   }, []);
   return (
     <p className="flash error" role="alert" ref={ref}>
-      {error.field ? <a href={`#f-${error.field}`}>{error.error}</a> : error.error}
+      {error.field ? <a href={`#${ids}f-${error.field}`}>{error.error}</a> : error.error}
     </p>
   );
 }
@@ -283,7 +335,7 @@ export function Field({
   className = "",
   children,
 }: {
-  label: ReactNode;
+  label: string;
   name: string;
   hint?: ReactNode;
   help?: ReactNode;
@@ -291,20 +343,22 @@ export function Field({
   children: (control: ControlProps) => ReactNode;
 }) {
   const error = useFormError();
+  const ids = useContext(IdsContext);
   const bad = error?.field === name;
-  const describedBy = [hint ? `h-${name}` : "", help ? `help-${name}` : "", bad ? `e-${name}` : ""]
+  const describedBy = [hint ? "h" : "", help ? "help" : "", bad ? "e" : ""]
     .filter(Boolean)
+    .map((part) => `${ids}${part}-${name}`)
     .join(" ");
   return (
     <div className={`field ${className}`.trim()}>
       <FieldLabel label={label} name={name} help={help} />
       {hint ? (
-        <p className="hint" id={`h-${name}`}>
+        <p className="hint" id={`${ids}h-${name}`}>
           {hint}
         </p>
       ) : null}
       {children({
-        id: `f-${name}`,
+        id: `${ids}f-${name}`,
         name,
         ...(describedBy ? { "aria-describedby": describedBy } : {}),
         ...(bad ? { "aria-invalid": true, autoFocus: true } : {}),
@@ -315,13 +369,16 @@ export function Field({
 }
 
 /** A field's label, with its help beside it when it has any. */
-export function FieldLabel({ label, name, help }: { label: ReactNode; name: string; help?: ReactNode }) {
-  const text = <label htmlFor={`f-${name}`}>{label}</label>;
+export function FieldLabel({ label, name, help }: { label: string; name: string; help?: ReactNode }) {
+  const ids = useContext(IdsContext);
+  const text = <label htmlFor={`${ids}f-${name}`}>{label}</label>;
   if (!help) return text;
   return (
     <div className="with-help">
       {text}
-      <Help id={`help-${name}`}>{help}</Help>
+      <Help id={`${ids}help-${name}`} about={label}>
+        {help}
+      </Help>
     </div>
   );
 }
@@ -329,8 +386,9 @@ export function FieldLabel({ label, name, help }: { label: ReactNode; name: stri
 /** The complaint under a field, when it is about this one. */
 export function FieldError({ name }: { name: string }) {
   const error = useFormError();
+  const ids = useContext(IdsContext);
   return error?.field === name ? (
-    <p className="field-error" id={`e-${name}`}>
+    <p className="field-error" id={`${ids}e-${name}`}>
       {error.error}
     </p>
   ) : null;

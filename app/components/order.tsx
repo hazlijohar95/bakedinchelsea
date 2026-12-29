@@ -5,12 +5,12 @@ import { type ReactNode, useEffect, useRef } from "react";
 import type { ListedOrder } from "../../worker/admin/orders.js";
 import { ARRIVED, BACK, dayName, FORWARD, itemSummary, nameOf } from "../../worker/admin/orders.js";
 import { count, STATUS_LABEL, whatsapp } from "../../worker/admin/ui.js";
-import { shortDate } from "../../worker/domain/dates.js";
+import { addDays, shortDate } from "../../worker/domain/dates.js";
 import { rm } from "../../worker/domain/money.js";
 import { type Standing, standingOf } from "../../worker/domain/order.js";
 import { type Settings, slotText } from "../../worker/domain/settings.js";
 import { whatsappText } from "../../worker/emails/messages.js";
-import { moveOrder } from "../server/orders";
+import { moveOrder, startBaking } from "../server/orders";
 import { ActionForm } from "./forms";
 import { Icon } from "./Icon";
 import { useQuery } from "./Page";
@@ -75,6 +75,34 @@ export function MoveForm({
     <ActionForm action={moveOrder} hidden={{ id, from, back, ...(undo ? { undo: "1" } : {}) }}>
       <button type="submit" className={`btn ${cls}`} name="to" value={to}>
         {label}
+      </button>
+    </ActionForm>
+  );
+}
+
+/**
+ * Start baking everything for a day in one tap, once there are a few to start. It carries the orders she can see, so
+ * one paid for since isn't started without her knowing.
+ */
+export function StartAll({
+  orders,
+  day,
+  back,
+}: {
+  orders: Pick<ListedOrder, "id" | "status">[];
+  day: string;
+  back: string;
+}) {
+  const waiting = orders.filter((o) => o.status === "paid");
+  if (waiting.length < 2) return null;
+  return (
+    <ActionForm action={startBaking} hidden={{ ids: waiting.map((o) => o.id).join(), back }} className="start-all">
+      <button
+        type="submit"
+        className="btn small"
+        data-confirm={`Mark all ${waiting.length} orders for ${day} as baking? Customers aren't emailed.`}
+      >
+        Start baking all {waiting.length}
       </button>
     </ActionForm>
   );
@@ -257,8 +285,15 @@ export function OrdersByDay({
   orders,
   settings,
   today,
+  bake = false,
   ...options
-}: { orders: ListedOrder[]; settings: Settings; today: string } & RowOptions) {
+}: {
+  orders: ListedOrder[];
+  settings: Settings;
+  today: string;
+  /** Offer to start a day's baking at once, for today and tomorrow. */
+  bake?: boolean;
+} & RowOptions) {
   const days = new Map<string, ListedOrder[]>();
   for (const o of orders) days.set(o.pickupDate, [...(days.get(o.pickupDate) ?? []), o]);
   return (
@@ -273,6 +308,9 @@ export function OrdersByDay({
                 "cake",
               )}
             </span>
+            {bake && date <= addDays(today, 1) ? (
+              <StartAll orders={list} day={dayName(date, today).toLowerCase()} back="/admin/orders" />
+            ) : null}
           </h2>
           <OrderRows orders={list} settings={settings} {...options} />
         </section>

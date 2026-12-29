@@ -182,6 +182,12 @@ test("requests: a quote that lapsed unpaid says so and can be sent again as it w
 test("requests: the list and the page say when a quote was paid, with a link to the order", async () => {
   const h = adminHarness();
   await request(h, "REQ-PAY234");
+  const askedOn = async (/** @type {number} */ days) => {
+    const at = new Date(Date.now() - days * 24 * 60 * 60_000).toISOString();
+    await h.db.prepare("UPDATE custom_requests SET created_at = ? WHERE id = 'REQ-PAY234'").bind(at).run();
+    return (await loadRequests(h.ctx())).toQuote[0]?.asked;
+  };
+  assert.deepEqual([await askedOn(0), await askedOn(1), await askedOn(3)], ["today", "yesterday", "3 days ago"]);
   const orderId = orderOf(await quoteRequest(h.ctx(), quoteForm("REQ-PAY234")));
   await h.db
     .prepare("UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ?")

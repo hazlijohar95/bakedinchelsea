@@ -28,7 +28,7 @@ function PopupRow({ p, sold }: { p: Row; sold?: { held: number; of: number } | n
           <span>{p.when}</span>
           <span>{p.venue}</span>
         </span>
-        <span className="cell-extra">{sold ? `${sold.held} of ${sold.of} pre-ordered` : ""}</span>
+        <span className="cell-extra">{sold ? `${sold.held} of ${sold.of} slices paid or held` : ""}</span>
         <span className="cell-status">
           {/* Everything under Past is done unless it says otherwise. */}
           {p.phase === "done" ? null : <PhasePill phase={p.phase} />}

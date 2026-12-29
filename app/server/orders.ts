@@ -13,6 +13,7 @@ import {
   resend,
   saveEdit,
   saveNote,
+  startBaking as start,
 } from "../../worker/admin/orders.js";
 import { formInput, signedIn } from "./session";
 
@@ -48,6 +49,10 @@ export const getEdit = createServerFn({ method: "GET" })
 export const moveOrder = createServerFn({ method: "POST" })
   .validator(formInput)
   .handler(({ data, context }) => move(signedIn(context), data));
+
+export const startBaking = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => start(signedIn(context), data));
 
 export const saveOrderNote = createServerFn({ method: "POST" })
   .validator(formInput)

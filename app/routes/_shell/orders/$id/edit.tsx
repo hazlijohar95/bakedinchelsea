@@ -27,7 +27,8 @@ function EditAlert() {
   const error = useFormError();
   if (!error) return null;
   if (error.field === CONFIRM_FIELD) return <DayWarning key={error.error} warning={error.error} />;
-  return <FormAlert error={error} />;
+  // One about a field is said beside it.
+  return error.field ? null : <FormAlert error={error} />;
 }
 
 /** The full or closed day, brought into view: she pressed Save at the bottom of the form. */

@@ -5,7 +5,7 @@ import { type PopupDay, timeline } from "../../../worker/admin/today.js";
 import { count, STATUS_LABEL } from "../../../worker/admin/ui.js";
 import { longDate } from "../../../worker/domain/dates.js";
 import { Icon } from "../../components/Icon";
-import { PickupCard, useOrderNotice } from "../../components/order";
+import { PickupCard, StartAll, useOrderNotice } from "../../components/order";
 import { Page, title, useQuery } from "../../components/Page";
 import { A, Calm } from "../../components/ui";
 import { getToday } from "../../server/today";
@@ -231,6 +231,7 @@ function Today() {
           {v.collecting.some((o) => o.status !== "collected") ? (
             <p className="hint today-hint">Marking an order ready or collected emails the customer.</p>
           ) : null}
+          <StartAll orders={v.collecting} day="today" back="/admin" />
           {v.collecting.length ? (
             timeline(v.collecting, v.settings).map((slot) => (
               <div className="slot" key={slot.label}>

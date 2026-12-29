@@ -11,7 +11,15 @@ import {
 } from "../../../worker/admin/settings.js";
 import { count } from "../../../worker/admin/ui.js";
 import { BOUNDS } from "../../../worker/domain/settings.js";
-import { type Action, ActionForm, type ControlProps, FieldLabel, FormAlert, MoneyInput } from "../../components/forms";
+import {
+  type Action,
+  ActionForm,
+  type ControlProps,
+  ErrorSummary,
+  FieldLabel,
+  FormAlert,
+  MoneyInput,
+} from "../../components/forms";
 import { Icon } from "../../components/Icon";
 import { Page, title } from "../../components/Page";
 import { SignOut } from "../../components/sign-out";
@@ -309,20 +317,7 @@ function SettingsForm({
   return (
     <ErrorsContext.Provider value={errors}>
       {failure ? <FormAlert error={failure} /> : null}
-      {errors.length ? (
-        <div className="flash error setup-errors" role="alert">
-          <p>
-            {errors.length === 1 ? "One thing to fix before saving:" : `${errors.length} things to fix before saving:`}
-          </p>
-          <ul>
-            {errors.map((e) => (
-              <li key={e.field}>
-                <a href={`#f-${e.field}`}>{e.error}</a>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      {errors.length ? <ErrorSummary errors={errors} /> : null}
       <ActionForm
         action={submit}
         className="stack"
@@ -358,7 +353,10 @@ function SettingsForm({
           </fieldset>
           <fieldset className="field" id="times">
             <legend className="with-help">
-              Times <Help id="help-times">Customers see these as you type them. Clear a box to remove that time.</Help>
+              Times{" "}
+              <Help id="help-times" about="collection times">
+                Customers see these as you type them. Clear a box to remove that time.
+              </Help>
             </legend>
             <ol className="setup-slots">
               {times.slots.map((s, i) => {

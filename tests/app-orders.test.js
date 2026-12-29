@@ -17,6 +17,7 @@ import {
   resend,
   saveEdit,
   saveNote,
+  startBaking,
 } from "../worker/admin/orders.js";
 import { setDayOverride } from "../worker/db/calendar.js";
 import { addEvent, getOrder, insertOrderIfRoom, moveOrder as setStatus } from "../worker/db/orders.js";
@@ -462,6 +463,23 @@ test("a moved order says where the move left it, and a stale Undo is refused", a
   const stale = await move(h, id, "baking", "paid", `/admin/orders/${id}`, true);
   assert.equal(to(stale), `/admin/orders/${id}?m=stale&o=${id}`);
   assert.equal((await getOrder(h.db, id))?.status, "ready");
+});
+
+test("a day's orders start baking together, and one that has changed since is left alone", async () => {
+  const h = harness();
+  const ids = [await h.place({ status: "paid", day: 0 }), await h.place({ status: "paid", day: 0 })];
+  const all = await h.act(startBaking, { ids: ids.join(), back: "/admin" });
+  assert.equal(to(all), "/admin?m=all_baking");
+  for (const id of ids) {
+    assert.equal((await getOrder(h.db, id))?.status, "baking");
+    assert.deepEqual(h.customerMail(id), [], "baking tells nobody");
+  }
+  const late = await h.place({ status: "paid", day: 0 });
+  await move(h, ids[0], "baking", "ready");
+  const some = await h.act(startBaking, { ids: [ids[0], late, "nonsense"].join(), back: "https://evil.example/" });
+  assert.equal(to(some), "/admin/orders?m=some_baking");
+  assert.equal((await getOrder(h.db, ids[0]))?.status, "ready", "never moved back");
+  assert.equal((await getOrder(h.db, late))?.status, "baking");
 });
 
 test("the customer's email waits until after the answer", async () => {

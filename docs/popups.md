@@ -174,6 +174,8 @@ People who sign up at a pop-up table to be served first next time go on the prio
 
 Entries are deleted 12 months after they were added (`RETENTION.priorityMonths`), and the privacy page says so `[Marina to confirm]`.
 
+**Words for slices.** The admin says **paid** for slices on passes paid for (collected ones included), **held** for those in a checkout still being paid, and **left** for what can still be sold. The pop-up's page, the prep list and door mode all use them.
+
 **How it went.** A pop-up's page in the admin has **Who's coming**: joined, invited, paid and collected for the priority list, the waitlist and everyone else (`waysIn()`). A paid pass counts by the early access it used, so someone on the list who buys in the general sale is under everyone else.
 
 **Reading the emails first.** A pop-up's **Emails** page (`worker/popups/emails.js`) draws each email to the priority list and to waitlist invitees with the functions that send it, to a made-up Aisha whose links carry no real place. Marina can add her own words to each group's emails (`email_notes`), which every email still to go then carries, and send herself a test, which isn't recorded in the ledger. An email that fails shows on the Priority list or Waitlist page, and the cron tries it again.

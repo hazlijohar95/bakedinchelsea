@@ -415,6 +415,20 @@ export async function moveOrder(c, form) {
   return { to: `${back.pathname}${back.search}${back.hash}` };
 }
 
+/**
+ * Start baking several orders at once, such as everything for one day. Each moves only if it is still waiting to be
+ * baked, so one that has changed since the page was drawn stays as it is.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
+ */
+export async function startBaking(c, form) {
+  const back = returnPath(field(form, "back"), "/admin/orders");
+  const ids = [...new Set(field(form, "ids", 4000).split(","))].filter((id) => ORDER_ID.test(id));
+  const moved = await Promise.all(
+    ids.map((orderId) => c.deps.orders.move(c.env, { orderId, to: "baking", from: "paid" }, c.act)),
+  );
+  return { to: withFlash(back, ids.length && moved.every((m) => m.ok) ? "all_baking" : "some_baking") };
+}
+
 /** Save or clear Marina's private note. @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>} */
 export async function saveNote(c, form) {
   const id = orderIdOf(form);

@@ -1,10 +1,9 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
-import type { FormEvent } from "react";
+import { createFileRoute } from "@tanstack/react-router";
 import type { ListedOrder, OrdersView, Show } from "../../../../worker/admin/orders.js";
 import { EMPTY, SHOWS } from "../../../../worker/admin/orders.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import type { Standing } from "../../../../worker/domain/order.js";
-import { Icon } from "../../../components/Icon";
+import { Matching, Pager, SearchBox } from "../../../components/list";
 import { OrderRows, OrdersByDay } from "../../../components/order";
 import { Page, title } from "../../../components/Page";
 import { A, Calm } from "../../../components/ui";
@@ -29,42 +28,10 @@ export const Route = createFileRoute("/_shell/orders/")({
 
 const SHOW_IDS = Object.keys(SHOWS) as Show[];
 
-function SearchForm({ query }: { query: string }) {
-  const router = useRouter();
-  function search(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const q = new FormData(event.currentTarget).get("q");
-    const words = typeof q === "string" ? q.trim() : "";
-    void router.navigate({ to: "/orders", search: words ? { q: words } : {} });
-  }
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: the form itself is the search landmark admin.css styles as .search
-    <form className="search" role="search" method="get" action="/admin/orders" onSubmit={search}>
-      <label className="sr-only" htmlFor="f-q">
-        Search orders
-      </label>
-      <Icon name="search" />
-      <input
-        // A new search, or Clear search, puts what the page searched for back in the box.
-        key={query}
-        type="search"
-        id="f-q"
-        name="q"
-        defaultValue={query}
-        placeholder="Name, phone or order no."
-        autoComplete="off"
-        autoCapitalize="off"
-        spellCheck={false}
-        enterKeyHint="search"
-      />
-    </form>
-  );
-}
-
 function SearchResults({ v }: { v: OrdersView }) {
   return (
     <>
-      <h2 className="section-head">{v.orders.length ? `Matching “${v.query}”` : `Nothing matches “${v.query}”`}</h2>
+      <Matching query={v.query} found={v.orders.length > 0} />
       {v.orders.length ? <OrderRows orders={v.orders} settings={v.settings} dated /> : null}
       {v.byNumber ? null : (
         <p className="muted search-note">
@@ -72,11 +39,6 @@ function SearchResults({ v }: { v: OrdersView }) {
           instead.
         </p>
       )}
-      <p className="after">
-        <A className="tap" href="/admin/orders">
-          Clear search
-        </A>
-      </p>
     </>
   );
 }
@@ -99,15 +61,20 @@ function ShowList({ v }: { v: OrdersView }) {
       {v.show === "cancelled" ? (
         <OrderRows orders={v.orders} settings={v.settings} dated />
       ) : (
-        <OrdersByDay orders={v.orders} settings={v.settings} today={v.today} extra={held} usual={USUAL[v.show]} />
+        <OrdersByDay
+          orders={v.orders}
+          settings={v.settings}
+          today={v.today}
+          extra={held}
+          usual={USUAL[v.show]}
+          bake={v.show === "upcoming"}
+        />
       )}
-      {v.older ? (
-        <p className="after">
-          <A className="tap" href={`/admin/orders?show=${v.show}&page=${v.page + 1}`}>
-            Show older
-          </A>
-        </p>
-      ) : null}
+      <Pager
+        page={v.page}
+        more={v.older}
+        href={(page) => `/admin/orders?show=${v.show}${page > 1 ? `&page=${page}` : ""}`}
+      />
     </>
   );
 }
@@ -118,7 +85,12 @@ function Orders() {
     <Page>
       <header className="page-head">
         <h1>Orders</h1>
-        <SearchForm query={v.query} />
+        <SearchBox
+          label="Search orders"
+          placeholder="Name, phone or order no."
+          query={v.query}
+          href={(q) => `/admin/orders${q ? `?q=${encodeURIComponent(q)}` : ""}`}
+        />
       </header>
       {v.query ? (
         <SearchResults v={v} />

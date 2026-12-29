@@ -982,6 +982,11 @@ form[aria-busy] :is(button, .btn) {
 .table .cell-extra {
   order: 2;
 }
+/* What someone has done and their number share a line where they fit. */
+.customers-table .row-meta,
+.customers-table .cell-extra {
+  flex: 0 1 auto;
+}
 @media (min-width: 1100px) {
   /* A row's tint on hover reaches past the text, which stays on the page's left edge. */
   .rows .row-link {
@@ -2783,18 +2788,6 @@ body:has(.door) .main {
 .popup-edit[open] > summary {
   margin-bottom: 12px;
 }
-.passes-filter {
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.passes-filter input {
-  flex: 1 1 180px;
-  width: auto;
-}
-.passes-filter select {
-  flex: 0 1 auto;
-  width: auto;
-}
 .passes-table .contact {
   margin-top: 6px;
 }
@@ -2819,12 +2812,27 @@ body:has(.door) .main {
 .passes-table .pill {
   margin-left: 6px;
 }
-.passes-table .pass-cancel {
+.pass-actions .tap {
+  margin-right: 20px;
+}
+.pass-actions .pass-cancel {
+  display: inline-block;
   margin-block: -6px;
 }
 @media (min-width: 600px) {
-  .passes-table td:last-child:has(.pass-cancel) {
+  /* Links keep their tap height without pushing the row's text off its line. */
+  .passes-table .tap {
+    margin-block: -10px;
+  }
+  .passes-table .pass-actions {
     text-align: right;
+    white-space: nowrap;
+  }
+  .pass-actions .tap {
+    margin-right: 0;
+  }
+  .pass-actions .pass-cancel {
+    margin-left: 16px;
   }
 }
 
@@ -2849,10 +2857,53 @@ body:has(.door) .main {
   padding-block: 8px;
   padding-left: 42px;
 }
+.search input[type="search"]::-webkit-search-cancel-button {
+  display: none;
+}
+.search.is-searching input[type="search"] {
+  padding-right: 48px;
+}
+.search-clear {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+.search .search-clear svg {
+  position: static;
+  color: var(--color-foreground);
+}
 @media (max-width: 599px) {
   .search {
     flex-basis: 100%;
   }
+  .wide-only {
+    display: none;
+  }
+}
+/* The way to a long list's other pages. */
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 16px 0 24px;
+  font-variant-numeric: tabular-nums;
+}
+.list-note {
+  margin: 12px 0;
+  font-size: var(--text-sm);
+}
+.start-all {
+  margin: 0;
+}
+.day-head .start-all {
+  align-self: center;
+  margin-left: auto;
+  font-weight: 400;
 }
 .list-tools {
   display: flex;
@@ -3040,21 +3091,21 @@ body:has(.door) .main {
   margin: 0;
   flex: 1 1 24em;
 }
-.setup-errors {
+.error-summary {
   display: block;
 }
-.setup-errors::before {
+.flash.error-summary::before {
   margin-right: 8px;
 }
-.setup-errors p {
+.error-summary p {
   display: inline;
   margin: 0;
 }
-.setup-errors ul {
+.error-summary ul {
   margin: 6px 0 0;
   padding-left: 22px;
 }
-.setup-errors a {
+.error-summary a {
   color: inherit;
 }
 .setup-slots {
@@ -3292,10 +3343,7 @@ body:has(.door) .main {
   border-bottom: 1px solid var(--color-border);
 }
 .wl-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px 12px;
-  padding: 12px 0;
+  display: flex;
 }
 .wl-row + .wl-row {
   border-top: 1px solid var(--color-border);
@@ -3303,19 +3351,38 @@ body:has(.door) .main {
 .wl-row.is-passed {
   color: var(--color-muted);
 }
-.wl-row__head {
-  display: flex;
-  align-items: center;
-  align-self: start;
-  gap: 12px;
-  min-height: 32px;
-}
+/* The whole left edge of the row ticks it. */
 .wl-row__tick {
+  display: grid;
   flex: none;
+  place-items: center;
+  width: 44px;
+  margin-left: -10px;
+  cursor: pointer;
+}
+span.wl-row__tick {
+  cursor: auto;
+}
+.wl-row__tick input {
   width: 24px;
   height: 24px;
   margin: 0;
   accent-color: var(--color-foreground);
+}
+.wl-row__open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 0;
+  text-decoration: none;
+}
+.wl-row__open > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--color-subtle);
 }
 .wl-row__rank {
   flex: none;
@@ -3333,52 +3400,46 @@ body:has(.door) .main {
 .wl-row.is-picked .wl-row__rank {
   background: var(--color-butter);
 }
+.wl-row__body {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
 .wl-row__who {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
-  min-height: 32px;
 }
-.wl-row__name {
-  font-weight: 600;
-  text-decoration: none;
-}
-.wl-row__name:hover {
-  text-decoration: underline;
-  text-decoration-color: var(--color-accent);
-  text-decoration-thickness: 2px;
-}
-.wl-row__why,
-.wl-why-big {
-  margin: 0;
-  white-space: pre-line;
+.wl-row__who strong {
   overflow-wrap: anywhere;
 }
+/* What they wrote, on one line: their own page has all of it. */
 .wl-row__why {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wl-row__meta {
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
 }
+@media (hover: hover) {
+  .wl-row__open:hover strong {
+    text-decoration: underline;
+    text-decoration-color: var(--color-accent);
+    text-decoration-thickness: 2px;
+  }
+}
 .wl-why-big {
-  font-size: var(--text-lg);
-}
-.wl-row__actions {
-  grid-column: 2;
-}
-@media (min-width: 1100px) {
-  .wl-row {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-  .wl-row__actions {
-    grid-column: 3;
-    align-self: start;
-  }
-}
-.wl-row__meta {
   margin: 0;
-  font-size: var(--text-sm);
+  font-size: var(--text-lg);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
-.wl-row__actions,
 .wl-pick {
   display: flex;
   flex-wrap: wrap;
@@ -3403,25 +3464,26 @@ body:has(.door) .main {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.wl-pages {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 12px 0 24px;
+.wl-ticked .btn {
+  white-space: nowrap;
 }
-/* A row's three buttons stay on one line on a phone. */
-@media (max-width: 480px) {
-  .wl-row__actions,
-  .wl-row__actions .wl-pick {
-    gap: 6px;
+@media (max-width: 599px) {
+  .wl-ticked {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 8px;
+    border-radius: var(--radius-md);
   }
-  .wl-row__actions .btn.small {
+  .wl-ticked__n {
+    flex-basis: 100%;
+    padding-inline: 8px;
+  }
+  .wl-ticked .btn {
+    flex: 1 1 auto;
     padding-inline: 12px;
   }
-  .wl-row__actions .btn.quiet {
-    padding-inline: 6px;
+  .wl-ticked .btn svg {
+    display: none;
   }
 }
 .wl-parts {

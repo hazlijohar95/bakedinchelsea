@@ -1,5 +1,5 @@
-import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
-import { type FormEvent, type ReactNode, useRef, useState } from "react";
+import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { type ReactNode, useRef, useState } from "react";
 import type { FormError } from "../../../../../worker/admin/app.js";
 import { dateTime } from "../../../../../worker/domain/dates.js";
 import { rm } from "../../../../../worker/domain/money.js";
@@ -7,9 +7,10 @@ import { slicesText } from "../../../../../worker/domain/popup.js";
 import type { loadPopup, PassRow } from "../../../../../worker/popups/admin.js";
 import { type Action, ActionForm, FormAlert } from "../../../../components/forms";
 import { Icon } from "../../../../components/Icon";
+import { Matching, SearchBox } from "../../../../components/list";
 import { Page, title } from "../../../../components/Page";
 import { PassStatus, PhasePill, PopupEditor, TableScroll, useEditorGuard } from "../../../../components/popups";
-import { A, Calm, Contact } from "../../../../components/ui";
+import { A, Calm, Contact, headingOf } from "../../../../components/ui";
 import {
   cancelPass,
   deletePopup,
@@ -171,7 +172,8 @@ function Sales({ v }: { v: View }) {
               <tr>
                 <th scope="col">Flavour</th>
                 <th scope="col">Cut</th>
-                <th scope="col">On passes</th>
+                <th scope="col">Paid</th>
+                {s.heldSlices ? <th scope="col">Held</th> : null}
                 <th scope="col">Walk-in or swapped</th>
                 <th scope="col">Left</th>
               </tr>
@@ -181,7 +183,8 @@ function Sales({ v }: { v: View }) {
                 <tr key={f.name}>
                   <th scope="row">{f.name}</th>
                   <td>{f.stock}</td>
-                  <td>{f.held}</td>
+                  <td>{f.paid}</td>
+                  {s.heldSlices ? <td>{f.held}</td> : null}
                   <td>{f.tally}</td>
                   <td>
                     <strong>{f.left}</strong>
@@ -194,6 +197,11 @@ function Sales({ v }: { v: View }) {
       ) : (
         <p className="muted">Walk-in only: no flavours listed.</p>
       )}
+      {s.heldSlices ? (
+        <p className="hint">
+          Held slices are in checkouts still being paid. If one isn't paid in time, they go back on sale.
+        </p>
+      ) : null}
       {s.kept ? (
         <p>
           <strong>{s.kept.list}</strong> of the slices left are kept for the priority list, and{" "}
@@ -374,57 +382,42 @@ function Refunds({ v, onError, guard }: { v: View; onError: OnError; guard: Guar
 
 /** Passes, with a search and "not collected yet". The search is the page's address, so it can be shared and kept. */
 function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard }) {
-  const router = useRouter();
   const list = v.passes;
   if (!list) return null;
   const p = v.popup;
-  const all = `/admin/popups/${p.id}#passes`;
-  function filter(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
+  const address = (show: string, q = "") => {
     const query = new URLSearchParams();
-    for (const key of ["q", "show"]) {
-      const value = String(data.get(key) ?? "").trim();
-      if (value) query.set(key, value);
-    }
-    const search = query.toString();
-    guard.going();
-    void router.navigate({ href: `/admin/popups/${p.id}${search ? `?${search}` : ""}#passes` });
-  }
+    if (q) query.set("q", q);
+    if (show) query.set("show", show);
+    return `/admin/popups/${p.id}${query.size ? `?${query}` : ""}#passes`;
+  };
+  const shows = [
+    { show: "", label: "All", on: !list.waitingOnly },
+    { show: "waiting", label: "Not collected yet", on: list.waitingOnly },
+  ];
   return (
     <section className="card stack" id="passes">
-      <div className="row spread">
+      <div className="section-bar">
         <h2>Passes</h2>
-        {list.shown.length < list.total ? (
-          <span className="muted">
-            {list.shown.length} of {list.total}
-          </span>
-        ) : null}
-      </div>
-      {/* biome-ignore lint/a11y/useSemanticElements: the form itself is the search landmark admin.css styles */}
-      <form
-        method="get"
-        action={all}
-        className="row passes-filter"
-        role="search"
-        onSubmit={filter}
-        key={`${list.q}|${list.waitingOnly}`}
-      >
-        <input
-          type="search"
-          name="q"
-          defaultValue={list.q}
+        <SearchBox
+          label="Find a pass"
           placeholder="Name, code or phone"
-          aria-label="Find a pass"
+          query={list.q}
+          href={(q) => address("", q)}
+          onSearch={guard.going}
         />
-        <select name="show" aria-label="Which passes" defaultValue={list.waitingOnly ? "waiting" : ""}>
-          <option value="">All passes</option>
-          <option value="waiting">Not collected yet</option>
-        </select>
-        <button type="submit" className="btn">
-          Filter passes
-        </button>
-      </form>
+      </div>
+      {list.q ? (
+        <Matching query={list.q} found={list.shown.length > 0} />
+      ) : (
+        <nav className="chips" aria-label="Which passes">
+          {shows.map((x) => (
+            <A key={x.show} href={address(x.show)} aria-current={x.on ? "page" : undefined}>
+              {x.label}
+            </A>
+          ))}
+        </nav>
+      )}
       {list.shown.length ? (
         <TableScroll label="Passes">
           <table className="popup-table block-table passes-table">
@@ -434,24 +427,25 @@ function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard
                 <th scope="col">Name</th>
                 <th scope="col">Slices</th>
                 {p.windowMinutes ? <th scope="col">Window</th> : null}
-                {list.cancellable ? (
-                  <th scope="col">
-                    <span className="sr-only">Cancel</span>
-                  </th>
-                ) : null}
+                <th scope="col">
+                  <span className="sr-only">Their pass</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {list.shown.map((x) => (
                 <tr key={x.id}>
                   <td className="nowrap">
-                    <a href={`/pass/${x.id}?k=${x.accessKey}`} target="_blank" rel="noopener">
-                      {x.id}
-                    </a>{" "}
-                    <PassStatus pass={x} />
+                    {x.id} <PassStatus pass={x} />
                   </td>
                   <td>
-                    {x.name}
+                    {x.phone || x.email ? (
+                      <A className="tap" href={`/admin/customers/${x.id}`}>
+                        {x.name}
+                      </A>
+                    ) : (
+                      x.name || "Details removed"
+                    )}
                     {list.waitingOnly ? (
                       <Contact phone={x.phone} email={x.email} />
                     ) : (
@@ -463,46 +457,38 @@ function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard
                   </td>
                   <td>{x.lines}</td>
                   {p.windowMinutes ? <td className="nowrap">{x.window ?? ""}</td> : null}
-                  {list.cancellable ? (
-                    <td>
-                      {x.status === "paid" ? (
-                        // One pass, usually because its holder asked: the slices go back on sale and the holder is
-                        // emailed. Its refund then waits in "Refunds to make".
-                        <ActionForm
-                          action={guard.sent(cancelPass)}
-                          hidden={{ id: p.id, order: x.id }}
-                          alert={false}
-                          onError={onError}
-                          className="pass-cancel"
+                  <td className="pass-actions">
+                    <a className="tap" href={`/pass/${x.id}?k=${x.accessKey}`} target="_blank" rel="noopener">
+                      View pass
+                      <span className="sr-only"> as {x.name} sees it (opens in a new tab)</span>
+                    </a>
+                    {list.cancellable && x.status === "paid" ? (
+                      // One pass, usually because its holder asked: the slices go back on sale and the holder is
+                      // emailed. Its refund then waits in "Refunds to make".
+                      <ActionForm
+                        action={guard.sent(cancelPass)}
+                        hidden={{ id: p.id, order: x.id }}
+                        alert={false}
+                        onError={onError}
+                        className="pass-cancel"
+                      >
+                        <button
+                          type="submit"
+                          className="btn small quiet"
+                          data-confirm={`Cancel ${x.id} for ${x.name}? Their ${slicesText(x.slices)} go back on sale and they're emailed that the pass is cancelled and refunded. You then send the refund under Refunds to make.`}
                         >
-                          <button
-                            type="submit"
-                            className="btn small quiet"
-                            data-confirm={`Cancel ${x.id} for ${x.name}? Their ${slicesText(x.slices)} go back on sale and they're emailed that the pass is cancelled and refunded. You then send the refund under Refunds to make.`}
-                          >
-                            Cancel pass
-                          </button>
-                        </ActionForm>
-                      ) : null}
-                    </td>
-                  ) : null}
+                          Cancel pass
+                        </button>
+                      </ActionForm>
+                    ) : null}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </TableScroll>
-      ) : (
-        <p className="muted">
-          No pass matches.
-          {list.q || list.waitingOnly ? (
-            <>
-              {" "}
-              <A className="tap" href={all}>
-                Show all
-              </A>
-            </>
-          ) : null}
-        </p>
+      ) : list.q ? null : (
+        <Calm check>Every pass has been collected.</Calm>
       )}
     </section>
   );
@@ -547,7 +533,7 @@ function Banner({ v, name, children }: { v: View; name: string; children: ReactN
   return (
     <header className={`room is-blush${p.status === "published" ? "" : " is-quiet"}`}>
       <PhasePill phase={v.phase} />
-      <h1>{name}</h1>
+      <h1>{headingOf(name)}</h1>
       <p className="spaced">
         <span>{v.when}</span>
         <span>{p.venue}</span>
@@ -561,8 +547,13 @@ function Banner({ v, name, children }: { v: View; name: string; children: ReactN
             <strong>{s.collected}</strong> collected
           </li>
           <li>
-            <strong>{s.held}</strong> of {s.preorderStock} slices pre-ordered
+            <strong>{s.paidSlices}</strong> of {s.preorderStock} slices paid
           </li>
+          {s.heldSlices ? (
+            <li>
+              <strong>{s.heldSlices}</strong> held
+            </li>
+          ) : null}
           <li>
             <strong>{rm(s.takenSen)}</strong> taken
           </li>
