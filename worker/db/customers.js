@@ -160,7 +160,9 @@ export async function contactOf(db, id) {
  * @typedef {{ id: string, at: string, position: number, note: string,
  *   name: string, email: string, phone: string }} CustomerPriority
  * @typedef {{ orders: CustomerOrder[], requests: CustomerRequest[], signups: CustomerSignup[],
- *   priority: CustomerPriority[], samePhone: { id: string, name: string }[] }} CustomerRecords
+ *   priority: CustomerPriority[], saved: { at: string, name: string, email: string, phone: string } | null,
+ *   updates: boolean, samePhone: { id: string, name: string }[] }} CustomerRecords
+ *   `saved`: the details they keep in their account. `updates`: they agreed to hear about future pop-ups.
  */
 
 /**
@@ -172,7 +174,7 @@ export async function recordsOf(db, who) {
   const email = who.email || (await emailOfPhone(db, who.phone));
   const key = email ? emailKey(email) : "";
   const mine = (/** @type {string} */ column) => `(?1 <> '' AND ${column} <> '' AND ${emailKeySql(column)} = ?1)`;
-  const [orders, requests, signups] = await db.batch([
+  const [orders, requests, signups, profiles] = await db.batch([
     db
       .prepare(
         `SELECT o.*, p.title AS popup_title, ${KEPT} AS kept,
@@ -190,6 +192,7 @@ export async function recordsOf(db, who) {
          WHERE ?1 <> '' AND e.email_key = ?1 ORDER BY e.created_at DESC`,
       )
       .bind(key),
+    db.prepare("SELECT * FROM account_profiles WHERE email_key = ?").bind(key),
   ]);
   const phones = JSON.stringify([
     ...new Set(
@@ -217,7 +220,10 @@ export async function recordsOf(db, who) {
     email: text(r.email),
     phone: text(r.phone),
   });
+  const profile = rowsOf(profiles)[0];
   return {
+    saved: profile ? { ...contact(profile), at: text(profile.updated_at) } : null,
+    updates: [...rowsOf(profiles), ...rowsOf(signups)].some((r) => r.updates === 1),
     orders: rowsOf(orders).map((r) => {
       const closedReason = r.closed_reason === "no_show" ? "no_show" : null;
       const standing = standingOf({ status: /** @type {Status} */ (text(r.status)), closedReason });

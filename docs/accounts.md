@@ -1,6 +1,6 @@
 # Customer accounts
 
-Everyone who joins a waitlist or buys something has an account at `/account`. There is no sign-up and no password. The page shows where they are: on the waitlist, invited (with the slices left and **Choose my slice**), paid (the pass with its QR code), and afterwards their stamps, past orders, refunds and receipts.
+Everyone who joins a waitlist or buys something has an account at `/account`. There is no sign-up and no password. The page shows where they are: a cake that’s booked, a custom request waiting for its quote, on the waitlist, invited (with the slices left and **Choose my slice**), paid (the pass with its QR code), and afterwards their stamps, past orders, refunds and receipts.
 
 ## What the customer does
 
@@ -12,9 +12,25 @@ Skipping the code loses nothing: they're on the list, and can sign in at `/accou
 
 ## An account is an email address
 
-There is no table of accounts. An account is every record with the same `emailKey` (`worker/domain/popup.js`), as on the admin's Customers page. So everyone who joined or bought before accounts existed has one too, and nothing can fall out of step.
+There is no table of accounts to join. An account is every record with the same `emailKey` (`worker/domain/popup.js`), as on the admin's Customers page. So everyone who joined or bought before accounts existed has one too, and nothing can fall out of step.
 
 An account holds passes, which work for whoever shows them, so typing an email never opens one. Only the code does.
+
+## Their details
+
+**My details** (`/account/details`) saves a name, a phone number and whether to email them about future pop-ups, in `account_profiles` (`postgres/0005_account_profiles.sql`). Until they save any, the details are those of their latest paid order or confirmed signup (`detailsOf`).
+
+- They fill in checkout and the custom cake form while signed in. An order keeps the details it was placed with, so changing them here changes no order.
+- The choice about emails is one choice: saving it also sets it on every waitlist signup of theirs. The admin's customer page shows it.
+- **Sign out everywhere** ends every device's sign-in, for a lost phone.
+
+## Ordering again
+
+**Order again**, on a past menu order, puts the same cakes in the box at today's menu and prices (`orderAgain` in `worker/domain/order.js`). A cake or size no longer sold is left out, and so are plaque messages, which were for that day. The button isn't there while the website shows just the pop-up.
+
+## Custom requests
+
+A request shows from the moment it's sent, until its day has passed: waiting for a quote, quoted (as **Finish paying**), a quote that ran out, or declined. What they wrote isn't repeated, because anyone can send a request with someone else's email.
 
 ## Signing in
 

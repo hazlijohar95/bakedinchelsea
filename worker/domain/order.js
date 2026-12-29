@@ -238,3 +238,22 @@ export const newOrderId = () => `BIC-${randomCode(6)}`;
 
 /** The secret in a customer's order link, so order numbers alone reveal nothing. */
 export const newAccessKey = () => randomCode(24);
+
+/**
+ * A past order's cakes as lines for the box, at today's menu and prices. Plaque messages are left out, since they were
+ * written for that day. `partly`: something in it is no longer sold.
+ * @param {{ slug: string, size: string, qty: number, message: string }[]} lines @param {Product[]} products
+ * @returns {{ lines: { slug: string, size: SizeId, qty: number, message: string, name: string, sizeLabel: string,
+ *   unitPriceSen: number, image: string }[], partly: boolean, plaques: boolean }}  `lines` as site/js/shop/box.js keeps them.
+ */
+export function orderAgain(lines, products) {
+  const menu = new Map(products.filter((p) => p.active).map((p) => [p.slug, p]));
+  const again = lines.flatMap(({ slug, size, qty }) => {
+    const product = menu.get(slug);
+    const unitPriceSen = isSizeId(size) ? product?.prices[size] : undefined;
+    if (!product || !isSizeId(size) || unitPriceSen === undefined) return [];
+    const { name, images } = product;
+    return [{ slug, size, qty, message: "", name, sizeLabel: SIZES[size].label, unitPriceSen, image: images[0] ?? "" }];
+  });
+  return { lines: again, partly: again.length < lines.length, plaques: lines.some((l) => l.message !== "") };
+}

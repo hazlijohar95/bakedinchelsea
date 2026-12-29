@@ -1,6 +1,8 @@
 // @ts-check
-// The account: the code box, slice counts that stay fresh, copying the share link, and printing a receipt.
+// The account: the code box, slice counts that stay fresh, copying the share link, ordering a cake again, and printing
+// a receipt.
 
+import { parseBox } from "./box.js";
 import "./code.js";
 
 const REFRESH_MS = 20_000;
@@ -51,6 +53,23 @@ for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (document.quer
       button.textContent = "Copy link";
     }, 2500);
   });
+
+for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll("[data-again]"))) {
+  button.hidden = false;
+  button.addEventListener("click", async () => {
+    const error = /** @type {HTMLElement} */ (button.nextElementSibling);
+    let message = "";
+    try {
+      // Loaded on demand: the box isn't on this page while the website shows just the pop-up.
+      const { addToBox } = await import("./shell.js");
+      message = addToBox(parseBox(JSON.parse(button.dataset.again ?? "[]")), button.dataset.note) ?? "";
+    } catch {
+      message = "We couldn’t reach the shop. Check your connection and try again.";
+    }
+    error.textContent = message;
+    error.hidden = !message;
+  });
+}
 
 for (const button of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("[data-print]"))) {
   button.closest("[hidden]")?.removeAttribute("hidden");

@@ -29,7 +29,7 @@ const status = /** @type {HTMLElement} */ (document.getElementById("box-status")
 /**
  * The line last added, the line just removed and where it sat so it can be put back, or a line whose quantity changed
  * (said only to screen readers). Cleared when the box next changes or closes.
- * @type {{ kind: "added", line: BoxLine } | { kind: "removed", line: BoxLine, index: number } | { kind: "qty", line: BoxLine } | null}
+ * @type {{ kind: "added", lines: BoxLine[], note: string } | { kind: "removed", line: BoxLine, index: number } | { kind: "qty", line: BoxLine } | null}
  */
 let notice = null;
 
@@ -81,7 +81,7 @@ function renderDrawer(lines) {
     notice?.kind === "removed"
       ? `<span>${esc(notice.line.name)} removed.</span><button class="link-btn" type="button" data-undo>Undo<span class="visually-hidden"> removing ${esc(notice.line.name)}</span></button>`
       : notice?.kind === "added"
-        ? `<span class="box__added is-ticked">Added ${esc(notice.line.name)}, ${esc(notice.line.sizeLabel)}.</span>`
+        ? `<span class="box__added is-ticked">Added ${notice.lines.map((l) => `${esc(l.name)}, ${esc(l.sizeLabel)}`).join("; ")}. ${esc(notice.note)}</span>`
         : notice?.kind === "qty"
           ? `<span class="visually-hidden">${esc(notice.line.name)}, ${notice.line.qty} ${notice.line.qty === 1 ? "cake" : "cakes"}. Subtotal ${rm(boxTotals(lines).subtotalSen)}.</span>`
           : "";
@@ -120,14 +120,18 @@ export function openBox() {
 }
 
 /**
- * Add a line and show the box. Returns an error message when it can't be added.
- * @param {BoxLine} line
+ * Add lines, all or none, and show the box. Returns an error message when they can't be added.
+ * @param {BoxLine[]} added @param {string} [note]  Said after what was added.
  */
-export function addToBox(line) {
-  const result = addLine(loadBox(storage), line);
-  if (!result.ok) return result.error;
-  notice = { kind: "added", line };
-  commit(result.lines);
+export function addToBox(added, note = "") {
+  let lines = loadBox(storage);
+  for (const line of added) {
+    const result = addLine(lines, line);
+    if (!result.ok) return result.error;
+    lines = result.lines;
+  }
+  notice = { kind: "added", lines: added, note };
+  commit(lines);
   openBox();
   return null;
 }

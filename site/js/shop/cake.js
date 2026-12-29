@@ -112,7 +112,7 @@ form.addEventListener("submit", (event) => {
     s.focus?.focus({ preventScroll: true });
     return;
   }
-  error.textContent = addToBox(s.line) ?? "";
+  error.textContent = addToBox([s.line]) ?? "";
 });
 
 const track = document.getElementById("gallery");

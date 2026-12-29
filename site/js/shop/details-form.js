@@ -54,7 +54,7 @@ const esc = (s) =>
 
 /**
  * @param {HTMLFormElement} form  Holds #name, #email and #phone, each with a #<id>-error, plus #email-suggest, and
- *   #saved holding a #forget button.
+ *   #saved, with a #forget button unless the details come from their account.
  * @param {{ missing: () => Next | null, onChange: () => void }} page  The page's next step, and what to redraw.
  */
 export function detailsForm(form, { missing, onChange }) {
@@ -95,11 +95,11 @@ export function detailsForm(form, { missing, onChange }) {
   });
 
   /**
-   * Put details in the fields: what was typed in this tab, else the details from the last order on this device.
-   * @param {Partial<Details>} [typed]
+   * Put details in the fields: what was typed in this tab, else their account's, else the last order's on this device.
+   * @param {Partial<Details>} [typed] @param {Details | null} [member]
    */
-  function restore(typed) {
-    const last = loadDetails(storage);
+  function restore(typed, member = null) {
+    const last = member ?? loadDetails(storage);
     const own = Boolean(typed?.name || typed?.email || typed?.phone);
     const details = own ? typed : last;
     for (const id of DETAILS) field(id).value = details?.[id] ?? "";
@@ -156,7 +156,7 @@ export function detailsForm(form, { missing, onChange }) {
     goTo(next.focus());
   });
 
-  el("forget").addEventListener("click", () => {
+  form.querySelector("#forget")?.addEventListener("click", () => {
     forgetDetails(storage);
     forgetTyped(sessionStore());
     for (const id of DETAILS) field(id).value = "";

@@ -143,7 +143,7 @@ test("personal data goes when its period ends, and stays until then", async () =
   // A quote that lapsed unpaid keeps its own copy for 90 days; the request it came from doesn't wait for it.
   await d1.prepare("UPDATE orders SET request_id = 'REQ-LAPSED' WHERE id = 'UNPAID-NEW'").run();
 
-  assert.deepEqual(await removePersonalData(d1, NOW), { orders: 2, requests: 2, priority: 0, waitlist: 0 });
+  assert.deepEqual(await removePersonalData(d1, NOW), { orders: 2, requests: 2, priority: 0, waitlist: 0, details: 0 });
 
   for (const gone of ["UNPAID-OLD", "PAID-2018", "REQ-OLD", "REQ-LAPSED"])
     assert.deepEqual(await traces(gone), [], gone);
@@ -162,12 +162,13 @@ test("personal data goes when its period ends, and stays until then", async () =
 
 test("a second run changes nothing, and a restored row is wiped again", async () => {
   await seedOrder("UNPAID-OLD", { status: "expired", createdAt: ago(81) });
-  assert.deepEqual(await removePersonalData(d1, NOW), { orders: 1, requests: 0, priority: 0, waitlist: 0 });
+  assert.deepEqual(await removePersonalData(d1, NOW), { orders: 1, requests: 0, priority: 0, waitlist: 0, details: 0 });
   assert.deepEqual(await removePersonalData(d1, new Date(NOW.getTime() + 600_000)), {
     orders: 0,
     requests: 0,
     priority: 0,
     waitlist: 0,
+    details: 0,
   });
   for (const table of ["order_items", "order_events", "orders"]) {
     await d1.prepare(`DELETE FROM ${table} WHERE ${table === "orders" ? "id" : "order_id"} = 'UNPAID-OLD'`).run();
@@ -179,6 +180,7 @@ test("a second run changes nothing, and a restored row is wiped again", async ()
     requests: 0,
     priority: 0,
     waitlist: 0,
+    details: 0,
   });
   assert.deepEqual(await traces("UNPAID-OLD"), []);
 });
@@ -205,7 +207,7 @@ test("the job runs once a day and logs counts, never details", async () => {
   assert.deepEqual(await traces("UNPAID-OLD"), []);
   assert.deepEqual(
     logs.map((l) => JSON.parse(l)),
-    [{ event: "personal_data_removed", orders: 1, requests: 0, priority: 0, waitlist: 0 }],
+    [{ event: "personal_data_removed", orders: 1, requests: 0, priority: 0, waitlist: 0, details: 0 }],
   );
 });
 
@@ -241,4 +243,27 @@ test("a blanked custom request can't be quoted", async () => {
   const result = await quoteNow(env, "REQ-OLD", quote, "marina@example.com");
   assert.equal(result.ok, false);
   assert.equal((await d1.prepare("SELECT COUNT(*) AS n FROM orders").first())?.n, 0);
+});
+
+test("saved account details go once they're old, nothing else is left and nobody is signed in", async () => {
+  const profile = (/** @type {string} */ who, /** @type {number} */ days) =>
+    d1
+      .prepare("INSERT INTO account_profiles (email_key, email, name, phone, updated_at) VALUES (?1, ?1, 'n', 'p', ?2)")
+      .bind(`${who}@example.com`, ago(days))
+      .run();
+  await seedOrder("BIC-KEPT01", { status: "collected", createdAt: ago(500), paidAt: ago(500) });
+  await profile("bic-kept01", 500);
+  await profile("signedin", 500);
+  await d1
+    .prepare("INSERT INTO account_sessions (id_hash, email, email_key, expires_at) VALUES ('h', 'e', ?, ?)")
+    .bind("signedin@example.com", ago(-1))
+    .run();
+  await profile("recent", 100);
+  await profile("gone", 500);
+  assert.equal((await removePersonalData(d1, NOW)).details, 1);
+  const { results } = await d1.prepare("SELECT email FROM account_profiles ORDER BY email").all();
+  assert.deepEqual(
+    results.map((r) => r.email),
+    ["bic-kept01@example.com", "recent@example.com", "signedin@example.com"],
+  );
 });

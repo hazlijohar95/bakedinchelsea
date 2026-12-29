@@ -4,7 +4,7 @@
 // with the same email key, as in customers.js, so signing up or buying is all it takes to have one.
 
 import { emailKeySql } from "./customers.js";
-import { CONFIRMED_SQL, nullable, num, rowsOf, text } from "./rows.js";
+import { CONFIRMED_SQL, jsonList, nullable, num, record, rowsOf, text } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/order.js").OrderKind} OrderKind */
@@ -112,12 +112,69 @@ export async function deleteSession(db, idHash) {
   await db.prepare("DELETE FROM account_sessions WHERE id_hash = ?").bind(idHash).run();
 }
 
+/** Sign out every device of an account. @param {Database} db @param {string} emailKey */
+export async function deleteSessionsOf(db, emailKey) {
+  await db.prepare("DELETE FROM account_sessions WHERE email_key = ?").bind(emailKey).run();
+}
+
 /** @param {Database} db @param {string} at @param {string} dayFrom  Codes sent before this no longer count towards the day's. */
 export async function purgeSignIns(db, at, dayFrom) {
   await db.batch([
     db.prepare("DELETE FROM account_codes WHERE sent_at <= ?").bind(dayFrom),
     db.prepare("DELETE FROM account_sessions WHERE expires_at <= ?").bind(at),
     db.prepare("DELETE FROM notifications WHERE kind = 'account_code' AND sent_at <= ?").bind(dayFrom),
+  ]);
+}
+
+// ---- Their details ----
+
+/**
+ * @typedef {{ name: string, phone: string, updates: boolean }} AccountDetails
+ *   `updates`: they agreed, here or on a waitlist, to hear about future pop-ups.
+ */
+
+/**
+ * What a customer saved, else what they gave last. An order they paid for or a signup they confirmed comes first:
+ * anyone can type this email into a form. Blank where there is nothing.
+ * @param {Database} db @param {string} emailKey @returns {Promise<AccountDetails>}
+ */
+export async function detailsOf(db, emailKey) {
+  const row = await db
+    .prepare(
+      `SELECT d.name, d.phone, (EXISTS (SELECT 1 FROM account_profiles WHERE email_key = ?1 AND updates = 1)
+           OR EXISTS (SELECT 1 FROM waitlist_entries WHERE email_key = ?1 AND updates = 1)) AS updates
+       FROM (
+         SELECT 0 AS after, name, phone, updated_at AS at FROM account_profiles WHERE email_key = ?1
+         UNION ALL SELECT CASE WHEN o.paid_at IS NULL THEN 2 ELSE 1 END, o.name, o.phone, o.created_at
+           FROM orders o WHERE o.email <> '' AND ${emailKeySql("o.email")} = ?1
+         UNION ALL SELECT CASE WHEN confirmed_at IS NULL THEN 2 ELSE 1 END, name, phone, updated_at
+           FROM waitlist_entries WHERE email_key = ?1
+         UNION ALL SELECT 2, r.name, r.phone, r.created_at
+           FROM custom_requests r WHERE r.email <> '' AND ${emailKeySql("r.email")} = ?1
+       ) AS d ORDER BY d.after, d.at DESC LIMIT 1`,
+    )
+    .bind(emailKey)
+    .first();
+  return { name: text(row?.name), phone: text(row?.phone), updates: row?.updates === 1 };
+}
+
+/**
+ * Save them. The choice about emails is one choice, so it is written to every waitlist signup of theirs too.
+ * @param {Database} db @param {AccountDetails & { email: string, emailKey: string }} d @param {string} at
+ */
+export async function saveDetails(db, d, at) {
+  const updates = d.updates ? 1 : 0;
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO account_profiles (email_key, email, name, phone, updates, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (email_key) DO UPDATE SET email = excluded.email, name = excluded.name, phone = excluded.phone,
+           updates = excluded.updates, updated_at = excluded.updated_at`,
+      )
+      .bind(d.emailKey, d.email, d.name, d.phone, updates, at),
+    db
+      .prepare("UPDATE waitlist_entries SET updates = ?1 WHERE email_key = ?2 AND updates <> ?1::int")
+      .bind(updates, d.emailKey),
   ]);
 }
 
@@ -144,7 +201,8 @@ export async function purgeSignIns(db, at, dayFrom) {
  * @property {string} name
  * @property {string} phone
  * @property {string} pickupDate
- * @property {string} windowId
+ * @property {string} windowId  A pass's collection window, or a cake's collection time.
+ * @property {string | null} slotLabel  A cake's collection time, as it was booked.
  * @property {number} count  Cakes, or slices.
  * @property {number} totalSen
  * @property {string | null} holdUntil
@@ -152,10 +210,17 @@ export async function purgeSignIns(db, at, dayFrom) {
  * @property {boolean} refunded  Its money was sent back, all or some of it.
  * @property {number | null} refundedSen  How much, where it's known.
  * @property {string} what  "2 × Black Forest, 1 × The Vamp"
+ * @property {{ slug: string, size: string, qty: number, message: string }[]} lines
  * @property {{ id: string, title: string, venue: string, startsAt: string, endsAt: string,
  *   windowMinutes: 0 | 15 | 20, status: import("../domain/popup.js").PopupStatus } | null} popup
  *
- * @typedef {{ signups: AccountSignup[], orders: AccountOrder[], placeId: string | null }} AccountRecords
+ * @typedef {object} AccountRequest  A custom cake request with no quote to pay and none paid: those show as orders.
+ * @property {string} id
+ * @property {"new" | "lapsed" | "declined"} stage  "lapsed": its quote wasn't paid in time.
+ * @property {string} wantedDate
+ * @property {string} createdAt
+ *
+ * @typedef {{ signups: AccountSignup[], orders: AccountOrder[], requests: AccountRequest[], placeId: string | null }} AccountRecords
  *   `placeId`: their unused place on the hand-written priority list.
  */
 
@@ -164,7 +229,7 @@ export async function purgeSignIns(db, at, dayFrom) {
  * @param {Database} db @param {string} emailKey @param {Date} now @returns {Promise<AccountRecords>}
  */
 export async function recordsOfAccount(db, emailKey, now) {
-  const [signups, orders, places] = await db.batch([
+  const [signups, orders, requests, places] = await db.batch([
     db
       .prepare(
         `SELECT e.id, e.code, e.access_key, e.name, e.phone, i.popup_id AS invited_to,
@@ -179,11 +244,22 @@ export async function recordsOfAccount(db, emailKey, now) {
       .prepare(
         `SELECT o.*, p.title AS popup_title, p.venue, p.starts_at, p.ends_at, p.window_minutes, p.status AS popup_status,
            EXISTS (SELECT 1 FROM order_events v WHERE v.order_id = o.id AND v.status = 'refunded') AS refunded,
-           (SELECT string_agg(i.qty || ' × ' || i.name, ', ' ORDER BY i.line) FROM order_items i WHERE i.order_id = o.id) AS what
+           (SELECT string_agg(i.qty || ' × ' || i.name, ', ' ORDER BY i.line) FROM order_items i WHERE i.order_id = o.id) AS what,
+           (SELECT json_agg(json_build_object('slug', i.slug, 'size', i.size, 'qty', i.qty, 'message', i.message) ORDER BY i.line)::text
+             FROM order_items i WHERE i.order_id = o.id) AS lines
          FROM orders o LEFT JOIN popups p ON p.id = o.popup_id
          WHERE o.email <> '' AND ${emailKeySql("o.email")} = ?1 AND (o.paid_at IS NOT NULL
            OR o.status IN (${CONFIRMED_SQL}) OR (o.status = 'pending_payment' AND o.hold_until > ?2))
          ORDER BY o.created_at DESC`,
+      )
+      .bind(emailKey, now.toISOString()),
+    db
+      .prepare(
+        `SELECT r.id, r.status, r.wanted_date, r.created_at FROM custom_requests r
+         WHERE r.email <> '' AND ${emailKeySql("r.email")} = ?1 AND NOT EXISTS (SELECT 1 FROM orders o
+           WHERE o.request_id = r.id AND (o.paid_at IS NOT NULL OR o.status IN (${CONFIRMED_SQL})
+             OR (o.status = 'pending_payment' AND o.hold_until > ?2)))
+         ORDER BY r.created_at DESC`,
       )
       .bind(emailKey, now.toISOString()),
     db
@@ -223,6 +299,7 @@ export async function recordsOfAccount(db, emailKey, now) {
       phone: text(r.phone),
       pickupDate: text(r.pickup_date),
       windowId: text(r.pickup_slot),
+      slotLabel: nullable(r.pickup_slot_label),
       count: num(r.cakes),
       totalSen: num(r.total_sen),
       holdUntil: nullable(r.hold_until),
@@ -230,6 +307,10 @@ export async function recordsOfAccount(db, emailKey, now) {
       refunded: r.refunded === 1,
       refundedSen: r.refunded_sen === null ? null : num(r.refunded_sen),
       what: text(r.what),
+      lines: jsonList(r.lines).map((line) => {
+        const l = record(line);
+        return { slug: text(l.slug), size: text(l.size), qty: num(l.qty), message: text(l.message) };
+      }),
       popup: r.popup_id
         ? {
             id: text(r.popup_id),
@@ -241,6 +322,12 @@ export async function recordsOfAccount(db, emailKey, now) {
             status: r.popup_status === "published" || r.popup_status === "cancelled" ? r.popup_status : "draft",
           }
         : null,
+    })),
+    requests: rowsOf(requests).map((r) => ({
+      id: text(r.id),
+      stage: r.status === "declined" ? "declined" : r.status === "quoted" ? "lapsed" : "new",
+      wantedDate: text(r.wanted_date),
+      createdAt: text(r.created_at),
     })),
     placeId: nullable(rowsOf(places)[0]?.id),
   };

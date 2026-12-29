@@ -707,10 +707,11 @@ textarea.input {
   }
   .nav__links {
     display: flex;
-    gap: 36px;
+    gap: clamp(22px, 2.8vw, 36px);
   }
   .nav__links a {
     min-height: 44px;
+    white-space: nowrap;
     font: 500 var(--text-base) / var(--leading-xs) var(--font-sans);
   }
   .nav__links a[aria-current="page"] {

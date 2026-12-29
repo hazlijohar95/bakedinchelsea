@@ -145,7 +145,11 @@ export async function loadCustomer(c, id) {
   // wrote down says who they are. The rest only fill in what those leave out.
   const newestFirst = (/** @type {{ at: string }} */ a, /** @type {{ at: string }} */ b) =>
     Date.parse(b.at) - Date.parse(a.at);
-  const sure = [...kept, ...r.signups.filter((s) => s.confirmed), ...r.priority].sort(newestFirst);
+  const sure = [
+    // What they keep in their account comes first, whenever they saved it: they were signed in.
+    ...(r.saved ? [r.saved] : []),
+    ...[...kept, ...r.signups.filter((s) => s.confirmed), ...r.priority].sort(newestFirst),
+  ];
   const typed = [...r.orders, ...r.requests, ...r.signups].sort(newestFirst);
   const newest = (/** @type {"name" | "email" | "phone"} */ key) =>
     [...sure, ...typed].find((x) => x[key])?.[key] ?? who[key];
@@ -162,6 +166,7 @@ export async function loadCustomer(c, id) {
     passes: kept.filter((o) => o.kind === "popup").length,
     spentSen: kept.reduce((n, o) => n + o.totalSen, 0),
     onPriorityList: r.priority.length > 0,
+    updates: r.updates,
     samePhone: r.samePhone,
     deeds,
   };
