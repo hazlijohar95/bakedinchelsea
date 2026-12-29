@@ -140,7 +140,6 @@ test("with just the pop-up, the home page is the pop-up and the shop's pages lea
     /class="pop-cake"><img src="\/assets\/slices\/the-vamp_s\.webp/,
     "one that isn't on the menu",
   );
-  assert.doesNotMatch(home.text, /slices\/six/, "the group photo shows cakes this one won't have");
   assert.equal(home.headers.get("cache-control"), "no-cache");
   for (const path of ["/shop", "/shop/", "/shop/black-forest", "/shop?c=fruit", "/checkout", "/custom"]) {
     const { status, headers } = await visit(path);
@@ -150,25 +149,10 @@ test("with just the pop-up, the home page is the pop-up and the shop's pages lea
   assert.match(home.text, /id="questions"/, "where the menu's Questions goes");
 });
 
-test("the group photo shows only when the pop-up sells exactly the cakes in it", async () => {
-  const named = (/** @type {string[]} */ names) =>
-    names.map((name) => ({ slug: name.toLowerCase().replaceAll(" ", "-"), name, stock: 6 }));
-  const six = [
-    "The Vamp",
-    "Black Forest",
-    "Caramel Walnut",
-    "Salted Caramel Popcorn",
-    "Chocolate & Berries",
-    "The Red Velvet",
-  ];
-  await popup("six", 30, { flavours: named(six) });
-  assert.match((await visit("/popups/six")).text, /slices\/six\.webp/);
-  await popup("five", 31, { flavours: named(six.slice(1)) });
-  assert.doesNotMatch((await visit("/popups/five")).text, /slices\/six/);
-  await popup("new", 32, { flavours: named([...six.slice(1), "Pistachio"]) });
-  const other = (await visit("/popups/new")).text;
-  assert.doesNotMatch(other, /slices\/six/);
-  assert.match(other, /pop-cake--covered"><img src="\/assets\/art\/cakes\/covered\.svg/, "one we have no photo of");
+test("a flavour we have no photo of stays under its cover", async () => {
+  await popup("new", 30, { flavours: [{ slug: "pistachio", name: "Pistachio", stock: 6 }] });
+  const { text } = await visit("/popups/new");
+  assert.match(text, /pop-cake--covered"><img src="\/assets\/art\/cakes\/covered\.svg/);
 });
 
 test("every drawn cake has its drawings and its slice's photo", () => {
@@ -179,8 +163,7 @@ test("every drawn cake has its drawings and its slice's photo", () => {
     `slices/${cake}.webp`,
     `slices/${cake}_s.webp`,
   ]);
-  for (const file of [...files, "slices/six.webp", "slices/six_s.webp"])
-    assert.ok(existsSync(new URL(`assets/${file}`, SITE)), file);
+  for (const file of files) assert.ok(existsSync(new URL(`assets/${file}`, SITE)), file);
 });
 
 test("every page that stays loses the shop's links and box, and keeps the ones the payment company asks for", async () => {
