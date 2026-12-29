@@ -44,6 +44,7 @@ const instantFormat = (options) =>
 const LONG_DAY = dayFormat({ weekday: "long", day: "numeric", month: "long" });
 const SHORT_DAY = dayFormat({ weekday: "short", day: "numeric", month: "short" });
 const LONG_MOMENT = instantFormat({ weekday: "long", day: "numeric", month: "long" });
+const FULL_MOMENT = instantFormat({ day: "numeric", month: "long", year: "numeric" });
 const SHORT_MOMENT = instantFormat({ weekday: "short", day: "numeric", month: "short" });
 const DATE_TIME = instantFormat({ day: "numeric", month: "short" });
 const CLOCK = instantFormat({});
@@ -57,6 +58,9 @@ export const shortDate = (date) => SHORT_DAY.format(new Date(`${date}T00:00:00Z`
 
 /** "Tuesday 8 December, 3:45 pm". @param {string} iso */
 export const longMoment = (iso) => LONG_MOMENT.format(new Date(iso)).replace(" at ", ", ");
+
+/** "8 December 2026, 3:45 pm", for a record that is kept. @param {string} iso */
+export const fullMoment = (iso) => FULL_MOMENT.format(new Date(iso)).replace(" at ", ", ");
 
 /** "Sat 9 Jan, 10:00 am"; "" for no instant. @param {string | null} iso */
 export const shortMoment = (iso) => (iso ? SHORT_MOMENT.format(new Date(iso)).replace(" at ", ", ") : "");

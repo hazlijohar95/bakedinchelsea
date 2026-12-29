@@ -228,7 +228,7 @@ export function joinedPanel(done, w, cake) {
   <div class="wl-done__room wl-room" style="${roomStyle(cake)}">${room(cake, true)}</div>
   <h2 class="wl-done__title">${done.confirmed ? html`You’re <br>confirmed.` : html`You’re on <br>the waitlist.`}</h2>
   <div class="wl-done__words">
-    <p><strong>${thanks}${done.confirmed ? "" : " One last step."}</strong></p>
+    <p><strong>${thanks}${done.confirmed ? "" : html`<span data-last-step> One last step.</span>`}</strong></p>
     ${
       done.confirmed
         ? html`<p>That’s everything for now. If you’re invited, we’ll email you a link to order before pre-orders open to everyone.${done.change ? html` <a href="${done.change}">Change my answers</a>` : ""}</p>`

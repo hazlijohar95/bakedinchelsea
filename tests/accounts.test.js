@@ -366,6 +366,7 @@ test("invited: the account has the counts and the invitation's own link; then th
   const receipt = await b.get(`/account/receipt/${order.id}`);
   assert.equal(receipt.status, 200);
   assert.match(receipt.body, /A registered name[\s\S]*&lt;b&gt;12345[\s\S]*2 × Black Forest[\s\S]*RM30[\s\S]*RM60/);
+  assert.match(receipt.body, /Paid<\/dt><dd>\d+ \w+ 20\d\d, /, "with the year");
   assert.doesNotMatch(receipt.body, new RegExp(order.access_key), "safe to send to anyone");
 
   const other = await signedIn("ben@example.com");

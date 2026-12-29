@@ -3,7 +3,7 @@
 
 import { icon } from "../../site/js/icons.js";
 import { qrSvg } from "../../site/js/qr.js";
-import { longDate, longMoment, shortMoment } from "../domain/dates.js";
+import { fullMoment, longDate, shortMoment } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { CONFIRMED, STATUSES } from "../domain/order.js";
 import { BEARER_NOTE, passStage, sliceWord } from "../domain/popup.js";
@@ -69,6 +69,8 @@ export function accountPage({ email, records, popups, passport, siteUrl, now }) 
   const ready = passes.filter((p) => passStage(p, p.popup, now) === "ready");
   const bought = new Set(passes.filter((p) => CONFIRMED.includes(p.status)).map((p) => p.popup.id));
 
+  /** What is theirs before what is open to everyone. @type {Html[]} */
+  const theirs = [];
   /** @type {Html[]} */
   const offers = [];
   /** Pop-ups with a card or a pass, whose waitlist has nothing left to say. */
@@ -78,7 +80,7 @@ export function accountPage({ email, records, popups, passport, siteUrl, now }) 
     const way = wayIn(v, records, passport);
     if (!way && v.phase !== "open") continue;
     settled.add(v.id);
-    offers.push(popupCard(v, way));
+    (way ? theirs : offers).push(popupCard(v, way));
   }
   const waiting = signups.filter(({ waitlist: w }) => {
     if (w.popupOver || (w.popupId && settled.has(w.popupId))) return false;
@@ -88,6 +90,7 @@ export function accountPage({ email, records, popups, passport, siteUrl, now }) 
   const current = [
     ...unpaid.map(unpaidCard),
     ...ready.map((p) => passCard(p, siteUrl)),
+    ...theirs,
     ...offers,
     ...waiting.map((s) => waitlistCard(s, popups.find((v) => v.id === s.waitlist.popupId) ?? null, siteUrl, now)),
   ];
@@ -165,7 +168,7 @@ function popupCard(v, way) {
       ? html`<ul class="acct-left" aria-label="Slices left">${v.flavours.map((f) => html`<li><span>${f.name}</span><span data-slug="${f.slug}">${leftFor(f, onList) ? `${leftFor(f, onList)} left` : "None left"}</span></li>`)}</ul>`
       : ""
   }
-  <p><a class="btn btn--ink" href="${way?.link ?? v.url}">${choosing && left > 0 ? `Choose my ${word}` : "See the pop-up"}</a> ${choosing ? html`<span class="acct-card__price">${rm(v.priceSen)} a slice</span>` : ""}</p>
+  <p class="acct-card__actions"><a class="btn btn--ink" href="${way?.link ?? v.url}">${choosing && left > 0 ? `Choose my ${word}` : "See the pop-up"}</a> ${choosing ? html`<span class="acct-card__price">${rm(v.priceSen)} a slice</span>` : ""}</p>
   ${way && choosing ? html`<p class="muted small">Slices go to whoever pays first. Your ${way.once} is for one pre-order.</p>` : ""}
 </section>`;
 }
@@ -274,8 +277,8 @@ export function receiptPage(order, details) {
   <dl class="rows">
     <div class="row"><dt>Receipt for</dt><dd>${order.name}<br>${order.email}</dd></div>
     <div class="row"><dt>Order</dt><dd>${order.id}</dd></div>
-    <div class="row"><dt>Paid</dt><dd>${longMoment(order.paidAt ?? order.createdAt)}</dd></div>
-    ${refunded ? html`<div class="row"><dt>Refunded</dt><dd>${longMoment(refunded)}</dd></div>` : ""}
+    <div class="row"><dt>Paid</dt><dd>${fullMoment(order.paidAt ?? order.createdAt)}</dd></div>
+    ${refunded ? html`<div class="row"><dt>Refunded</dt><dd>${fullMoment(refunded)}</dd></div>` : ""}
   </dl>
   <table class="receipt__lines">
     <thead><tr><th scope="col">Item</th><th scope="col">Each</th><th scope="col">Amount</th></tr></thead>

@@ -552,7 +552,7 @@ function start(flow, form) {
     if (code) {
       const words = panel.querySelector(".wl-done__words p + p");
       if (words) words.textContent = "See your place, your invitation and your pass in your account.";
-      panel.querySelector(".wl-done__resend")?.remove();
+      for (const done of panel.querySelectorAll(".wl-done__resend, [data-last-step]")) done.remove();
       code.replaceWith(
         Object.assign(document.createElement("a"), {
           className: "btn btn--ink wl-done__open",

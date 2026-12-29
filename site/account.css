@@ -79,10 +79,10 @@
 .acct-card__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  align-items: center;
+  gap: 10px 14px;
 }
 .acct-card__price {
-  margin-left: 12px;
   white-space: nowrap;
 }
 .acct-left {
@@ -200,6 +200,10 @@
 }
 .receipt dl {
   margin: 0;
+}
+/* Words where other lists of rows have an icon. */
+.receipt .row {
+  grid-template-columns: 7rem minmax(0, 1fr);
 }
 .receipt__back a {
   display: inline-flex;
