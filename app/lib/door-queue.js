@@ -10,8 +10,8 @@ import { timeOf } from "./door-view.js";
 /** The server's answer to one tap (worker/popups/door.js). @typedef {{ uid: string, outcome: string, collectedAt?: string | null, detail?: string }} Result */
 /**
  * What this phone remembers beyond the queue, so a reload keeps it: its own walk-ins (newest last, so "undo" takes
- * back this phone's last tap), the warnings not yet cleared, and the passes it handed over.
- * @typedef {{ walkins: { uid: string, slug: string }[], issues: string[], handed: string[] }} Device
+ * back this phone's last tap; `at` is missing from ones saved before it existed), the warnings not yet cleared, and the passes it handed over.
+ * @typedef {{ walkins: { uid: string, slug: string, at?: string }[], issues: string[], handed: string[] }} Device
  */
 
 /** Taps per sync. The server answers as many as fit its query budget and the rest go next time. */

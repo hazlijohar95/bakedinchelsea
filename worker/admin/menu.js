@@ -5,6 +5,7 @@
 import {
   deleteUnorderedProduct,
   getProduct,
+  hideProduct,
   listProducts,
   productOrdered,
   saveHiddenProduct,
@@ -264,12 +265,12 @@ export async function loadCake(c, slug) {
 /**
  * The delete confirmation, or null if there's no such cake.
  * @param {AdminCtx} c @param {string} slug
- * @returns {Promise<{ slug: string, name: string, removable: Removable } | null>}
+ * @returns {Promise<{ slug: string, name: string, shown: boolean, removable: Removable } | null>}
  */
 export async function loadDeleteCake(c, slug) {
   const product = await getProduct(c.env.DB, slug);
   if (!product) return null;
-  return { slug: product.slug, name: product.name, removable: await removableOf(c, product) };
+  return { slug: product.slug, name: product.name, shown: product.active, removable: await removableOf(c, product) };
 }
 
 const SLUG = /^[a-z0-9-]{1,60}$/;
@@ -364,7 +365,8 @@ export async function autosaveCake(c, form) {
 }
 
 /**
- * Swap a cake with its neighbour among the shown, or the hidden, cakes. `dir` is the pressed arrow.
+ * Move a cake among the shown, or the hidden, cakes: `dir` swaps it with its neighbour (`up` or `down`), or puts it
+ * first (`top`).
  * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
  */
 export async function moveCake(c, form) {
@@ -372,7 +374,18 @@ export async function moveCake(c, form) {
   const products = await listProducts(c.env.DB, { includeHidden: true });
   const at = products.findIndex((p) => p.slug === slug);
   if (at === -1) return { to: "/admin/menu" };
-  const step = field(form, "dir", 4) === "up" ? -1 : 1;
+  const dir = field(form, "dir", 4);
+  if (dir === "top") {
+    const rest = products.filter((p) => p.slug !== slug);
+    const first = rest.findIndex((p) => p.active === products[at].active);
+    rest.splice(first === -1 ? at : first, 0, products[at]);
+    await setMenuOrder(
+      c.env.DB,
+      rest.map((p) => p.slug),
+    );
+    return { to: `/admin/menu#p-${slug}` };
+  }
+  const step = dir === "up" ? -1 : 1;
   let to = at + step;
   while (to >= 0 && to < products.length && products[to].active !== products[at].active) to += step;
   if (to >= 0 && to < products.length) {
@@ -384,6 +397,17 @@ export async function moveCake(c, form) {
     );
   }
   return { to: `/admin/menu#p-${slug}` };
+}
+
+/**
+ * Take a cake off the menu from its delete page, which then asks about deleting it.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
+ */
+export async function hideCake(c, form) {
+  const slug = slugOf(form);
+  if (!slug) return { to: "/admin/menu" };
+  await hideProduct(c.env.DB, slug);
+  return { to: withFlash(`/admin/menu/${slug}/delete`, "cake_hidden") };
 }
 
 /**

@@ -133,10 +133,12 @@ function WebsiteSwitch({ website: { shows, popup }, done }: { website: Website; 
     <section className="panel setup-site" aria-labelledby="setup-site">
       <div className="setup-site__head">
         <h2 id="setup-site">The website shows</h2>
-        <a href="/" target="_blank" rel="noopener">
+        <a className="tap" href="/" target="_blank" rel="noopener">
           See it
+          <span className="sr-only"> (opens in a new tab)</span>
         </a>
       </div>
+      <p className="hint">This changes straight away, without Save.</p>
       <div className="setup-site__choices">
         {choices.map((c) => {
           const on = shows === c.value;
@@ -222,6 +224,11 @@ function OrdersSwitch({
           </button>
         </ActionForm>
       </div>
+      <p className="hint">
+        {open
+          ? "Pausing stops all new payments straight away. Orders already paid for aren't changed."
+          : "Resuming lets customers pay again straight away."}
+      </p>
     </section>
   );
 }
@@ -284,7 +291,7 @@ function SettingsForm({
     return result;
   };
 
-  /** "Add another time", or an arrow. Nothing is saved; the leave guard hears about it like typing. */
+  /** "Add another time", an arrow or Remove. Nothing is saved; the leave guard hears about it like typing. */
   function change(event: MouseEvent<HTMLButtonElement>, edit: string) {
     const form = event.currentTarget.form;
     if (!form) return;
@@ -304,6 +311,9 @@ function SettingsForm({
     } else if (dir === "down") {
       const i = Number(at) + 1;
       setFocus({ find: arrow(i, i < last ? "down" : "up") });
+    } else if (edit.startsWith("remove:")) {
+      const box = Number(edit.slice("remove:".length));
+      setFocus({ find: () => document.getElementById(`f-slot-${box}`) });
     } else {
       const box = next.slots.length + Math.max(1, next.blankRows) - 1;
       setFocus({ find: () => document.getElementById(`f-slot-${box}`) });
@@ -355,7 +365,8 @@ function SettingsForm({
             <legend className="with-help">
               Times{" "}
               <Help id="help-times" about="collection times">
-                Customers see these as you type them. Clear a box to remove that time.
+                Customers see these as you type them. A time you remove goes when you save. Type one in its box to keep
+                it.
               </Help>
             </legend>
             <ol className="setup-slots">
@@ -377,7 +388,7 @@ function SettingsForm({
                       aria-label={`Collection time ${i + 1}`}
                       aria-describedby={describedBy || undefined}
                       aria-invalid={error ? true : undefined}
-                      placeholder={s.id && !s.label ? "Removed. Type a time to keep it." : ""}
+                      placeholder={s.id && !s.label ? "Removed" : ""}
                       defaultValue={s.label}
                     />
                     <span className="setup-moves">
@@ -398,6 +409,15 @@ function SettingsForm({
                         onClick={(e) => change(e, `down:${i}`)}
                       >
                         <Icon name="down" />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn small"
+                        aria-label={`Remove ${label}`}
+                        disabled={!s.label}
+                        onClick={(e) => change(e, `remove:${i}`)}
+                      >
+                        <Icon name="close" />
                       </button>
                     </span>
                     {booked ? (

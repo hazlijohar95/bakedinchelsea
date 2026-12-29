@@ -1,11 +1,23 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { title, useQuery } from "../components/Page";
 import { Brand } from "../components/ui";
 import { forgetGuestLists } from "../lib/door-store.js";
 
 // The forms post straight to the Worker (worker/admin/app.js), which rate-limits sign-in by path and answers with a
 // redirect back here. They work before the page's scripts have loaded.
+
+/** Where this tab keeps the address she typed, so the next page can say where the link went. */
+const ASKED = "admin-sign-in";
+
+function rememberAddress(event: FormEvent<HTMLFormElement>) {
+  const typed = new FormData(event.currentTarget).get("email");
+  try {
+    if (typeof typed === "string") sessionStorage.setItem(ASKED, typed.trim());
+  } catch {
+    // Storage is off: the next page leaves the address out.
+  }
+}
 
 export const Route = createFileRoute("/login")({
   head: ({ match }) => {
@@ -22,6 +34,14 @@ function Login() {
     forgetGuestLists().catch(() => {});
   }, []);
   const sent = query.get("sent");
+  const [asked, setAsked] = useState("");
+  useEffect(() => {
+    try {
+      setAsked(sent ? (sessionStorage.getItem(ASKED) ?? "") : "");
+    } catch {
+      setAsked("");
+    }
+  }, [sent]);
   const expired = query.get("expired");
   return (
     <main className="signin-card">
@@ -29,11 +49,24 @@ function Login() {
       {sent ? (
         <>
           <h1>Check your email</h1>
+          {asked ? (
+            <p className="break">
+              You typed <strong>{asked}</strong>.
+            </p>
+          ) : null}
           <p>
             {sent === "again"
               ? "We sent a link a moment ago. Use that one, or try again in a minute."
               : "If that address can sign in, a link is on its way. It works once, for 15 minutes."}
           </p>
+          {asked ? (
+            <form method="post" action="/admin/login">
+              <input type="hidden" name="email" value={asked} />
+              <button type="submit" className="btn">
+                Send it again
+              </button>
+            </form>
+          ) : null}
           <p>
             <Link className="tap" to="/login">
               Use a different email
@@ -53,7 +86,7 @@ function Login() {
       ) : (
         <>
           <h1>Sign in</h1>
-          <form method="post" action="/admin/login" className="stack">
+          <form method="post" action="/admin/login" className="stack" onSubmit={rememberAddress}>
             <div className="field">
               <label htmlFor="f-email">Your email</label>
               <input

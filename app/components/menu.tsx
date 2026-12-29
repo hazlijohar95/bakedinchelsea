@@ -101,6 +101,7 @@ function PhotoPicker({ start }: { start: string[] }) {
       {start.length ? <ul className="setup-photos">{start.map((s, i) => tile(s, i === 0))}</ul> : null}
       <details className="setup-library" open={start.length === 0 || undefined}>
         <summary>{start.length ? "More photos" : "Choose photos"}</summary>
+        <p className="hint">For a photo that isn't here, send it to Hazli to add.</p>
         <ul className="setup-photos">{rest.map((s, i) => tile(s, i === 0 && start.length === 0))}</ul>
       </details>
     </fieldset>

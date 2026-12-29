@@ -95,13 +95,19 @@ export function settingsDraftFromForm(form) {
 }
 
 /**
- * "Add another time" and the up and down buttons change the form without saving it.
+ * "Add another time" and a time's up, down and Remove buttons change the form without saving it. A removed time keeps
+ * its empty row until the save, as when she clears the box, so typing in it brings the time back.
  * @template {{ slots: SlotRow[], blankRows: number }} D
- * @param {D} d @param {string} edit  "add", "up:2" or "down:0".
+ * @param {D} d @param {string} edit  "add", "up:2", "down:0" or "remove:1".
  * @returns {D | null}  null when `edit` isn't one of these.
  */
 export function editDraft(d, edit) {
   if (edit === "add") return { ...d, blankRows: Math.min(MAX_BLANK_ROWS, d.blankRows + 1) };
+  const removed = /^remove:(\d{1,2})$/.exec(edit);
+  if (removed) {
+    const at = Number(removed[1]);
+    return { ...d, slots: d.slots.flatMap((s, i) => (i !== at ? [s] : s.id ? [{ ...s, label: "" }] : [])) };
+  }
   const move = /^(up|down):(\d{1,2})$/.exec(edit);
   if (!move) return null;
   const from = Number(move[2]);

@@ -12,6 +12,7 @@ import {
   guestPanel,
   linesList,
   onEnter,
+  resultsList,
   view,
   walkinBar,
 } from "../app/lib/door-view.js";
@@ -231,6 +232,23 @@ test("door: before hand-over hours, Hand over and +1 are off and say when they o
   assert.equal((bar.match(/data-walkin="[^"]+" disabled/g) ?? []).length, 2);
   assert.equal(doorHours(snap.popup, Date.parse(snap.popup.doorOpensAt) + MIN).open, true);
   assert.match(doorHours(snap.popup, Date.parse(snap.popup.doorClosesAt) + MIN).message, /Hand-overs closed at/);
+});
+
+test("door: a walk-in can be taken back from the bar for two minutes", () => {
+  const snap = snapshot();
+  const now = Date.parse(snap.popup.startsAt) + MIN;
+  const bar = (/** @type {number} */ ago) =>
+    walkinBar(view(snap, []), snap.popup, now, [{ slug: "mango", at: new Date(now - ago).toISOString() }]);
+  assert.match(bar(5000), /Mango sold\..*data-unwalkin="mango"/);
+  assert.doesNotMatch(bar(3 * MIN), /data-unwalkin/);
+  assert.doesNotMatch(walkinBar(view(snap, []), snap.popup, now, [{ slug: "mango" }]), /data-unwalkin/);
+});
+
+test("door: search results say how each pass stands, and one letter asks for another", () => {
+  const v = view(snapshot(), []);
+  assert.equal(resultsList("", v), "");
+  assert.match(resultsList("a", v), /Type one more/);
+  assert.match(resultsList("BIC", v), /<span class="pill ready">Paid<\/span>/);
 });
 
 // ---- The queue ----

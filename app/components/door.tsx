@@ -279,7 +279,7 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
     issuesEl.hidden = device.issues.length === 0;
     setHtml(issuesEl, device.issues.length ? issuesList(device.issues) : "");
     if (!snap || !v) return;
-    setHtml(walkinsEl, walkinBar(v, snap.popup, Date.now()));
+    setHtml(walkinsEl, walkinBar(v, snap.popup, Date.now(), device.walkins));
     setHtml(tallyEl, tally(v, device.walkins));
     if (setHtml(results, resultsList(query.value, v))) {
       const hits = results.querySelectorAll("[data-guest]").length;
@@ -538,7 +538,7 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
     } else if (walkin) {
       if (!hoursOpen) return;
       const uid = newId();
-      device.walkins.push({ uid, slug: walkin });
+      device.walkins.push({ uid, slug: walkin, at });
       saveDevice();
       enqueue({ uid, type: "walkin", slug: walkin, at });
     } else if (unwalkin) {
@@ -639,6 +639,9 @@ const Frame = memo(function Frame({ id, title }: { id: string; title: string }) 
           </button>
         </div>
       </header>
+      <p className="muted door-note">
+        Keep this page open. It works without signal and syncs when the connection comes back.
+      </p>
       <section className="door-find card" aria-label="Find a pass">
         <div className="door-scanning" id="door-scanning" hidden>
           <button className="btn primary big" type="button" id="door-scan">
@@ -679,9 +682,6 @@ const Frame = memo(function Frame({ id, title }: { id: string; title: string }) 
         <p className="muted">Tap a flavour in the bar below for each slice you sell to a walk-in.</p>
         <div id="door-tally" tabIndex={-1} />
       </section>
-      <p className="muted door-note">
-        Keep this page open. It works without signal and syncs when the connection comes back.
-      </p>
       <section className="door-walkins" id="door-walkins" tabIndex={-1} aria-label="Walk-ins" />
     </div>
   );

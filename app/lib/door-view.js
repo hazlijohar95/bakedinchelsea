@@ -282,28 +282,54 @@ export function guestPanel({ selection, view: v, popup, now, handedHere, checkin
   };
 }
 
+/** How a pass stands, in a word, with the pill's colour. @type {Record<string, [string, string]>} */
+const STANDING = {
+  paid: ["Paid", "ready"],
+  collected: ["Collected", "go"],
+  unpaid: ["Not paid", "stop"],
+  cancelled: ["Cancelled", "stop"],
+};
+
+/** @param {string} status */
+function standingPill(status) {
+  const [word, tone] = STANDING[status] ?? [status, ""];
+  return `<span class="pill ${tone}">${esc(word)}</span>`;
+}
+
 /** The search results under the box. @param {string} query @param {View} v */
 export function resultsList(query, v) {
-  if (query.trim().length < 2) return "";
+  const typed = query.trim().length;
+  if (!typed) return "";
+  if (typed === 1) return `<li class="muted">Type one more letter or number.</li>`;
   const hits = findGuests(query, v.guests).slice(0, 8);
   return hits.length
     ? hits
         .map(
           (g) =>
-            `<li><button type="button" data-guest="${esc(g.id)}"><b>${esc(g.name)}</b> <span class="muted spaced"><span>${esc(g.id)}</span> <span>${slices(g.slices)}</span> <span>${g.status}</span></span></button></li>`,
+            `<li><button type="button" data-guest="${esc(g.id)}"><b>${esc(g.name)}</b> <span class="muted spaced"><span>${esc(g.id)}</span> <span>${slices(g.slices)}</span></span> ${standingPill(g.status)}</button></li>`,
         )
         .join("")
     : `<li class="muted">No pass matches. Check the spelling, or try the last four digits of their phone.</li>`;
 }
 
+/** How long the bar offers to take back a walk-in, right where it was tapped. The tally can undo it later. */
+const JUST_SOLD_MS = 2 * 60_000;
+
 /**
- * The walk-in buttons, one per flavour, in a bar that stays on screen.
- * @param {View} v @param {DoorPopup} popup @param {number} now
+ * The walk-in buttons, one per flavour, in a bar that stays on screen, with this phone's last walk-in just above them
+ * for a moment.
+ * @param {View} v @param {DoorPopup} popup @param {number} now @param {{ slug: string, at?: string }[]} [myWalkins]
  */
-export function walkinBar(v, popup, now) {
+export function walkinBar(v, popup, now, myWalkins = []) {
   const hours = doorHours(popup, now);
   if (!v.stock.length) return "";
-  return `${hours.open ? "" : `<p class="door-hours">${esc(hours.message)}</p>`}<div class="door-walkins__row">${v.stock
+  const last = myWalkins.at(-1);
+  const sold = last?.at && now - Date.parse(last.at) < JUST_SOLD_MS && popup.flavours.find((f) => f.slug === last.slug);
+  return `${hours.open ? "" : `<p class="door-hours">${esc(hours.message)}</p>`}${
+    sold
+      ? `<p class="door-sold"><span>${esc(sold.name)} sold.</span> <button class="btn small quiet" type="button" data-unwalkin="${esc(sold.slug)}">Undo<span class="sr-only"> the last ${esc(sold.name)} walk-in</span></button></p>`
+      : ""
+  }<div class="door-walkins__row">${v.stock
     .map(
       (s) =>
         `<button class="btn" type="button" data-walkin="${esc(s.slug)}" ${s.left > 0 && hours.open ? "" : "disabled"}><span>+1 ${esc(s.name)}<span class="sr-only"> walk-in slice, </span></span><small>${s.left === 0 ? "None free" : `${s.left} free`}</small></button>`,

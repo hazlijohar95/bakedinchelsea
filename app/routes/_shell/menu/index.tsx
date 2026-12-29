@@ -14,26 +14,25 @@ export const Route = createFileRoute("/_shell/menu/")({
   component: Menu,
 });
 
-/** Shown or hidden cakes, each with arrows that swap it with its neighbour. */
+/** Shown or hidden cakes, each with arrows on its left that move it up, down or to the top. */
 function Rows({ rows }: { rows: MenuRow[] }) {
   return (
     <ul className="rows">
       {rows.map((p, i) => (
         <li className="setup-menu-row" id={`p-${p.slug}`} key={p.slug}>
-          <Link className="row-link" to="/menu/$slug" params={{ slug: p.slug }}>
-            {p.cover ? <Thumb stem={p.cover} /> : <span className="thumb-empty" />}
-            <span className="row-text">
-              <strong>{p.name}</strong>
-              {p.unsold ? (
-                <span className="warn">Not in the shop: it needs a price</span>
-              ) : (
-                <span className="muted">{p.prices}</span>
-              )}
-            </span>
-            <Icon name="chevron" />
-          </Link>
           {rows.length > 1 ? (
             <ActionForm action={moveCake} hidden={{ slug: p.slug }} className="setup-moves">
+              <button
+                type="submit"
+                className="btn small quiet"
+                name="dir"
+                value="top"
+                aria-label={`Move ${p.name} to the top`}
+                title="Move to the top"
+                disabled={i === 0}
+              >
+                <Icon name="top" />
+              </button>
               <button
                 type="submit"
                 className="btn small quiet"
@@ -56,6 +55,18 @@ function Rows({ rows }: { rows: MenuRow[] }) {
               </button>
             </ActionForm>
           ) : null}
+          <Link className="row-link" to="/menu/$slug" params={{ slug: p.slug }}>
+            {p.cover ? <Thumb stem={p.cover} /> : <span className="thumb-empty" />}
+            <span className="row-text">
+              <strong>{p.name}</strong>
+              {p.unsold ? (
+                <span className="warn">Not in the shop: it needs a price</span>
+              ) : (
+                <span className="muted">{p.prices}</span>
+              )}
+            </span>
+            <Icon name="chevron" />
+          </Link>
         </li>
       ))}
     </ul>
