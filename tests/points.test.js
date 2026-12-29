@@ -449,6 +449,7 @@ test("Marina turns points on and sets the rules, and other settings stay as they
     minOrderSen: 10000,
     doubleDays: [3, 4],
     doubleCakes: ["black-forest"],
+    doubleBirthday: false,
   });
   for (const [name, value] of [
     ["perTen", "0"],

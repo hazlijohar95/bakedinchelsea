@@ -3,6 +3,7 @@
 // Every request passes worker/guard.js first.
 
 import { accountRoutes } from "./account/public.js";
+import { sendOccasionReminders } from "./account/reminders.js";
 import { adminApi, adminRoutes } from "./admin/routes.js";
 import { database } from "./database.js";
 import { guard } from "./guard.js";
@@ -98,6 +99,7 @@ export default {
         runSchedules(env, now).catch(report("digest and reminders")),
         runPopupSchedules(env, now).catch(report("pop-ups")),
         runWaitlistSchedules(env, now).catch(report("waitlist")),
+        sendOccasionReminders(env, now).catch(report("occasions")),
         runOutPoints(env, now).catch(report("points")),
         enforceRetention(env, now).catch(report("data retention")),
       ]),

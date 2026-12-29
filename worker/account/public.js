@@ -5,16 +5,19 @@
 
 import { detailsOf, recordsOfAccount, saveDetails } from "../db/accounts.js";
 import { listProducts } from "../db/menu.js";
+import { addOccasion, occasionExists, occasionsOf, removeOccasion } from "../db/occasions.js";
 import { getOrder } from "../db/orders.js";
 import { passportOf } from "../db/passes.js";
 import { pointsOf } from "../db/points.js";
 import { listPopups } from "../db/popups.js";
 import { getSettings } from "../db/settings.js";
 import { websiteNow } from "../db/website.js";
+import { isYearDay, OCCASIONS_MAX } from "../domain/occasions.js";
 import { emailKey, passport } from "../domain/popup.js";
 import { field, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "../http.js";
 import { liveState, publicView } from "../popups/live.js";
 import { shell } from "../shop/layout.js";
+import { datesPage, stopPage } from "./dates.js";
 import { codeEmail, deliverCode } from "./notify.js";
 import { accountPage, detailsPage, noReceipt, receiptPage, signInPage } from "./pages.js";
 import {
@@ -32,6 +35,7 @@ import {
 /** @typedef {import("../http.js").Routes} Routes */
 
 const HOME = "/account";
+const DATES = `${HOME}/dates`;
 /** Where signing in can lead instead of the account: `?next=`, from the one page that asks for it. */
 const NEXT = new Map([["checkout", "/checkout"]]);
 /** @param {URL} url */
@@ -63,8 +67,16 @@ export async function accountRoutes(request, env, _ctx, url) {
   const path = url.pathname.replace(/\/+$/, "");
   if (path !== HOME && !path.startsWith(`${HOME}/`)) return null;
   const now = new Date();
+  // From a reminder's email, so it works without signing in. Opening it changes nothing: mail apps open links too.
+  const stop = /^\/account\/dates\/stop\/([\w-]{20,60})$/.exec(path);
   if (request.method === "POST") {
     if (!sameOrigin(request)) return json({ error: "Please sign in from bakedinchelsea.com." }, { status: 403 });
+    if (stop) {
+      await removeOccasion(env.DB, stop[1]);
+      return show(url, "Reminder stopped", stopPage(true));
+    }
+    if (path === DATES) return addDate(request, env, url, now);
+    if (path === `${DATES}/remove`) return removeDate(request, env, now);
     if (path === `${HOME}/sign-in`) return askForCode(request, env, url, now);
     if (path === `${HOME}/code`) return enterCode(request, env, url, now);
     if (path === `${HOME}/sign-out`) return redirect(HOME, { "set-cookie": await signOut(request, env) });
@@ -76,9 +88,11 @@ export async function accountRoutes(request, env, _ctx, url) {
   if ([`${HOME}/sign-in`, `${HOME}/code`, `${HOME}/sign-out`, `${HOME}/sign-out-everywhere`].includes(path))
     return redirect(HOME);
 
+  if (stop) return show(url, "Stop a reminder", stopPage(!(await occasionExists(env.DB, stop[1]))));
+
   const receipt = /^\/account\/receipt\/(BIC-[A-Z0-9]{6})$/.exec(path);
   const details = path === `${HOME}/details`;
-  if (path !== HOME && !details && !receipt) return null;
+  if (path !== HOME && path !== DATES && !details && !receipt) return null;
   const session = await accountSession(request, env, now);
   if (!session) {
     const sentTo = url.searchParams.has("new") ? null : await codeWaiting(request, env);
@@ -86,6 +100,10 @@ export async function accountRoutes(request, env, _ctx, url) {
   }
   const cookie = session.renewal;
   if (path === HOME && nextOf(url) !== HOME) return redirect(nextOf(url), cookie ? { "set-cookie": cookie } : {});
+  if (path === DATES)
+    return show(url, "Dates to remember", await dates(env, session, now, { saved: url.searchParams.has("saved") }), {
+      cookie,
+    });
   if (details) {
     const values = await detailsOf(env.DB, session.emailKey);
     const saved = url.searchParams.has("saved");
@@ -170,9 +188,58 @@ async function changeDetails(request, env, url, now) {
   return redirect(`${HOME}/details?saved`, session.renewal ? { "set-cookie": session.renewal } : {});
 }
 
+/**
+ * @param {Env} env @param {{ emailKey: string }} who @param {Date} now
+ * @param {{ saved?: boolean, values?: import("./dates.js").DateForm, error?: string }} v
+ */
+async function dates(env, who, now, v) {
+  const [occasions, settings, { popupOnly }] = await Promise.all([
+    occasionsOf(env.DB, who.emailKey),
+    getSettings(env.DB),
+    websiteNow(env.DB, now),
+  ]);
+  return datesPage({ ...v, occasions, settings, shopOpen: !popupOnly, now });
+}
+
+/** Save a day to be reminded of. @param {Request} request @param {Env} env @param {URL} url @param {Date} now */
+async function addDate(request, env, url, now) {
+  const session = await accountSession(request, env, now);
+  if (!session) return redirect(HOME);
+  const form = await request.formData().catch(() => new FormData());
+  const own = form.has("own");
+  const values = {
+    label: field(form, "label", 60).replace(/\s+/g, " "),
+    day: Number(field(form, "day", 2)),
+    month: Number(field(form, "month", 2)),
+    own,
+  };
+  /** @param {string} error */
+  const refuse = async (error) =>
+    show(url, "Dates to remember", await dates(env, session, now, { values, error }), { status: 400 });
+  if (!values.label && !own) return refuse("Say what the day is, like “Mum’s birthday”.");
+  if (!isYearDay(values)) return refuse("Choose a day and a month that go together.");
+  const label = own ? "My birthday" : values.label;
+  if (!(await addOccasion(env.DB, { ...values, label, email: session.email, emailKey: session.emailKey }, now)))
+    return refuse(
+      own
+        ? "Your birthday is already saved. Remove it first to change it."
+        : `You can save up to ${OCCASIONS_MAX} dates.`,
+    );
+  return redirect(`${DATES}?saved`, session.renewal ? { "set-cookie": session.renewal } : {});
+}
+
+/** Remove one of their own days. @param {Request} request @param {Env} env @param {Date} now */
+async function removeDate(request, env, now) {
+  const session = await accountSession(request, env, now);
+  if (!session) return redirect(HOME);
+  const id = field(await request.formData().catch(() => new FormData()), "id", 60);
+  if ((await occasionsOf(env.DB, session.emailKey)).some((o) => o.id === id)) await removeOccasion(env.DB, id);
+  return redirect(DATES, session.renewal ? { "set-cookie": session.renewal } : {});
+}
+
 /** @param {Env} env @param {{ email: string, emailKey: string }} who @param {Date} now */
 async function account(env, who, now) {
-  const [records, details, products, settings, { popupOnly }, popups, points] = await Promise.all([
+  const [records, details, products, settings, { popupOnly }, popups, points, occasions] = await Promise.all([
     recordsOfAccount(env.DB, who.emailKey, now),
     detailsOf(env.DB, who.emailKey),
     listProducts(env.DB),
@@ -180,6 +247,7 @@ async function account(env, who, now) {
     websiteNow(env.DB, now),
     listPopups(env.DB, { statuses: ["published"], endedAfter: now.toISOString() }),
     pointsOf(env.DB, who.emailKey, now),
+    occasionsOf(env.DB, who.emailKey),
   ]);
   const passes = records.orders.filter((o) => o.kind === "popup");
   // A stamp needs the email and phone of the pass that earned it, so the card is read with their latest pass's phone.
@@ -196,6 +264,7 @@ async function account(env, who, now) {
     menu: popupOnly ? null : products,
     popups: live,
     points,
+    occasions,
     passport: passport(stamps.stamps, stamps.used),
     siteUrl: env.SITE_URL,
     now,

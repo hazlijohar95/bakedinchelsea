@@ -16,6 +16,7 @@ import { answersUrl, inviteUrl, shareOnWhatsApp, shareUrl } from "../emails/wait
 import { html, raw } from "../http.js";
 import { botCheckWidget } from "../shop/layout.js";
 import { codeForm, passportCard } from "../shop/member.js";
+import { datesCard } from "./dates.js";
 
 /** @typedef {import("../http.js").Html} Html */
 /** @typedef {import("../db/accounts.js").AccountOrder} AccountOrder */
@@ -71,10 +72,23 @@ const leftFor = (f, onList) => (onList ? f.left : f.forOthers);
 /**
  * @param {{ email: string, name: string, records: AccountRecords, popups: PublicPopup[], settings: Settings,
  *   menu: Product[] | null, points: import("../db/points.js").PointsAccount,
+ *   occasions: import("../db/occasions.js").Occasion[],
  *   passport: import("../shop/member.js").Passport, siteUrl: string, now: Date }} v
  *   `menu`: the cakes on sale, or null while the website shows just the pop-up.
  */
-export function accountPage({ email, name, records, popups, settings, menu, points, passport, siteUrl, now }) {
+export function accountPage({
+  email,
+  name,
+  records,
+  popups,
+  settings,
+  menu,
+  points,
+  occasions,
+  passport,
+  siteUrl,
+  now,
+}) {
   const { signups, orders, requests } = records;
   const passes = orders.filter(isPass);
   const unpaid = orders.filter((o) => o.status === "pending_payment");
@@ -128,6 +142,7 @@ export function accountPage({ email, name, records, popups, settings, menu, poin
   }
   ${settings.points.on ? pointsCard(points, settings.points) : ""}
   ${!settings.points.on || passport.stamps > 0 ? passportCard(passport) : ""}
+  ${menu || occasions.length ? datesCard(occasions, now) : ""}
   <section class="acct__orders" aria-labelledby="orders-title">
     <h2 class="h3" id="orders-title">Orders and receipts</h2>
     ${

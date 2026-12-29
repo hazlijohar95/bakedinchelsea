@@ -148,12 +148,12 @@ The Worker redirects `www.bakedinchelsea.com` to `bakedinchelsea.com` for the pa
 
 Once a day, during the cron runs at 3am Malaysia time, `worker/retention.js` removes personal data according to the periods on the privacy page (`/privacy/#keep`). The periods are in `RETENTION` at the top of that file, so change the page and the file together. Each is still `[Marina to confirm]`.
 
-| Record                                        | Removed                                                                                                             |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Expired or cancelled checkout, no money taken | 80 days after the checkout opened                                                                                   |
-| Custom request                                | About 11 months and 20 days after it arrived, unless an order made from it is live or took money                    |
-| Order that took money                         | On 1 January, seven full years after the year of payment or collection, whichever is later                          |
-| Details saved in an account, points history   | About 11 months and 20 days after they last changed, once nothing else of theirs is left and no device is signed in |
+| Record                                                | Removed                                                                                                             |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Expired or cancelled checkout, no money taken         | 80 days after the checkout opened                                                                                   |
+| Custom request                                        | About 11 months and 20 days after it arrived, unless an order made from it is live or took money                    |
+| Order that took money                                 | On 1 January, seven full years after the year of payment or collection, whichever is later                          |
+| Details and dates saved in an account, points history | About 11 months and 20 days after they last changed, once nothing else of theirs is left and no device is signed in |
 
 The page promises the first two "within" 90 days and 12 months, so the job starts 10 days early (`marginDays`). That absorbs failed nights and the batch cap. A quote that lapsed unpaid doesn't hold its request back: the order keeps its own copy until its own 80 days.
 

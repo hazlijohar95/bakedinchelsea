@@ -107,7 +107,7 @@ export async function redactDue(db, cut, batch, now) {
     db.prepare(`DELETE FROM waitlist_entries WHERE id IN (${due})`).bind(cut.waitlist, batch),
   ]);
   // What an account keeps goes last, once nothing it belongs to is left and nobody is signed in to it.
-  const [details, points] = await db.batch([
+  const [details, points, occasions] = await db.batch([
     db
       .prepare(
         `DELETE FROM account_profiles WHERE email_key IN (SELECT p.email_key FROM account_profiles p
@@ -121,10 +121,21 @@ export async function redactDue(db, cut, batch, now) {
            WHERE ${NOTHING_ELSE("p.email_key")} ORDER BY p.email_key LIMIT ?3)`,
       )
       .bind(cut.details, at, batch),
+    db
+      .prepare(
+        `DELETE FROM occasions WHERE email_key IN (SELECT p.email_key FROM occasions p
+           WHERE p.created_at < ?1 AND ${NOTHING_ELSE("p.email_key")} ORDER BY p.email_key LIMIT ?3)`,
+      )
+      .bind(cut.details, at, batch),
+    // The reminders sent about a day that is gone.
+    db.prepare(
+      `DELETE FROM notifications n WHERE (n.kind = 'occasion' OR (n.kind = 'waitlist_failed' AND starts_with(n.recipient, 'occasion~')))
+         AND NOT EXISTS (SELECT 1 FROM occasions o WHERE o.id = split_part(n.ref, '~', 1))`,
+    ),
   ]);
   return {
     points: points.meta.changes,
-    details: details.meta.changes,
+    details: details.meta.changes + occasions.meta.changes,
     orders: markedOrders?.meta.changes ?? 0,
     requests: markedRequests?.meta.changes ?? 0,
     priority: priority?.meta.changes ?? 0,

@@ -3,6 +3,7 @@
 
 import { pointsFor } from "../../site/js/shop/points.js";
 import { ChipError, cancelPurchase, createPurchase, isFake, isPaid, purchaseStatus, refundPurchase } from "../chip.js";
+import { birthdayOf } from "../db/occasions.js";
 import {
   addEvent,
   changeOrder,
@@ -32,6 +33,7 @@ import {
   refundOwed,
   standingOf,
 } from "../domain/order.js";
+import { emailKey } from "../domain/popup.js";
 import { slotText } from "../domain/settings.js";
 import { isWatchedEmail, WATCHED_EMAILS } from "../emails/messages.js";
 import { normalisePhone } from "../http.js";
@@ -385,6 +387,7 @@ export async function quote(env, { requestId, ...quote }, { actor, now }) {
         lines: [{ slug: "custom", qty: 1, unitPriceSen: quote.totalSen }],
         paidSen: quote.totalSen,
         date: quote.pickupDate,
+        birthday: await birthdayOf(env.DB, emailKey(request.email)),
       },
       settings.points,
     ),

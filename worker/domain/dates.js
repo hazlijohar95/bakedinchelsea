@@ -24,7 +24,8 @@ export const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse
 export const weekday = (date) => new Date(`${date}T00:00:00Z`).getUTCDay();
 
 /** @param {string} value */
-export const isDate = (value) => DATE.test(value) && addDays(value, 0) === value;
+export const isDate = (value) =>
+  DATE.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && addDays(value, 0) === value;
 
 // ---- Words ----
 // A day is formatted at UTC midnight, so it never shifts; an instant is formatted in Malaysia time.
@@ -41,6 +42,7 @@ const instantFormat = (options) =>
     timeZone: TIME_ZONE,
   });
 
+const MONTH = dayFormat({ month: "long" });
 const LONG_DAY = dayFormat({ weekday: "long", day: "numeric", month: "long" });
 const SHORT_DAY = dayFormat({ weekday: "short", day: "numeric", month: "short" });
 const LONG_MOMENT = instantFormat({ weekday: "long", day: "numeric", month: "long" });
@@ -58,6 +60,9 @@ const DAY_MONTH_YEAR = new Intl.DateTimeFormat("en-GB", {
 
 /** "Saturday 12 December". @param {string} date */
 export const longDate = (date) => LONG_DAY.format(new Date(`${date}T00:00:00Z`));
+
+/** "March". @param {number} month  1 to 12. */
+export const monthName = (month) => MONTH.format(new Date(Date.UTC(2000, month - 1, 1)));
 
 /** "Sat 12 Dec". @param {string} date */
 export const shortDate = (date) => SHORT_DAY.format(new Date(`${date}T00:00:00Z`));

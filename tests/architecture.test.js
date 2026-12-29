@@ -12,7 +12,7 @@ const LAYERS = [
   ["services", /^worker\/(chip|guard)\.js$|^worker\/emails\/|^worker\/account\/session\.js$/],
   ["notify", /^worker\/notify\.js$|^worker\/(account|popups|waitlist)\/notify\.js$|^worker\/popups\/live\.js$/],
   ["commands", /^worker\/orders\/(availability|commands)\.js$/],
-  ["jobs", /^worker\/(retention|orders\/jobs|popups\/schedule)\.js$/],
+  ["jobs", /^worker\/(retention|account\/reminders|orders\/jobs|popups\/schedule)\.js$/],
   ["routes", /^worker\/(account|admin|shop|popups|waitlist|orders|security)\//],
   ["entry", /^worker\/(index|website)\.js$/],
 ];

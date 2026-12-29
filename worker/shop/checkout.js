@@ -4,7 +4,8 @@
 // /api/days; the script asks again only to retry or recheck.
 
 import { icon } from "../../site/js/icons.js";
-import { pointsText, worthSen } from "../../site/js/shop/points.js";
+import { isTreat, pointsText, worthSen } from "../../site/js/shop/points.js";
+import { monthName } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { INSTAGRAM } from "../emails/layout.js";
 import { html, raw } from "../http.js";
@@ -18,12 +19,18 @@ const scriptJson = (data) => raw(JSON.stringify(data).replace(/</g, "\\u003c"));
 
 const DAYS = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
 
-/** The collection days that earn double, said where the day is chosen. @param {Settings} settings */
-function doubleDaysHint({ points, pickupWeekdays }) {
+/**
+ * The collection days that earn double, said where the day is chosen.
+ * @param {Settings} settings @param {import("../../site/js/shop/points.js").Birthday | null} birthday
+ * @param {{ date: string }[]} bookable  A birthday month is only mentioned when one of these is in it.
+ */
+function doubleDaysHint({ points, pickupWeekdays }, birthday, bookable) {
   const days = points.on ? points.doubleDays.filter((d) => pickupWeekdays.includes(d)) : [];
-  if (!days.length) return "";
-  const list = new Intl.ListFormat("en-GB").format(days.map((d) => DAYS[d]));
-  return html`<p class="step__hint"><strong>Double points</strong> when you collect on ${list}.</p>`;
+  const when = days.length ? [`on ${new Intl.ListFormat("en-GB").format(days.map((d) => DAYS[d]))}`] : [];
+  if (points.on && points.doubleBirthday && birthday && bookable.some((d) => isTreat(d.date, birthday)))
+    when.push(`in ${monthName(birthday.month)}, your birthday month`);
+  if (!when.length) return "";
+  return html`<p class="step__hint"><strong>Double points</strong> when you collect ${when.join(", or ")}.</p>`;
 }
 
 /**
@@ -48,10 +55,16 @@ const soonDialog = (waitlist) => html`<dialog class="soon" id="soon" aria-labell
 /**
  * @param {Settings} settings @param {Days} days @param {{ title: string } | null} waitlist
  * @param {{ turnstileSiteKey?: string, member?: { name: string, email: string, phone: string } | null,
- *   balance?: number }} [options]
+ *   balance?: number, birthday?: import("../../site/js/shop/points.js").Birthday | null }} [options]
  *   `member`: the details of whoever is signed in, to fill the form in. `balance`: the points they can use.
+ *   `birthday`: when theirs earns double.
  */
-export function checkoutPage(settings, days, waitlist, { turnstileSiteKey = "", member = null, balance = 0 } = {}) {
+export function checkoutPage(
+  settings,
+  days,
+  waitlist,
+  { turnstileSiteKey = "", member = null, balance = 0, birthday = null } = {},
+) {
   const { points } = settings;
   return html`<div class="checkout" id="checkout">
   <header class="checkout__head">
@@ -60,7 +73,7 @@ export function checkoutPage(settings, days, waitlist, { turnstileSiteKey = "", 
   </header>
   <script type="application/json" id="days-data">${scriptJson(days)}</script>
   ${member ? html`<script type="application/json" id="member-data">${scriptJson(member)}</script>` : ""}
-  ${points.on ? html`<script type="application/json" id="points-data">${scriptJson({ rules: points, balance })}</script>` : ""}
+  ${points.on ? html`<script type="application/json" id="points-data">${scriptJson({ rules: points, balance, birthday })}</script>` : ""}
 
   <p class="muted" data-show="loading" hidden>Loading collection days…</p>
   <noscript><p class="notice">Checkout needs JavaScript. Please turn it on, or <a href="/contact/">get in touch</a> to order.</p></noscript>
@@ -96,7 +109,7 @@ export function checkoutPage(settings, days, waitlist, { turnstileSiteKey = "", 
       <section class="step" aria-labelledby="step-day">
         <h2 class="h2" id="step-day">Choose a day</h2>
         <p class="step__hint" id="day-hint"></p>
-        ${doubleDaysHint(settings)}
+        ${doubleDaysHint(settings, birthday, days.days)}
         <div class="cal" id="cal"></div>
         <p class="visually-hidden" id="cal-status" role="status"></p>
         <fieldset class="slots" id="slots-group" disabled>
