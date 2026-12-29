@@ -120,7 +120,14 @@ function withSecurityHeaders(response) {
 function refuse(request, status, message, headers) {
   const script = request.headers.get("accept")?.includes("application/json");
   if (script || new URL(request.url).pathname.startsWith("/api/")) return json({ error: message }, { status, headers });
-  return errorPage(message, { status, headers });
+  const form = request.method === "POST" ? cameFrom(request) : null;
+  return errorPage(message, { status, headers, ...(form && { to: form, link: "Go back" }) });
+}
+
+/** The page of ours a form was sent from, so whoever sent it can get back to it. @param {Request} request */
+function cameFrom(request) {
+  const from = URL.parse(request.headers.get("referer") ?? "");
+  return from?.origin === new URL(request.url).origin ? from.href : null;
 }
 
 /**
