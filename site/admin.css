@@ -3756,3 +3756,31 @@ html:has(.save-bar) {
 .email-group {
   margin-top: 40px;
 }
+.email-card summary strong,
+.email-card summary .muted {
+  display: block;
+}
+.email-card summary .muted {
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+/* Who can pre-order when: the time, then who. */
+.who-when {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.who-when dt {
+  font-weight: 600;
+}
+.who-when dd {
+  margin: 0;
+}
+@media (min-width: 640px) {
+  .who-when > div {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: 0 16px;
+  }
+}

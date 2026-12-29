@@ -3,8 +3,9 @@ import { type ReactNode, useRef, useState } from "react";
 import type { FormError } from "../../../../../worker/admin/app.js";
 import { dateTime } from "../../../../../worker/domain/dates.js";
 import { rm } from "../../../../../worker/domain/money.js";
-import { slicesText } from "../../../../../worker/domain/popup.js";
+import { earlyFrom, slicesText } from "../../../../../worker/domain/popup.js";
 import type { loadPopup, PassRow } from "../../../../../worker/popups/admin.js";
+import { WhoWhen } from "../../../../components/early";
 import { type Action, ActionForm, FormAlert } from "../../../../components/forms";
 import { Icon } from "../../../../components/Icon";
 import { Matching, SearchBox } from "../../../../components/list";
@@ -204,9 +205,8 @@ function Sales({ v }: { v: View }) {
       ) : null}
       {s.kept ? (
         <p>
-          <strong>{s.kept.list}</strong> of the slices left are kept for the priority list, and{" "}
-          <strong>{s.kept.others}</strong> are for waitlist invitations and passport holders. Any still left open to
-          everyone {dateTime(s.kept.until ?? "")}.
+          <strong>{s.kept.list}</strong> of the slices left are kept for the priority list until everyone can order.
+          Others with early access can take <strong>{s.kept.others}</strong>.
         </p>
       ) : null}
       {s.windows.length ? (
@@ -257,6 +257,9 @@ function Groups({ v }: { v: View }) {
           </tbody>
         </table>
       </TableScroll>
+      {v.phase === "upcoming" || v.phase === "early" ? (
+        <WhoWhen from={earlyFrom(v.popup)} until={v.popup.opensAt} kept={v.sales?.kept?.list ?? 0} />
+      ) : null}
       <p className="muted">
         Paid counts passes, by the early access they used. For the priority list, invited means emailed their link.
       </p>

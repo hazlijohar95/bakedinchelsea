@@ -21,12 +21,19 @@ export const Route = createFileRoute("/_shell/popups/$id/emails")({
 
 type View = NonNullable<Awaited<ReturnType<typeof getPopupEmails>>>;
 type Email = View["emails"][number];
+type OnToggle = (kind: string, open: boolean) => void;
 
 const AUDIENCES = [
-  { audience: "list", heading: "To the priority list", sent: { to: "/priority", label: "Priority list" } },
+  {
+    audience: "list",
+    heading: "To the priority list",
+    words: "Your own words to the priority list",
+    sent: { to: "/priority", label: "Priority list" },
+  },
   {
     audience: "waitlist",
     heading: "To people invited from the waitlist",
+    words: "Your own words to people you invite",
     sent: { to: "/waitlist", label: "Waitlist" },
   },
 ] as const;
@@ -67,26 +74,47 @@ function EmailFrame({ email }: { email: Email }) {
   );
 }
 
-function EmailCard({ email, v }: { email: Email; v: View }) {
+/** One email, folded to what it is and when it goes. It is drawn only while open: a hidden frame has no height to fit. */
+function EmailCard({ email, v, open, onToggle }: { email: Email; v: View; open: boolean; onToggle: OnToggle }) {
   return (
-    <section className="card stack" aria-labelledby={`${email.kind}-h`}>
-      <h3 id={`${email.kind}-h`}>{email.name}</h3>
-      <p className="muted">{email.when}</p>
-      <p>
-        Subject: <strong>{email.subject}</strong>
-      </p>
-      <EmailFrame email={email} key={email.html} />
-      <ActionForm action={sendTestEmail} hidden={{ id: v.popup.id, kind: email.kind }}>
-        <button type="submit" className="btn">
-          Send me a test
-        </button>
-      </ActionForm>
-    </section>
+    <details className="card fold email-card" open={open} onToggle={(e) => onToggle(email.kind, e.currentTarget.open)}>
+      <summary>
+        <span>
+          <strong>{email.name}</strong>
+          <span className="muted">{email.when}</span>
+        </span>
+      </summary>
+      {open ? (
+        <div className="stack">
+          <p>
+            Subject: <strong>{email.subject}</strong>
+          </p>
+          <EmailFrame email={email} key={email.html} />
+          <ActionForm action={sendTestEmail} hidden={{ id: v.popup.id, kind: email.kind }}>
+            <button type="submit" className="btn">
+              Send me a test<span className="sr-only"> of “{email.name}”</span>
+            </button>
+          </ActionForm>
+        </div>
+      ) : null}
+    </details>
   );
 }
 
 function Emails() {
   const v = Route.useLoaderData();
+  const [opened, setOpened] = useState<string[]>([]);
+  const toggle: OnToggle = (kind, open) =>
+    setOpened((was) => (open ? [...new Set([...was, kind])] : was.filter((k) => k !== kind)));
+  // Her words saved, the first email that carries them opens, to see them in place.
+  const { notes } = v;
+  const seen = useRef(notes);
+  useEffect(() => {
+    const changed = AUDIENCES.find(({ audience }) => notes[audience] !== seen.current[audience]);
+    seen.current = notes;
+    const first = changed && notes[changed.audience] && v.emails.find((e) => e.audience === changed.audience);
+    if (first) setOpened((was) => [...new Set([...was, first.kind])]);
+  }, [notes, v.emails]);
   return (
     <Page>
       <p className="crumb">
@@ -109,7 +137,7 @@ function Emails() {
           access hours.
         </Calm>
       )}
-      {AUDIENCES.map(({ audience, heading, sent }) => {
+      {AUDIENCES.map(({ audience, heading, words, sent }) => {
         const emails = v.emails.filter((e) => e.audience === audience);
         if (!emails.length) return null;
         return (
@@ -117,7 +145,7 @@ function Emails() {
             <h2>{heading}</h2>
             <ActionForm action={saveEmailNote} hidden={{ id: v.popup.id, audience }} className="card stack">
               <Field
-                label="Your own words"
+                label={words}
                 name={`note_${audience}`}
                 help={
                   audience === "list"
@@ -136,13 +164,13 @@ function Emails() {
                 )}
               </Field>
               <div>
-                <button type="submit" className="btn primary">
-                  Save and see it below
+                <button type="submit" className="btn">
+                  Save and see it<span className="sr-only"> in the email</span>
                 </button>
               </div>
             </ActionForm>
             {emails.map((email) => (
-              <EmailCard key={email.kind} email={email} v={v} />
+              <EmailCard key={email.kind} email={email} v={v} open={opened.includes(email.kind)} onToggle={toggle} />
             ))}
             <p>
               Ready?{" "}
