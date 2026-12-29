@@ -12,7 +12,9 @@ Skipping the code loses nothing: they're on the list, and can sign in at `/accou
 
 ## An account is an email address
 
-There is no table of accounts to join. An account is every record with the same `emailKey` (`worker/domain/popup.js`), as on the admin's Customers page. So everyone who joined or bought before accounts existed has one too, and nothing can fall out of step.
+An account is every record with the same `emailKey` (`worker/domain/popup.js`), as on the admin's Customers page. So everyone who joined or bought before accounts existed has one too, and nothing can fall out of step. The `accounts` table (`postgres/0008_accounts_in_admin.sql`) only remembers who has signed in, and when.
+
+The key is stored as `email_key` beside every address. On orders and custom requests the database writes it, with `person_key()`, so no insert can leave it out; a test holds that function and `emailKey` together.
 
 An account holds passes, which work for whoever shows them, so typing an email never opens one. Only the code does.
 
@@ -21,7 +23,7 @@ An account holds passes, which work for whoever shows them, so typing an email n
 **My details** (`/account/details`) saves a name, a phone number and whether to email them about future pop-ups, in `account_profiles` (`postgres/0005_account_profiles.sql`). Until they save any, the details are those of their latest paid order or confirmed signup (`detailsOf`).
 
 - They fill in checkout and the custom cake form while signed in. An order keeps the details it was placed with, so changing them here changes no order.
-- The choice about emails is one choice: saving it also sets it on every waitlist signup of theirs. The admin's customer page shows it.
+- The choice about emails is one choice: saving it also sets it on every waitlist signup of theirs. Marina can stop the emails for someone who asks, but only the customer can start them.
 - **Sign out everywhere** ends every device's sign-in, for a lost phone.
 
 ## Ordering again
@@ -58,12 +60,26 @@ A request shows from the moment it's sent, until its day has passed: waiting for
 - **Back to where they were going.** Opening a receipt, **My details** or **Dates to remember** signed out asks for a code, then opens that page. `?next=` carries it, and takes only those pages and `checkout`, so a link can't send anyone elsewhere.
 - **300 codes a day** in all, 12 to one address ([operations.md](operations.md), "Limits"). When they run out the page says to try tomorrow, and `code_limit_reached` is logged.
 - **To the mailbox itself.** `emailKey` ignores a "+tag", so the code goes to the address without it.
-- **180 days** on a device from its last visit. **Sign out** is on the account, and **Forget this device** under My orders signs out too.
+- **180 days** on a device from its last visit, which is written down once a day at most. **Sign out** is on the account, and **Forget this device** under My orders signs out too.
 - **The same answer for every address**, known or not, so the page doesn't tell who is a customer. Only once signed in does an account with nothing in it say so, name the email and suggest trying another.
 
 The admin's sign-in is separate: another cookie, other tables, and only the addresses in `ADMIN_EMAILS`.
 
 Only hashes of the cookies and codes are stored, in `account_codes` and `account_sessions` (`postgres/0003_accounts.sql`). The nightly retention job clears used-up ones (`purgeSignIns`).
+
+## What Marina sees
+
+A customer's page in the admin has an **Account** panel (`worker/admin/accounts.js`):
+
+- **Whether they use it**: when they first and last visited, to within a day, and how many devices are signed in.
+- **Why they can't sign in**: what became of the last day's code (not used yet, not used in time, or typed wrong five times) and when they can ask for another. No code showing means none was sent. She can't see the code or sign in as them.
+- **Their dates to remember**, to read only.
+- **Change their name or phone.** It fills in their next order, as if they had saved it, and says who saved it last. Orders already placed keep the details they have.
+- **Stop pop-up emails**, and **Sign out everywhere** for a lost phone.
+
+**Customers → Use their account** lists everyone who has signed in, the last to visit first, with how many did in the last 30 days and how many of the day's sign-in emails are used. Someone who has only signed in is a customer there too.
+
+Moving an account to another email, and deleting one, are still done by hand.
 
 ## Receipts
 
@@ -79,8 +95,10 @@ Only hashes of the cookies and codes are stored, in `account_codes` and `account
 | `worker/account/public.js`, `pages.js`                              | `/account`, signing in and out, and receipts                                  |
 | `worker/account/dates.js`, `reminders.js`, `worker/db/occasions.js` | Dates to remember: the pages, the yearly email and the queries                |
 | `worker/db/accounts.js`                                             | Every query                                                                   |
+| `worker/admin/accounts.js`, `app/components/account.tsx`            | The account on a customer's page in the admin                                 |
 | `worker/shop/member.js`                                             | The code box and the passport, which other pages show too                     |
 | `worker/emails/account.js`, `joined()` in `emails/waitlist.js`      | The code's own email, and the one a new signup gets                           |
 | `site/account.css`, `site/js/shop/account.js`, `code.js`            | The look, fresh counts, printing, and the code box sending itself             |
 | `tests/occasions.test.js`                                           | Dates to remember, and birthday points                                        |
+| `tests/app-accounts.test.js`                                        | What Marina sees and can change                                               |
 | `tests/accounts.test.js`                                            | Joining to account to invitation to pass to receipt, and the sign-in's limits |

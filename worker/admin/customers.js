@@ -1,26 +1,25 @@
 // @ts-check
-// Customers: everyone who has ordered a cake, bought a pass, asked for a quote or joined a list, and what each has done
-// with the shop, put together from their records (worker/db/customers.js). Only their points can be changed here.
+// Customers: everyone who has ordered a cake, bought a pass, asked for a quote, joined a list or signed in, and what each
+// has done with the shop, put together from their records (worker/db/customers.js). Their points can be changed here;
+// their account is in accounts.js.
 // Loaders and an action for the admin app (app/routes/_shell/customers).
 
 import { pointsText } from "../../site/js/shop/points.js";
 import { contactOf, listCustomers, recordsOf } from "../db/customers.js";
 import { adjustPoints, pointsOf } from "../db/points.js";
 import { getSettings } from "../db/settings.js";
-import { longDate } from "../domain/dates.js";
+import { dayMonthYear, longDate } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { emailKey } from "../domain/popup.js";
 import { field } from "../http.js";
 import { newSecret } from "../security/secrets.js";
-import { count, STATUS_LABEL, TONE, withFlash } from "./ui.js";
+import { loadAccount, loadAccountsUse } from "./accounts.js";
+import { CUSTOMER_FILTERS, count, STATUS_LABEL, TONE, withFlash } from "./ui.js";
 
 /** @typedef {import("./app.js").AdminCtx} AdminCtx */
 /** @typedef {import("./ui.js").FormError} FormError */
 /** @typedef {import("../db/customers.js").Customer} Customer */
 /** @typedef {import("../db/customers.js").CustomerFilter} CustomerFilter */
-
-/** Which people the list shows. @type {Record<CustomerFilter, string>} */
-export const FILTERS = { all: "Everyone", regulars: "Regulars", waitlist: "On a waitlist" };
 
 const PAGE = 50;
 
@@ -37,7 +36,7 @@ function summaryOf(p) {
     p.waitlist ? "waitlist" : "",
     p.priority ? "priority list" : "",
   ].filter(Boolean);
-  const line = did.join(", ") || "started an order but didn't pay";
+  const line = did.join(", ") || (p.accountOnly ? "only an account so far" : "started an order but didn't pay");
   return line[0].toUpperCase() + line.slice(1);
 }
 
@@ -48,19 +47,19 @@ function summaryOf(p) {
 export async function loadCustomers(c, { show = "", q = "", page = "" }) {
   const query = q.trim().slice(0, 80);
   // A search looks through everyone, whichever list she was on.
-  const filter = !query && Object.hasOwn(FILTERS, show) ? /** @type {CustomerFilter} */ (show) : "all";
+  const filter = !query && Object.hasOwn(CUSTOMER_FILTERS, show) ? /** @type {CustomerFilter} */ (show) : "all";
   const at = Math.min(Math.max(1, Math.trunc(Number(page)) || 1), 1000);
-  const { customers, total } = await listCustomers(c.env.DB, {
-    filter,
-    query,
-    limit: PAGE,
-    offset: (at - 1) * PAGE,
-  });
+  const [{ customers, total }, use] = await Promise.all([
+    listCustomers(c.env.DB, { filter, query, limit: PAGE, offset: (at - 1) * PAGE }),
+    filter === "accounts" ? loadAccountsUse(c) : null,
+  ]);
   return {
     filter,
     query,
     page: at,
     total,
+    /** How much accounts are used, on their own list. */
+    use,
     pages: Math.max(1, Math.ceil(total / PAGE)),
     customers: customers.map((p) => ({
       id: p.id,
@@ -68,6 +67,7 @@ export async function loadCustomers(c, { show = "", q = "", page = "" }) {
       phone: p.phone,
       email: p.email,
       summary: summaryOf(p),
+      here: filter === "accounts" && p.here ? `Last here ${dayMonthYear(p.here)}` : "",
     })),
   };
 }
@@ -153,7 +153,7 @@ export async function loadCustomer(c, id) {
   const newestFirst = (/** @type {{ at: string }} */ a, /** @type {{ at: string }} */ b) =>
     Date.parse(b.at) - Date.parse(a.at);
   const sure = [
-    // What they keep in their account comes first, whenever they saved it: they were signed in.
+    // What is saved in their account comes first, whenever that was: they were signed in, or Marina put it right.
     ...(r.saved ? [r.saved] : []),
     ...[...kept, ...r.signups.filter((s) => s.confirmed), ...r.priority].sort(newestFirst),
   ];
@@ -162,10 +162,12 @@ export async function loadCustomer(c, id) {
     [...sure, ...typed].find((x) => x[key])?.[key] ?? who[key];
   const phone = newest("phone");
   const known = new Set([phone, ...sure.map((x) => x.phone)]);
+  const email = newest("email");
+  const [points, account] = await Promise.all([personPoints(c, email), loadAccount(c, email)]);
   return {
     id,
     name: newest("name"),
-    email: newest("email"),
+    email,
     phone,
     /** Other numbers given with this email, on records nobody paid for or confirmed. */
     otherPhones: [...new Set(typed.map((x) => x.phone))].filter((p) => p && !known.has(p)).slice(0, 3),
@@ -174,7 +176,8 @@ export async function loadCustomer(c, id) {
     spentSen: kept.reduce((n, o) => n + o.totalSen, 0),
     onPriorityList: r.priority.length > 0,
     updates: r.updates,
-    points: await personPoints(c, newest("email")),
+    points,
+    account,
     samePhone: r.samePhone,
     deeds,
   };

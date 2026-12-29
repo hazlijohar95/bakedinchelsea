@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { FILTERS } from "../../../../worker/admin/customers.js";
+import { CUSTOMER_FILTERS, count } from "../../../../worker/admin/ui.js";
 import { Icon } from "../../../components/Icon";
 import { Matching, Pager, SearchBox } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
@@ -29,6 +29,7 @@ const EMPTY = {
   all: "Nobody yet. People show up here with their first order, request or waitlist signup.",
   regulars: "Nobody has bought twice yet.",
   waitlist: "Nobody is on a waitlist.",
+  accounts: "Nobody has signed in to their account yet.",
 };
 
 function address(show: string, q: string, page = 1) {
@@ -57,14 +58,25 @@ function Customers() {
         <Matching query={v.query} found={v.customers.length > 0} />
       ) : (
         <nav className="chips" aria-label="Which customers">
-          {Object.entries(FILTERS).map(([id, label]) => (
+          {Object.entries(CUSTOMER_FILTERS).map(([id, label]) => (
             <A key={id} href={address(id, "")} stay aria-current={id === v.filter ? "page" : undefined}>
               {label}
             </A>
           ))}
         </nav>
       )}
-      {v.customers.length ? <p className="muted list-note">Most recent first.</p> : null}
+      {v.use ? (
+        <p>
+          {count(v.use.ever, "person has", "people have")} signed in, {v.use.lately} of them in the last {v.use.days}{" "}
+          days.{" "}
+          {v.use.codes < v.use.codesMax
+            ? `${v.use.codes} of today's ${v.use.codesMax} sign-in emails are used.`
+            : `Today's ${v.use.codesMax} sign-in emails have run out, so nobody new can sign in until tomorrow.`}
+        </p>
+      ) : null}
+      {v.customers.length ? (
+        <p className="muted list-note">{v.use ? "Last to visit first." : "Most recent first."}</p>
+      ) : null}
       {v.customers.length ? (
         <ul className="rows table customers-table">
           {v.customers.map((p) => (
@@ -72,12 +84,14 @@ function Customers() {
               <A className="row-link" href={`/admin/customers/${p.id}`}>
                 <span className="cell-name">{p.name || p.phone || p.email}</span>
                 <span className="row-meta">
-                  <span>{p.summary}</span>
+                  <span>{p.here ? `${p.here}. ${p.summary}` : p.summary}</span>
                 </span>
                 <span className="cell-extra spaced">
                   {p.phone ? <span>{p.phone}</span> : null}
                   {/* One way to reach them is enough on a phone. */}
-                  {p.email ? <span className={p.phone ? "wide-only" : undefined}>{p.email}</span> : null}
+                  {p.email && (p.name || p.phone) ? (
+                    <span className={p.phone ? "wide-only" : undefined}>{p.email}</span>
+                  ) : null}
                 </span>
                 <Icon name="chevron" />
               </A>

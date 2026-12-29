@@ -4,9 +4,12 @@
 // Run it while `npm run dev` is running, since that holds the database. Sign in as an address in .dev.vars's
 // ADMIN_EMAILS; the sign-in link prints in the dev server's output.
 
+import { issueCode, SESSION_TTL_MS } from "../worker/account/session.js";
 import { database } from "../worker/database.js";
+import { insertSession, saveDetails } from "../worker/db/accounts.js";
 import { setDayOverride } from "../worker/db/calendar.js";
 import { listProducts } from "../worker/db/menu.js";
+import { addOccasion } from "../worker/db/occasions.js";
 import { addEvent, insertOrderIfRoom, moveOrder } from "../worker/db/orders.js";
 import { insertPassIfRoom } from "../worker/db/passes.js";
 import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
@@ -385,12 +388,36 @@ async function seedWaitlist(db, now) {
   await setPick(db, "waitlist-01", ids[4], 1, now);
   await setPick(db, "waitlist-01", ids[13], -1, now);
   await inviteEntries(db, "waitlist-01", [ids[5], ids[1]], "popup-02", now);
+
+  // People who use their account: one with things saved, one who has only looked in, and one who has done nothing else.
+  const days = (n) => new Date(now.getTime() - n * 24 * hour);
+  const signIn = (email, ago) => {
+    const expiresAt = new Date(days(ago).getTime() + SESSION_TTL_MS).toISOString();
+    return insertSession(
+      db,
+      { idHash: `${email}-${ago}`, email, emailKey: emailKey(email), expiresAt },
+      days(ago).toISOString(),
+    );
+  };
+  const aisha = { email: "aisha.rahman@example.com", emailKey: "aisha.rahman@example.com" };
+  await signIn(aisha.email, 12);
+  await signIn(aisha.email, 1);
+  await saveDetails(
+    db,
+    { ...aisha, name: "Aisha Rahman", phone: "+60123400000", updates: true },
+    days(1).toISOString(),
+  );
+  await addOccasion(db, { ...aisha, label: "Mum's birthday", month: 5, day: 3, own: false }, now);
+  await signIn("ben.tan@example.com", 45);
+  await signIn("curious@example.com", 3);
+  await issueCode(db, "cara.rahman@example.com", now);
 }
 
 /** Everything but the menu, each table before the ones it points at. */
 const TABLES =
   `order_events order_items popup_tally popup_door_taps orders custom_requests priority_list waitlist_entries
-  waitlists popup_flavours popups day_overrides notifications settings login_tokens sessions`.split(/\s+/);
+  waitlists popup_flavours popups day_overrides notifications settings login_tokens sessions points_ledger occasions
+  account_codes account_sessions account_profiles accounts`.split(/\s+/);
 
 const db = database(DEV_URL);
 await db.batch(TABLES.map((name) => db.prepare(`DELETE FROM ${name}`)));

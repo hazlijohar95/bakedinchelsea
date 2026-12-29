@@ -3,7 +3,6 @@
 // periods.
 
 import { PAID_AFTER_CANCEL } from "../domain/order.js";
-import { emailKeySql } from "./customers.js";
 import { LIST_EMAIL } from "./priority.js";
 
 /** @typedef {import("../database.js").Database} Database */
@@ -35,8 +34,8 @@ const NOTHING_ELSE = (
   key,
 ) => `NOT EXISTS (SELECT 1 FROM account_sessions s WHERE s.email_key = ${key} AND s.expires_at > ?2)
   AND NOT EXISTS (SELECT 1 FROM waitlist_entries e WHERE e.email_key = ${key})
-  AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.email <> '' AND ${emailKeySql("o.email")} = ${key})
-  AND NOT EXISTS (SELECT 1 FROM custom_requests r WHERE r.email <> '' AND ${emailKeySql("r.email")} = ${key})`;
+  AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.email_key = ${key})
+  AND NOT EXISTS (SELECT 1 FROM custom_requests r WHERE r.email_key = ${key})`;
 
 const DUE_REQUESTS = `
   SELECT r.id FROM custom_requests r
@@ -72,7 +71,7 @@ export async function redactDue(db, cut, batch, now) {
       .bind(at),
     db
       .prepare(
-        `UPDATE orders SET name = '', email = '', phone = '', note = '', admin_note = '', client_key = NULL, email_key = NULL WHERE redacted_at = ?1`,
+        `UPDATE orders SET name = '', email = '', phone = '', note = '', admin_note = '', client_key = NULL WHERE redacted_at = ?1`,
       )
       .bind(at),
   ]);
@@ -107,7 +106,7 @@ export async function redactDue(db, cut, batch, now) {
     db.prepare(`DELETE FROM waitlist_entries WHERE id IN (${due})`).bind(cut.waitlist, batch),
   ]);
   // What an account keeps goes last, once nothing it belongs to is left and nobody is signed in to it.
-  const [details, points, occasions] = await db.batch([
+  const [details, points, occasions, accounts] = await db.batch([
     db
       .prepare(
         `DELETE FROM account_profiles WHERE email_key IN (SELECT p.email_key FROM account_profiles p
@@ -127,6 +126,12 @@ export async function redactDue(db, cut, batch, now) {
            WHERE p.created_at < ?1 AND ${NOTHING_ELSE("p.email_key")} ORDER BY p.email_key LIMIT ?3)`,
       )
       .bind(cut.details, at, batch),
+    db
+      .prepare(
+        `DELETE FROM accounts WHERE email_key IN (SELECT p.email_key FROM accounts p
+           WHERE p.seen_at < ?1 AND ${NOTHING_ELSE("p.email_key")} ORDER BY p.email_key LIMIT ?3)`,
+      )
+      .bind(cut.details, at, batch),
     // The reminders sent about a day that is gone.
     db.prepare(
       `DELETE FROM notifications n WHERE (n.kind = 'occasion' OR (n.kind = 'waitlist_failed' AND starts_with(n.recipient, 'occasion~')))
@@ -135,7 +140,7 @@ export async function redactDue(db, cut, batch, now) {
   ]);
   return {
     points: points.meta.changes,
-    details: details.meta.changes + occasions.meta.changes,
+    details: details.meta.changes + occasions.meta.changes + accounts.meta.changes,
     orders: markedOrders?.meta.changes ?? 0,
     requests: markedRequests?.meta.changes ?? 0,
     priority: priority?.meta.changes ?? 0,

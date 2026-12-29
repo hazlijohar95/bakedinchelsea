@@ -110,9 +110,9 @@ export async function insertOrderIfRoom(db, o, capacity, now, actor, replaces = 
       .prepare(
         `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot,
            pickup_slot_label, cakes, total_sen, hold_until, request_id, client_key, created_at, updated_at,
-           email_key, points_spent, discount_sen, points_earn)
+           points_spent, discount_sen, points_earn)
          SELECT ?2, ?3, ?4, 'pending_payment', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12::int, ?13, ?14, ?15, ?16, ?1, ?1,
-           ?21, ?22::int, ?23::int, ?24::int
+           ?22::int, ?23::int, ?24::int
          WHERE ?17::bigint - (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o
              WHERE o.pickup_date = ?9 AND o.kind <> 'popup' AND ${holding("o")} AND ${notReplaced("o", "?18")}) >= ?12
            AND (?16::text IS NULL OR (
