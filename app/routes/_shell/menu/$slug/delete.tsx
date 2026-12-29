@@ -1,7 +1,7 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { ActionForm } from "../../../../components/forms";
 import { Page, title } from "../../../../components/Page";
-import { deleteCake, getDeleteCake } from "../../../../server/menu";
+import { deleteCake, getDeleteCake, hideCake } from "../../../../server/menu";
 
 export const Route = createFileRoute("/_shell/menu/$slug/delete")({
   staticData: { section: "menu" },
@@ -15,7 +15,7 @@ export const Route = createFileRoute("/_shell/menu/$slug/delete")({
 });
 
 function DeleteCake() {
-  const { slug, name, removable } = Route.useLoaderData();
+  const { slug, name, shown, removable } = Route.useLoaderData();
   return (
     <Page>
       <p className="crumb">
@@ -42,11 +42,22 @@ function DeleteCake() {
       ) : (
         <>
           <p>{removable.why}</p>
-          <p>
-            <Link className="btn" to="/menu/$slug" params={{ slug }} activeOptions={{ exact: true }}>
-              Back to {name}
-            </Link>
-          </p>
+          {shown ? (
+            <ActionForm action={hideCake} hidden={{ slug }} className="row">
+              <button type="submit" className="btn primary">
+                Hide it
+              </button>
+              <Link className="btn" to="/menu/$slug" params={{ slug }} activeOptions={{ exact: true }}>
+                Keep it on the menu
+              </Link>
+            </ActionForm>
+          ) : (
+            <p>
+              <Link className="btn" to="/menu/$slug" params={{ slug }} activeOptions={{ exact: true }}>
+                Back to {name}
+              </Link>
+            </p>
+          )}
         </>
       )}
     </Page>

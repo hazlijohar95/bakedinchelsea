@@ -29,6 +29,7 @@
   /* Every screen is this wide, so nothing jumps between them. A column of fields to fill in stops at --form-w. */
   --page-w: 1040px;
   --form-w: 720px;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23231a35' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 6 4.5 4.5L12.5 6'/%3E%3C/svg%3E");
   --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5 6.5 11.2 12.5 4.8'/%3E%3C/svg%3E");
   color-scheme: light;
 }
@@ -1999,6 +2000,12 @@ textarea {
 textarea {
   resize: vertical;
 }
+/* The arrow sits as far from the edge as the words do. */
+select {
+  appearance: none;
+  padding-right: 40px;
+  background: var(--color-background) var(--select-arrow) no-repeat right 12px center / 16px;
+}
 input:focus,
 select:focus,
 textarea:focus {
@@ -2181,9 +2188,10 @@ input[type="radio"] {
   gap: 16px;
   align-items: start;
 }
+/* The time drops under the date where both don't fit whole. */
 .popup-datetime {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr));
   gap: 8px;
 }
 /* What the editor works out from the fields above it. */
@@ -2432,6 +2440,10 @@ body:has(.door) .main {
   gap: 6px;
 }
 .door-results button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
   width: 100%;
   min-height: var(--tap);
   padding: 8px 12px;
@@ -2597,7 +2609,19 @@ body:has(.door) .main {
   font-weight: 500;
 }
 .door-note {
-  text-align: center;
+  margin: 0 0 12px;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.door-sold {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0;
+  font-weight: 500;
+}
+.door-sold .btn {
+  min-height: 44px;
 }
 .door .btn:disabled {
   opacity: 0.45;
@@ -3176,6 +3200,19 @@ body:has(.door) .main {
   html:has(.save-bar) {
     scroll-padding-bottom: calc(var(--nav-h) + 100px);
   }
+  /* A page that is one long form has its own way back at the top, so Save takes the bottom bar's place. */
+  body:has(.main .crumb):has(.save-bar):not(:has(.popup-edit)) {
+    & .nav {
+      display: none;
+    }
+    & .main {
+      padding-bottom: 24px;
+    }
+    & .save-bar {
+      bottom: 0;
+      padding-bottom: calc(12px + env(safe-area-inset-bottom));
+    }
+  }
 }
 .day-cell.warn {
   border-color: var(--color-raspberry-ink);
@@ -3231,8 +3268,21 @@ body:has(.door) .main {
 }
 .setup-menu-row .setup-moves {
   gap: 0;
-  margin: 0;
-  padding-right: 8px;
+  margin: 0 8px 0 -12px;
+}
+/* Up over down on a phone, with "to the top" beside them, so the cake keeps its room. */
+@media (max-width: 599px) {
+  .setup-menu-row .setup-moves {
+    display: grid;
+    grid-template-columns: 44px 44px;
+    margin-right: 4px;
+  }
+  .setup-menu-row .setup-moves .btn {
+    grid-column: 1;
+  }
+  .setup-menu-row .setup-moves .btn:first-child {
+    grid-area: 1 / 2;
+  }
 }
 .setup-menu-row .setup-moves .btn {
   min-height: 44px;
@@ -3267,7 +3317,7 @@ body:has(.door) .main {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
+  min-height: 44px;
 }
 .setup-photo-name {
   font-size: var(--text-xs);
@@ -3280,6 +3330,9 @@ body:has(.door) .main {
 .setup-library summary {
   padding: 12px 0;
   font-weight: 500;
+}
+.setup-library > .hint {
+  margin-bottom: 12px;
 }
 .setup-library[open] summary {
   margin-bottom: 8px;

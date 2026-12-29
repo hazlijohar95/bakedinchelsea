@@ -128,7 +128,7 @@ Door mode downloads the guest list when it opens and keeps it in IndexedDB. Ever
 - Each item carries an id made on the device, so a retried sync applies nothing twice. Walk-in and replacement rows use that id as their key. Hand-overs and undos record their answer in `popup_door_taps` under the same id, so a device that lost the reply gets the first answer back instead of a false "second hand-over".
 - A device clock running ahead is pulled back to the server's time, so a hand-over can't be dated after it arrived.
 
-Undoing a hand-over moves the pass back to `paid`, removes its stamp and gives back any slice swapped with it. The collected time and the hand-over count start again after an undo. On the device, undo drops a queued tap only if it hasn't been posted yet. Once it has been sent, the device queues an undo after it, because the server may already have applied the tap.
+A walk-in can be taken back from the walk-in bar for two minutes, and from the tally after that. Undoing a hand-over moves the pass back to `paid`, removes its stamp and gives back any slice swapped with it. The collected time and the hand-over count start again after an undo. On the device, undo drops a queued tap only if it hasn't been posted yet. Once it has been sent, the device queues an undo after it, because the server may already have applied the tap.
 
 Door mode has no service worker: the page is opened online at the start of the day and kept open, and it says so. The guest list has names and phones on it, so it leaves the phone when she signs out, when a sync finds her signed out, and once the door has closed. Taps not yet sent stay until they sync.
 

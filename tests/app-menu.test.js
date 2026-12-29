@@ -7,6 +7,7 @@ import {
   autosaveCake,
   deleteCake,
   draftFromForm,
+  hideCake,
   loadCake,
   loadDeleteCake,
   loadMenu,
@@ -212,6 +213,9 @@ test("the arrows on the menu list reorder what customers see", async () => {
   assert.deepEqual(await order(), [before[1], before[0], ...before.slice(2)]);
   await moveCake(h.ctx(), form({ slug: before.at(-1), dir: "down" }));
   assert.deepEqual((await order()).at(-1), before.at(-1), "the last cake stays last");
+  await moveCake(h.ctx(), form({ slug: before.at(-1), dir: "top" }));
+  assert.deepEqual(await order(), [before.at(-1), before[1], before[0], ...before.slice(2, -1)], "straight to the top");
+  await moveCake(h.ctx(), form({ slug: before[1], dir: "top" }));
   await saveCake(h.ctx(), form(formOf(await getProduct(h.db, before[1]))));
   assert.equal((await order())[0], before[1], "saving a cake keeps its place");
 });
@@ -231,8 +235,13 @@ test("a hidden cake nobody ordered can be deleted after a confirmation; others c
   assert.equal(to(refused), "/admin/menu/black-forest/delete", "back to the confirmation, which says why");
   assert.ok(await getProduct(h.db, "black-forest"), "a cake on the menu isn't deleted");
 
+  assert.equal((await loadDeleteCake(h.ctx(), "black-forest")).shown, true, "so the page offers to hide it");
   const bf = await getProduct(h.db, "black-forest");
-  await saveCake(h.ctx(), form({ ...formOf(bf), active: "" }));
+  assert.equal(
+    to(await hideCake(h.ctx(), form({ slug: "black-forest" }))),
+    "/admin/menu/black-forest/delete?m=cake_hidden",
+  );
+  assert.deepEqual(await getProduct(h.db, "black-forest"), { ...bf, active: false }, "only hidden");
   await book(h.db, { id: "BIC-SOLD23", date: addDays(today(), 4), slot: "11-13" });
   const { removable } = await loadCake(h.ctx(), "black-forest");
   assert.ok("why" in removable);

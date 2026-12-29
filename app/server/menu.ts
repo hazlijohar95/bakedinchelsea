@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import {
   addCake as add,
   autosaveCake as autosave,
+  hideCake as hide,
   loadCake,
   loadDeleteCake,
   loadMenu,
@@ -51,6 +52,13 @@ export const moveCake = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const c = signedIn(context);
     return shopChanged(c, await move(c, data));
+  });
+
+export const hideCake = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return shopChanged(c, await hide(c, data));
   });
 
 export const deleteCake = createServerFn({ method: "POST" })

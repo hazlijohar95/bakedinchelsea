@@ -324,6 +324,14 @@ test("one empty box for a new time, and Add another time gives one more without 
   assert.deepEqual(added.slots.at(-1), { id: "", label: "6–8pm" });
   assert.equal(added.leadDays, "7");
   assert.equal(editDraft({ ...added, blankRows: 6 }, "add").blankRows, 6, "at most six empty boxes");
+  const gone = editDraft(typed, "remove:0");
+  assert.deepEqual(gone.slots[0], { ...typed.slots[0], label: "" }, "its row waits, empty, until the save");
+  assert.equal(
+    editDraft({ ...typed, slots: [...typed.slots, { id: "", label: "9pm" }] }, `remove:${typed.slots.length}`).slots
+      .length,
+    typed.slots.length,
+    "one never saved just goes",
+  );
   assert.equal(editDraft(added, "save"), null, "anything else isn't an edit");
   assert.equal((await getSettings(h.db)).leadDays, DEFAULT_SETTINGS.leadDays);
 });

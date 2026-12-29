@@ -39,6 +39,7 @@ Server functions are served under `/admin/_fn/…`, behind the same gate. They r
 - Say each thing once, and only if she needs it to act. Facts on one line are separated by space (`.spaced`), not by dots or bars, and icons come from `Icon.tsx`, not from characters such as ★ or ↑.
 - A long list has one `SearchBox` and one `Pager`. A search runs on Enter, sits in the page's address and looks through everything, so its results replace the tabs. The cross in the box clears it.
 - A refused form says one complaint beside its field, and nowhere else. Several are listed at the top, each a link to its field (`FormAlert`). A second form on a page with the same fields needs `ids`, so labels and links reach its own.
+- On a phone, a page that is one long form with its own way back (a new pop-up, a cake) puts its Save bar where the bottom bar was. Settings keeps both.
 - `headingOf()` writes a title for the display font, which has no "№".
 - A field has a label. `hint` is for a live fact or a consequence ("3 cakes booked so far"), and always shows. `help` is for an explanation, and waits behind the question mark beside the label (`Help` in `ui.tsx`).
 - Every row that opens has the chevron, on a wide screen too, and so does every `<details>`.

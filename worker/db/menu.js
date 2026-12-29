@@ -117,6 +117,11 @@ export async function saveHiddenProduct(db, p) {
   return saved.meta.changes === 1;
 }
 
+/** Take a cake off the menu, keeping everything else about it. @param {Database} db @param {string} slug */
+export async function hideProduct(db, slug) {
+  await db.prepare("UPDATE products SET active = 0 WHERE slug = ?").bind(slug).run();
+}
+
 /** Menu order as listed: the first slug comes first. @param {Database} db @param {string[]} slugs */
 export async function setMenuOrder(db, slugs) {
   await db.batch(slugs.map((slug, i) => db.prepare("UPDATE products SET sort = ? WHERE slug = ?").bind(i + 1, slug)));
