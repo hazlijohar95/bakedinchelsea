@@ -3,7 +3,7 @@
 
 import { emailKey } from "../domain/popup.js";
 import { claim, sendable } from "./ledger.js";
-import { holding, num, text } from "./rows.js";
+import { CONFIRMED_SQL, holding, num, text } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("./ledger.js").Kind} Kind */
@@ -208,5 +208,44 @@ export async function priorityEmails(db, kind, popupId) {
   return {
     started: results.some((r) => r.kind === "priority_start"),
     told: new Set(results.filter((r) => r.kind !== "priority_start").map((r) => text(r.entry))),
+  };
+}
+
+/**
+ * How a pop-up's early access went for the priority list, and which way in each paid pass used: a place on the list, a
+ * waitlist invitation, or neither (the general sale, or a passport). A place removed since still counts as the list's.
+ * @param {Database} db @param {string} popupId
+ */
+export async function waysIn(db, popupId) {
+  const [list, passes] = await db.batch([
+    db
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM priority_list e WHERE e.waitlist_entry_id IS NULL
+             AND instant(e.created_at) <= instant((SELECT ends_at FROM popups WHERE id = ?1))) AS listed,
+           (SELECT COUNT(DISTINCT split_part(ref, '~', 1)) FROM notifications
+             WHERE kind IN ('priority_soon', 'priority_open') AND split_part(ref, '~', 2) = ?1) AS told`,
+      )
+      .bind(popupId),
+    db
+      .prepare(
+        `SELECT CASE WHEN o.priority_id IS NULL THEN 'open' WHEN i.waitlist_entry_id IS NULL THEN 'list' ELSE 'waitlist' END AS way,
+           COUNT(*) AS paid, COUNT(*) FILTER (WHERE o.status = 'collected') AS collected
+         FROM orders o LEFT JOIN priority_list i ON i.id = o.priority_id
+         WHERE o.kind = 'popup' AND o.popup_id = ?1 AND o.status IN (${CONFIRMED_SQL}) GROUP BY 1`,
+      )
+      .bind(popupId),
+  ]);
+  const way = (/** @type {"list" | "waitlist" | "open"} */ name) => {
+    const row = passes.results.find((r) => r.way === name);
+    return { paid: num(row?.paid), collected: num(row?.collected) };
+  };
+  const [row] = list.results;
+  return {
+    listed: num(row?.listed),
+    told: num(row?.told),
+    list: way("list"),
+    waitlist: way("waitlist"),
+    open: way("open"),
   };
 }

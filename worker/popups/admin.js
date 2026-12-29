@@ -21,6 +21,7 @@ import {
   updatePopup,
   usageOf,
 } from "../db/popups.js";
+import { waysIn } from "../db/priority.js";
 import { waitlistForPopup } from "../db/waitlist.js";
 import { dateTime } from "../domain/dates.js";
 import {
@@ -323,6 +324,20 @@ function salesOf(l, passes) {
 }
 
 /**
+ * Each group of buyers from joining to collecting, side by side. `null` is a step a group doesn't have. Nothing to
+ * compare without a priority list or a waitlist.
+ * @param {Awaited<ReturnType<typeof waysIn>>} ways @param {Awaited<ReturnType<typeof waitlistForPopup>>} waitlist
+ */
+function groupsOf(ways, waitlist) {
+  if (!ways.listed && !waitlist) return [];
+  return [
+    { name: "Priority list", joined: ways.listed, invited: ways.told, ...ways.list },
+    ...(waitlist ? [{ name: "Waitlist", joined: waitlist.total, invited: waitlist.invited, ...ways.waitlist }] : []),
+    { name: "Everyone else", joined: null, invited: null, ...ways.open },
+  ];
+}
+
+/**
  * How the day went, once it has started: passes collected and not, walk-ins at the slice price, swaps and takings.
  * Walk-ins are counted at the pre-order price, which is what the table charges. Null before it starts.
  * @param {Live} l @param {Pass[]} passes @param {Tally} tally @param {Date} now
@@ -417,13 +432,14 @@ function clashesWith(c, popup, others) {
  */
 export async function loadPopup(c, id, { q = "", show = "" } = {}) {
   // Everything is read by the id she asked for, in one trip, rather than finding the pop-up first.
-  const [l, choices, passes, tally, others, waitlist] = await Promise.all([
+  const [l, choices, passes, tally, others, waitlist, ways] = await Promise.all([
     livePopup(c.env.DB, id, c.now),
     coverChoices(c),
     passesOf(c.env.DB, id, c.now),
     tallyCounts(c.env.DB, id),
     listPopups(c.env.DB, { statuses: ["draft", "published"], onAfterStartOf: id }),
     waitlistForPopup(c.env.DB, id),
+    waysIn(c.env.DB, id),
   ]);
   if (!l) return null;
   const { popup } = l;
@@ -440,6 +456,7 @@ export async function loadPopup(c, id, { q = "", show = "" } = {}) {
     hasPasses: passes.length > 0,
     dayEnd: dayEndOf(l, passes, tally, c.now),
     sales: popup.status === "draft" ? null : salesOf(l, passes),
+    groups: popup.status === "draft" ? [] : groupsOf(ways, waitlist),
     refunds: refundsOf(popup, passes),
     passes: passListOf(popup, passes, { q, show }, c.now),
     editor:

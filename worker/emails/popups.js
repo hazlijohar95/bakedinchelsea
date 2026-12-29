@@ -11,6 +11,7 @@ import {
   REFUND_ON_CHANGE,
   REFUND_TIMING,
   STAMPS_FOR_REWARD,
+  sliceWord,
   windowsOf,
 } from "../domain/popup.js";
 import { html } from "../http.js";
@@ -78,9 +79,9 @@ export function passConfirmed(p, pass, siteUrl) {
   return renderEmail({
     siteUrl,
     subject: `Your pass for ${p.title}, ${whenText(p)} (${pass.id})`,
-    preheader: "Show it at the table and collect your slices. No queue to pay.",
+    preheader: `Show it at the table and collect your ${sliceWord(pass.slices)}. No queue to pay.`,
     art: art(pass),
-    heading: `Your slices are set aside, ${pass.name}.`,
+    heading: `Your ${sliceWord(pass.slices)} ${pass.slices === 1 ? "is" : "are"} set aside, ${pass.name}.`,
     lede: "You've paid, so on the day just show your pass at the table and collect. No queue to pay.",
     blocks: [
       ...passButtons(siteUrl, pass),
@@ -115,11 +116,11 @@ export function passReminder(p, pass, siteUrl) {
 export function passThanks(p, pass, siteUrl) {
   return renderEmail({
     siteUrl,
-    subject: "How were the slices?",
+    subject: pass.slices === 1 ? "How was the slice?" : "How were the slices?",
     preheader: `Thanks for coming to ${p.title}. Your passport has a new stamp.`,
     art: art(pass),
     heading: `Thanks for coming, ${pass.name}.`,
-    lede: "We hope your slices made it home. No judgement if they didn't.",
+    lede: `We hope your ${sliceWord(pass.slices)} made it home. No judgement if ${pass.slices === 1 ? "it" : "they"} didn't.`,
     blocks: [
       {
         kind: "text",
@@ -139,7 +140,7 @@ export function popupChanged(p, pass, siteUrl) {
     subject: `${p.title} is now ${whenText(p)} at ${p.venue}`,
     preheader: "Your pass still works. Here are the new details.",
     heading: `${p.title} has new details.`,
-    lede: "We've had to change the time or place. Your pass still works, and your slices are still yours.",
+    lede: `We've had to change the time or place. Your pass still works, and your ${sliceWord(pass.slices)} ${pass.slices === 1 ? "is" : "are"} still yours.`,
     blocks: [
       { kind: "facts", rows: passFacts(p, pass), label: "Now" },
       ...passButtons(siteUrl, pass),

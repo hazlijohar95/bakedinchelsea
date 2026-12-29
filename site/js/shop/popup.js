@@ -196,7 +196,8 @@ if (form) {
       row.classList.toggle("is-out", l === 0);
       // aria-disabled, not disabled: a press to the limit, or a refresh that sells out, must not throw away the focus.
       minus.setAttribute("aria-disabled", String(!selling || q === 0));
-      plus.setAttribute("aria-disabled", String(!selling || q >= l || n >= max));
+      // With one each, choosing another cake swaps to it, so the limit stops only the one already chosen.
+      plus.setAttribute("aria-disabled", String(!selling || q >= l || (max === 1 ? q === 1 : n >= max)));
     }
     const limit = $("pop-limit");
     limit?.classList.toggle("is-reached", n >= max);
@@ -250,6 +251,7 @@ if (form) {
     if (!(button instanceof HTMLButtonElement) || button.getAttribute("aria-disabled") === "true") return;
     const slug = /** @type {HTMLElement} */ (button.closest(".pop-flavour")).dataset.slug ?? "";
     const next = (qty.get(slug) ?? 0) + Number(button.dataset.step);
+    if (max === 1 && next === 1) for (const other of qty.keys()) qty.set(other, 0);
     qty.set(slug, Math.max(0, Math.min(next, left.get(slug) ?? 0, max - total() + (qty.get(slug) ?? 0))));
     error.hidden = true;
     keep();
@@ -257,7 +259,9 @@ if (form) {
     // The count and total sit in the pay bar, away from the stepper, so a screen reader hears them here.
     const n = total();
     /** @type {HTMLElement} */ ($("pop-status")).textContent =
-      `${n} slice${n === 1 ? "" : "s"}, ${rm(n * price)}${n >= max ? `. That's the limit of ${max}.` : ""}`;
+      max === 1 && n === 1
+        ? `${button.closest(".pop-flavour")?.querySelector(".pop-flavour__name")?.textContent} chosen, ${rm(price)}.`
+        : `${n} slice${n === 1 ? "" : "s"}, ${rm(n * price)}${n >= max ? `. That's the limit of ${max}.` : ""}`;
   });
   form.addEventListener("input", () => {
     error.hidden = true;

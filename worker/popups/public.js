@@ -28,6 +28,7 @@ import {
   parsePreorder,
   passport,
   preorderProblem,
+  sliceWord,
   windowsOf,
 } from "../domain/popup.js";
 import { popupWaitlist } from "../domain/waitlist.js";
@@ -147,9 +148,9 @@ function pageOf({ popup, view }, env, url, more) {
     options.cancelled || view.phase === "done"
       ? "Follow along for the next one."
       : view.waitlist?.phase === "open"
-        ? "Join the waitlist to choose your slices first."
+        ? `Join the waitlist for a chance to choose your ${sliceWord(view.perPersonMax)} early.`
         : view.preorders
-          ? "Pre-order your slices, then just collect."
+          ? `Pre-order your ${sliceWord(view.perPersonMax)}, then just collect.`
           : "Walk in while slices last.";
   return shell({
     title: `${popup.title} · Baked in Chelsea`,

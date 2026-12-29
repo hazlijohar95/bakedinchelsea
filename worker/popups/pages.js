@@ -8,7 +8,7 @@ import { qrSvg } from "../../site/js/qr.js";
 import { format, timeRange } from "../../site/js/schedule.js";
 import { clock, dayMonth, shortMoment } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
-import { BEARER_NOTE, DOOR_GRACE_MS, NO_SHOW_POLICY, STAMPS_FOR_REWARD } from "../domain/popup.js";
+import { BEARER_NOTE, DOOR_GRACE_MS, NO_SHOW_POLICY, STAMPS_FOR_REWARD, sliceWord } from "../domain/popup.js";
 import { isPoster, posterWords } from "../domain/posters.js";
 import { venueLogo } from "../domain/venues.js";
 import { drawingOf } from "../domain/waitlist.js";
@@ -71,9 +71,9 @@ function flavourRows(v, enabled, menu) {
     <span class="pop-flavour__name">${f.name}</span>
     <span class="pop-flavour__left" data-left>${leftText(f.left)}</span>
     <div class="stepper stepper--sm" role="group" aria-label="${f.name} slices">
-      <button class="stepper__btn" type="button" data-step="-1" aria-label="One fewer ${f.name}" aria-disabled="true">${raw(icon("minus"))}</button>
+      <button class="stepper__btn" type="button" data-step="-1" aria-label="${v.perPersonMax === 1 ? "Remove" : "One fewer"} ${f.name}" aria-disabled="true">${raw(icon("minus"))}</button>
       <output class="stepper__value" data-qty>0</output>
-      <button class="stepper__btn" type="button" data-step="1" aria-label="One more ${f.name}" aria-disabled="${String(!(enabled && f.left > 0))}">${raw(icon("plus"))}</button>
+      <button class="stepper__btn" type="button" data-step="1" aria-label="${v.perPersonMax === 1 ? "Choose" : "One more"} ${f.name}" aria-disabled="${String(!(enabled && f.left > 0))}">${raw(icon("plus"))}</button>
     </div>
   </li>`,
   )}
@@ -108,9 +108,16 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
     });
   if (v.earlyFrom)
     steps.push({
-      name: invite ? "You choose first" : w ? "Invited guests choose first" : "Early access",
+      name: invite ? "You choose first" : "The priority list chooses first",
       when: early ? `On now, until ${shortMoment(v.opensAt)}` : `From ${shortMoment(v.earlyFrom)}`,
       now: early,
+    });
+  // Marina invites them once early access is on, for what the priority list leaves, so there is no time to promise.
+  if (v.earlyFrom && w && !invite)
+    steps.push({
+      name: "Invited guests choose next",
+      when: "From the waitlist, with the link in their email",
+      now: false,
     });
   steps.push({
     name: "Open to everyone",
@@ -136,7 +143,7 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
     <ol class="pop-steps">
       ${steps.map((s) => html`<li class="pop-step" ${s.now ? raw('aria-current="step"') : ""}><strong>${s.name}</strong><span>${s.when}</span></li>`)}
     </ol>
-    ${early ? html`<p class="pop-soon__early">On the priority list, or have five passport stamps? <a href="/popups/${v.id}?early#sale-title">Choose your slices now</a></p>` : ""}
+    ${early ? html`<p class="pop-soon__early">On the priority list, or have five passport stamps? <a href="/popups/${v.id}?early#sale-title">Choose your ${sliceWord(v.perPersonMax)} now</a></p>` : ""}
     </section>
   </div>`;
 }
@@ -209,10 +216,10 @@ function preorderForm(v, { turnstileSiteKey, invite = null, menu = [] }) {
   const enabled = v.selling;
   return html`<form class="pop-form" id="pop-form" data-popup="${v.id}" data-price="${v.priceSen}" data-max="${v.perPersonMax}" ${invite && !invite.pass ? html`data-invitee="${JSON.stringify({ name: invite.name, email: invite.email, phone: invite.phone, link: invite.link })}"` : ""} novalidate>
   <div class="pop-form__head">
-    <h2 class="h2">Choose your slices</h2>
+    <h2 class="h2">Choose your ${sliceWord(v.perPersonMax)}</h2>
     <p><strong>${rm(v.priceSen)}</strong> a slice</p>
   </div>
-  <p class="pop-limit" id="pop-limit">Up to <strong>${v.perPersonMax}</strong> slice${v.perPersonMax === 1 ? "" : "s"} per person, across all your passes.</p>
+  <p class="pop-limit" id="pop-limit">${v.perPersonMax === 1 ? html`<strong>One</strong> slice` : html`Up to <strong>${v.perPersonMax}</strong> slices`} per person, across all your passes.</p>
   ${flavourRows(v, enabled, menu)}
   ${windowPicker(v)}
   <div class="pop-details" ${enabled ? "" : raw("hidden")}>
@@ -260,7 +267,7 @@ function invitation(v, invite) {
   if (invite.pass)
     return html`<div class="pop-invite" role="note">
     <h2 class="h3">You’ve pre-ordered, ${invite.name}</h2>
-    <p>Your slices are paid for. Show your pass at the table to collect them.</p>
+    <p>You’ve paid. Show your pass at the table to collect your ${sliceWord(v.perPersonMax)}.</p>
     <p><a class="btn btn--ink" href="${invite.pass}">Open my pass</a></p>
   </div>`;
   const when =
@@ -487,7 +494,7 @@ export function passPage({ popup, pass, link, passport, now }) {
     </dl>
   </div>
 
-  ${stage === "pay" ? html`<div class="notice notice--action"><p>Your slices are held until ${shortMoment(pass.holdUntil)}. Pay to get your pass.</p>${pass.paymentUrl ? html`<a class="btn btn--ink" href="${pass.paymentUrl}">Pay now</a>` : ""}</div>` : ""}
+  ${stage === "pay" ? html`<div class="notice notice--action"><p>Your ${sliceWord(pass.slices)} ${pass.slices === 1 ? "is" : "are"} held until ${shortMoment(pass.holdUntil)}. Pay to get your pass.</p>${pass.paymentUrl ? html`<a class="btn btn--ink" href="${pass.paymentUrl}">Pay now</a>` : ""}</div>` : ""}
   ${stage === "lapsed" ? html`<div class="notice"><p><strong>This checkout expired.</strong> No payment was taken. <a href="/popups/${popup.id}">Pre-order again</a> while slices last.</p></div>` : ""}
   ${stage === "cancelled" ? html`<div class="notice"><p><strong>This pass is cancelled.</strong> If you paid, we've emailed you about your refund.</p></div>` : ""}
   ${stage === "missed" ? html`<div class="notice"><p><strong>Not collected.</strong> This pop-up has ended. ${NO_SHOW_POLICY}</p></div>` : ""}
@@ -499,7 +506,7 @@ export function passPage({ popup, pass, link, passport, now }) {
   </div>`
       : ""
   }
-  ${stage === "collected" ? html`<p class="pass__thanks">${raw(icon("slice"))}Enjoy your slices. Your stamp is on your passport.</p>` : ""}
+  ${stage === "collected" ? html`<p class="pass__thanks">${raw(icon("slice"))}Enjoy your ${sliceWord(pass.slices)}. Your stamp is on your passport.</p>` : ""}
 
   ${stage === "ready" || stage === "collected" ? passportCard(passport) : ""}
 
