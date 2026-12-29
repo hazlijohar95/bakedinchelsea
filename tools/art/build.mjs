@@ -26,6 +26,7 @@ const CAKES = [
   "chocolate-meringue",
   "pandan-berries",
   "caramel-walnut",
+  "the-vamp",
 ];
 
 /** Every room the site shows. A page picks the narrow one on a phone and the wide one from 641px. */

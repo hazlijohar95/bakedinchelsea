@@ -79,4 +79,5 @@ export const DRAWN = [
   "chocolate-meringue",
   "pandan-berries",
   "caramel-walnut",
+  "the-vamp",
 ];
