@@ -19,3 +19,10 @@ export const mapsUrl = ({ mapsQuery, venue, area }) =>
   isMapsLink(mapsQuery)
     ? mapsQuery
     : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery || `${venue} ${area}`)}`;
+
+/**
+ * The same place as a map to show inside a page. A link can't be shown that way, so it looks for the venue instead.
+ * @param {{ mapsQuery: string, venue: string, area: string }} p
+ */
+export const mapEmbedUrl = ({ mapsQuery, venue, area }) =>
+  `https://www.google.com/maps?q=${encodeURIComponent(mapsQuery && !isLink(mapsQuery) ? mapsQuery : `${venue} ${area}`)}&output=embed`;

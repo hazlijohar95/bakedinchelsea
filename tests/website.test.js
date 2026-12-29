@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { beforeEach, test } from "node:test";
-import { isMapsLink, mapsUrl } from "../site/js/maps.js";
+import { isMapsLink, mapEmbedUrl, mapsUrl } from "../site/js/maps.js";
 import { localDb } from "../tools/local-db.mjs";
 import { loadSettings, saveSettingsForm, setWebsite } from "../worker/admin/settings.js";
 import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
@@ -10,6 +10,7 @@ import { getSettings, saveSettings } from "../worker/db/settings.js";
 import { websiteNow } from "../worker/db/website.js";
 import { parsePopupForm } from "../worker/domain/popup.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
+import { venueLogo } from "../worker/domain/venues.js";
 import worker from "../worker/index.js";
 import { forgetWebsite } from "../worker/website.js";
 import { adminHarness, form, landed } from "./support/admin.js";
@@ -286,6 +287,47 @@ test("Directions opens the link she pasted, or searches for what she typed", () 
     assert.ok(!isMapsLink(other), other);
   assert.match(mapsUrl({ ...place, mapsQuery: "Paolo Paolo The Five" }), /query=Paolo%20Paolo%20The%20Five$/);
   assert.match(mapsUrl({ ...place, mapsQuery: "" }), /query=Paolo%20Paolo%20%40%20The%20Five%20Damansara%20Heights$/);
+});
+
+test("the date opens the calendars and the place opens its map, each a link that works alone", async () => {
+  await popup("next", 30, { title: "Slices, & more", mapsQuery: "Paolo Paolo The Five" });
+  const { text } = await visit("/popups/next");
+  assert.match(text, /<a class="pop-fact" href="\/popups\/next\/calendar\.ics" data-sheet="sheet-when"/);
+  assert.match(
+    text,
+    /<a class="pop-fact" href="https:\/\/www\.google\.com\/maps\/search[^"]+" data-sheet="sheet-where"/,
+  );
+  assert.match(
+    text,
+    /<template id="sheet-where"[\s\S]*<iframe [^>]*src="https:\/\/www\.google\.com\/maps\?q=Paolo%20Paolo%20The%20Five&amp;output=embed"/,
+  );
+  assert.match(text, /src="\/assets\/venues\/paolo-paolo\.webp"/, "the venue's own logo");
+  const google = text.match(/https:\/\/calendar\.google\.com[^"]+/)?.[0].replaceAll("&amp;", "&") ?? "";
+  assert.equal(new URL(google).searchParams.get("text"), "Baked in Chelsea · Slices, & more");
+  assert.match(new URL(google).searchParams.get("dates") ?? "", /^\d{8}T\d{6}Z\/\d{8}T\d{6}Z$/);
+
+  const file = await visit("/popups/next/calendar.ics");
+  assert.match(file.headers.get("content-type") ?? "", /^text\/calendar/);
+  assert.match(file.text, /SUMMARY:Baked in Chelsea · Slices\\, & more/);
+  await setPopupStatus(env.DB, "next", ["published"], "cancelled", new Date());
+  assert.equal((await visit("/popups/next/calendar.ics")).status, 404);
+  const off = await visit("/popups/next");
+  assert.doesNotMatch(off.text, /data-sheet|calendar\.ics/, "nothing to save once it's off");
+});
+
+test("a venue's logo shows only for that venue, and its file is there", () => {
+  assert.equal(venueLogo("Telawi Street Market"), "");
+  assert.equal(venueLogo("Paolo Paolos"), "");
+  const logo = venueLogo(" paolo paolo @ The Five");
+  assert.ok(logo && existsSync(new URL(`.${logo}`, SITE)));
+});
+
+test("a pasted link still shows a map, of the venue", () => {
+  const p = { venue: "The Row", area: "Kuala Lumpur" };
+  const at = (/** @type {string} */ mapsQuery) => new URL(mapEmbedUrl({ ...p, mapsQuery })).searchParams.get("q");
+  assert.equal(at("https://maps.app.goo.gl/AbC123"), "The Row Kuala Lumpur");
+  assert.equal(at(""), "The Row Kuala Lumpur");
+  assert.equal(at("The Row KL"), "The Row KL");
 });
 
 test("the pop-up's form keeps a whole Google Maps link and refuses one it can't use", () => {

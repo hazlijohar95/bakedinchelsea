@@ -60,7 +60,8 @@ export const CSP = [
   "font-src 'self'",
   "img-src 'self' data:",
   "connect-src 'self'",
-  "frame-src https://challenges.cloudflare.com",
+  // Google is for the map a visitor opens on a pop-up's page.
+  "frame-src https://challenges.cloudflare.com https://www.google.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

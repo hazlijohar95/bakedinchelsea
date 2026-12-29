@@ -87,6 +87,8 @@ Marina stores three states. The phase shown everywhere is derived:
 | `done`      | It has ended                          |
 | `cancelled` | Marina cancelled it                   |
 
+**When and where.** The date and the place at the top are links that open a sheet (`openSheet()` in `site/js/app/ui.js`). The date's has Google Calendar and `/popups/<id>/calendar.ics`, which Apple Calendar, Outlook and others open. The place's shows Google's map, which loads only when it's opened, as the privacy page says. Without scripts, the date downloads the file and the place opens Google Maps. A venue in `worker/domain/venues.js` shows its own logo; ask the venue before adding one.
+
 **Announcing it first.** A pop-up can be published while its waitlist is still open, as information. Until pre-orders open to everyone the page has no order form. It shows the flavours with their drawings (`drawingOf()`, which finds them by the menu's names; one we haven't drawn stays under its cover), the price and roughly how many slices there will be (`aboutSlices()`, to the nearest ten), then **How to get yours**: join the waitlist, invited guests choose first, open to everyone, with the step happening now marked. One page and one link serve every stage, so a link shared early stays right:
 
 | Stage                     | Main button           | Who can order                                                                                                                                      |

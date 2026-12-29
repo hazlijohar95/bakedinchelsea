@@ -1,8 +1,9 @@
 // @ts-check
 // Markup for the pop-up page and the pass. site/js/shop/popup.js and pass.js bring them to life.
 
+import { googleCalendarUrl } from "../../site/js/calendar.js";
 import { icon } from "../../site/js/icons.js";
-import { mapsUrl } from "../../site/js/maps.js";
+import { mapEmbedUrl, mapsUrl } from "../../site/js/maps.js";
 import { qrSvg } from "../../site/js/qr.js";
 import { format, timeRange } from "../../site/js/schedule.js";
 import { clock, dayMonth, shortMoment } from "../domain/dates.js";
@@ -10,6 +11,7 @@ import { rm } from "../domain/money.js";
 import { BEARER_NOTE, DOOR_GRACE_MS, NO_SHOW_POLICY, STAMPS_FOR_REWARD } from "../domain/popup.js";
 import { isPoster, posterWords } from "../domain/posters.js";
 import { BUILDS } from "../domain/rooms.js";
+import { venueLogo } from "../domain/venues.js";
 import { drawingOf } from "../domain/waitlist.js";
 import { whenText, windowText } from "../emails/popups.js";
 import { html, raw } from "../http.js";
@@ -114,20 +116,24 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
   return html`<div class="pop-soon">
     ${
       v.flavours.length
-        ? html`<div class="pop-form__head">
-      <h2 class="h2">The slices</h2>
+        ? html`<section class="pop-slices" aria-labelledby="slices-title">
+    <div class="pop-form__head">
+      <h2 class="h2" id="slices-title">The slices</h2>
       <p><strong>${rm(v.priceSen)}</strong> a slice</p>
     </div>
     <p class="pop-limit">${aboutSlices(v.slices)}, ${v.perPersonMax === 1 ? "one" : `up to ${v.perPersonMax}`} each. Pay online, then collect at the pop-up.</p>
     <ul class="pop-cakes">${v.flavours.map((f) => html`<li>${flavourArt(f, menu)}<span>${f.name}</span></li>`)}</ul>
-    ${slicesOnly ? SLICES_ONLY : ""}`
+    ${slicesOnly ? SLICES_ONLY : ""}
+    </section>`
         : ""
     }
-    <h2 class="h3">How to get yours</h2>
+    <section class="pop-how" aria-labelledby="how-title">
+    <h2 class="h2" id="how-title">How to get yours</h2>
     <ol class="pop-steps">
       ${steps.map((s) => html`<li class="pop-step" ${s.now ? raw('aria-current="step"') : ""}><strong>${s.name}</strong><span>${s.when}</span></li>`)}
     </ol>
     ${early ? html`<p class="pop-soon__early">On the priority list, or have five passport stamps? <a href="/popups/${v.id}?early#sale-title">Choose your slices now</a></p>` : ""}
+    </section>
   </div>`;
 }
 
@@ -302,6 +308,56 @@ function joinBar(v) {
       </div>`;
 }
 
+/**
+ * When and where, as two rows to tap: the date opens the ways to keep it, the place opens its map. Each is a link that
+ * works alone, and site/js/shop/popup.js opens the sheet kept beside it instead. Once the pop-up is over they only say.
+ * @param {PublicPopup} v @param {boolean} over
+ */
+function whenAndWhere(v, over) {
+  const startAt = new Date(v.start);
+  const endAt = new Date(v.end);
+  const day = `${format.weekday.format(startAt)} ${format.dayOfMonth.format(startAt)} ${format.month.format(startAt)}`;
+  const time = timeRange({ startAt, endAt });
+  const logo = venueLogo(v.venue);
+  const [weekday, date, month] = [format.weekday, format.dayOfMonth, format.month].map((f) => f.format(startAt));
+  const leaf = html`<span class="pop-leaf" aria-hidden="true"><span>${month.slice(0, 3)}</span><b>${date}</b></span>`;
+  const place = logo
+    ? html`<img class="pop-fact__logo" src="${logo}" width="136" height="136" alt="">`
+    : html`<span class="pop-fact__icon">${raw(icon("pin"))}</span>`;
+  /**
+   * @param {{ term: string, art: import("../http.js").Html, title: string, detail: string, action: string, href: string, sheet: string, attrs?: import("../http.js").Html }} row
+   */
+  const row = ({ term, art, title, detail, action, href, sheet, attrs }) => {
+    const words = html`${art}<span class="pop-fact__words"><span class="visually-hidden">${term}: </span><strong>${title}</strong><span>${detail}</span></span>`;
+    return over
+      ? html`<li class="pop-fact">${words}</li>`
+      : html`<li><a class="pop-fact" href="${href}" data-sheet="${sheet}" ${attrs ?? ""}>${words}<span class="pop-fact__action">${action}</span></a></li>`;
+  };
+  return html`${row({ term: "When", art: leaf, title: day, detail: time, action: "Add to calendar", href: `/popups/${v.id}/calendar.ics`, sheet: "sheet-when" })}
+        ${row({ term: "Where", art: place, title: v.venue, detail: v.area, action: "See the map", href: mapsUrl(v), sheet: "sheet-where", attrs: external })}
+        ${
+          over
+            ? ""
+            : html`<li hidden><template id="sheet-when" data-title="Save the date">
+          <div class="pop-sheet">
+            <div class="pop-sheet__date"><span>${weekday}</span><b>${date} ${month}</b><span>${time}</span></div>
+            <p class="pop-sheet__note">${v.venue}, ${v.area}. This only saves the date. It doesn’t hold a slice.</p>
+            <div class="sheet__actions">
+              <a class="btn btn--ink" href="${googleCalendarUrl({ title: v.title, startAt, endAt, venue: v.venue, area: v.area }, { siteName: "Baked in Chelsea", pageUrl: `https://bakedinchelsea.com/popups/${v.id}` })}" ${external}>Google Calendar</a>
+              <a class="btn" href="/popups/${v.id}/calendar.ics">Apple, Outlook or another</a>
+            </div>
+          </div>
+        </template>
+        <template id="sheet-where" data-title="${v.venue}">
+          <div class="pop-sheet">
+            <p class="pop-sheet__note">${v.area}</p>
+            <iframe class="pop-map" src="${mapEmbedUrl(v)}" title="Map of ${v.venue}" referrerpolicy="no-referrer" allowfullscreen></iframe>
+            <div class="sheet__actions"><a class="btn btn--ink" href="${mapsUrl(v)}" ${external}>Open in Google Maps<span class="visually-hidden"> (opens in a new tab)</span></a></div>
+          </div>
+        </template></li>`
+        }`;
+}
+
 /** @param {PublicPopup} v @param {PageOptions} options */
 export function popupPage(v, options) {
   const { cancelled, invite = null, slicesOnly = false } = options;
@@ -311,8 +367,7 @@ export function popupPage(v, options) {
   const state = cancelled ? "Cancelled" : live ? "On now" : v.phase === "done" ? "Past pop-up" : "";
   /** @param {IconName} name @param {string} term @param {string | import("../http.js").Html} detail */
   const fact = (name, term, detail) =>
-    html`<div class="row"><dt>${raw(icon(name))}<span class="visually-hidden">${term}</span></dt><dd>${detail}</dd></div>`;
-  const maps = mapsUrl({ mapsQuery: v.mapsQuery, venue: v.venue, area: v.area });
+    html`<li class="pop-fact"><span class="pop-fact__icon">${raw(icon(name))}</span><span class="pop-fact__words"><span class="visually-hidden">${term}: </span><span>${detail}</span></span></li>`;
   return html`<article class="pop" data-popup="${v.id}" data-phase="${v.phase}" data-waitlist="${v.waitlist?.phase ?? ""}">
   <header class="pop-hero">
     <div class="pop-hero__art ${isPoster(v.cover) ? "pop-hero__art--poster" : ""}">
@@ -321,16 +376,12 @@ export function popupPage(v, options) {
     <div class="pop-hero__text">
       ${state ? html`<p class="tag ${live ? "tag--live" : ""}">${state}</p>` : ""}
       <h1 class="h1">${v.title}</h1>
-      <dl class="rows">
-        ${fact("clock", "When", whenText({ startsAt: v.start, endsAt: v.end }))}
-        ${fact("pin", "Where", html`${v.venue}<br><span class="muted">${v.area}</span>`)}
+      <ul class="pop-facts">
+        ${whenAndWhere(v, cancelled || v.phase === "done")}
         ${v.notes.map((n) => fact(n.icon, "Note", n.text))}
         ${v.partners.map((p) => fact(p.icon, "With", html`${p.label} <a href="${p.url}" ${external}><strong>@${p.handle}</strong></a>`))}
-      </dl>
-      <div class="pop-actions">
-        ${joinable(v, options) ? joinBar(v) : ""}
-        <a class="btn" href="${maps}" ${external}>Directions<span class="visually-hidden"> (opens in a new tab)</span></a>
-      </div>
+      </ul>
+      ${joinable(v, options) ? joinBar(v) : ""}
     </div>
   </header>
 

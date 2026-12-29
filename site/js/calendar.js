@@ -14,6 +14,22 @@ const stamp = (date) =>
 const escapeText = (text) => text.replace(/[\\,;]/g, (c) => `\\${c}`);
 
 /**
+ * Google Calendar's form for a new event, filled in.
+ * @param {Pick<ScheduledPopUp, "title" | "startAt" | "endAt" | "venue" | "area">} popup
+ * @param {{ siteName: string, pageUrl: string }} context
+ */
+export function googleCalendarUrl(popup, { siteName, pageUrl }) {
+  const event = new URLSearchParams({
+    action: "TEMPLATE",
+    text: `${siteName} · ${popup.title}`,
+    dates: `${stamp(popup.startAt)}/${stamp(popup.endAt)}`,
+    location: `${popup.venue}, ${popup.area}`,
+    details: pageUrl,
+  });
+  return `https://calendar.google.com/calendar/render?${event}`;
+}
+
+/**
  * @param {ScheduledPopUp} popup
  * @param {{ siteName: string, pageUrl: string, now: Date }} context
  */
