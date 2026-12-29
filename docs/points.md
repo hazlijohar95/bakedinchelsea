@@ -17,7 +17,7 @@ A point's worth is fixed in code (`POINT_SEN` in `site/js/shop/points.js`), so n
 | Rule                       | Default        | Notes                                                                                                                                                                |
 | -------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Points for every RM10 paid | 10             | 10 gives back 5%, and each point more or less is half a percent                                                                                                      |
-| Months until they run out  | 12             | 0 is never. Someone who orders a cake once a year can just miss 12; 18 covers them                                                                                   |
+| Months until they run out  | 12             | 0 is never. Someone who orders a cake once a year can just miss 12, so the live site is set to 18                                                                    |
 | Most of an order, in %     | 50             | At most 90, so there is always something to pay through CHIP                                                                                                         |
 | Smallest order to use on   | None           |                                                                                                                                                                      |
 | Double points              | Birthday month | On collection days, to fill quiet ones, on chosen cakes, or on cakes collected in the customer's birthday month. Never more than double. Pop-ups earn the plain rate |
@@ -61,5 +61,3 @@ The cron takes away balances that have run out (`expirePoints`).
 | `worker/orders/routes.js`                                  | Checking the points a checkout asks to use                              |
 | `worker/admin/points.js`, `changePoints` in `customers.js` | The admin's page and adjustments                                        |
 | `tests/points.test.js`                                     | Every row of the table above, checkout and the admin                    |
-
-`[Marina to confirm]` that giving back 5% suits her margins, and with her accountant how points used should read on a receipt or e-Invoice.
