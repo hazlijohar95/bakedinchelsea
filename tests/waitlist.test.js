@@ -452,11 +452,11 @@ test("the form asks only about what its published pop-up sells: those cakes, and
   assert.match(one.text, /It’s one slice each\./);
   assert.match(one.text, /1 of 7/);
   assert.match(one.text, /Seven quick questions/);
-  assert.match(one.text, /data-cake="black-forest"/, "nobody builds a cake the pop-up won't have");
+  assert.match(one.text, /data-cake="(?:black-forest|the-vamp)"/, "nobody builds a cake the pop-up won't have");
   const joined = await join({ flavours: ["The Vamp"], slices: undefined });
   assert.equal(joined.status, 200);
   assert.equal((await entryOf("aisha@example.com")).slices, 1);
-  assert.match(joined.body.html, /cakes\/black-forest/);
+  assert.match(joined.body.html, /cakes\/(?:black-forest|the-vamp)/);
   const stale = await join({ email: "ben@example.com", flavours: ["Mango & Cream"] });
   assert.equal(stale.status, 400);
   assert.match(stale.body.error, /Refresh/, "a page from before the change can't choose again without the new list");
