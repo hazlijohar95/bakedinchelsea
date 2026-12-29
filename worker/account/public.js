@@ -23,6 +23,7 @@ import { accountPage, detailsPage, noReceipt, receiptPage, signInPage } from "./
 import {
   accountSession,
   codeCookie,
+  codeWait,
   codeWaiting,
   issueCode,
   redeemCode,
@@ -36,15 +37,32 @@ import {
 
 const HOME = "/account";
 const DATES = `${HOME}/dates`;
-/** Where signing in can lead instead of the account: `?next=`, from the one page that asks for it. */
-const NEXT = new Map([["checkout", "/checkout"]]);
-/** @param {URL} url */
-const nextOf = (url) => NEXT.get(url.searchParams.get("next") ?? "") ?? HOME;
+/** The account's own pages that signing in can lead to. Nothing else gets through, so a link can't send anyone away. */
+const OWN_PAGE = /^(?:dates|details|receipt\/BIC-[A-Z0-9]{6})$/;
+/** What `?next=` says, or the page asked for while signed out. @param {URL} url */
+const wanted = (url) => {
+  const path = url.pathname.replace(/\/+$/, "").slice(HOME.length + 1);
+  return OWN_PAGE.test(path) ? path : (url.searchParams.get("next") ?? "");
+};
+/** Where signing in leads: the account, unless `?next=` names one of the pages that ask for it. @param {URL} url */
+const nextOf = (url) => {
+  const next = wanted(url);
+  return next === "checkout" ? "/checkout" : OWN_PAGE.test(next) ? `${HOME}/${next}` : HOME;
+};
 /** That choice, carried along the way. @param {URL} url */
-const carried = (url) => (nextOf(url) === HOME ? "" : `?next=${url.searchParams.get("next")}`);
+const carried = (url) => (nextOf(url) === HOME ? "" : `?next=${wanted(url)}`);
+/** The sign-in page, with a word on how they got there. @param {URL} url @param {string} flag */
+const signInUrl = (url, flag) => `${HOME}?${flag}${carried(url).replace("?", "&")}`;
 
 const WRONG_CODE = "That code isn’t right. Check the email and try again.";
 const CODE_OVER = "That code has run out. Get a new one below.";
+const ASK_AGAIN = "That code has run out. Ask for a new one.";
+
+/** @param {Request} request */
+const fromScript = (request) => request.headers.get("accept")?.includes("application/json") ?? false;
+
+/** @param {number} ms */
+const inMinutes = (ms) => (ms <= 60_000 ? "in a minute" : `in ${Math.ceil(ms / 60_000)} minutes`);
 
 /** @param {URL} url @param {string} title @param {Html} body @param {{ status?: number, cookie?: string | null }} [options] */
 const show = (url, title, body, { status = 200, cookie = null } = {}) =>
@@ -79,9 +97,9 @@ export async function accountRoutes(request, env, _ctx, url) {
     if (path === `${DATES}/remove`) return removeDate(request, env, now);
     if (path === `${HOME}/sign-in`) return askForCode(request, env, url, now);
     if (path === `${HOME}/code`) return enterCode(request, env, url, now);
-    if (path === `${HOME}/sign-out`) return redirect(HOME, { "set-cookie": await signOut(request, env) });
+    if (path === `${HOME}/sign-out`) return redirect(`${HOME}?out`, { "set-cookie": await signOut(request, env) });
     if (path === `${HOME}/sign-out-everywhere`)
-      return redirect(HOME, { "set-cookie": await signOutEverywhere(request, env, now) });
+      return redirect(`${HOME}?out`, { "set-cookie": await signOutEverywhere(request, env, now) });
     if (path === `${HOME}/details`) return changeDetails(request, env, url, now);
     return null;
   }
@@ -94,10 +112,7 @@ export async function accountRoutes(request, env, _ctx, url) {
   const details = path === `${HOME}/details`;
   if (path !== HOME && path !== DATES && !details && !receipt) return null;
   const session = await accountSession(request, env, now);
-  if (!session) {
-    const sentTo = url.searchParams.has("new") ? null : await codeWaiting(request, env);
-    return show(url, "Sign in", signIn(env, url, { sentTo }));
-  }
+  if (!session) return show(url, "Sign in", await signedOut(request, env, url, now));
   const cookie = session.renewal;
   if (path === HOME && nextOf(url) !== HOME) return redirect(nextOf(url), cookie ? { "set-cookie": cookie } : {});
   if (path === DATES)
@@ -122,6 +137,24 @@ export async function accountRoutes(request, env, _ctx, url) {
 const signIn = (env, url, v) =>
   signInPage({ ...v, query: carried(url), turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? "" });
 
+/** The code box while this browser's code can be used, else the box for an email. @param {Request} request @param {Env} env @param {URL} url @param {Date} now */
+async function signedOut(request, env, url, now) {
+  const { searchParams } = url;
+  const waiting = await codeWaiting(request, env, now);
+  const email = waiting?.email ?? "";
+  if (waiting?.live && !searchParams.has("new")) {
+    const wait = searchParams.has("recent") ? await codeWait(env.DB, email, now) : 0;
+    const note = wait ? `That code is still the one to use. You can get another ${inMinutes(wait)}.` : "";
+    return signIn(env, url, { sentTo: email, note });
+  }
+  return signIn(env, url, {
+    sentTo: null,
+    email,
+    error: waiting && !waiting.live && !searchParams.has("new") ? ASK_AGAIN : "",
+    note: searchParams.has("out") ? "You’re signed out." : "",
+  });
+}
+
 /** @param {Request} request @param {string} name */
 async function typed(request, name) {
   const type = request.headers.get("content-type") ?? "";
@@ -138,20 +171,39 @@ async function typed(request, name) {
 /** Email a code, then ask for it. @param {Request} request @param {Env} env @param {URL} url @param {Date} now */
 async function askForCode(request, env, url, now) {
   const email = await typed(request, "email");
+  const script = fromScript(request);
   /** @param {string} error @param {number} status */
-  const refuse = (error, status) => show(url, "Sign in", signIn(env, url, { sentTo: null, email, error }), { status });
+  const refuse = (error, status) =>
+    script
+      ? json({ error }, { status })
+      : show(url, "Sign in", signIn(env, url, { sentTo: null, email, error }), { status });
+  /** @param {string} to @param {HeadersInit} [headers] */
+  const go = (to, headers) => (script ? json({ ok: true, url: to }, { headers }) : redirect(to, headers));
   if (!isEmail(email)) return refuse("Enter your email, like name@example.com.", 400);
   const issued = await issueCode(env.DB, email, now);
-  if (!issued)
-    return refuse("We sent a code to that address a short while ago. Use that one, or try again in a while.", 429);
-  if (!(await deliverCode(env, issued, codeEmail(env))))
-    return refuse("We couldn’t send the email just now. Please try again in a few minutes.", 503);
-  return redirect(`${HOME}${carried(url)}`, { "set-cookie": codeCookie(env).set(issued.secret) });
+  if (!issued) {
+    const waiting = await codeWaiting(request, env, now);
+    // The code they have still works here, so they need its box and not a refusal.
+    if (waiting?.live && emailKey(waiting.email) === emailKey(email)) return go(signInUrl(url, "recent"));
+    const wait = inMinutes(await codeWait(env.DB, email, now));
+    return refuse(
+      `We sent a code to that address a short while ago. It only works in the browser that asked for it. You can get one here ${wait}.`,
+      429,
+    );
+  }
+  const went = await deliverCode(env, issued, codeEmail(env));
+  if (went === "full")
+    return refuse(
+      "We’ve sent all the codes we can for today. Links in our earlier emails still work, or try again tomorrow.",
+      503,
+    );
+  if (went === "failed") return refuse("We couldn’t send the email just now. Please try again in a few minutes.", 503);
+  return go(`${HOME}${carried(url)}`, { "set-cookie": codeCookie(env).set(issued.secret) });
 }
 
 /** @param {Request} request @param {Env} env @param {URL} url @param {Date} now */
 async function enterCode(request, env, url, now) {
-  const script = request.headers.get("accept")?.includes("application/json");
+  const script = fromScript(request);
   const result = await redeemCode(request, env, await typed(request, "code"), now);
   if (typeof result === "object") {
     const headers = new Headers({ "set-cookie": result.cookie });
@@ -160,21 +212,16 @@ async function enterCode(request, env, url, now) {
   }
   const over = result === "over";
   if (script) return json({ error: over ? CODE_OVER : WRONG_CODE, over }, { status: 400 });
-  const sentTo = over ? null : await codeWaiting(request, env);
-  return show(
-    url,
-    "Sign in",
-    signIn(env, url, { sentTo, error: over ? "That code has run out. Ask for a new one." : WRONG_CODE }),
-    {
-      status: 400,
-    },
-  );
+  const waiting = await codeWaiting(request, env, now);
+  const email = waiting?.email ?? "";
+  const view = waiting?.live ? { sentTo: email, error: WRONG_CODE } : { sentTo: null, email, error: ASK_AGAIN };
+  return show(url, "Sign in", signIn(env, url, view), { status: 400 });
 }
 
 /** Save the name, phone and email choice for next time. @param {Request} request @param {Env} env @param {URL} url @param {Date} now */
 async function changeDetails(request, env, url, now) {
   const session = await accountSession(request, env, now);
-  if (!session) return redirect(HOME);
+  if (!session) return redirect(`${HOME}?next=details`);
   const form = await request.formData().catch(() => new FormData());
   const values = { name: field(form, "name", 100), phone: field(form, "phone", 30), updates: form.has("updates") };
   const phone = normalisePhone(values.phone);
@@ -204,7 +251,7 @@ async function dates(env, who, now, v) {
 /** Save a day to be reminded of. @param {Request} request @param {Env} env @param {URL} url @param {Date} now */
 async function addDate(request, env, url, now) {
   const session = await accountSession(request, env, now);
-  if (!session) return redirect(HOME);
+  if (!session) return redirect(`${HOME}?next=dates`);
   const form = await request.formData().catch(() => new FormData());
   const own = form.has("own");
   const values = {
@@ -231,7 +278,7 @@ async function addDate(request, env, url, now) {
 /** Remove one of their own days. @param {Request} request @param {Env} env @param {Date} now */
 async function removeDate(request, env, now) {
   const session = await accountSession(request, env, now);
-  if (!session) return redirect(HOME);
+  if (!session) return redirect(`${HOME}?next=dates`);
   const id = field(await request.formData().catch(() => new FormData()), "id", 60);
   if ((await occasionsOf(env.DB, session.emailKey)).some((o) => o.id === id)) await removeOccasion(env.DB, id);
   return redirect(DATES, session.renewal ? { "set-cookie": session.renewal } : {});

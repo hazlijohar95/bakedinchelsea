@@ -34,8 +34,11 @@ import { COVERED, cakeArt, room, roomStyle, scene } from "../shop/scene.js";
 /**
  * Someone who has joined, for their thank-you. `email` is the address they typed, so a slip shows; `confirmed` is the
  * page their confirmation link opens. `signup` ties the thank-you to one signup, so a confirmation link opened later on
- * the same device updates it only if it is the same person's. `change` is a link to answer again.
- * @typedef {{ name: string, email: string, share: string | null, signup: string, confirmed?: boolean, change?: string | null }} Done
+ * the same device updates it only if it is the same person's. `change` is a link to answer again. `code` is what became
+ * of their code: it went now; the day is busy, so it may take a while and bring a link instead; or one went a short
+ * while ago, for another browser.
+ * @typedef {{ name: string, email: string, share: string | null, signup: string, code?: "sent" | "busy" | "earlier",
+ *   confirmed?: boolean, change?: string | null }} Done
  */
 
 /**
@@ -50,6 +53,8 @@ import { COVERED, cakeArt, room, roomStyle, scene } from "../shop/scene.js";
  * @property {Record<string, string>} carry  The share code and utm values the visitor arrived with.
  * @property {Refused | null} refused
  * @property {Done | null} done  Joined: the thank-you takes the form's place.
+ * @property {{ email: string, change: string } | null} member  Signed in and on the list already. `change`: their link to
+ *   answer again.
  */
 
 /** @param {Record<string, string | string[]> | undefined} values @param {string} key */
@@ -215,6 +220,22 @@ function flow(v) {
 </div>`;
 }
 
+/** What became of the code, and where it goes. @param {Done} done */
+function codeStep(done) {
+  const to = done.email ? html` to <span class="wl-done__email">${done.email}</span>` : "";
+  const change = html`<button class="wl-done__change" type="button" data-change hidden>Use a different email</button>`;
+  if (done.code === "earlier")
+    return html`<p>We sent a code${to} a short while ago, and it only works in the browser that asked for it. You can get one for this browser in a few minutes. ${change}</p>
+    <p><a class="btn btn--ink wl-done__open" href="/account">Open my account</a></p>`;
+  return html`<p>${
+    done.code === "busy"
+      ? html`Lots of people are joining, so our email${to} may take a little while. If it has a code, enter it here. If it has a link, open that.`
+      : html`We’ve emailed a code${to}. Enter it to open your account, where you’ll see your place, your invitation and your pass.`
+  } ${change}</p>
+    ${codeForm()}
+    <p class="wl-done__resend">Nothing there? Check your spam folder, or <a href="/account?new">get a new code</a>.</p>`;
+}
+
 /**
  * The thank-you, after joining and after confirming: the finished cake in its room, and one thing to do. The script
  * puts the same markup in place of the poster and keeps the latest one for when they come back.
@@ -232,9 +253,7 @@ export function joinedPanel(done, w, cake) {
     ${
       done.confirmed
         ? html`<p>That’s everything for now. If you’re invited, we’ll email you a link to order before pre-orders open to everyone.${done.change ? html` <a href="${done.change}">Change my answers</a>` : ""}</p>`
-        : html`<p>We’ve emailed a code${done.email ? html` to <span class="wl-done__email">${done.email}</span>` : ""}. Enter it to open your account, where you’ll see your place, your invitation and your pass. <button class="wl-done__change" type="button" data-change hidden>Use a different email</button></p>
-    ${codeForm()}
-    <p class="wl-done__resend"><a href="/account?new">Get a new code</a></p>`
+        : codeStep(done)
     }
     ${done.confirmed ? html`<p><a href="/account">Open my account</a></p>` : ""}
   </div>
@@ -270,7 +289,14 @@ function body(v) {
     return html`<div class="wl-panel">
   <h2 class="h2">The waitlist is closed</h2>
   <p>Thank you to everyone who joined${v.count >= SHOW_COUNT_FROM ? html`, all ${v.count.toLocaleString("en-GB")} of you` : ""}. We’re reading every answer, and invitations go out by email.</p>
-  ${v.popup ? html`<p><a class="btn btn--ink" href="${v.popup.url}">See ${v.popup.title}</a></p>` : ""}
+  ${v.member ? html`<p><a class="btn btn--ink" href="/account">See my place</a></p>` : v.popup ? html`<p><a class="btn btn--ink" href="${v.popup.url}">See ${v.popup.title}</a></p>` : ""}
+</div>`;
+  if (v.member)
+    return html`<div class="wl-panel">
+  <h2 class="h2">You’re already on the waitlist</h2>
+  <p>You joined with <strong>${v.member.email}</strong>. Your account has your place, your link to share and, if you’re invited, your invitation.</p>
+  <p><a href="${v.member.change}">Change my answers</a></p>
+  <p>Joining for someone else? <a href="/waitlist?new">Answer for them</a></p>
 </div>`;
   return html`<div class="wl-panel" id="wl-panel">${v.done ? joinedPanel(v.done, v.waitlist, v.cake) : flow(v)}</div>`;
 }
@@ -305,7 +331,7 @@ const QUESTIONS = [
 /** @param {PageView} v */
 export function waitlistPage(v) {
   const w = v.waitlist;
-  const open = v.phase === "open" && !v.done;
+  const open = v.phase === "open" && !v.done && !v.member;
   return html`${
     open
       ? html`<link rel="preload" href="/assets/art/pieces/${v.cake}.svg" as="fetch" type="image/svg+xml" crossorigin>
@@ -316,14 +342,14 @@ export function waitlistPage(v) {
     ${scene({ room: BUILDS[v.cake].room, cake: v.cake, format: "tall", title: ["Save me", "a slice."], line: html`${w.title} waitlist.<br>If you’re invited, you order early.`, evening: true })}
     <div class="billboard__actions">
       ${sideNote(v)}
-      ${v.phase === "open" ? html`<a class="btn btn--ink btn--lg" href="#join" id="wl-open">Join the waitlist</a>` : ""}
+      ${v.phase !== "open" ? "" : v.member ? html`<a class="btn btn--ink btn--lg" href="/account">Open my account</a>` : html`<a class="btn btn--ink btn--lg" href="#join" id="wl-open">Join the waitlist</a>`}
     </div>
   </header>
 
   <section class="wl-main" id="join" aria-label="Join the waitlist">${body(v)}</section>
 
   ${
-    v.phase === "closed" || v.done
+    v.phase === "closed" || v.done || v.member
       ? ""
       : html`<section class="wl-how" aria-labelledby="wl-how-title">
     <h2 class="h2" id="wl-how-title">How it works</h2>

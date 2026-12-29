@@ -15,6 +15,13 @@
 .acct p {
   margin: 0;
 }
+.acct__orders .h3 + p {
+  margin-top: 8px;
+}
+/* What is said about a field keeps its gap, clear of the ring around the field. */
+.acct :is(.field__hint, .field__error) {
+  margin-top: 8px;
+}
 .acct a:not(.btn) {
   text-decoration-color: var(--color-accent);
   text-underline-offset: 4px;
@@ -200,7 +207,8 @@
     gap: 40px;
     padding-block: 48px 96px;
   }
-  .acct-card {
+  .acct-card,
+  .acct > .passport {
     padding: 32px;
   }
   .acct__now:has(> :nth-child(2)) {

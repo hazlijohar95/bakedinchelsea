@@ -13,13 +13,13 @@ import { COLLECTIONS, isCollectionId } from "../domain/catalog.js";
 import { newOrderId } from "../domain/order.js";
 import { emailKey } from "../domain/popup.js";
 import { waitlistPhase } from "../domain/waitlist.js";
-import { edgeCached, edgeForget, html, page, redirect, sameOrigin } from "../http.js";
+import { edgeCached, edgeForget, html, json, page, redirect, sameOrigin } from "../http.js";
 import { notifyRequest } from "../notify.js";
 import { availability, checkoutDays } from "../orders/availability.js";
 import { sameSecret } from "../security/secrets.js";
 import { cakePage, relatedTo } from "./cake.js";
 import { checkoutPage } from "./checkout.js";
-import { customPage, parseRequestForm } from "./custom.js";
+import { customPage, fixText, parseRequestForm } from "./custom.js";
 import { onSale, SHOP_SHARE_IMAGE, shareImage, shell } from "./layout.js";
 import { menuPage } from "./menu.js";
 import { orderPage, orderStage } from "./order.js";
@@ -181,7 +181,9 @@ export async function shopRoutes(request, env, ctx, url) {
       if (!sameOrigin(request))
         return new Response("Please send your request from bakedinchelsea.com.", { status: 403 });
       const parsed = parseRequestForm(await request.formData().catch(() => new FormData()), now);
+      const script = request.headers.get("accept")?.includes("application/json");
       if (!parsed.ok) {
+        if (script) return json({ error: fixText(parsed.errors), errors: parsed.errors }, { status: 400 });
         const input = { now, values: parsed.values, errors: parsed.errors, turnstileSiteKey: env.TURNSTILE_SITE_KEY };
         return customResponse(url, input, 400);
       }
@@ -197,7 +199,7 @@ export async function shopRoutes(request, env, ctx, url) {
         await insertRequest(env.DB, saved);
         ctx.waitUntil(notifyRequest(env, saved));
       }
-      return redirect("/custom?sent=1");
+      return script ? json({ ok: true, url: "/custom?sent=1" }) : redirect("/custom?sent=1");
     }
   }
 }

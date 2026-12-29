@@ -6,7 +6,7 @@
 // is deleted or changed, so switching back brings the shop back as it was. docs/just-the-pop-up.md explains it.
 
 import { websiteNow } from "./db/website.js";
-import { edgeCached, edgeForget, html, json, page, redirect } from "./http.js";
+import { edgeCached, edgeForget, errorPage, json, redirect } from "./http.js";
 import { HOME_CACHE, popupHome } from "./popups/public.js";
 import { errorName, logEvent } from "./security/log.js";
 import { withoutShop } from "./shop/layout.js";
@@ -51,13 +51,11 @@ async function showing(env, ctx) {
 /** Show a change to the switch or the pop-up at once. @param {Env} env */
 export const forgetWebsite = (env) => edgeForget(env, [keyOf(env, "switch"), keyOf(env, "home")]);
 
-/** Someone still had a shop page open when the shop was put away. @param {string} path */
-function refused(path) {
-  if (path.startsWith("/api/")) return json({ error: PUT_AWAY }, { status: 403 });
-  return page(
-    html`<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Baked in Chelsea</title></head><body><main><h1>Baked in Chelsea</h1><p>${PUT_AWAY}</p><p><a href="/">See the pop-up</a></p></main></body></html>`,
-    { status: 403 },
-  );
+/** Someone still had a shop page open when the shop was put away. @param {Request} request @param {string} path */
+function refused(request, path) {
+  if (path.startsWith("/api/") || request.headers.get("accept")?.includes("application/json"))
+    return json({ error: PUT_AWAY }, { status: 403 });
+  return errorPage(PUT_AWAY, { status: 403, title: "Slices only, for now", link: "See the pop-up" });
 }
 
 /** A static page's stored copy may be the whole shop's, so never answer "you have the latest". @param {Request} request */
@@ -86,7 +84,7 @@ export async function website(request, env, ctx, url, next) {
   if (request.method === "POST" && SHOP_POSTS.has(path)) {
     // Asked afresh, so the shop takes nothing from the moment it's put away.
     const { popupOnly } = await websiteNow(env.DB, new Date());
-    return popupOnly ? refused(path) : next(request);
+    return popupOnly ? refused(request, path) : next(request);
   }
   if (NOT_PAGES.test(path) || env.DATABASE_CLOSED) return next(request);
 

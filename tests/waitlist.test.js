@@ -585,6 +585,8 @@ test("joining again updates the answers only with the same phone, and emails ano
   assert.equal((await entryOf("aisha@example.com")).slices, 4);
   assert.equal((await entryOf("aisha@example.com")).name, "Aisha R.");
   assert.equal(emails.length, 1, "not another code in the same minute");
+  assert.match(again.body.html, /only works in the browser that asked for it/, "and it doesn't say one was sent");
+  assert.doesNotMatch(again.body.html, /We’ve emailed|class="code-form"/);
   await codesWereEarlier();
   await join({ slices: "4" });
   assert.equal(mailsTo("aisha@example.com", /^\d{6} is your/).length, 2);
@@ -630,6 +632,15 @@ test("confirmation emails: a few at once per network, the rest by the cron, and 
       { from: "203.0.113.7" },
     );
   assert.equal(emails.length, 30);
+  await codesWereEarlier();
+  const [known, stranger] = [
+    await join({ email: "n0@example.com", phone: "011 4000 0000", cake: "mango-cream" }, { from: "203.0.113.7" }),
+    await join({ email: "new@example.com", phone: "011 4000 9999", cake: "mango-cream" }, { from: "203.0.113.7" }),
+  ].map((r) => r.body.html.replace(/data-signup="[^"]*"|\w+@example\.com/g, ""));
+  assert.match(stranger, /may take a little while[\s\S]*class="code-form"/);
+  assert.equal(known, stranger, "on a busy network, nothing tells who was already on the list");
+  await sql().prepare("DELETE FROM waitlist_entries WHERE email = 'new@example.com'").run();
+  emails = emails.slice(0, 30);
   const later = new Date(Date.now() + 10 * MIN);
   await runWaitlistSchedules(env, later);
   assert.equal(emails.length, 34, "the cron sends the others");
@@ -647,6 +658,7 @@ test("confirmation emails: a few at once per network, the rest by the cron, and 
   assert.equal(full.status, 200);
   assert.ok(await entryOf("full@example.com"), "stored all the same");
   assert.equal(emails.length, 0, "the rest of the day's emails are kept for orders");
+  assert.match(full.body.html, /may take a little while/, "and it doesn't say one has gone");
 });
 
 test("an address that keeps failing waits longer each time, and holds nobody else up", async () => {

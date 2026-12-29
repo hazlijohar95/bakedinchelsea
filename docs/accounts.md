@@ -30,7 +30,7 @@ An account holds passes, which work for whoever shows them, so typing an email n
 
 ## Points
 
-While points are on, the account shows the balance with what it's worth, when it runs out and how it got there, and the pop-up passport only for people with stamps. How points work is in [points.md](points.md). `/account?next=checkout` signs someone in and takes them back to checkout to use them.
+While points are on, the account shows the balance with what it's worth, when it runs out and how it got there, and the pop-up passport only for people with stamps. How points work is in [points.md](points.md). `/account?next=checkout` signs someone in and takes them back to checkout to use them (see [Signing in](#signing-in)).
 
 ## Dates to remember
 
@@ -53,10 +53,13 @@ A request shows from the moment it's sent, until its day has passed: waiting for
 - **A code, not a link.** Many people join from Instagram's own browser. A link in an email would open, and sign in, another one.
 - **Only in the browser that asked.** It keeps a secret in a cookie, and the code is checked together with it. Nobody else can guess at a code, or use up its tries.
 - **15 minutes, five tries, once.** Then a new one is needed. Trying a code counts the try in the same statement, so guesses sent together don't get more.
-- **A minute between codes** to one address, and 30 minutes after the fifth in a day. Someone could make a stranger wait by asking for codes to their address; their emailed links still work.
+- **A minute between codes** to one address, and 30 minutes after the fifth in a day. Someone could make a stranger wait by asking for codes to their address; their emailed links still work. Asking too soon in the browser that has the last code brings its box back; anywhere else the page says how long to wait (`codeWait`).
+- **A code that has run out isn't asked for.** After five tries or 15 minutes the page offers a new one, with the email filled in.
+- **Back to where they were going.** Opening a receipt, **My details** or **Dates to remember** signed out asks for a code, then opens that page. `?next=` carries it, and takes only those pages and `checkout`, so a link can't send anyone elsewhere.
+- **300 codes a day** in all, 12 to one address ([operations.md](operations.md), "Limits"). When they run out the page says to try tomorrow, and `code_limit_reached` is logged.
 - **To the mailbox itself.** `emailKey` ignores a "+tag", so the code goes to the address without it.
 - **180 days** on a device from its last visit. **Sign out** is on the account, and **Forget this device** under My orders signs out too.
-- **The same answer for every address**, known or not, so the page doesn't tell who is a customer.
+- **The same answer for every address**, known or not, so the page doesn't tell who is a customer. Only once signed in does an account with nothing in it say so, name the email and suggest trying another.
 
 The admin's sign-in is separate: another cookie, other tables, and only the addresses in `ADMIN_EMAILS`.
 

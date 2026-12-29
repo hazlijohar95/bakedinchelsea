@@ -420,7 +420,7 @@ html:has(.app-card--dock) {
   color: var(--color-muted);
 }
 
-/* ---------- the offline page ---------- */
+/* ---------- the offline page, and the pages that only say what went wrong (404.html, errorPage in worker/http.js) ---------- */
 .offline {
   display: flex;
   flex-direction: column;
@@ -462,6 +462,9 @@ html:has(.app-card--dock) {
 .offline .btn {
   width: 100%;
   margin-top: auto;
+}
+.offline p + .btn {
+  margin-top: 20px;
 }
 
 @media (prefers-reduced-motion: reduce) {

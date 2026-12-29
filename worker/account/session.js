@@ -82,10 +82,20 @@ export async function issueCode(db, email, now) {
 /** Forget a code whose email didn't go. @param {Database} db @param {string} secret */
 export const dropCode = async (db, secret) => accounts.deleteCode(db, await sha256Hex(secret));
 
-/** Where this browser's code went, or null when it has none waiting. @param {Request} request @param {Env} env */
-export async function codeWaiting(request, env) {
+/**
+ * Where this browser's code went, and whether it can still be used, or null when it has none waiting.
+ * @param {Request} request @param {Env} env @param {Date} now
+ */
+export async function codeWaiting(request, env, now) {
   const secret = codeCookie(env).read(request);
-  return secret ? accounts.codeSentTo(env.DB, await sha256Hex(secret)) : null;
+  return secret ? accounts.codeSentTo(env.DB, await sha256Hex(secret), now.toISOString(), CODE_TRIES) : null;
+}
+
+/** How long until an address can have another code, in ms. @param {Database} db @param {string} email @param {Date} now */
+export async function codeWait(db, email, now) {
+  const { last, sent } = await accounts.codesSent(db, emailKey(email), later(now, -DAY_MS));
+  const gap = sent < BUSY_AFTER ? RESEND_GAP_MS : BUSY_GAP_MS;
+  return last ? Math.max(0, Date.parse(last) + gap - now.getTime()) : 0;
 }
 
 /**

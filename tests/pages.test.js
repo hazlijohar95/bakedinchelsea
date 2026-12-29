@@ -44,6 +44,15 @@ test("every static page passes the Worker, so the shop can be put away on it", (
   }
 });
 
+test("a missing page says so in the shop's look, with ways on that exist", () => {
+  assert.match(config, /notFoundHandling: "404-page"/, "which is what serves site/404.html");
+  const html = read("404.html");
+  assert.match(html, /We can’t find/);
+  assert.match(html, /name="robots" content="noindex"/);
+  for (const [, href] of html.matchAll(/<a [^>]*href="(\/[^"]*)"/g))
+    assert.ok(existsSync(new URL(fileFor(href), site)) || servedByWorker(href), href);
+});
+
 test("the sitemap lists only pages that exist, and every help page is in it", () => {
   const locs = [...read("sitemap.xml").matchAll(/<loc>https:\/\/bakedinchelsea\.com(\/[^<]*)<\/loc>/g)].map(
     (m) => m[1],

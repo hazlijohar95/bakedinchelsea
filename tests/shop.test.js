@@ -589,6 +589,25 @@ test("a custom request is checked, saved with a REQ- id, and Marina is told", as
   assert.ok(bad.text.includes("Please check your email address."));
   assert.ok(bad.text.includes('value="&lt;script&gt;"'));
 
+  const script = await get("/custom", {
+    method: "POST",
+    headers: { origin: "https://bakedinchelsea.test", accept: "application/json" },
+    body: new URLSearchParams({
+      name: "Nadia",
+      email: "nope",
+      phone: "0123456789",
+      wantedDate: "2030-02-01",
+      servings: "3",
+    }),
+  });
+  assert.deepEqual(JSON.parse(script.text), {
+    error: "Please fix the 2 fields marked above.",
+    errors: {
+      email: "Please check your email address.",
+      flavour: "Tell us a little about the flavours or the design.",
+    },
+  });
+
   assert.equal((await post({ name: "x" }, "https://evil.example")).response?.status, 403);
 
   const good = await post({

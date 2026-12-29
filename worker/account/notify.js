@@ -11,16 +11,22 @@ import { dropCode } from "./session.js";
 /** @typedef {NonNullable<Awaited<ReturnType<typeof import("./session.js").issueCode>>>} Issued */
 
 /**
- * Email a code by `send`, and forget it if it didn't go, so asking for another needn't wait. Returns whether it went.
+ * Email a code by `send`, and forget it if it didn't go, so asking for another needn't wait.
+ * "full" means the day's emails have run out, so trying again soon won't help.
  * @param {Env} env @param {Issued} issued @param {(issued: Issued) => Promise<boolean>} send
+ * @returns {Promise<"sent" | "full" | "failed">}
  */
 export async function deliverCode(env, issued, send) {
-  const sent = await send(issued).catch((error) => {
+  /** @type {"sent" | "full" | "failed"} */
+  let went = "failed";
+  try {
+    went = (await send(issued)) ? "sent" : "full";
+    if (went === "full") logEvent("code_limit_reached");
+  } catch (error) {
     logEvent("email_failed", { ref: "account_code", error: errorName(error) });
-    return false;
-  });
-  if (!sent) await dropCode(env.DB, issued.secret);
-  return sent;
+  }
+  if (went !== "sent") await dropCode(env.DB, issued.secret);
+  return went;
 }
 
 /** The code in an email of its own. @param {Env} env @param {{ kept?: boolean }} [options] */
