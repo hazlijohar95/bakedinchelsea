@@ -67,6 +67,12 @@ export async function popupRoutes(request, env, ctx, url) {
     const view = await shown(env.DB, api[1], new Date());
     return view ? json(view.view) : json({ error: "Not found" }, { status: 404 });
   }
+  const calendar = path.match(/^\/popups\/([a-z0-9-]{2,40})\/calendar\.ics$/);
+  if (calendar && get) {
+    const popup = await getPopup(env.DB, calendar[1]);
+    if (popup?.status !== "published") return null;
+    return calendarFile(popup, { title: popup.title, pageUrl: `${env.SITE_URL}/popups/${popup.id}` });
+  }
   const show = path.match(/^\/popups\/([a-z0-9-]{2,40})$/);
   if (show && get) {
     const [found, menu, settings, invite] = await Promise.all([
@@ -87,6 +93,37 @@ export async function popupRoutes(request, env, ctx, url) {
   const pass = path.match(/^\/pass\/(BIC-[A-Z0-9]{6})(\/calendar\.ics)?$/);
   if (pass && get) return passRoute(env, url, pass[1], Boolean(pass[2]));
   return null;
+}
+
+/**
+ * The pop-up, or a pass's collection window at it, as a file any calendar opens.
+ * @param {Popup} popup
+ * @param {{ title: string, pageUrl: string, window?: { startsAt: string, endsAt: string } }} event
+ */
+function calendarFile(popup, { title, pageUrl, window }) {
+  const body = icsFor(
+    {
+      id: popup.id,
+      title,
+      start: popup.startsAt,
+      end: popup.endsAt,
+      startAt: new Date(window?.startsAt ?? popup.startsAt),
+      endAt: new Date(window?.endsAt ?? popup.endsAt),
+      venue: popup.venue,
+      area: popup.area,
+      mapsQuery: popup.mapsQuery,
+      notes: [],
+      partners: [],
+    },
+    { siteName: "Baked in Chelsea", pageUrl, now: new Date() },
+  );
+  return new Response(body, {
+    headers: {
+      "content-type": "text/calendar; charset=utf-8",
+      "content-disposition": `attachment; filename="${popup.id}.ics"`,
+      "cache-control": "no-store",
+    },
+  });
 }
 
 /**
@@ -208,29 +245,7 @@ async function passRoute(env, url, id, ics) {
   const link = `${env.SITE_URL}/pass/${pass.id}?k=${pass.accessKey}`;
   if (ics) {
     const window = windowsOf(popup).find((w) => w.id === pass.windowId);
-    const body = icsFor(
-      {
-        id: popup.id,
-        title: `${popup.title}, pass ${pass.id}`,
-        start: popup.startsAt,
-        end: popup.endsAt,
-        startAt: new Date(window?.startsAt ?? popup.startsAt),
-        endAt: new Date(window?.endsAt ?? popup.endsAt),
-        venue: popup.venue,
-        area: popup.area,
-        mapsQuery: popup.mapsQuery,
-        notes: [],
-        partners: [],
-      },
-      { siteName: "Baked in Chelsea", pageUrl: link, now: new Date() },
-    );
-    return new Response(body, {
-      headers: {
-        "content-type": "text/calendar; charset=utf-8",
-        "content-disposition": `attachment; filename="${popup.id}.ics"`,
-        "cache-control": "no-store",
-      },
-    });
+    return calendarFile(popup, { title: `${popup.title}, pass ${pass.id}`, pageUrl: link, window });
   }
   if (!card) return null;
   return page(

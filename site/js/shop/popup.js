@@ -4,6 +4,7 @@
 // the phase changes, so what the buyer has chosen and typed is kept for this tab and put back. Before a visitor can
 // choose slices there is no form, and the page only waits for the waitlist or the pop-up to move on.
 
+import { openSheet } from "../app/ui.js";
 import { botCheck, newBotCheck } from "./bot-check.js";
 import { detailsError, loadPaying, loadPreorder, savePaying, savePreorder, sessionStore } from "./details.js";
 import { detailsForm, goTo, pointerIntent } from "./details-form.js";
@@ -36,6 +37,18 @@ const whileShown = (refresh) => {
   setInterval(() => !document.hidden && refresh(), REFRESH_MS);
   document.addEventListener("visibilitychange", () => !document.hidden && refresh());
 };
+
+// The date and the place open a sheet: the calendars to add it to, or the map, which loads only then.
+for (const link of /** @type {NodeListOf<HTMLAnchorElement>} */ (document.querySelectorAll("a[data-sheet]"))) {
+  link.setAttribute("aria-haspopup", "dialog");
+  link.addEventListener("click", (event) => {
+    const template = $(link.dataset.sheet ?? "");
+    // A click that asks for a new tab or window keeps the link's own address.
+    if (!(template instanceof HTMLTemplateElement) || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    openSheet({ title: template.dataset.title ?? "", body: template.innerHTML });
+  });
+}
 
 const article = /** @type {HTMLElement | null} */ (document.querySelector(".pop"));
 if (article && !form && article.querySelector(".pop-soon"))
