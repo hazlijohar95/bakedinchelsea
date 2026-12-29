@@ -320,11 +320,17 @@ export function tally(v, myWalkins) {
   const collected = preorders.filter((g) => g.status === "collected");
   const out = collected.reduce((n, g) => n + g.slices, 0);
   const all = preorders.reduce((n, g) => n + g.slices, 0);
+  /** Slices of a flavour on passes paid for; the rest of what is held is in checkouts still being paid. @param {Stock} s */
+  const onPasses = (s) => {
+    const paid = preorders.reduce((n, g) => n + g.lines.reduce((m, l) => m + (l.slug === s.slug ? l.qty : 0), 0), 0);
+    const held = Math.max(0, s.held - paid);
+    return `${paid} paid${held ? `, ${held} held` : ""}`;
+  };
   return `<p class="door-progress"><b>${collected.length}</b> of ${preorders.length} passes collected (${out} of ${all} slices).</p>
   <ul class="door-stock">${v.stock
     .map(
       (s) => `<li>
-      <div><strong>${esc(s.name)}</strong><span class="muted small">${s.held} on passes, ${s.walkins} walk-in${s.replacements ? `, ${s.replacements} swapped` : ""}</span></div>
+      <div><strong>${esc(s.name)}</strong><span class="muted small">${onPasses(s)}, ${s.walkins} walk-in${s.replacements ? `, ${s.replacements} swapped` : ""}</span></div>
       <span class="door-left ${s.left === 0 ? "is-out" : ""}">${s.left === 0 ? "None free" : `${s.left} free`}</span>
       <button class="btn small" type="button" data-unwalkin="${esc(s.slug)}" ${myWalkins.some((w) => w.slug === s.slug) ? "" : "disabled"}>Undo last walk-in<span class="sr-only"> of ${esc(s.name)}</span></button>
     </li>`,

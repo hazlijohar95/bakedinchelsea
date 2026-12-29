@@ -3,6 +3,7 @@ import { count } from "../../../../../worker/admin/ui.js";
 import { rm } from "../../../../../worker/domain/money.js";
 import { ActionForm } from "../../../../components/forms";
 import { Page, title } from "../../../../components/Page";
+import { headingOf } from "../../../../components/ui";
 import { cancelPopup, getCancelPopup } from "../../../../server/popups";
 
 // The confirmation before a pop-up is cancelled: it emails every pass holder, and it can't be undone.
@@ -27,7 +28,7 @@ function CancelPopup() {
           {popup.title}
         </Link>
       </p>
-      <h1>Cancel {popup.title}?</h1>
+      <h1>Cancel {headingOf(popup.title)}?</h1>
       <p className="lede">{popup.when}</p>
       <div className="card">
         {holders ? (

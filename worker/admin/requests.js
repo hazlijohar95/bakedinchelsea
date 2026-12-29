@@ -6,7 +6,7 @@ import { bookedByDay, dayOverrides } from "../db/calendar.js";
 import { getRequest, listRequests, setRequestStatus } from "../db/requests.js";
 import { getSettings } from "../db/settings.js";
 import { capacityOn } from "../domain/calendar.js";
-import { dateTime, isDate, longDate, shortDate, todayInMalaysia } from "../domain/dates.js";
+import { dateTime, daysBetween, isDate, longDate, shortDate, todayInMalaysia } from "../domain/dates.js";
 import { parseRm, rm } from "../domain/money.js";
 import { field, mailto } from "../http.js";
 import { dayLoadHint } from "./orders.js";
@@ -80,6 +80,12 @@ export function quoteFromDraft(d, settings, today) {
   };
 }
 
+/** "today", "yesterday" or "3 days ago", by the day in Malaysia. @param {string} iso @param {string} today */
+function agoOf(iso, today) {
+  const days = daysBetween(todayInMalaysia(new Date(iso)), today);
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
+}
+
 /** Requests on a page of either list. */
 const PAGE = 50;
 /** @param {string | undefined} page */
@@ -89,8 +95,8 @@ const pageOf = (page) => Math.min(Math.max(1, Math.trunc(Number(page)) || 1), 10
 const quotable = (state) => state === "to_quote" || state === "lapsed";
 
 /**
- * A request as a row on the list. `passed`: it still needs an answer and the day it was wanted for has gone.
- * @typedef {{ id: string, name: string, wanted: string, servings: string, flavour: string, state: QuoteState, passed: boolean }} RequestRow
+ * A request as a row on the list. `asked` is how long ago it came in. `passed`: it still needs an answer and the day it was wanted for has gone.
+ * @typedef {{ id: string, name: string, wanted: string, servings: string, flavour: string, asked: string, state: QuoteState, passed: boolean }} RequestRow
  */
 
 /**
@@ -114,6 +120,7 @@ export async function loadRequests(c, { quote, page } = {}) {
       wanted: isDate(r.wantedDate) ? shortDate(r.wantedDate) : r.wantedDate,
       servings: r.servings,
       flavour: r.flavour,
+      asked: agoOf(r.createdAt, today),
       state,
       passed: quotable(state) && isDate(r.wantedDate) && r.wantedDate < today,
     };

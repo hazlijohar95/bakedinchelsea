@@ -327,6 +327,31 @@ test("editor: each field gets its own complaint, and the top message names the f
   assert.match(refused.errors["flavour-1"], /^Mango & Cream: slices must be a whole number/);
 });
 
+test("a blank new pop-up isn't told its web address is wrong; one she typed is", async () => {
+  const blank = editorRefusal(await create(h.ctx(), form({ title: "", id: "" })));
+  assert.equal(blank.errors.title, "Give it a title.");
+  assert.equal("id" in blank.errors, false);
+  const typed = editorRefusal(await create(h.ctx(), form({ title: "", id: "Not OK!" })));
+  assert.match(typed.errors.id, /lower-case letters/);
+});
+
+test("sales tell slices paid for from slices held by a checkout still being paid", async () => {
+  await createPopup("popup-02");
+  await pass("popup-02");
+  await pass("popup-02", { status: "pending_payment" });
+  const { sales } = await page("popup-02");
+  assert.ok(sales);
+  assert.deepEqual([sales.paidSlices > 0, sales.heldSlices > 0], [true, true]);
+  assert.equal(
+    sales.flavours.reduce((n, f) => n + f.paid, 0),
+    sales.paidSlices,
+  );
+  assert.equal(
+    sales.flavours.reduce((n, f) => n + f.held, 0),
+    sales.heldSlices,
+  );
+});
+
 test("editor: a new pop-up with no cut-off closes pre-orders at 8pm the evening before", async () => {
   const blank = await loadNewPopup(h.ctx());
   assert.equal(blank.draft.cutoffDate, "", "the cut-off starts empty, for the default");

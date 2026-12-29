@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { count, whatsapp } from "../../worker/admin/ui.js";
 import { invite, pickEntry } from "../server/waitlist";
-import { type Action, ActionForm } from "./forms";
+import { ActionForm } from "./forms";
 import { Icon } from "./Icon";
 
 type Known = {
@@ -61,9 +61,9 @@ export function Bars({ items, label }: { items: { label: string; count: number; 
   );
 }
 
-export type Pick = -1 | 0 | 1;
+type Pick = -1 | 0 | 1;
 
-/** Shortlist, set aside, or clear: one tap each, landing back where she was. `onPicked` hears it once it's saved. */
+/** Shortlist, set aside, or clear: one tap each, landing back where she was. */
 export function PickButtons({
   id,
   waitlistId,
@@ -71,7 +71,6 @@ export function PickButtons({
   back,
   name,
   invited,
-  onPicked,
 }: {
   id: string;
   waitlistId: string;
@@ -80,16 +79,9 @@ export function PickButtons({
   name: string;
   /** Someone holding an invitation can't be set aside: they could still buy. */
   invited: boolean;
-  onPicked?: (now: Pick) => void;
 }) {
-  const act: Action = async (opts) => {
-    const now = opts.data.get("pick");
-    const result = await pickEntry(opts);
-    if ("to" in result) onPicked?.(now === "1" ? 1 : now === "-1" ? -1 : 0);
-    return result;
-  };
   return (
-    <ActionForm action={act} hidden={{ id, waitlistId, back }} className="wl-pick">
+    <ActionForm action={pickEntry} hidden={{ id, waitlistId, back }} className="wl-pick">
       <button
         type="submit"
         name="pick"
@@ -117,23 +109,13 @@ export function PickButtons({
   );
 }
 
-/** Invite one signup: the main button on their own page, a plain one in a row of the list. */
-export function InviteOne({
-  id,
-  waitlistId,
-  back,
-  primary = false,
-}: {
-  id: string;
-  waitlistId: string;
-  back: string;
-  primary?: boolean;
-}) {
+/** Invite one signup, from their own page. */
+export function InviteOne({ id, waitlistId, back }: { id: string; waitlistId: string; back: string }) {
   return (
     <ActionForm action={invite} hidden={{ ids: id, waitlistId, back }} className="wl-invite-one">
       <button
         type="submit"
-        className={`btn small${primary ? " primary" : ""}`}
+        className="btn small primary"
         data-confirm="Invite them now? They get an email with their own link."
       >
         Invite

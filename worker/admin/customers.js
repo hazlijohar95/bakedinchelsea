@@ -40,7 +40,8 @@ function summaryOf(p) {
  */
 export async function loadCustomers(c, { show = "", q = "", page = "" }) {
   const query = q.trim().slice(0, 80);
-  const filter = Object.hasOwn(FILTERS, show) ? /** @type {CustomerFilter} */ (show) : "all";
+  // A search looks through everyone, whichever list she was on.
+  const filter = !query && Object.hasOwn(FILTERS, show) ? /** @type {CustomerFilter} */ (show) : "all";
   const at = Math.min(Math.max(1, Math.trunc(Number(page)) || 1), 1000);
   const { customers, total } = await listCustomers(c.env.DB, {
     filter,
@@ -53,7 +54,7 @@ export async function loadCustomers(c, { show = "", q = "", page = "" }) {
     query,
     page: at,
     total,
-    older: at * PAGE < total,
+    pages: Math.max(1, Math.ceil(total / PAGE)),
     customers: customers.map((p) => ({
       id: p.id,
       name: p.name,

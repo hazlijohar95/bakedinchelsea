@@ -1,9 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import type { RequestRow } from "../../../../worker/admin/requests.js";
 import { Icon } from "../../../components/Icon";
+import { Pager } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
 import { StatePill } from "../../../components/requests";
-import { A, Calm } from "../../../components/ui";
+import { Calm } from "../../../components/ui";
 import { getRequests } from "../../../server/requests";
 
 /** The page of the requests to quote, and of those answered. */
@@ -40,7 +41,9 @@ function RequestRows({ rows }: { rows: RequestRow[] }) {
               <span>{r.servings}</span>
             </span>
             <span className="cell-extra">{r.flavour}</span>
-            <span className="cell-status">{r.state === "to_quote" ? null : <StatePill state={r.state} />}</span>
+            <span className="cell-status">
+              {r.state === "to_quote" ? <span className="muted">Asked {r.asked}</span> : <StatePill state={r.state} />}
+            </span>
             <Icon name="chevron" />
           </Link>
         </li>
@@ -49,30 +52,13 @@ function RequestRows({ rows }: { rows: RequestRow[] }) {
   );
 }
 
-/** The way to the pages either side of this one, for one of the two lists. */
-function Pages({ list, at, more }: { list: keyof Search; at: Record<keyof Search, number>; more: boolean }) {
-  const page = (n: number) => {
-    const to = { ...at, [list]: n };
-    const query = new URLSearchParams();
-    if (to.quote > 1) query.set("quote", String(to.quote));
-    if (to.page > 1) query.set("page", String(to.page));
-    return `/admin/requests${query.size ? `?${query}` : ""}`;
-  };
-  if (at[list] === 1 && !more) return null;
-  return (
-    <p className="after row">
-      {at[list] > 1 ? (
-        <A className="tap" href={page(at[list] - 1)}>
-          Back
-        </A>
-      ) : null}
-      {more ? (
-        <A className="tap" href={page(at[list] + 1)}>
-          Show more
-        </A>
-      ) : null}
-    </p>
-  );
+/** A page of one of the two lists, leaving the other where it is. */
+function pageOf(at: Record<keyof Search, number>, list: keyof Search, n: number) {
+  const to = { ...at, [list]: n };
+  const query = new URLSearchParams();
+  if (to.quote > 1) query.set("quote", String(to.quote));
+  if (to.page > 1) query.set("page", String(to.page));
+  return `/admin/requests${query.size ? `?${query}` : ""}`;
 }
 
 function Requests() {
@@ -100,12 +86,12 @@ function Requests() {
             : "No requests yet. They arrive here when someone fills in the custom cake form."}
         </Calm>
       )}
-      <Pages list="quote" at={v.at} more={v.moreToQuote} />
+      <Pager label="Pages to quote" page={v.at.quote} more={v.moreToQuote} href={(n) => pageOf(v.at, "quote", n)} />
       {v.answered.length || v.at.page > 1 ? (
         <>
           <h2 className="section-head">Answered</h2>
           <RequestRows rows={v.answered} />
-          <Pages list="page" at={v.at} more={v.moreAnswered} />
+          <Pager label="Pages answered" page={v.at.page} more={v.moreAnswered} href={(n) => pageOf(v.at, "page", n)} />
         </>
       ) : null}
     </Page>

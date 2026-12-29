@@ -71,18 +71,18 @@ function Prep() {
               <tr>
                 <th scope="col">Flavour</th>
                 <th scope="col" className="num">
-                  On paid passes
+                  Paid
                 </th>
                 {v.unpaid ? (
                   <th scope="col" className="num">
-                    Held, not paid
+                    Held
                   </th>
                 ) : null}
                 <th scope="col" className="num">
                   Cut
                 </th>
                 <th scope="col" className="num">
-                  For walk-ins
+                  Left
                 </th>
               </tr>
             </thead>
@@ -103,7 +103,7 @@ function Prep() {
         </TableScroll>
         {v.unpaid ? (
           <p className="hint">
-            Held slices belong to checkouts still being paid. If one isn't paid in time, its slices go back to walk-ins.
+            Held slices belong to checkouts still being paid. If one isn't paid in time, they go back on sale.
           </p>
         ) : null}
       </section>

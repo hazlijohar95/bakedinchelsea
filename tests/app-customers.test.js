@@ -193,9 +193,9 @@ test("filters and pages: regulars bought twice, and a waitlist signup is on a wa
   await order(h, { id: "BIC-YYYYYY", email: "p1@example.com", phone: "+60170001001" });
   await signup(h, "22222222-bbbb", { name: "Wen", email: "wen@example.com", phone: "+60180000000", day: 9 });
   const first = await loadCustomers(h.ctx(), {});
-  assert.deepEqual([first.total, first.customers.length, first.older], [56, 50, true]);
+  assert.deepEqual([first.total, first.customers.length, first.pages], [56, 50, 2]);
   const second = await loadCustomers(h.ctx(), { page: "2" });
-  assert.deepEqual([second.customers.length, second.older], [6, false]);
+  assert.deepEqual([second.customers.length, second.page], [6, 2]);
   const seen = new Set([...first.customers, ...second.customers].map((p) => p.email));
   assert.equal(seen.size, 56, "nobody twice across pages");
   assert.equal((await loadCustomers(h.ctx(), { show: "regulars" })).total, 1);

@@ -3,7 +3,7 @@ import { dateTime } from "../../../../worker/domain/dates.js";
 import { ActionForm, Field } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
 import { Page, title } from "../../../components/Page";
-import { A } from "../../../components/ui";
+import { A, headingOf } from "../../../components/ui";
 import { createWaitlist, getWaitlistSettings, saveWaitlist } from "../../../server/waitlist";
 
 type Search = { w?: string };
@@ -111,7 +111,7 @@ function WaitlistSettings() {
     flavours: "",
   };
   const create = (
-    <ActionForm action={createWaitlist} className="card stack" noValidate>
+    <ActionForm action={createWaitlist} className="card stack" noValidate ids="next-">
       <WaitlistFields v={v} values={blank} submit="Save the new waitlist" />
     </ActionForm>
   );
@@ -122,7 +122,7 @@ function WaitlistSettings() {
           Waitlist
         </Link>
       </p>
-      <h1>{w ? `${w.title} waitlist settings` : "Start a waitlist"}</h1>
+      <h1>{w ? `${headingOf(w.title)} waitlist settings` : "Start a waitlist"}</h1>
       {w ? (
         <ActionForm action={saveWaitlist} hidden={{ waitlistId: w.id }} className="card stack" noValidate>
           <WaitlistFields v={v} values={w} submit="Save" />

@@ -104,7 +104,7 @@ function WaitlistEntry() {
                     {v.inviteProblem}
                   </p>
                 ) : (
-                  <InviteOne id={e.id} waitlistId={v.waitlist.id} back={back} primary />
+                  <InviteOne id={e.id} waitlistId={v.waitlist.id} back={back} />
                 )}
               </>
             ) : e.pick === -1 ? (
@@ -151,12 +151,6 @@ function WaitlistEntry() {
                 <dt>Future pop-ups</dt>
                 <dd>{e.updates ? "Yes, email them" : "Not asked for"}</dd>
               </div>
-              {e.landing ? (
-                <div>
-                  <dt>Came from</dt>
-                  <dd>{e.landing}</dd>
-                </div>
-              ) : null}
             </dl>
             <div className="row">
               <PickButtons

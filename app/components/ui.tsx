@@ -21,6 +21,9 @@ export function Brand({ onDark = false }: { onDark?: boolean }) {
   );
 }
 
+/** A title for a heading. The display font has no "№", and another font's stands out, so it is written "Nº". */
+export const headingOf = (title: string) => title.replaceAll("№", "Nº");
+
 /** An order's standing, in Marina's words. */
 export function Pill({ status }: { status: Standing }) {
   return <span className={`pill ${TONE[status]}`}>{STATUS_LABEL[status]}</span>;
@@ -80,11 +83,11 @@ export function Contact({
   );
 }
 
-/** An explanation that isn't needed every time, opened from a small button beside what it explains. */
-export function Help({ id, children }: { id: string; children: React.ReactNode }) {
+/** An explanation that isn't needed every time, opened from a small button beside what it explains, `about`. */
+export function Help({ id, about, children }: { id: string; about: string; children: React.ReactNode }) {
   return (
     <>
-      <button type="button" className="help no-print" popoverTarget={id} aria-label="What this means">
+      <button type="button" className="help no-print" popoverTarget={id} aria-label={`About ${about}`}>
         <Icon name="help" />
       </button>
       <span className="help-text" id={id} popover="auto">

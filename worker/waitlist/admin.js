@@ -50,6 +50,8 @@ import { runWaitlistSchedules, sendInvitations } from "./notify.js";
 const ENTRY_ID = /^[0-9a-f-]{36}$/;
 const WAITLIST_ID = /^waitlist-[0-9]{2,4}$/;
 export const PAGE_SIZE = 50;
+/** How many of the next to be invited the plan names. */
+const NAMES = 10;
 
 /** Which signups a list shows. */
 export const SHOWS = /** @type {const} */ ({
@@ -284,6 +286,9 @@ export async function loadWaitlist(c, query) {
       problem: inviteProblem(live, c.now),
       unclaimed,
       left: next.length,
+      /** Who the next few are, in the order they'd be invited, and where among them an address isn't confirmed. */
+      names: next.slice(0, NAMES).map((e) => e.name),
+      unconfirmed: next.flatMap((e, i) => (e.confirmedAt ? [] : [i])),
       shortlisted: shortlisted.length,
       suggestion: inviteSuggestion(
         next.map((e) => e.slices),
@@ -449,18 +454,20 @@ export async function invite(c, form) {
 }
 
 /**
- * The people ticked in the list: invite them (`do=invite`, the default) or shortlist them (`do=shortlist`), so a busy
- * evening's reading can be triaged in one pass.
+ * The people ticked in the list: invite them (`do=invite`, the default), shortlist them (`do=shortlist`) or set them
+ * aside (`do=pass`), so a busy evening's reading can be triaged in one pass.
  * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
  */
 export async function actOnTicked(c, form) {
-  if (field(form, "do", 10) !== "shortlist") return invite(c, form);
+  const what = field(form, "do", 10);
+  if (what !== "shortlist" && what !== "pass") return invite(c, form);
   const w = await waitlistOf(c, form);
   if (!w) return { to: "/admin/waitlist" };
   const ids = [...new Set(form.getAll("ids").filter((v) => typeof v === "string"))].filter((id) => ENTRY_ID.test(id));
-  if (!ids.length) return { error: "Tick the people to shortlist first." };
-  await Promise.all(ids.map((id) => setPick(c.env.DB, w.id, id, 1, c.now)));
-  return { to: withFlash(back(form, `/admin/waitlist?w=${w.id}`), "shortlisted") };
+  if (!ids.length) return { error: "Tick some people first." };
+  // Someone invited since the page was drawn stays as they are: they could still buy.
+  await Promise.all(ids.map((id) => setPick(c.env.DB, w.id, id, what === "pass" ? -1 : 1, c.now)));
+  return { to: withFlash(back(form, `/admin/waitlist?w=${w.id}`), what === "pass" ? "set_aside" : "shortlisted") };
 }
 
 /** Take back an invitation nobody has used. @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>} */
