@@ -2,6 +2,7 @@
 // The customer side of pop-ups: the pop-up page and its live state, buying a pass, the pass page and its calendar file.
 
 import { icsFor } from "../../site/js/calendar.js";
+import { pointsFor } from "../../site/js/shop/points.js";
 import { createPurchase } from "../chip.js";
 import { setPayment } from "../db/orders.js";
 import { getPass, insertPassIfRoom, openCheckouts, passesOf, passportOf, slicesHeldBy } from "../db/passes.js";
@@ -455,6 +456,14 @@ async function placePreorder(request, env) {
     lines: preorder.lines,
     slices: preorder.slices,
     unitPriceSen: popup.priceSen,
+    pointsEarn: pointsFor(
+      {
+        lines: [{ slug: "", qty: preorder.slices, unitPriceSen: popup.priceSen }],
+        paidSen: preorder.slices * popup.priceSen,
+        date: "",
+      },
+      settings.points,
+    ),
     holdUntil: holdUntil.toISOString(),
     clientKey,
     priorityId: early?.priorityId ?? null,

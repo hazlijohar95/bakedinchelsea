@@ -33,21 +33,21 @@ The guard answers some requests before the API sees them: `405` for a method no 
 
 ## Endpoints
 
-| Method | Path                        | Body                                                | Answer                                               |
-| ------ | --------------------------- | --------------------------------------------------- | ---------------------------------------------------- |
-| GET    | `/me`                       |                                                     | `{ email }`                                          |
-| GET    | `/today`                    |                                                     | Today's collections, baking list, inbox and pop-ups. |
-| GET    | `/orders`                   |                                                     | `{ orders, limit, offset }`. See the filters below.  |
-| GET    | `/orders/{id}`              |                                                     | `{ order }`, including `moves` and `events`.         |
-| POST   | `/orders/{id}/move`         | `{ from, to }`                                      | `{ ok: true }`                                       |
-| POST   | `/orders/{id}/booking`      | `{ pickupDate, pickupSlot, messages? }`             | `{ ok: true, changed }`                              |
-| POST   | `/orders/{id}/note`         | `{ note }`                                          | `{ ok: true }`                                       |
-| POST   | `/orders/{id}/refund`       | `{ amountSen }`                                     | `{ ok: true, pending }`                              |
-| POST   | `/orders/{id}/keep-payment` | `{}`                                                | `{ ok: true }`                                       |
-| POST   | `/orders/{id}/refunded`     | `{}`                                                | `{ ok: true }`                                       |
-| POST   | `/orders/{id}/reinstate`    | `{}`                                                | `{ ok: true }`                                       |
-| POST   | `/orders/{id}/resend`       | `{ what }`                                          | `{ ok: true }`                                       |
-| POST   | `/requests/{id}/quote`      | `{ totalSen, pickupDate, pickupSlot, description }` | `201` and `{ ok: true, orderId }`                    |
+| Method | Path                        | Body                                                | Answer                                                                                                                          |
+| ------ | --------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/me`                       |                                                     | `{ email }`                                                                                                                     |
+| GET    | `/today`                    |                                                     | Today's collections, baking list, inbox and pop-ups.                                                                            |
+| GET    | `/orders`                   |                                                     | `{ orders, limit, offset }`. See the filters below.                                                                             |
+| GET    | `/orders/{id}`              |                                                     | `{ order }`, including `moves` and `events`. `totalSen` is what they pay, after the `discountSen` their `pointsSpent` took off. |
+| POST   | `/orders/{id}/move`         | `{ from, to }`                                      | `{ ok: true }`                                                                                                                  |
+| POST   | `/orders/{id}/booking`      | `{ pickupDate, pickupSlot, messages? }`             | `{ ok: true, changed }`                                                                                                         |
+| POST   | `/orders/{id}/note`         | `{ note }`                                          | `{ ok: true }`                                                                                                                  |
+| POST   | `/orders/{id}/refund`       | `{ amountSen }`                                     | `{ ok: true, pending }`                                                                                                         |
+| POST   | `/orders/{id}/keep-payment` | `{}`                                                | `{ ok: true }`                                                                                                                  |
+| POST   | `/orders/{id}/refunded`     | `{}`                                                | `{ ok: true }`                                                                                                                  |
+| POST   | `/orders/{id}/reinstate`    | `{}`                                                | `{ ok: true }`                                                                                                                  |
+| POST   | `/orders/{id}/resend`       | `{ what }`                                          | `{ ok: true }`                                                                                                                  |
+| POST   | `/requests/{id}/quote`      | `{ totalSen, pickupDate, pickupSlot, description }` | `201` and `{ ok: true, orderId }`                                                                                               |
 
 ### Filters on `GET /orders`
 

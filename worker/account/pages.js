@@ -3,7 +3,8 @@
 
 import { icon } from "../../site/js/icons.js";
 import { qrSvg } from "../../site/js/qr.js";
-import { fullMoment, isDate, longDate, shortMoment, todayInMalaysia } from "../domain/dates.js";
+import { pointsText, worthSen } from "../../site/js/shop/points.js";
+import { dayMonthYear, fullMoment, isDate, longDate, shortMoment, todayInMalaysia } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { CONFIRMED, orderAgain, STATUSES } from "../domain/order.js";
 import { BEARER_NOTE, passStage, sliceWord } from "../domain/popup.js";
@@ -34,20 +35,21 @@ const REQUEST_DAYS = 60;
 
 /**
  * The box for the code once one is on its way to `sentTo`, else the box for the email it goes to.
- * @param {{ sentTo: string | null, email?: string, error?: string, turnstileSiteKey: string }} v
+ * @param {{ sentTo: string | null, email?: string, error?: string, query?: string, turnstileSiteKey: string }} v
+ *   `query`: where to go once signed in, as "?next=…", or "".
  */
-export function signInPage({ sentTo, email = "", error = "", turnstileSiteKey }) {
+export function signInPage({ sentTo, email = "", error = "", query = "", turnstileSiteKey }) {
   if (sentTo)
     return html`<article class="acct acct--slim">
   <h1 class="h1">Check your email</h1>
   <p class="lede">We’ve sent a 6-digit code to <strong class="acct__email">${sentTo}</strong>. It works for 15 minutes.</p>
-  ${codeForm(error)}
-  <p class="muted">Nothing there? Check your spam folder, or <a href="/account?new">get a new code</a>.</p>
+  ${codeForm(error, query)}
+  <p class="muted">Nothing there? Check your spam folder, or <a href="/account?new${query.replace("?", "&")}">get a new code</a>.</p>
 </article>`;
   return html`<article class="acct acct--slim">
   <h1 class="h1">Your account</h1>
-  <p class="lede">See your place on the waitlist, your passes and your receipts. There’s no password: we email you a code.</p>
-  <form class="acct__sign-in" action="/account/sign-in" method="post">
+  <p class="lede">See your orders, your passes and your receipts, and order again. There’s no password: we email you a code.</p>
+  <form class="acct__sign-in" action="/account/sign-in${query}" method="post">
     <label class="field__label" for="email">Email</label>
     <input class="input" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" required maxlength="254" value="${email}" aria-describedby="email-hint email-error" ${error ? raw('aria-invalid="true"') : ""}>
     <p class="field__hint" id="email-hint">The one you joined or ordered with.</p>
@@ -68,10 +70,11 @@ const leftFor = (f, onList) => (onList ? f.left : f.forOthers);
 
 /**
  * @param {{ email: string, name: string, records: AccountRecords, popups: PublicPopup[], settings: Settings,
- *   menu: Product[] | null, passport: import("../shop/member.js").Passport, siteUrl: string, now: Date }} v
+ *   menu: Product[] | null, points: import("../db/points.js").PointsAccount,
+ *   passport: import("../shop/member.js").Passport, siteUrl: string, now: Date }} v
  *   `menu`: the cakes on sale, or null while the website shows just the pop-up.
  */
-export function accountPage({ email, name, records, popups, settings, menu, passport, siteUrl, now }) {
+export function accountPage({ email, name, records, popups, settings, menu, points, passport, siteUrl, now }) {
   const { signups, orders, requests } = records;
   const passes = orders.filter(isPass);
   const unpaid = orders.filter((o) => o.status === "pending_payment");
@@ -123,7 +126,8 @@ export function accountPage({ email, name, records, popups, settings, menu, pass
         ? html`<div class="acct-card"><h2 class="h3">Nothing coming up</h2><p>Your next cake will show here, from the day you order it to the day you collect.</p><p><a class="btn btn--ink" href="/shop">See the cakes</a></p></div>`
         : html`<div class="acct-card"><h2 class="h3">Nothing coming up</h2><p>When there’s a pop-up to join, it’s on our home page first.</p><p><a class="btn btn--ink" href="/">See what’s on</a></p></div>`
   }
-  ${passportCard(passport)}
+  ${settings.points.on ? pointsCard(points, settings.points) : ""}
+  ${!settings.points.on || passport.stamps > 0 ? passportCard(passport) : ""}
   <section class="acct__orders" aria-labelledby="orders-title">
     <h2 class="h3" id="orders-title">Orders and receipts</h2>
     ${
@@ -133,6 +137,36 @@ export function accountPage({ email, name, records, popups, settings, menu, pass
     }
   </section>
 </article>`;
+}
+
+/** What changed a balance, as its owner reads it. Marina's reason stays with her. @param {import("../db/points.js").PointsEntry} e */
+const pointsLine = (e) =>
+  ({
+    earned: `Order ${e.orderId}`,
+    spent: `Used on order ${e.orderId}`,
+    adjusted: e.points > 0 ? "From Marina" : "Taken off by Marina",
+    expired: "Ran out",
+  })[e.kind];
+
+/**
+ * Their points, always with what they're worth, and how they got there.
+ * @param {import("../db/points.js").PointsAccount} p @param {Settings["points"]} rules
+ */
+function pointsCard(p, rules) {
+  const each = rules.perTen === 10 ? "1 point for every RM1" : `${pointsText(rules.perTen)} for every RM10`;
+  return html`<section class="acct-card acct-points" aria-labelledby="points-title">
+  <p class="label" id="points-title">Your points</p>
+  <h2 class="h2">${p.balance > 0 ? `${pointsText(p.balance)}, ${rm(worthSen(p.balance))} off` : p.history.length ? "No points left" : "No points yet"}</h2>
+  <p>${p.balance > 0 ? "Use them at checkout on your next cake." : `You get ${each} you pay, added when you collect. Use them at checkout for money off a cake.`}${p.coming ? html` You’ll get <strong>${pointsText(p.coming)}${p.balance > 0 ? " more" : ""}</strong> when you collect what you’ve ordered.` : ""}</p>
+  ${p.lastsUntil ? html`<p class="muted small">They last until ${dayMonthYear(p.lastsUntil)}. Collect another order before then to keep them going.</p>` : ""}
+  ${
+    p.history.length
+      ? html`<details class="acc"><summary>Points history</summary>
+    <ul class="acct-left">${p.history.map((e) => html`<li><span>${pointsLine(e)}<br><span class="muted small">${dayMonthYear(e.at)}</span></span><span>${e.points > 0 ? "+" : "−"}${Math.abs(e.points).toLocaleString("en-MY")}</span></li>`)}</ul>
+  </details>`
+      : ""
+  }
+</section>`;
 }
 
 /**
@@ -404,6 +438,7 @@ export function receiptPage(order, details) {
     <thead><tr><th scope="col">Item</th><th scope="col">Each</th><th scope="col">Amount</th></tr></thead>
     <tbody>${lines.map((l) => html`<tr><td>${l.qty} × ${l.name}${order.kind === "menu" ? html`<br><span class="muted">${l.sizeLabel}${l.message ? `, “${l.message}”` : ""}</span>` : ""}</td><td>${rm(l.unitPriceSen)}</td><td>${rm(l.sen)}</td></tr>`)}</tbody>
     <tfoot>
+      ${order.discountSen ? html`<tr><th scope="row" colspan="2">${pointsText(order.pointsSpent)} used</th><td>−${rm(order.discountSen)}</td></tr>` : ""}
       <tr><th scope="row" colspan="2">Total paid</th><td>${rm(order.totalSen)}</td></tr>
       ${refunded && order.refundedSen !== null ? html`<tr><th scope="row" colspan="2">Refunded</th><td>−${rm(order.refundedSen)}</td></tr>` : ""}
     </tfoot>

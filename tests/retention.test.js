@@ -143,7 +143,14 @@ test("personal data goes when its period ends, and stays until then", async () =
   // A quote that lapsed unpaid keeps its own copy for 90 days; the request it came from doesn't wait for it.
   await d1.prepare("UPDATE orders SET request_id = 'REQ-LAPSED' WHERE id = 'UNPAID-NEW'").run();
 
-  assert.deepEqual(await removePersonalData(d1, NOW), { orders: 2, requests: 2, priority: 0, waitlist: 0, details: 0 });
+  assert.deepEqual(await removePersonalData(d1, NOW), {
+    orders: 2,
+    requests: 2,
+    priority: 0,
+    waitlist: 0,
+    details: 0,
+    points: 0,
+  });
 
   for (const gone of ["UNPAID-OLD", "PAID-2018", "REQ-OLD", "REQ-LAPSED"])
     assert.deepEqual(await traces(gone), [], gone);
@@ -162,13 +169,21 @@ test("personal data goes when its period ends, and stays until then", async () =
 
 test("a second run changes nothing, and a restored row is wiped again", async () => {
   await seedOrder("UNPAID-OLD", { status: "expired", createdAt: ago(81) });
-  assert.deepEqual(await removePersonalData(d1, NOW), { orders: 1, requests: 0, priority: 0, waitlist: 0, details: 0 });
+  assert.deepEqual(await removePersonalData(d1, NOW), {
+    orders: 1,
+    requests: 0,
+    priority: 0,
+    waitlist: 0,
+    details: 0,
+    points: 0,
+  });
   assert.deepEqual(await removePersonalData(d1, new Date(NOW.getTime() + 600_000)), {
     orders: 0,
     requests: 0,
     priority: 0,
     waitlist: 0,
     details: 0,
+    points: 0,
   });
   for (const table of ["order_items", "order_events", "orders"]) {
     await d1.prepare(`DELETE FROM ${table} WHERE ${table === "orders" ? "id" : "order_id"} = 'UNPAID-OLD'`).run();
@@ -181,6 +196,7 @@ test("a second run changes nothing, and a restored row is wiped again", async ()
     priority: 0,
     waitlist: 0,
     details: 0,
+    points: 0,
   });
   assert.deepEqual(await traces("UNPAID-OLD"), []);
 });
@@ -207,7 +223,7 @@ test("the job runs once a day and logs counts, never details", async () => {
   assert.deepEqual(await traces("UNPAID-OLD"), []);
   assert.deepEqual(
     logs.map((l) => JSON.parse(l)),
-    [{ event: "personal_data_removed", orders: 1, requests: 0, priority: 0, waitlist: 0, details: 0 }],
+    [{ event: "personal_data_removed", orders: 1, requests: 0, priority: 0, waitlist: 0, details: 0, points: 0 }],
   );
 });
 

@@ -1,6 +1,7 @@
 // @ts-check
 // Commands that change an order: payment arriving, and everything Marina does from the admin or its JSON API.
 
+import { pointsFor } from "../../site/js/shop/points.js";
 import { ChipError, cancelPurchase, createPurchase, isFake, isPaid, purchaseStatus, refundPurchase } from "../chip.js";
 import {
   addEvent,
@@ -379,6 +380,14 @@ export async function quote(env, { requestId, ...quote }, { actor, now }) {
     pickupSlotLabel: slotText(settings, { pickupSlot: quote.pickupSlot, pickupSlotLabel: null }),
     cakes: 1,
     totalSen: quote.totalSen,
+    pointsEarn: pointsFor(
+      {
+        lines: [{ slug: "custom", qty: 1, unitPriceSen: quote.totalSen }],
+        paidSen: quote.totalSen,
+        date: quote.pickupDate,
+      },
+      settings.points,
+    ),
     holdUntil: holdUntil.toISOString(),
     requestId: request.id,
     lines: [

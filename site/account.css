@@ -102,6 +102,9 @@
   align-items: center;
   gap: 10px 14px;
 }
+.acct-points details {
+  justify-self: stretch;
+}
 .acct-card__price {
   white-space: nowrap;
 }

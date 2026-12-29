@@ -38,6 +38,7 @@ import {
  * @property {{ slug: string, name: string, qty: number }[]} lines
  * @property {number} slices
  * @property {number} unitPriceSen
+ * @property {number} [pointsEarn]  The points it earns once collected.
  * @property {string} holdUntil
  * @property {string | null} clientKey
  * @property {string | null} [priorityId]  The priority-list entry whose early access this pass uses.
@@ -92,8 +93,8 @@ export async function insertPassIfRoom(db, p, now) {
     db
       .prepare(
         `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes,
-           total_sen, hold_until, request_id, client_key, created_at, updated_at, popup_id, email_key, priority_id)
-         SELECT ?2, ?3, 'popup', 'pending_payment', ?4, ?5, ?6, '', ?7, ?8, ?9::int, ?10, ?11, NULL, ?12, ?1, ?1, ?13, ?14, ?16
+           total_sen, hold_until, request_id, client_key, created_at, updated_at, popup_id, email_key, priority_id, points_earn)
+         SELECT ?2, ?3, 'popup', 'pending_payment', ?4, ?5, ?6, '', ?7, ?8, ?9::int, ?10, ?11, NULL, ?12, ?1, ?1, ?13, ?14, ?16, ?21::int
          FROM popups p
          WHERE p.id = ?13 AND p.status = 'published'
            AND (?16::text IS NULL OR (
@@ -143,6 +144,7 @@ export async function insertPassIfRoom(db, p, now) {
         p.passport ? 1 : 0,
         OPEN_PASSES_PER_CLIENT,
         p.onList ? 1 : 0,
+        p.pointsEarn ?? 0,
       ),
     ...p.lines.map((l, i) =>
       db

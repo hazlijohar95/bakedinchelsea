@@ -2,6 +2,7 @@
 // GET /order/:id?k=: where the customer follows their order. The address shows only once it is paid.
 
 import { icon } from "../../site/js/icons.js";
+import { pointsText } from "../../site/js/shop/points.js";
 import { longDate, shortMoment } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { CONFIRMED, STATUSES } from "../domain/order.js";
@@ -79,7 +80,9 @@ export function orderPage(order, settings, now) {
         </li>`,
         )}
       </ul>
+      ${order.discountSen ? html`<p class="points-off"><span>${pointsText(order.pointsSpent)} used</span><span>−${rm(order.discountSen)}</span></p>` : ""}
       <p class="total"><span>Total</span><span>${rm(order.totalSen)}</span></p>
+      ${order.pointsEarn && stage === "track" ? html`<p class="muted small">${order.status === "collected" ? "You earned" : "You’ll earn"} ${pointsText(order.pointsEarn)}${order.status === "collected" ? "" : " when you collect"}. <a href="/account">See your points</a></p>` : ""}
     </section>
   </div>
 </article>`;

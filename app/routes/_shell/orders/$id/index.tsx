@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useHydrated } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { pointsText } from "../../../../../site/js/shop/points.js";
 import type { Order, OrderView } from "../../../../../worker/admin/orders.js";
 import { BACK, FORWARD, itemSummary, nameOf, TELLS } from "../../../../../worker/admin/orders.js";
 import { count, whatsapp } from "../../../../../worker/admin/ui.js";
@@ -314,6 +315,11 @@ function OrderPage() {
               <p className="note">
                 <span className="note-label">Customer's note</span>
                 {order.note}
+              </p>
+            ) : null}
+            {order.discountSen ? (
+              <p className="total is-off">
+                <span>{pointsText(order.pointsSpent)} used</span> <span>−{rm(order.discountSen)}</span>
               </p>
             ) : null}
             <p className="total">

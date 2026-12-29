@@ -30,7 +30,7 @@ export const Route = createRootRoute({
       },
       { rel: "stylesheet", href: "/tokens.css" },
       // tools/asset-version.mjs keeps this ?v= in step with the file; _headers serves it immutable.
-      { rel: "stylesheet", href: "/admin.css?v=86de0bf265" },
+      { rel: "stylesheet", href: "/admin.css?v=104560f1c9" },
     ],
   }),
   component: Document,

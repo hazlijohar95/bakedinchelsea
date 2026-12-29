@@ -6,7 +6,8 @@
  * @typedef {"order_placed" | "payment_confirmed" | "payment_callback_failed" | "hold_expired" | "email_failed"
  *   | "rate_limited" | "rate_limit_unavailable" | "turnstile_rejected" | "turnstile_unavailable" | "request_failed"
  *   | "health_failed" | "payment_reconciled" | "chip_unreachable" | "chip_cancel_failed" | "chip_refund_failed" | "cron_failed"
- *   | "ops_alert_failed" | "payment_check_failed" | "personal_data_removed" | "waitlist_trap" | "website_unknown"} EventName
+ *   | "ops_alert_failed" | "payment_check_failed" | "personal_data_removed" | "waitlist_trap" | "website_unknown"
+ *   | "points_expired"} EventName
  *
  * @typedef {object} EventFields
  * @property {string} [orderId]
@@ -23,6 +24,8 @@
  * @property {number} [requests]  personal_data_removed: how many custom requests were blanked.
  * @property {number} [priority]  personal_data_removed: how many priority-list entries were deleted.
  * @property {number} [waitlist]  personal_data_removed: how many waitlist signups were deleted.
+ * @property {number} [points]  personal_data_removed: how many lines of points history were deleted.
+ * @property {number} [people]  points_expired: how many people's points ran out.
  */
 
 /** @param {EventName} event @param {EventFields} [fields] */

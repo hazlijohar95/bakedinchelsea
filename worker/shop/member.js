@@ -7,8 +7,14 @@ import { html } from "../http.js";
 
 /** @typedef {ReturnType<typeof import("../domain/popup.js").passport>} Passport */
 
-/** Signs in with the code emailed to this browser. site/js/shop/code.js sends it once it has six digits. @param {string} [error] */
-export const codeForm = (error = "") => html`<form class="code-form" action="/account/code" method="post" novalidate>
+/**
+ * Signs in with the code emailed to this browser. site/js/shop/code.js sends it once it has six digits.
+ * @param {string} [error] @param {string} [query]  Kept on the address, such as "?next=checkout".
+ */
+export const codeForm = (
+  error = "",
+  query = "",
+) => html`<form class="code-form" action="/account/code${query}" method="post" novalidate>
   <label class="field__label" for="code">The code we emailed you</label>
   <div class="code-form__row">
     <input class="input code-form__code" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" enterkeyhint="go" maxlength="12" required placeholder="6 digits" aria-describedby="code-error" ${error ? html`aria-invalid="true"` : ""}>

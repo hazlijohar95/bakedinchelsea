@@ -9,6 +9,7 @@ import { boxTotals, browserStorage, markPlaced, rm, toCartLines } from "./box.js
 import { addMonths, longDate, monthGrid, monthLabel, monthsOf } from "./calendar.js";
 import { loadDraft, loadPaying, saveDraft, savePaying, sessionStore } from "./details.js";
 import { detailsForm, goTo, pointerIntent } from "./details-form.js";
+import { pointsFor, pointsText, usablePoints, worthSen } from "./points.js";
 import { currentBox, openBox } from "./shell.js";
 
 /** @typedef {import("./calendar.js").Day} Day */
@@ -131,6 +132,42 @@ function renderSlots() {
   );
 }
 
+/** The points rules and this person's balance, or null while points are off. @type {{ rules: import("./points.js").PointsRules, balance: number } | null} */
+const points = JSON.parse(document.getElementById("points-data")?.textContent ?? "null");
+/** Only there for someone signed in with points to use. */
+const usePoints = /** @type {HTMLInputElement | null} */ (document.getElementById("use-points"));
+
+/** What the box comes to, with the points they've ticked. */
+function toPay() {
+  const { subtotalSen } = boxTotals(currentBox());
+  const usable = points && usePoints ? usablePoints({ balance: points.balance, subtotalSen }, points.rules) : 0;
+  const spent = usePoints?.checked ? usable : 0;
+  return { usable, spent, totalSen: subtotalSen - worthSen(spent) };
+}
+
+function renderPoints() {
+  if (!points) return;
+  const { usable, spent, totalSen } = toPay();
+  if (usePoints) {
+    usePoints.disabled = usable === 0;
+    $("use-points-label").textContent = usable
+      ? `Use ${pointsText(usable)} for ${rm(worthSen(usable))} off`
+      : "Use my points";
+    $("use-points-note").textContent =
+      !usable && points.rules.minOrderSen > 0
+        ? `Points can be used on orders from ${rm(points.rules.minOrderSen)}.`
+        : `You have ${pointsText(points.balance)}, worth ${rm(worthSen(points.balance))}.`;
+    $("points-off").hidden = spent === 0;
+    $("points-off-amount").textContent = `−${rm(worthSen(spent))}`;
+  }
+  const order = { lines: currentBox(), paidSen: totalSen, date: state.date };
+  const earn = pointsFor(order, points.rules);
+  const plain = pointsFor(order, { ...points.rules, doubleDays: [], doubleCakes: [] });
+  $("points-earn").textContent = earn
+    ? `You’ll earn ${pointsText(earn)}${earn > plain ? ", with double points," : ""} worth ${rm(worthSen(earn))} off a later cake.`
+    : "";
+}
+
 /** The box at the top of a phone screen: a glance at what's being bought, and the way to change it. */
 function renderStrip() {
   const lines = currentBox();
@@ -150,7 +187,8 @@ function renderStrip() {
 function renderSummary() {
   const lines = currentBox();
   const api = state.api;
-  const total = rm(boxTotals(lines).subtotalSen);
+  const total = rm(toPay().totalSen);
+  renderPoints();
   $("summary-lines").innerHTML = lines
     .map(
       (l) => `<li>
@@ -386,6 +424,7 @@ form.addEventListener("submit", async (event) => {
         pickupSlot: state.slot,
         ...details.values(),
         note: note.value.trim(),
+        points: toPay().spent,
         replaces: loadPaying(session, "cakes"),
         ...(await botCheck(form)),
       }),

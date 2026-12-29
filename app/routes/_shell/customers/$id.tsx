@@ -1,12 +1,14 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
+import { pointsText, worthSen } from "../../../../site/js/shop/points.js";
 import { count } from "../../../../worker/admin/ui.js";
-import { dateTime } from "../../../../worker/domain/dates.js";
+import { dateTime, dayMonthYear } from "../../../../worker/domain/dates.js";
 import { rm } from "../../../../worker/domain/money.js";
-import { ActionForm } from "../../../components/forms";
+import { ActionForm, Field } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
 import { Page, title } from "../../../components/Page";
 import { A, Contact } from "../../../components/ui";
 import { getCustomer } from "../../../server/customers";
+import { changePoints } from "../../../server/points";
 import { addPriority } from "../../../server/priority";
 
 export const Route = createFileRoute("/_shell/customers/$id")({
@@ -19,6 +21,64 @@ export const Route = createFileRoute("/_shell/customers/$id")({
   head: ({ loaderData }) => title(loaderData?.name ?? "Customers"),
   component: Customer,
 });
+
+type PointsView = NonNullable<NonNullable<Awaited<ReturnType<typeof getCustomer>>>["points"]>;
+
+/** Their balance and how they got it, with the way to put it right. */
+function PointsPanel({ id, points: p }: { id: string; points: PointsView }) {
+  return (
+    <section className="panel" aria-labelledby="points-h">
+      <h2 id="points-h">Points</h2>
+      <p>
+        <strong>{pointsText(p.balance)}</strong>, worth {rm(worthSen(p.balance))}
+        {p.coming ? `. ${pointsText(p.coming)} more once they collect` : ""}.
+      </p>
+      {p.lastsUntil ? <p className="muted">They last until {dayMonthYear(p.lastsUntil)}.</p> : null}
+      {p.history.length ? (
+        <details className="fold">
+          <summary>History</summary>
+          <ul className="rows">
+            {p.history.map((e) => (
+              <li key={`${e.at}${e.title}${e.orderId ?? e.reason}${e.points}`}>
+                <span className="row-text">
+                  <strong>
+                    {e.title} {Math.abs(e.points).toLocaleString("en-MY")}
+                  </strong>
+                  {e.orderId ? <A href={`/admin/orders/${e.orderId}`}>{e.orderId}</A> : null}
+                  {e.reason ? (
+                    <span className="break">
+                      {e.reason} ({e.actor})
+                    </span>
+                  ) : null}
+                  <span className="muted">{dateTime(e.at)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      <details className="fold">
+        <summary>Add or take off points</summary>
+        <ActionForm action={changePoints} hidden={{ id, ref: p.ref }} className="stack">
+          <Field label="How many" name="points" className="narrow">
+            {(control) => <input type="text" inputMode="numeric" autoComplete="off" required {...control} />}
+          </Field>
+          <Field label="Why" name="reason" hint="The customer sees the change, not the reason.">
+            {(control) => <input type="text" maxLength={200} autoComplete="off" required {...control} />}
+          </Field>
+          <div className="row">
+            <button type="submit" className="btn small" name="way" value="give">
+              Add
+            </button>
+            <button type="submit" className="btn small" name="way" value="take">
+              Take off
+            </button>
+          </div>
+        </ActionForm>
+      </details>
+    </section>
+  );
+}
 
 function Customer() {
   const v = Route.useLoaderData();
@@ -58,6 +118,9 @@ function Customer() {
               </p>
             ) : null}
           </section>
+          {v.points ? (
+            <PointsPanel key={`${v.points.balance}-${v.points.history.length}`} id={v.id} points={v.points} />
+          ) : null}
           {v.onPriorityList ? null : (
             <ActionForm action={addPriority} hidden={{ name: v.name, phone: v.phone, email: v.email, note: "" }}>
               <button type="submit" className="btn small">

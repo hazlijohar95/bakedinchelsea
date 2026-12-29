@@ -15,6 +15,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as ShellIndexRouteImport } from './routes/_shell/index'
 import { Route as ShellSplatRouteImport } from './routes/_shell/$'
 import { Route as ShellMoreRouteImport } from './routes/_shell/more'
+import { Route as ShellPointsRouteImport } from './routes/_shell/points'
 import { Route as ShellSettingsRouteImport } from './routes/_shell/settings'
 import { Route as ShellCalendarIndexRouteImport } from './routes/_shell/calendar/index'
 import { Route as ShellCalendarDateRouteImport } from './routes/_shell/calendar/$date'
@@ -70,6 +71,11 @@ const ShellSplatRoute = ShellSplatRouteImport.update({
 const ShellMoreRoute = ShellMoreRouteImport.update({
   id: '/more',
   path: '/more',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellPointsRoute = ShellPointsRouteImport.update({
+  id: '/points',
+  path: '/points',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellSettingsRoute = ShellSettingsRouteImport.update({
@@ -214,6 +220,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/$': typeof ShellSplatRoute
   '/more': typeof ShellMoreRoute
+  '/points': typeof ShellPointsRoute
   '/settings': typeof ShellSettingsRoute
   '/calendar/$date': typeof ShellCalendarDateRoute
   '/customers/$id': typeof ShellCustomersIdRoute
@@ -247,6 +254,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/$': typeof ShellSplatRoute
   '/more': typeof ShellMoreRoute
+  '/points': typeof ShellPointsRoute
   '/settings': typeof ShellSettingsRoute
   '/': typeof ShellIndexRoute
   '/calendar/$date': typeof ShellCalendarDateRoute
@@ -283,6 +291,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/_shell/$': typeof ShellSplatRoute
   '/_shell/more': typeof ShellMoreRoute
+  '/_shell/points': typeof ShellPointsRoute
   '/_shell/settings': typeof ShellSettingsRoute
   '/_shell/': typeof ShellIndexRoute
   '/_shell/calendar/$date': typeof ShellCalendarDateRoute
@@ -320,6 +329,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/$'
     | '/more'
+    | '/points'
     | '/settings'
     | '/calendar/$date'
     | '/customers/$id'
@@ -353,6 +363,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/$'
     | '/more'
+    | '/points'
     | '/settings'
     | '/'
     | '/calendar/$date'
@@ -388,6 +399,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/_shell/$'
     | '/_shell/more'
+    | '/_shell/points'
     | '/_shell/settings'
     | '/_shell/'
     | '/_shell/calendar/$date'
@@ -466,6 +478,13 @@ declare module '@tanstack/react-router' {
       path: '/more'
       fullPath: '/more'
       preLoaderRoute: typeof ShellMoreRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/points': {
+      id: '/_shell/points'
+      path: '/points'
+      fullPath: '/points'
+      preLoaderRoute: typeof ShellPointsRouteImport
       parentRoute: typeof ShellRoute
     }
     '/_shell/settings': {
@@ -663,6 +682,7 @@ declare module '@tanstack/react-router' {
 interface ShellRouteChildren {
   ShellSplatRoute: typeof ShellSplatRoute
   ShellMoreRoute: typeof ShellMoreRoute
+  ShellPointsRoute: typeof ShellPointsRoute
   ShellSettingsRoute: typeof ShellSettingsRoute
   ShellIndexRoute: typeof ShellIndexRoute
   ShellCalendarDateRoute: typeof ShellCalendarDateRoute
@@ -696,6 +716,7 @@ interface ShellRouteChildren {
 const ShellRouteChildren: ShellRouteChildren = {
   ShellSplatRoute: ShellSplatRoute,
   ShellMoreRoute: ShellMoreRoute,
+  ShellPointsRoute: ShellPointsRoute,
   ShellSettingsRoute: ShellSettingsRoute,
   ShellIndexRoute: ShellIndexRoute,
   ShellCalendarDateRoute: ShellCalendarDateRoute,

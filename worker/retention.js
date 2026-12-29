@@ -23,7 +23,7 @@ export const RETENTION = {
   priorityMonths: 12,
   /** Waitlist signups, from when their waitlist closed. A pass bought with an invitation keeps its own details. */
   waitlistMonths: 12,
-  /** Details saved in an account, from when they were saved, once nothing else of that person's is left. */
+  /** Details saved in an account, and a history of points, from when they last changed, once nothing else of that person's is left. */
   detailsMonths: 12,
   /** Orders that took money: tax records, kept until seven full years after the year of payment or collection. */
   paidYears: 7,
@@ -59,7 +59,7 @@ function cutoffs(now) {
 /**
  * Blank or delete what is due now, in batches of RETENTION.batch per table.
  * @param {Database} db @param {Date} now
- * @returns {Promise<{ orders: number, requests: number, priority: number, waitlist: number, details: number }>}
+ * @returns {Promise<{ orders: number, requests: number, priority: number, waitlist: number, details: number, points: number }>}
  */
 export const removePersonalData = (db, now) => redactDue(db, cutoffs(now), RETENTION.batch, now);
 

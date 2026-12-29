@@ -2,6 +2,7 @@
 // GET /shop/:slug: gallery, then one decision column whose button names the next missing step.
 
 import { icon } from "../../site/js/icons.js";
+import { pointsFor, pointsText, worthSen } from "../../site/js/shop/points.js";
 import { COLLECTIONS, fromPriceSen, MESSAGE_MAX, QTY_MAX, SIZES, serves, sizesOf } from "../domain/catalog.js";
 import { rm } from "../domain/money.js";
 import { html, raw } from "../http.js";
@@ -15,6 +16,18 @@ export const POPULAR_SIZE = "9in";
 
 /** One tap starts the message; the customer adds a name after it. */
 const PLAQUE_IDEAS = ["Happy birthday", "Happy anniversary", "Congratulations", "Thank you"];
+
+/** What the cake earns in points, at its smallest size. @param {Product} product @param {Settings} settings */
+function earns(product, { points }) {
+  const unitPriceSen = fromPriceSen(product);
+  const n = pointsFor(
+    { lines: [{ slug: product.slug, qty: 1, unitPriceSen }], paidSen: unitPriceSen, date: "" },
+    points,
+  );
+  if (!n) return "";
+  const amount = `${sizesOf(product).length > 1 ? "From " : ""}${pointsText(n)}`;
+  return html`<li class="row">${raw(icon("sparkle"))}<span>${points.doubleCakes.includes(product.slug) ? html`<strong>Double points.</strong> ` : ""}Earns ${amount.toLowerCase()}, worth ${rm(worthSen(n))} off a later cake</span></li>`;
+}
 
 /**
  * @param {object} p
@@ -114,6 +127,7 @@ ${settings.ordersOpen ? "" : paused()}
 
     <ul class="rows">
       <li class="row">${raw(icon("info"))}<span><span class="visually-hidden">Allergens: </span>${product.allergens}</span></li>
+      ${earns(product, settings)}
       <li class="row">${raw(icon("calendar"))}<span>Order at least ${settings.leadDays} days ahead</span></li>
       <li class="row">${raw(icon("pin"))}<span>Collect in ${settings.pickupArea}</span></li>
     </ul>

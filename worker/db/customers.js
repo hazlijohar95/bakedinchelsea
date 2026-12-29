@@ -13,7 +13,7 @@ import { nullable, num, rowsOf, text } from "./rows.js";
 /** @typedef {import("../domain/order.js").Status} Status */
 
 /** Money Marina has and keeps: a booking paid for, or a cake nobody came for. */
-const KEPT = `(o.status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")}) OR o.closed_reason = 'no_show')`;
+export const KEPT = `(o.status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")}) OR o.closed_reason = 'no_show')`;
 
 /** emailKey() in SQL, for the tables that store only the address. @param {string} email  A column. */
 export function emailKeySql(email) {
