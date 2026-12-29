@@ -27,6 +27,7 @@ export function loadServiceWorker(source = readFileSync(swPath, "utf8"), globals
     },
     location: { origin: "https://bakedinchelsea.com" },
     clients: globals.clients,
+    skipWaiting: globals.skipWaiting,
   });
   const context = vm.createContext({
     self,

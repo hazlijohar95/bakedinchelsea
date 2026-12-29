@@ -5,7 +5,7 @@
 
 // A hash of this file and every precached file. tests/pwa-sw.test.js fails until it matches; update it with
 // `node tools/sw-version.mjs`. A new value is what makes browsers install the new worker.
-const VERSION = "a1bf3f006d37";
+const VERSION = "390313b1b38a";
 
 // Pages are versioned with the shell so a saved page never runs against scripts from another release. Photos and
 // the days copy don't depend on the scripts, so they survive an update.
@@ -150,7 +150,15 @@ sw.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       const shell = await caches.open(SHELL);
-      await shell.addAll(PRECACHE.map((path) => new Request(path, { cache: "reload" })));
+      // Asked for under this release's own address. For a moment after a deploy, Cloudflare can still answer the plain
+      // one with the last release's file, which would then be kept until the next.
+      await Promise.all(
+        PRECACHE.map(async (path) => {
+          const response = await fetch(`${path}?release=${VERSION}`, { cache: "reload" });
+          if (!response.ok || response.redirected) throw new Error(`${path} can't be saved`);
+          await shell.put(path, response);
+        }),
+      );
       const pages = await caches.open(PAGES);
       await Promise.all(
         WARM.map(async (path) => {

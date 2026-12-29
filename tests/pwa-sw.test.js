@@ -230,6 +230,46 @@ function harness({ fetch, seed = {}, full = false, impatient = false }) {
 
 const PAGES = `bic-pages-${sw.VERSION}`;
 
+test("installing saves this release's files, asked for under its own address, or nothing", async () => {
+  /** @param {(url: string) => Response} respond */
+  const install = async (respond) => {
+    /** @type {Map<string, Response>} */
+    const saved = new Map();
+    let skipped = false;
+    const worker = loadServiceWorker(undefined, {
+      caches: {
+        open: async () => ({ put: async (/** @type {string} */ k, /** @type {Response} */ r) => saved.set(k, r) }),
+      },
+      fetch: async (/** @type {string} */ url) => respond(url),
+      skipWaiting: async () => {
+        skipped = true;
+      },
+    });
+    /** @type {Promise<unknown>} */
+    let work = Promise.resolve();
+    worker.listeners.install({
+      waitUntil: (/** @type {Promise<unknown>} */ p) => {
+        work = p;
+      },
+    });
+    const error = await work.then(
+      () => null,
+      (e) => e,
+    );
+    return { saved, skipped, error };
+  };
+  const fresh = await install((url) => answer(url));
+  assert.equal(fresh.error, null);
+  assert.ok(fresh.skipped);
+  for (const path of sw.PRECACHE)
+    assert.equal(await fresh.saved.get(path)?.text(), `${path}?release=${sw.VERSION}`, path);
+  const broken = await install((url) =>
+    url.startsWith("/styles.css") ? new Response("", { status: 404 }) : answer(url),
+  );
+  assert.match(String(broken.error), /styles\.css can't be saved/);
+  assert.equal(broken.skipped, false, "the last release's worker stays in charge");
+});
+
 test("a full or blocked cache never costs the customer the page or the days", async () => {
   const page = await harness({ fetch: async () => answer("<title>Black Forest</title>"), full: true }).get(
     "/shop/black-forest",
