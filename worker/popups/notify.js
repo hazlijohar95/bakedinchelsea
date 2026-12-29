@@ -4,13 +4,15 @@
 
 import { moveOrder } from "../db/orders.js";
 import { getPass, passesOf } from "../db/passes.js";
-import { getPopup } from "../db/popups.js";
+import { getPopup, listPopups } from "../db/popups.js";
+import { priorityRef, priorityToTell } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
 import { PAID_AFTER_CANCEL } from "../domain/order.js";
-import { eventDate } from "../domain/popup.js";
+import { earlyFrom, eventDate, opensAt } from "../domain/popup.js";
 import * as words from "../emails/popups.js";
+import { turnOff, yourTurnNow, yourTurnSoon } from "../emails/priority.js";
 import { getsReminder } from "../emails/schedule.js";
-import { alert, email, notifyOps, notifyPaidAfterCancel, settle } from "../notify.js";
+import { alert, allowance, email, notifyOps, notifyPaidAfterCancel, settle, waitlistEmail } from "../notify.js";
 import { liveState } from "./live.js";
 
 /** @typedef {import("../env.js").Env} Env */
@@ -145,4 +147,48 @@ export async function sendThanks(env, popup, now) {
 export async function sendCutoffSummary(env, popup, now) {
   const live = await liveState(env.DB, popup, now);
   await settle(popup.id, [alert(env, "popup_cutoff", popup.id, words.cutoffTelegram(live, env.SITE_URL))]);
+}
+
+/**
+ * What the priority list should hear about a pop-up now, if anything: when their turn is, that it has come, or that
+ * the pop-up is off. While it is sold out they wait, in case an unpaid checkout lets its slices go.
+ * @param {Env} env @param {Popup} popup @param {Date} now
+ */
+async function priorityNews(env, popup, now) {
+  if (popup.status === "cancelled") return "priority_off";
+  const [from, until] = [earlyFrom(popup), opensAt(popup)];
+  if (!from || !until) return null;
+  if (now.getTime() < Date.parse(from)) return "priority_soon";
+  if (now.getTime() >= Date.parse(until)) return null;
+  return (await liveState(env.DB, popup, now)).phase === "early" ? "priority_open" : null;
+}
+
+/**
+ * Emails to the priority list, up to `limit`, for each pop-up Marina has started them for. Called by the cron and
+ * straight after she starts them. Returns how many it tried.
+ * @param {Env} env @param {Date} now @param {number} [limit]
+ */
+export async function sendPriorityEmails(env, now, limit) {
+  const most = limit ?? (await allowance(env, now));
+  const popups = await listPopups(env.DB, { statuses: ["published", "cancelled"], endedAfter: now.toISOString() });
+  let tried = 0;
+  for (const popup of popups) {
+    const news = tried < most ? await priorityNews(env, popup, now) : null;
+    if (!news) continue;
+    const due = await priorityToTell(env.DB, news, popup.id, now, most - tried);
+    tried += due.length;
+    await settle(
+      popup.id,
+      due.map((e) => {
+        const mail =
+          news === "priority_soon"
+            ? yourTurnSoon(e, popup, env.SITE_URL)
+            : news === "priority_open"
+              ? yourTurnNow(e, popup, env.SITE_URL)
+              : turnOff(popup, env.SITE_URL);
+        return waitlistEmail(env, news, { id: priorityRef(e.id, popup.id), email: e.email }, mail);
+      }),
+    );
+  }
+  return tried;
 }

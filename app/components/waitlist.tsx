@@ -146,7 +146,17 @@ export function InviteOne({
  * Their invitation link, to send again by hand when the email didn't arrive: copy it, or open WhatsApp with a message
  * ready. The link is what lets them in early, so it goes to nobody else.
  */
-export function SendInvite({ url, message, phone }: { url: string; message: string; phone: string }) {
+export function SendInvite({
+  url,
+  message,
+  phone,
+  hint = "Didn't get the email? Send them their link yourself.",
+}: {
+  url: string;
+  message: string;
+  phone: string;
+  hint?: string;
+}) {
   const [copied, setCopied] = useState<"" | "done" | "failed">("");
   async function copy() {
     try {
@@ -159,9 +169,9 @@ export function SendInvite({ url, message, phone }: { url: string; message: stri
   }
   return (
     <div className="stack wl-send">
-      <p className="hint">Didn't get the email? Send them their link yourself.</p>
+      <p className="hint">{hint}</p>
       <label className="sr-only" htmlFor="invite-link">
-        Their invitation link
+        Their own link
       </label>
       <input id="invite-link" type="text" readOnly value={url} onFocus={(event) => event.currentTarget.select()} />
       <div className="row">

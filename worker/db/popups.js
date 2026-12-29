@@ -341,8 +341,8 @@ export async function setPopupStatus(db, id, from, to, now) {
 }
 
 /**
- * A draft nobody ever checked out from, and the places kept for it: a later pop-up can take the same id, and mustn't
- * find them waiting.
+ * A draft nobody ever checked out from, the places kept for it, and the record of what the priority list was told: a
+ * later pop-up can take the same id, and mustn't find them waiting.
  * @param {Database} db @param {string} id
  */
 export async function deleteDraft(db, id) {
@@ -354,6 +354,12 @@ export async function deleteDraft(db, id) {
       .bind(id, id),
     db
       .prepare("DELETE FROM priority_list WHERE popup_id = ?1 AND NOT EXISTS (SELECT 1 FROM popups WHERE id = ?1)")
+      .bind(id),
+    db
+      .prepare(
+        `DELETE FROM notifications WHERE kind LIKE 'priority_%' AND ?1 IN (ref, split_part(ref, '~', 2))
+           AND NOT EXISTS (SELECT 1 FROM popups WHERE id = ?1)`,
+      )
       .bind(id),
   ]);
   return popup.meta.changes === 1;

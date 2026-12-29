@@ -7,10 +7,13 @@
  * @typedef {"confirmed" | "new_order" | "ready" | "cancelled" | "refunded" | "thank_you" | "request_received" | "new_request"
  *   | "quote" | "quote_reminder" | "reminder" | "digest" | "paid_after_cancel" | "ops" | "pass" | "popup_reminder"
  *   | "popup_changed" | "popup_cancelled" | "popup_thanks" | "pass_cancelled" | "popup_soldout" | "popup_cutoff" | "popup_late" | "order_changed"
- *   | "waitlist_joined" | "waitlist_resent" | "waitlist_answers" | "waitlist_invite" | "waitlist_nudge" | "waitlist_off" | "waitlist_regret"} Kind
+ *   | "waitlist_joined" | "waitlist_resent" | "waitlist_answers" | "waitlist_invite" | "waitlist_nudge" | "waitlist_off" | "waitlist_regret"
+ *   | "priority_start" | "priority_soon" | "priority_open" | "priority_off"} Kind
  * `ref` starts with the order id for messages about an order (a change notice adds "~revision"); retention relies on it.
  * Waitlist messages use the signup's id, and retention deletes them with the signup.
- * Two more kinds are records rather than messages: "waitlist_failed" (see recordFailure) and "signin" (db/sessions.js).
+ * Priority-list messages use `<entry id>~<pop-up id>`, and go when the entry does.
+ * Three more kinds are records rather than messages: "waitlist_failed" (see recordFailure), "signin" (db/sessions.js)
+ * and "priority_start", which says Marina has started a pop-up's priority-list emails (see db/priority.js).
  * @typedef {{ kind: Kind, ref: string, recipient: string }} Delivery
  */
 
@@ -56,11 +59,12 @@ export async function claimWithin(db, d, limit, now) {
   return meta.changes === 1;
 }
 
-/** Waitlist emails sent in the last 24 hours. @param {Database} db @param {Date} now */
+/** Waitlist and priority-list emails sent in the last 24 hours. @param {Database} db @param {Date} now */
 export async function waitlistEmailsSent(db, now) {
   const row = await db
     .prepare(
-      "SELECT COUNT(*) AS n FROM notifications WHERE kind LIKE 'waitlist_%' AND kind <> 'waitlist_failed' AND sent_at > ?",
+      `SELECT COUNT(*) AS n FROM notifications WHERE (kind LIKE 'waitlist_%' OR kind LIKE 'priority_%')
+         AND kind NOT IN ('waitlist_failed', 'priority_start') AND sent_at > ?`,
     )
     .bind(dayBefore(now))
     .first();
@@ -68,7 +72,7 @@ export async function waitlistEmailsSent(db, now) {
 }
 
 /**
- * Remember that a waitlist email failed, so the cron waits before trying that address again (see `sendable`).
+ * Remember that a waitlist or priority-list email failed, so the cron waits before trying that address again (see `sendable`).
  * @param {Database} db @param {Kind} kind @param {string} ref @param {Date} now
  */
 export async function recordFailure(db, kind, ref, now) {
@@ -84,7 +88,7 @@ export async function recordFailure(db, kind, ref, now) {
 /**
  * A waitlist email not waiting after a failure: 10 minutes after the first, then longer each time, up to a day. So an
  * address that never works can't keep its place at the front of a queue. `?1` is now.
- * @param {Kind} kind @param {string} ref  The column holding the signup's id.
+ * @param {Kind} kind @param {string} ref  The SQL for the email's ref, such as the column holding the signup's id.
  */
 export const sendable = (kind, ref) => `NOT EXISTS (
     SELECT 1 FROM notifications f WHERE f.kind = 'waitlist_failed' AND f.ref = ${ref} AND starts_with(f.recipient, '${kind}~')

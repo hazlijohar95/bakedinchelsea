@@ -2,15 +2,18 @@
 // The priority list: people Marina lets into a pop-up's pre-orders early.
 
 import { emailKey } from "../domain/popup.js";
+import { claim, sendable } from "./ledger.js";
 import { holding, num, text } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
+/** @typedef {import("./ledger.js").Kind} Kind */
 /** @typedef {import("../domain/order.js").Status} Status */
 
 /**
  * Someone who signed up to be served first. `usedBy` is the pass holding their early access, if any.
  * @typedef {object} PriorityEntry
- * @property {string} id
+ * @property {string} id  Random, and the secret in their personal link (see `priorityPlace`): only the admin and their
+ *   own emails may carry it.
  * @property {number} position  Serving order: the number on the sign-up sheet.
  * @property {string} name
  * @property {string} phone  Normalised, or "".
@@ -67,11 +70,12 @@ export async function getPriorityEntry(db, id, now) {
 
 /**
  * The first entry that is this person's, counts at this pop-up, and whose early access no pass holds. A waitlist
- * invitation is theirs when they opened its link: `signupId` is the signup it proved. A hand-written place has no
- * link, so every detail written on it has to match; one of them is easily known. An invitation counts only at its own
- * pop-up and is used before a hand-written place, which would otherwise carry on to the pop-up after. `except` leaves
- * out the checkouts a new one is about to replace.
- * @param {Database} db @param {{ emailKey: string, phone: string, signupId: string | null }} who @param {string} popupId @param {Date} now
+ * invitation is theirs when they opened its link: `signupId` is the signup it proved. So is a hand-written place:
+ * `placeId` is the one their link named. Without a link, every detail written on a place has to match; one of them is
+ * easily known. An invitation counts only at its own pop-up and is used before a hand-written place, which would
+ * otherwise carry on to the pop-up after. `except` leaves out the checkouts a new one is about to replace.
+ * @param {Database} db @param {{ emailKey: string, phone: string, signupId: string | null, placeId: string | null }} who
+ * @param {string} popupId @param {Date} now
  * @param {string[]} [except]
  * @returns {Promise<string | null>} The entry's id.
  */
@@ -79,16 +83,32 @@ export async function priorityFor(db, who, popupId, now, except = []) {
   const row = await db
     .prepare(
       `SELECT e.id FROM priority_list e
-       WHERE (e.waitlist_entry_id = ?6 OR (e.waitlist_entry_id IS NULL AND (e.phone <> '' OR e.email_key <> '')
-           AND e.phone IN ('', ?2) AND e.email_key IN ('', ?3)))
+       WHERE (e.waitlist_entry_id = ?6 OR (e.waitlist_entry_id IS NULL AND (e.id = ?7
+           OR ((e.phone <> '' OR e.email_key <> '') AND e.phone IN ('', ?2) AND e.email_key IN ('', ?3)))))
          AND (e.popup_id IS NULL OR e.popup_id = ?5)
          AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = e.id AND ${holding("o")}
            AND o.id NOT IN (SELECT jsonb_array_elements_text(?4::jsonb)))
-       ORDER BY e.popup_id IS NULL, e.position LIMIT 1`,
+       ORDER BY e.popup_id IS NULL, e.id IS DISTINCT FROM ?7::text, e.position LIMIT 1`,
     )
-    .bind(now.toISOString(), who.phone, who.emailKey, JSON.stringify(except), popupId, who.signupId)
+    .bind(now.toISOString(), who.phone, who.emailKey, JSON.stringify(except), popupId, who.signupId, who.placeId)
     .first();
   return row ? text(row.id) : null;
+}
+
+/**
+ * The hand-written place a personal link names, or null once it's gone or a pass for another pop-up has used it. The id
+ * is random, so only someone sent the link knows it.
+ * @param {Database} db @param {string} id @param {string} popupId @param {Date} now
+ */
+export async function priorityPlace(db, id, popupId, now) {
+  const row = await db
+    .prepare(
+      `SELECT e.id, e.name, e.email, e.phone FROM priority_list e WHERE e.id = ?2 AND e.waitlist_entry_id IS NULL
+         AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = e.id AND o.popup_id <> ?3 AND ${holding("o")})`,
+    )
+    .bind(now.toISOString(), id, popupId)
+    .first();
+  return row ? { id: text(row.id), name: text(row.name), email: text(row.email), phone: text(row.phone) } : null;
 }
 
 /** @param {PriorityFields} f */
@@ -116,7 +136,77 @@ export async function updatePriorityEntry(db, id, f) {
   return meta.changes === 1;
 }
 
-/** A pass that used the entry keeps its early access: it was bought fairly. @param {Database} db @param {string} id */
+/**
+ * A pass that used the entry keeps its early access: it was bought fairly. Its emails in the ledger go too, since they
+ * hold the address.
+ * @param {Database} db @param {string} id
+ */
 export async function deletePriorityEntry(db, id) {
-  await db.prepare("DELETE FROM priority_list WHERE id = ?").bind(id).run();
+  await db.batch([
+    db.prepare(`DELETE FROM notifications WHERE ${LIST_EMAIL} AND split_part(ref, '~', 1) = ?`).bind(id),
+    db.prepare("DELETE FROM priority_list WHERE id = ?").bind(id),
+  ]);
+}
+
+// ---- Emails to the list ----
+
+/** A ledger row about one entry: an email to it, or one that failed. */
+export const LIST_EMAIL = "(kind LIKE 'priority_%' OR (kind = 'waitlist_failed' AND recipient LIKE 'priority_%'))";
+
+/** An email's ref: the entry and the pop-up it is about. @param {string} entryId @param {string} popupId */
+export const priorityRef = (entryId, popupId) => `${entryId}~${popupId}`;
+
+/**
+ * Marina has said to email the list about this pop-up, so the cron may. Nothing goes to the list before she does.
+ * @param {Database} db @param {string} popupId @param {Date} now
+ */
+export const startPriorityEmails = (db, popupId, now) =>
+  claim(db, { kind: "priority_start", ref: popupId, recipient: "list" }, now);
+
+/** Everyone on the hand-written list still to be told something about a pop-up, by email. `?1` now, `?2` the pop-up. */
+const TO_TELL = `FROM priority_list e WHERE e.waitlist_entry_id IS NULL AND e.email <> ''
+  AND EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'priority_start' AND n.ref = ?2)
+  AND NOT EXISTS (SELECT 1 FROM orders o WHERE ${holding("o")}
+    AND (o.priority_id = e.id OR (o.kind = 'popup' AND o.popup_id = ?2 AND o.email_key = e.email_key)))`;
+
+/** Whether this address was sent this email for this entry; a corrected address is sent its own. @param {string} kinds */
+const TOLD = (kinds) => `EXISTS (SELECT 1 FROM notifications n WHERE n.kind IN (${kinds})
+  AND n.ref = e.id || '~' || ?2 AND n.recipient = e.email)`;
+
+/**
+ * The next people to email about a pop-up, in the list's order, once Marina has started its emails. Whoever has
+ * pre-ordered, or used their place, isn't told again. "priority_off", the cancellation, goes only to those told before.
+ * @param {Database} db @param {"priority_soon" | "priority_open" | "priority_off"} kind @param {string} popupId
+ * @param {Date} now @param {number} limit
+ */
+export async function priorityToTell(db, kind, popupId, now, limit) {
+  const { results } = await db
+    .prepare(
+      `SELECT e.id, e.name, e.email ${TO_TELL} AND NOT ${TOLD(`'${kind}'`)}
+         ${kind === "priority_off" ? `AND ${TOLD("'priority_soon', 'priority_open'")}` : ""}
+         AND ${sendable(kind, "e.id || '~' || ?2")}
+       ORDER BY e.position, e.created_at LIMIT ?3`,
+    )
+    .bind(now.toISOString(), popupId, limit)
+    .all();
+  return results.map((r) => ({ id: text(r.id), name: text(r.name), email: text(r.email) }));
+}
+
+/**
+ * Whether Marina has started a pop-up's emails to the list, and the entries that have been sent this one.
+ * @param {Database} db @param {"priority_soon" | "priority_open"} kind @param {string} popupId
+ */
+export async function priorityEmails(db, kind, popupId) {
+  const { results } = await db
+    .prepare(
+      `SELECT DISTINCT kind, split_part(ref, '~', 1) AS entry FROM notifications
+       WHERE (kind = 'priority_start' AND ref = ?1)
+         OR (kind = ?2 AND split_part(ref, '~', 2) = ?1)`,
+    )
+    .bind(popupId, kind)
+    .all();
+  return {
+    started: results.some((r) => r.kind === "priority_start"),
+    told: new Set(results.filter((r) => r.kind !== "priority_start").map((r) => text(r.entry))),
+  };
 }

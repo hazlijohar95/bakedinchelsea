@@ -4,6 +4,7 @@ import { ActionForm } from "../../../components/forms";
 import { Page, title } from "../../../components/Page";
 import { EntryFields } from "../../../components/priority";
 import { A } from "../../../components/ui";
+import { SendInvite } from "../../../components/waitlist";
 import { getPriorityEntry, removePriority, savePriority } from "../../../server/priority";
 
 export const Route = createFileRoute("/_shell/priority/$id")({
@@ -45,6 +46,21 @@ function PriorityEntry() {
           </ActionForm>
         </div>
         <div className="split-side">
+          {e.link ? (
+            <section className="panel stack" aria-labelledby="link-h">
+              <h2 id="link-h">Their link to {e.link.popup}</h2>
+              <SendInvite
+                url={e.link.url}
+                message={e.link.message}
+                phone={e.phone}
+                hint={
+                  e.email
+                    ? "It lets them pre-order early, whatever details they type. If the email didn't reach them, send it yourself."
+                    : "It lets them pre-order early, whatever details they type. They have no email here, so send it yourself."
+                }
+              />
+            </section>
+          ) : null}
           <ActionForm action={removePriority} hidden={{ id: e.id }} className="no-print">
             <button
               type="submit"

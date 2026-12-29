@@ -3,6 +3,7 @@
 // periods.
 
 import { PAID_AFTER_CANCEL } from "../domain/order.js";
+import { LIST_EMAIL } from "./priority.js";
 
 /** @typedef {import("../database.js").Database} Database */
 
@@ -33,8 +34,8 @@ const DUE_REQUESTS = `
 /**
  * Each table is marked first and blanked by the mark, in one transaction, so a payment that lands mid-run can't be
  * blanked by a decision made before it. Ledger rows go with their record: they hold the customer's address.
- * Priority-list entries and waitlist signups are deleted outright: nothing counts them once they're gone. A signup's
- * emails in the ledger go first, in the same batch, since they hold its address.
+ * Priority-list entries and waitlist signups are deleted outright: nothing counts them once they're gone. Their
+ * emails in the ledger go first, in the same batch, since they hold the address.
  * @param {Database} db @param {Cutoffs} cut @param {number} batch @param {Date} now
  * @returns {Promise<{ orders: number, requests: number, priority: number, waitlist: number }>}
  */
@@ -79,12 +80,13 @@ export async function redactDue(db, cut, batch, now) {
       )
       .bind(at),
   ]);
-  const priority = await db
-    .prepare(
-      "DELETE FROM priority_list WHERE id IN (SELECT id FROM priority_list WHERE created_at < ?1 ORDER BY id LIMIT ?2)",
-    )
-    .bind(cut.priority, batch)
-    .run();
+  const old = "SELECT id FROM priority_list WHERE created_at < ?1 ORDER BY id LIMIT ?2";
+  const [, priority] = await db.batch([
+    db
+      .prepare(`DELETE FROM notifications WHERE ${LIST_EMAIL} AND split_part(ref, '~', 1) IN (${old})`)
+      .bind(cut.priority, batch),
+    db.prepare(`DELETE FROM priority_list WHERE id IN (${old})`).bind(cut.priority, batch),
+  ]);
   const due = `SELECT e.id FROM waitlist_entries e JOIN waitlists w ON w.id = e.waitlist_id
     WHERE instant(w.closes_at) < instant(?1) ORDER BY e.id LIMIT ?2`;
   const [, waitlist] = await db.batch([
@@ -94,7 +96,7 @@ export async function redactDue(db, cut, batch, now) {
   return {
     orders: markedOrders?.meta.changes ?? 0,
     requests: markedRequests?.meta.changes ?? 0,
-    priority: priority.meta.changes ?? 0,
+    priority: priority?.meta.changes ?? 0,
     waitlist: waitlist?.meta.changes ?? 0,
   };
 }

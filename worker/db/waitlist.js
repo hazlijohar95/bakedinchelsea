@@ -274,19 +274,20 @@ export async function entryKeys(db, id) {
 /**
  * Their paid pass for a pop-up, if they have one, so opening the invitation again after paying leads to the pass rather
  * than to a second pre-order. The invitation's link proves only the email it was sent to, and this opens the pass, so
- * only a pass bought with that email counts: never one that merely has the same phone.
- * @param {Database} db @param {{ email: string }} entry @param {string} popupId
+ * only a pass bought with that email counts: never one that merely has the same phone. A priority-list link also finds
+ * the pass that used its place (`placeId`), whatever email it was bought with: the list's can be misread or missing.
+ * @param {Database} db @param {{ email: string, placeId: string | null }} who @param {string} popupId
  * @returns {Promise<{ id: string, accessKey: string } | null>}
  */
-export async function paidPassOf(db, entry, popupId) {
+export async function paidPassOf(db, who, popupId) {
   const row = await db
     .prepare(
       `SELECT o.id, o.access_key FROM orders o
        WHERE o.kind = 'popup' AND o.popup_id = ?1 AND o.status IN (${CONFIRMED.map((s) => `'${s}'`).join(", ")})
-         AND o.email_key = ?2
+         AND ((?2 <> '' AND o.email_key = ?2) OR o.priority_id = ?3)
        ORDER BY o.created_at LIMIT 1`,
     )
-    .bind(popupId, emailKey(entry.email))
+    .bind(popupId, who.email && emailKey(who.email), who.placeId)
     .first();
   return row ? { id: text(row.id), accessKey: text(row.access_key) } : null;
 }
