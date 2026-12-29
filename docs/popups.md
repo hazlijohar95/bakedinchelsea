@@ -61,7 +61,7 @@ For each flavour f:
 
 **Invariant:** `left(f) ≥ 0` for every flavour, always.
 
-Every write that adds to `held` or `tally` is one SQL statement whose `WHERE` clause re-checks the invariant against the rows as they are at that moment. Writes run one at a time: each takes a lock first that the next one waits for (`worker/database.js`), so two writers can't both see the last slice:
+Every write that adds to `held` or `tally` is one SQL statement whose `WHERE` clause re-checks the invariant against the rows as they are at that moment. Writes run one at a time: each takes a lock first that the next one waits for (`worker/database.js`), so two writers can't both see the last slice. A write that is stuck is stopped after 10 to 15 seconds and changes nothing, so it can't hold up the rest:
 
 - A pre-order inserts its order only if, for each flavour on it, `left(f) ≥ qty(f)`, and the pre-order pool has room (`Σ stock − reserve − Σ held ≥ slices`), and the person is under the limit, and its collection window has room, and the pop-up is still published.
 - A walk-in or replacement slice inserts its tally row only if `left(f) ≥ 1`.
@@ -125,7 +125,7 @@ Door mode downloads the guest list when it opens and keeps it in IndexedDB. Ever
 
 - A redemption already made by another device is a conflict. Its history gets a second `collected` event marked as a second hand-over, and door mode shows it in red, because two people may have been handed the same slices.
 - A walk-in tap that no longer fits is refused and shown, so the tally never claims more slices than exist.
-- Each item carries an id made on the device, so a retried sync applies nothing twice. Walk-in and replacement rows use that id as their key. Hand-overs and undos record their answer in `popup_door_taps` under the same id, so a device that lost the reply gets the first answer back instead of a false "second hand-over".
+- Each item carries an id made on the device, so a retried sync applies nothing twice. Walk-in and replacement rows use that id as their key. Hand-overs and undos record their answer in `popup_door_taps` under the same id, in the same transaction as the change itself and any swapped slices, so a device that lost the reply gets the first answer back instead of a false "second hand-over".
 - A device clock running ahead is pulled back to the server's time, so a hand-over can't be dated after it arrived.
 
 A walk-in can be taken back from the walk-in bar for two minutes, and from the tally after that. Undoing a hand-over moves the pass back to `paid`, removes its stamp and gives back any slice swapped with it. The collected time and the hand-over count start again after an undo. On the device, undo drops a queued tap only if it hasn't been posted yet. Once it has been sent, the device queues an undo after it, because the server may already have applied the tap.

@@ -5,7 +5,7 @@
 // itself is app/routes/_shell/popups/$id/door.tsx; this module gives it its heading and answers its JSON endpoints.
 
 import { isFake, isPaid, purchaseStatus } from "../chip.js";
-import { getPass, passesOf, recordTap, redeemPass, tapAnswer, undoRedeem } from "../db/passes.js";
+import { getPass, passesOf, redeemPass, tapAnswer, undoRedeem } from "../db/passes.js";
 import { addTally, getPopup, removeTally, tallyCounts } from "../db/popups.js";
 import { DOOR_GRACE_MS, windowsOf } from "../domain/popup.js";
 import { windowText } from "../emails/popups.js";
@@ -26,7 +26,7 @@ const MAX_ITEMS = 500;
 const QUERY_BUDGET = 40;
 
 /** What applying an item can cost in trips to the database, at worst. @param {DoorItem} item */
-const costOf = (item) => (item.type === "redeem" ? 5 + 2 * item.replace.length : item.type === "undo_walkin" ? 1 : 3);
+const costOf = (item) => (item.type === "redeem" ? 4 : item.type === "undo_walkin" ? 1 : 2);
 
 /** When the door can hand over passes and count walk-ins. @param {Popup} popup */
 export const doorHours = (popup) => ({
@@ -164,48 +164,31 @@ async function apply(c, popup, items) {
         results.push({ uid: item.uid, outcome: "outside_hours" });
         continue;
       }
-      const r = await redeemPass(c.env.DB, { orderId: item.orderId, popupId: popup.id, at: item.at, actor: c.admin });
-      const replaced = [];
-      if (r.outcome === "collected") {
-        for (const [i, swap] of item.replace.entries()) {
-          const outcome = await addTally(
-            c.env.DB,
-            {
-              id: `${item.uid}-r${i}`,
-              popupId: popup.id,
-              slug: swap.to,
-              kind: "replacement",
-              orderId: item.orderId,
-              at: item.at,
-              actor: c.admin,
-            },
-            c.now,
-          );
-          if (outcome === "none_left") replaced.push(swap.to);
-        }
-      }
-      await recordTap(c.env.DB, {
-        id: item.uid,
-        popupId: popup.id,
-        orderId: item.orderId,
-        outcome: r.outcome,
-        collectedAt: r.collectedAt,
-      });
+      const { noneLeft, ...answer } = await redeemPass(
+        c.env.DB,
+        {
+          id: item.uid,
+          orderId: item.orderId,
+          popupId: popup.id,
+          at: item.at,
+          actor: c.admin,
+          swaps: item.replace.map((swap) => swap.to),
+        },
+        c.now,
+      );
       results.push({
         uid: item.uid,
-        outcome: r.outcome,
-        collectedAt: r.collectedAt,
-        detail: replaced.length ? `No free ${replaced.join(", ")} was left for the swap.` : undefined,
+        ...answer,
+        detail: noneLeft.length ? `No free ${noneLeft.join(", ")} was left for the swap.` : undefined,
       });
     } else if (item.type === "undo_redeem") {
-      const undone = await undoRedeem(c.env.DB, {
+      const outcome = await undoRedeem(c.env.DB, {
+        id: item.uid,
         orderId: item.orderId,
         popupId: popup.id,
         at: item.at,
         actor: c.admin,
       });
-      const outcome = undone ? "undone" : "not_collected";
-      await recordTap(c.env.DB, { id: item.uid, popupId: popup.id, orderId: item.orderId, outcome, collectedAt: null });
       results.push({ uid: item.uid, outcome });
     } else if (item.type === "walkin") {
       if (t < opens || t > closes) {

@@ -57,7 +57,7 @@ Fixed, each with a test that fails without the fix:
 Not fixed, for the coordinator or Marina:
 
 - A buyer's earlier checkout is cancelled before the new one is inserted. If the insert is then refused (someone took the last slice in between), the buyer has neither. They can try again, and nothing is charged. Fixing it means cancelling inside the insert batch, which would cancel the CHIP purchase after D1 commits.
-- Recording a door tap's answer in `popup_door_taps` is a separate statement after the redeem. If the Worker dies between the two, a retry reports "already collected" for the device's own tap. The pass is still collected exactly once.
+- Fixed since: recording a door tap's answer in `popup_door_taps` was a separate statement after the redeem, so a Worker that died between the two left a retry reporting "already collected" for the device's own tap. They are now one transaction.
 - The early-access reward is checked when a checkout starts. Two unpaid early checkouts started at the same moment could both use one reward. Each still needs a phone that collected a stamp, and the cost is one early pass.
 - `[Marina to confirm]` text is visible to customers on the pop-up page, the pass and emails. Resolve each before the first live pop-up.
 

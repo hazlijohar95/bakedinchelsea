@@ -391,6 +391,13 @@ const OWN_PASS = `((i.id IS NOT NULL AND o.priority_id = i.id) OR ${SAME_PERSON}
 const LISTED = `p.waitlist_entry_id IS NULL AND p.email_key <> '' AND p.email_key = e.email_key`;
 
 /**
+ * Cakes paid for, by what a signup is matched on. Not tied to `e`, so Postgres reads the orders once and looks each
+ * signup up in that; asked signup by signup, it read every order again for each, seconds for a few thousand.
+ * @param {string} column
+ */
+const CAKE_BUYERS = (column) => `(SELECT ${column} FROM orders o WHERE o.kind <> 'popup' AND o.paid_at IS NOT NULL)`;
+
+/**
  * Signups with everything ranking needs. `?1` now, `?2` the pop-up whose passes count as bought (may be null).
  * What adds to the score needs the email it is known by to be confirmed: a typed phone or email could be anyone's. The
  * `maybe_` columns are the looser matches, for Marina to judge. An invitation to a pop-up the waitlist
@@ -402,10 +409,8 @@ const ENTRY_SELECT = `SELECT e.*,
       OR (p.waitlist_entry_id IS NULL AND p.phone <> '' AND p.phone = e.phone)) AS maybe_priority,
     (SELECT COUNT(DISTINCT o.popup_id) FROM orders o WHERE e.confirmed_at IS NOT NULL
       AND o.kind = 'popup' AND o.status = 'collected' AND o.email_key = e.email_key) AS stamps,
-    (e.confirmed_at IS NOT NULL AND EXISTS (SELECT 1 FROM orders o WHERE o.kind <> 'popup' AND o.paid_at IS NOT NULL
-      AND lower(o.email) = e.email)) AS customer,
-    EXISTS (SELECT 1 FROM orders o WHERE o.kind <> 'popup' AND o.paid_at IS NOT NULL
-      AND (lower(o.email) = e.email OR o.phone = e.phone)) AS maybe_customer,
+    (e.confirmed_at IS NOT NULL AND e.email IN ${CAKE_BUYERS("lower(o.email)")}) AS customer,
+    (e.email IN ${CAKE_BUYERS("lower(o.email)")} OR e.phone IN ${CAKE_BUYERS("o.phone")}) AS maybe_customer,
     EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = ?2 AND ${holding("o")}
       AND (o.email_key = e.email_key OR o.phone = e.phone)) AS maybe_pass,
     (SELECT COUNT(*) FROM waitlist_entries r WHERE r.referred_by = e.id AND r.confirmed_at IS NOT NULL) AS referrals,
