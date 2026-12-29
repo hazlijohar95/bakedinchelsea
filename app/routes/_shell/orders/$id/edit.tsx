@@ -1,10 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { EditView } from "../../../../../worker/admin/orders.js";
 import { CONFIRM_FIELD, nameOf } from "../../../../../worker/admin/orders.js";
 import { MESSAGE_MAX } from "../../../../../worker/domain/catalog.js";
+import { ConfirmAlert } from "../../../../components/confirm";
 import { useDayHint } from "../../../../components/day";
-import { ActionForm, Field, FormAlert, useFormError } from "../../../../components/forms";
+import { ActionForm, Field } from "../../../../components/forms";
 import { Page, title } from "../../../../components/Page";
 import { getEdit, saveOrderEdit } from "../../../../server/orders";
 
@@ -18,33 +19,6 @@ export const Route = createFileRoute("/_shell/orders/$id/edit")({
 
 /** The order's page is this one's parent path, so a link back to it would otherwise mark itself as the current page. */
 const EXACT = { exact: true };
-
-/**
- * What the last try answered: a full or closed day to say yes to, or what was wrong with the form. The warning isn't
- * an error, so it gets its own block instead of the usual alert.
- */
-function EditAlert() {
-  const error = useFormError();
-  if (!error) return null;
-  if (error.field === CONFIRM_FIELD) return <DayWarning key={error.error} warning={error.error} />;
-  // One about a field is said beside it.
-  return error.field ? null : <FormAlert error={error} />;
-}
-
-/** The full or closed day, brought into view: she pressed Save at the bottom of the form. */
-function DayWarning({ warning }: { warning: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  // Braces: scrollIntoView may answer with a promise, which React would call as the clean-up.
-  useEffect(() => {
-    ref.current?.scrollIntoView({ block: "nearest" });
-  }, []);
-  return (
-    <div className="notice is-warning stack-tight" role="alert" ref={ref}>
-      <p>{warning}</p>
-      <p>Save anyway if you can fit it in.</p>
-    </div>
-  );
-}
 
 function EditForm({ v }: { v: EditView }) {
   const { order } = v;
@@ -62,7 +36,9 @@ function EditForm({ v }: { v: EditView }) {
       onError={(error) => setWarned(error.field === CONFIRM_FIELD ? sent.current : "")}
       className="card stack"
     >
-      <EditAlert />
+      <ConfirmAlert>
+        <p>Save anyway if you can fit it in.</p>
+      </ConfirmAlert>
       <Field label="Collection day" name="date" className="narrow" hint={hint}>
         {(control) => (
           <input

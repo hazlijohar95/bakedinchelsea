@@ -5,10 +5,11 @@
 import start from "@tanstack/react-start/server-entry";
 import { sendEmail } from "../notify.js";
 import * as orders from "../orders/commands.js";
+import { wait } from "../result.js";
 import { createAdminApi } from "./api.js";
 import { createAdminRoutes } from "./app.js";
 
-const deps = { orders, sendEmail };
+const deps = { orders, sendEmail, wait };
 
 /**
  * Loads and runs the app's code by drawing the sign-in page, which reads nothing, and throwing it away.

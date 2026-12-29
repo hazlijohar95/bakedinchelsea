@@ -2,13 +2,14 @@
 // without a session; this refuses again, so a server function can never run for nobody.
 
 import type { AdminCtx, AdminRequestContext } from "../../worker/admin/app.js";
+import { actOf } from "../../worker/result.js";
 
 /** The signed-in admin, with the clock and the order commands' `act`. */
 export function signedIn(context: AdminRequestContext): AdminCtx {
   const { admin, env, deps, waitUntil } = context;
   if (!admin) throw new Error("Not signed in");
   const now = new Date();
-  return { env, admin, deps, now, waitUntil, act: { actor: admin, now, later: waitUntil } };
+  return { env, admin, deps, now, waitUntil, act: actOf(admin, now, waitUntil, deps.wait) };
 }
 
 /** The input validator for actions, which take the submitted form as it is. */

@@ -23,6 +23,7 @@ import {
 import { slotText } from "../domain/settings.js";
 import { whatsappText } from "../emails/messages.js";
 import { field } from "../http.js";
+import { EMAIL_HOLD_MS } from "../result.js";
 import { FAILED, failedEmails } from "./inbox.js";
 import { count, returnPath, STATUS_LABEL, withFlash } from "./ui.js";
 
@@ -64,8 +65,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const ORDER_ID = /^BIC-[A-Z0-9]{6}$/;
 
 /**
- * The edit form's hidden field that carries Marina's yes to a full or closed day, and the field `saveEdit` names when
- * it asks for that yes instead of saving.
+ * The hidden field that carries Marina's yes on a form that asks before it acts, and the field the action names when it
+ * asks for that yes instead: to a full or closed day (`saveEdit`), or to what a quote says (`quoteRequest`).
  */
 export const CONFIRM_FIELD = "confirm";
 
@@ -84,10 +85,10 @@ export const BACK = {
   no_show: { to: "ready", label: "Undo: back to Ready" },
 };
 
-/** What the customer hears when an order arrives at a standing. An undo can't take the email back. @type {Partial<Record<Standing, string>>} */
+/** What the customer hears when an order arrives at a standing, once the time to undo it is up. @type {Partial<Record<Standing, string>>} */
 export const TELLS = {
-  ready: "The customer gets an email that it's ready.",
-  collected: "The customer gets a thank-you email.",
+  ready: `The customer gets an email that it's ready, ${EMAIL_HOLD_MS / 1000} seconds later, so you can undo it first.`,
+  collected: `The customer gets a thank-you email, ${EMAIL_HOLD_MS / 1000} seconds later, so you can undo it first.`,
 };
 
 /** How the flash describes an order that has just arrived at a standing. @type {Partial<Record<Standing, string>>} */
@@ -112,6 +113,9 @@ const DATE_WORD = {
   cancelled: ["Was for", "Was for"],
   no_show: ["Didn't collect", "Didn't collect"],
 };
+
+/** @param {ListedOrder} order @param {string} today */
+const dateWordOf = (order, today) => DATE_WORD[standingOf(order)][order.pickupDate < today ? 1 : 0];
 
 /** The retention job blanks old orders' names. @param {{ name: string }} o */
 export const nameOf = (o) => o.name || "Details removed";
@@ -233,7 +237,7 @@ const eventLabel = (kind) =>
  */
 
 /** @param {AdminCtx} c @param {string} date @param {Settings} settings @returns {Promise<DayLoad>} */
-async function dayLoad(c, date, settings) {
+export async function dayLoad(c, date, settings) {
   const [overrides, booked] = await Promise.all([
     dayOverrides(c.env.DB, date, date),
     bookedByDay(c.env.DB, date, date, c.now),
@@ -310,7 +314,6 @@ export async function loadOrder(c, id) {
   // Only a cancelled order paid afterwards needs its day's load, so only it takes a second trip.
   const overDay =
     paidLate && owed ? overWarning(await dayLoad(c, order.pickupDate, settings), order.cakes, "Baking it") : null;
-  const [before, after] = DATE_WORD[standing];
   return {
     section: sectionOf(order, today),
     order,
@@ -320,7 +323,7 @@ export async function loadOrder(c, id) {
     crumb: onToday(order, today)
       ? { href: `/admin#o-${order.id}`, label: "Today" }
       : { href: `/admin/orders?show=${homeList(order, today)}`, label: "Orders" },
-    dateWord: order.pickupDate < today ? after : before,
+    dateWord: dateWordOf(order, today),
     whatsapp: whatsappText(order, settings, today),
     refund: owed
       ? {
@@ -347,17 +350,25 @@ export async function loadOrder(c, id) {
 /**
  * The confirmation before a cancel. An order that can't be cancelled any more has nothing to confirm.
  * @param {AdminCtx} c @param {string} id
- * @returns {Promise<{ section: Section, order: Order, standing: Standing, policy: ReturnType<typeof refundByPolicy> } | Elsewhere | null>}
- *   `policy`: what the refund policy gives back if the customer cancels today.
+ * @returns {Promise<{ section: Section, order: Order, standing: Standing, dateWord: string, when: string,
+ *   policy: ReturnType<typeof refundByPolicy> } | Elsewhere | null>}
+ *   `policy`: what the refund policy gives back if the customer cancels today, which depends on `when` they collect.
  */
 export async function loadCancel(c, id) {
   if (!ORDER_ID.test(id)) return null;
-  const order = await getOrder(c.env.DB, id);
+  const [order, settings] = await Promise.all([getOrder(c.env.DB, id), getSettings(c.env.DB)]);
   if (!order) return null;
   const standing = standingOf(order);
   if (!canMove(standing, "cancelled")) return { redirect: orderPath(order.id) };
   const today = todayInMalaysia(c.now);
-  return { section: sectionOf(order, today), order, standing, policy: refundByPolicy(order, today) };
+  return {
+    section: sectionOf(order, today),
+    order,
+    standing,
+    dateWord: dateWordOf(order, today),
+    when: `${longDate(order.pickupDate)}, ${slotText(settings, order)}`,
+    policy: refundByPolicy(order, today),
+  };
 }
 
 /**
@@ -406,12 +417,19 @@ export async function moveOrder(c, form) {
   const from = field(form, "from", 30);
   const back = new URL(returnPath(field(form, "back"), orderPath(id)), "http://admin.invalid");
   // A form without `from` comes from a page older than this check: treat it as stale rather than guess.
-  const moved =
-    isStanding(to) && isStanding(from) && (await c.deps.orders.move(c.env, { orderId: id, to, from }, c.act)).ok;
+  const move =
+    isStanding(to) && isStanding(from) ? await c.deps.orders.move(c.env, { orderId: id, to, from }, c.act) : null;
   // An undo says "Undone" and offers nothing further: a second Undo would be a different move, not a redo.
-  back.searchParams.set("m", !moved ? "stale" : form.has("undo") ? "undone" : "moved");
+  const undo = form.has("undo");
+  back.searchParams.set("m", !move?.ok ? "stale" : undo ? "undone" : "moved");
   back.searchParams.set("o", id);
-  if (moved && !form.has("undo")) back.searchParams.set("s", to);
+  if (move?.ok && undo) {
+    // Whether the customer had already heard, which is what she needs to know after a slip.
+    if (move.told !== undefined) back.searchParams.set("told", move.told ? "1" : "0");
+  } else if (move?.ok) {
+    back.searchParams.set("s", to);
+    if (move.emailDue) back.searchParams.set("due", String(move.emailDue.getTime()));
+  }
   return { to: `${back.pathname}${back.search}${back.hash}` };
 }
 

@@ -26,6 +26,15 @@ export async function claim(db, d, now) {
   return meta.changes === 1;
 }
 
+/** Whether a message about something has gone, or is going now. @param {Database} db @param {Kind} kind @param {string} ref */
+export async function wasSent(db, kind, ref) {
+  const row = await db
+    .prepare("SELECT 1 AS sent FROM notifications WHERE kind = ? AND ref = ? LIMIT 1")
+    .bind(kind, ref)
+    .first();
+  return row !== null;
+}
+
 /** The start of the last 24 hours, over which the email limits are counted. @param {Date} now */
 const dayBefore = (now) => new Date(now.getTime() - 24 * 60 * 60_000).toISOString();
 

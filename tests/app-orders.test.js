@@ -28,6 +28,7 @@ import { addDays, todayInMalaysia } from "../worker/domain/dates.js";
 import { PAID_AFTER_CANCEL, REFUND_TIERS, refundByPolicy } from "../worker/domain/order.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { DEFAULT_SETTINGS, slotText } from "../worker/domain/settings.js";
+import { sendHeldEmails } from "../worker/orders/jobs.js";
 import { ADMIN, adminHarness, form, landed } from "./support/admin.js";
 
 console.log = () => {};
@@ -492,6 +493,57 @@ test("the customer's email waits until after the answer", async () => {
   assert.equal(h.customerMail(id).length, 1);
 });
 
+test("an undo in time stops the customer's email, and says so", async () => {
+  /** @type {(() => void)[]} */
+  const held = [];
+  const h = harness({ wait: () => new Promise((resolve) => void held.push(resolve)) });
+  const id = await h.place({ status: "baking", day: 0 });
+  const ready = landed(await moveOrder(h.ctx(), form({ id, from: "baking", to: "ready", back: "/admin" })));
+  assert.ok(Number(ready.searchParams.get("due")) > Date.now(), "the page knows when the email goes");
+  const undone = await moveOrder(h.ctx(), form({ id, from: "ready", to: "baking", undo: "1", back: "/admin" }));
+  assert.equal(landed(undone).searchParams.get("told"), "0");
+  for (const go of held.splice(0)) go();
+  await h.settled();
+  assert.equal(h.customerMail(id).length, 0);
+
+  // Ready by mistake, back, and ready again: the first move's email must not go early for the second.
+  const later = (/** @type {number} */ s) => h.ctx(new Date(Date.now() + s * 1000));
+  await moveOrder(later(1), form({ id, from: "baking", to: "ready", back: "/admin" }));
+  await moveOrder(later(2), form({ id, from: "ready", to: "baking", undo: "1", back: "/admin" }));
+  await moveOrder(later(3), form({ id, from: "baking", to: "ready", back: "/admin" }));
+  assert.equal(held.length, 2);
+  held[0]();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(h.customerMail(id).length, 0);
+  held[1]();
+  await h.settled();
+  assert.equal(h.customerMail(id).length, 1);
+
+  const late = landed(await moveOrder(later(30), form({ id, from: "ready", to: "baking", undo: "1", back: "/admin" })));
+  assert.equal(late.searchParams.get("told"), "1", "too late to stop it");
+  const again = landed(await moveOrder(later(31), form({ id, from: "baking", to: "ready", back: "/admin" })));
+  assert.equal(again.searchParams.get("due"), null, "it goes once, so there is nothing to wait for");
+});
+
+test("an email held when its Worker stopped goes with the next cron run, once", async () => {
+  const h = harness({ wait: () => new Promise(() => {}) });
+  const id = await h.place({ status: "baking", day: 0 });
+  await moveOrder(h.ctx(), form({ id, from: "baking", to: "ready", back: "/admin" }));
+  const inMinutes = (/** @type {number} */ n) => new Date(Date.now() + n * 60_000);
+  await sendHeldEmails(h.env, new Date());
+  assert.equal(h.customerMail(id).length, 0, "still inside the time to undo it");
+  await sendHeldEmails(h.env, inMinutes(10));
+  await sendHeldEmails(h.env, inMinutes(20));
+  assert.equal(h.customerMail(id).length, 1);
+
+  const failing = await h.place({ status: "baking", day: 0 });
+  await moveOrder(h.ctx(), form({ id: failing, from: "baking", to: "ready", back: "/admin" }));
+  h.failing();
+  await sendHeldEmails(h.env, inMinutes(10));
+  await sendHeldEmails(h.env, inMinutes(20));
+  assert.equal(h.customerMail(failing).length, 0, "one that failed waits for Marina to send it again");
+});
+
 test("an order already baking can still be cancelled, after a confirmation, and its refund is owed", async () => {
   const h = harness();
   const id = await h.place({ status: "baking", day: 3, name: "Hana Baking" });
@@ -499,6 +551,8 @@ test("an order already baking can still be cancelled, after a confirmation, and 
   const confirm = await loadCancel(h.ctx(), id);
   assert.ok(confirm && !("redirect" in confirm));
   assert.equal(confirm.standing, "baking");
+  assert.equal(confirm.dateWord, "Collecting");
+  assert.match(confirm.when, /^\w+day \d+ \w+.*, 11am–1pm$/, "the day the refund depends on");
   const cancelled = await move(h, id, "baking", "cancelled");
   assert.equal(landed(cancelled).searchParams.get("s"), "cancelled");
   assert.equal((await getOrder(h.db, id))?.status, "cancelled");

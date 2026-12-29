@@ -2,14 +2,23 @@
 // Cron jobs over orders: hold expiry, the payment check, the digest and reminders.
 
 import { ChipError, isClosed, isFake, isPaid, purchaseStatus } from "../chip.js";
-import { closePaymentCheck, expiredHolds, listOrders, moveOrder, unconfirmedPayments } from "../db/orders.js";
+import {
+  closePaymentCheck,
+  expiredHolds,
+  getOrder,
+  listOrders,
+  moveOrder,
+  unconfirmedPayments,
+  unsentMoveEmails,
+} from "../db/orders.js";
 import { getSettings } from "../db/settings.js";
 import { waitlistDigest } from "../db/waitlist.js";
 import { buildDigest } from "../emails/digest.js";
 import { dueNow, getsReminder, quoteReminderDue, UPCOMING } from "../emails/schedule.js";
 import { notifyDigest, notifyOps, notifyQuoteReminder, notifyReminder } from "../notify.js";
 import { errorFrames, errorName, logEvent } from "../security/log.js";
-import { confirmPayment } from "./commands.js";
+import { confirmPayment, tellOfMove } from "./commands.js";
+
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/order.js").Standing} Standing */
 /** @typedef {import("../http.js").Routes} Routes */
@@ -20,6 +29,21 @@ export async function expireHolds(env) {
   for (const id of await expiredHolds(env.DB, now)) {
     if (await moveOrder(env.DB, id, ["pending_payment"], "expired", "system", now))
       logEvent("hold_expired", { orderId: id });
+  }
+}
+
+/** Between a minute and a day old: past the hold, and recent enough that the email still makes sense. */
+const UNSENT = { fromMs: 24 * 60 * 60_000, toMs: 60_000 };
+
+/**
+ * Cron: the "ready" and thank-you emails that were still being held when their Worker stopped, for a deploy or a crash.
+ * @param {Env} env @param {Date} now
+ */
+export async function sendHeldEmails(env, now) {
+  const from = new Date(now.getTime() - UNSENT.fromMs);
+  for (const id of await unsentMoveEmails(env.DB, { from, to: new Date(now.getTime() - UNSENT.toMs) })) {
+    const status = (await getOrder(env.DB, id))?.status;
+    if (status === "ready" || status === "collected") await tellOfMove(env, id, status);
   }
 }
 

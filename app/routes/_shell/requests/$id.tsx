@@ -1,5 +1,8 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import type { loadRequest } from "../../../../worker/admin/requests.js";
+import { useRef, useState } from "react";
+import { CONFIRM_FIELD } from "../../../../worker/admin/orders.js";
+import { type loadRequest, quoteKey } from "../../../../worker/admin/requests.js";
+import { ConfirmAlert } from "../../../components/confirm";
 import { useDayHint } from "../../../components/day";
 import { ActionForm, Field, FieldError, useFormError } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
@@ -53,11 +56,23 @@ function SlotChoices({ slots, chosen }: { slots: RequestData["settings"]["slots"
 /** The quote form. The date's hint says what that day already holds, and follows the date as she changes it. */
 function QuoteForm({ v }: { v: RequestData }) {
   const { hint, check } = useDayHint(v.dayHint);
+  /** What she sent last, and what she was then asked about. Sent back as her yes, for that price, day and time only. */
+  const sent = useRef("");
+  const [asked, setAsked] = useState("");
   return (
     <section className="card">
       <h2>{v.again ? "Send the quote again" : "Send a quote"}</h2>
       <p className="hint">The customer gets an email with a payment link.</p>
-      <ActionForm action={quoteRequest} hidden={{ id: v.request.id }} className="stack">
+      <ActionForm
+        action={quoteRequest}
+        hidden={{ id: v.request.id, ...(asked ? { [CONFIRM_FIELD]: asked } : {}) }}
+        alert={false}
+        onError={(error) => setAsked(error.field === CONFIRM_FIELD ? sent.current : "")}
+        onEdit={(form) => {
+          if (asked && quoteKey(new FormData(form)) !== asked) setAsked("");
+        }}
+        className="stack"
+      >
         <Field label="Price" name="amount" className="narrow">
           {(c) => (
             <span className="money">
@@ -82,8 +97,16 @@ function QuoteForm({ v }: { v: RequestData }) {
         <Field label="Cake description on the quote" name="description">
           {(c) => <input type="text" maxLength={200} required {...c} defaultValue={v.draft.description} />}
         </Field>
-        <button type="submit" className="btn primary big">
-          {v.again ? "Send the quote again" : "Send quote"}
+        <ConfirmAlert stale={!asked} />
+        <button
+          type="submit"
+          className="btn primary big"
+          // Enter in a field clicks this too, so what she typed is always read here before the form goes.
+          onClick={(e) => {
+            sent.current = e.currentTarget.form ? quoteKey(new FormData(e.currentTarget.form)) : "";
+          }}
+        >
+          {asked ? "Yes, send it" : v.again ? "Send the quote again" : "Send quote"}
         </button>
       </ActionForm>
     </section>

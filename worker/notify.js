@@ -3,7 +3,7 @@
 // it is recorded in the sent ledger before sending, and released if the send fails so a later run can retry.
 // A failed notification is logged, never fatal to the order.
 
-import { claim, claimWithin, recordFailure, release, waitlistEmailsSent } from "./db/ledger.js";
+import { claim, claimWithin, recordFailure, release, waitlistEmailsSent, wasSent } from "./db/ledger.js";
 import * as messages from "./emails/messages.js";
 import { adminEmails } from "./env.js";
 import { errorName, logEvent } from "./security/log.js";
@@ -219,6 +219,12 @@ export async function notifyStatus(env, order, settings) {
 
 /** The email a status sends the customer. @type {Partial<Record<Order["status"], messages.WatchedEmail>>} */
 const TOLD = { ready: "ready", cancelled: "cancelled", collected: "thank_you" };
+
+/** Whether the customer has had the email a status sends. @param {Env} env @param {string} orderId @param {Order["status"]} status */
+export async function statusTold(env, orderId, status) {
+  const what = TOLD[status];
+  return what ? wasSent(env.DB, WATCHED[what].kind, orderId) : false;
+}
 
 /**
  * Marina baked a paid-after-cancel order after all: the customer gets the booking confirmation they never had.

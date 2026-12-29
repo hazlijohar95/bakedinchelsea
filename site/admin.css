@@ -983,10 +983,17 @@ form[aria-busy] :is(button, .btn) {
 .table .cell-extra {
   order: 2;
 }
-/* What someone has done and their number share a line where they fit. */
+/* What someone has done and their number share a line where they fit, below the name and the arrow. */
 .customers-table .row-meta,
 .customers-table .cell-extra {
   flex: 0 1 auto;
+}
+@media (max-width: 1099px) {
+  .customers-table .row-link::after {
+    content: "";
+    order: 1;
+    flex: 0 0 100%;
+  }
 }
 @media (min-width: 1100px) {
   /* A row's tint on hover reaches past the text, which stays on the page's left edge. */
@@ -2592,14 +2599,12 @@ body:has(.door) .main {
   display: none;
 }
 .door-walkins__row {
-  position: relative;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 .door-walkins__row .btn {
-  flex: 1 0 auto;
+  flex: 1 1 140px;
   flex-direction: column;
   gap: 0;
   line-height: 1.2;

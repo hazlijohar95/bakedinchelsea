@@ -7,6 +7,7 @@ import { adminEmails } from "../env.js";
 import { CSP_NONCE_BYTES, cspWithNonce } from "../guard.js";
 import { field, isEmail, json, redirect, sameOrigin } from "../http.js";
 import { doorApiRoutes } from "../popups/door.js";
+import { actOf } from "../result.js";
 import { newSecret } from "../security/secrets.js";
 import { waitlistRawRoutes } from "../waitlist/admin.js";
 import {
@@ -34,6 +35,7 @@ import { navBadges, signinEmail } from "./ui.js";
  * @typedef {object} Deps
  * @property {typeof import("../orders/commands.js")} orders  Every command that changes an order.
  * @property {typeof import("../notify.js").sendEmail} sendEmail
+ * @property {(ms: number) => Promise<void>} wait
  */
 
 /**
@@ -245,7 +247,7 @@ export function createAdminRoutes(deps, app, warmUp) {
           deps,
           now,
           waitUntil,
-          act: { actor: admin, now, later: waitUntil },
+          act: actOf(admin, now, waitUntil, deps.wait),
         })
       : await render(admin);
     return withRenewal(response, env, session, now);

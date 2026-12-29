@@ -14,6 +14,7 @@ export function testAct(actor = "marina@example.com", now = new Date()) {
     actor,
     now,
     later: (/** @type {Promise<unknown>} */ p) => void work.push(p),
+    hold: (/** @type {() => Promise<unknown>} */ held) => void work.push(held()),
     settled: () => Promise.all(work),
   };
 }

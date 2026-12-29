@@ -4,6 +4,7 @@ import { dayName } from "../../../worker/admin/orders.js";
 import { type PopupDay, timeline } from "../../../worker/admin/today.js";
 import { count, STATUS_LABEL } from "../../../worker/admin/ui.js";
 import { longDate } from "../../../worker/domain/dates.js";
+import { EMAIL_HOLD_MS } from "../../../worker/result.js";
 import { Icon } from "../../components/Icon";
 import { PickupCard, StartAll, useOrderNotice } from "../../components/order";
 import { Page, title, useQuery } from "../../components/Page";
@@ -229,7 +230,10 @@ function Today() {
             ) : null}
           </h2>
           {v.collecting.some((o) => o.status !== "collected") ? (
-            <p className="hint today-hint">Marking an order ready or collected emails the customer.</p>
+            <p className="hint today-hint">
+              Marking an order ready or collected emails the customer {EMAIL_HOLD_MS / 1000} seconds later, so you can
+              undo a slip.
+            </p>
           ) : null}
           <StartAll orders={v.collecting} day="today" back="/admin" />
           {v.collecting.length ? (

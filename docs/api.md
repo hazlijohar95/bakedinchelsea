@@ -63,7 +63,7 @@ All three settle a cancelled order's refund, once. `refund` sends the money thro
 
 ### Moving an order
 
-`moves` on an order lists the standings it can move to now. Send the standing you saw as `from`. If the order has moved on since, the API answers `409` instead of applying a move meant for an older state. A pop-up pass has no moves here. It moves on the pop-up's own pages.
+`moves` on an order lists the standings it can move to now. Send the standing you saw as `from`. If the order has moved on since, the API answers `409` instead of applying a move meant for an older state. Moving an order to `ready` or `collected` emails the customer 20 seconds later, unless it has moved again by then. A pop-up pass has no moves here. It moves on the pop-up's own pages.
 
 ## Not covered yet
 

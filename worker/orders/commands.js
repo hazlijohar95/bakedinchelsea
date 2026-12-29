@@ -43,9 +43,10 @@ import {
   notifyReinstated,
   notifyStatus,
   resendEmail,
+  statusTold,
 } from "../notify.js";
 import { passPaid } from "../popups/notify.js";
-import { fail } from "../result.js";
+import { EMAIL_HOLD_MS, fail } from "../result.js";
 import { errorName, logEvent } from "../security/log.js";
 
 /** @typedef {import("../env.js").Env} Env */
@@ -107,7 +108,8 @@ export async function confirmPayment(env, orderId, actor) {
 }
 
 // ---- Marina's commands ----
-// Each takes what to do and who is doing it, and answers a Result. Customer emails go to `act.later`.
+// Each takes what to do and who is doing it, and answers a Result. Customer emails go to `act.later`, or to `act.hold`
+// when an undo can still stop them.
 
 /** The cake order a command acts on. Pop-up passes move on the pop-up's own pages. @param {Env} env @param {string} orderId */
 async function cakeOrder(env, orderId) {
@@ -118,13 +120,29 @@ async function cakeOrder(env, orderId) {
 const GONE = "This order can't be changed any more.";
 const NO_ORDER = "Order not found.";
 
+/** The standings one tap reaches and one tap undoes, whose email waits for that undo. @param {Standing} s @returns {s is "ready" | "collected"} */
+const isHeld = (s) => s === "ready" || s === "collected";
+
+/**
+ * Send the email a move held back, unless the order has moved since. A later move to the same place holds its own.
+ * @param {Env} env @param {string} orderId @param {"ready" | "collected"} to @param {string} [at]  When it moved.
+ */
+export async function tellOfMove(env, orderId, to, at) {
+  const [order, settings] = await Promise.all([getOrder(env.DB, orderId), getSettings(env.DB)]);
+  if (!order || standingOf(order) !== to) return;
+  if (at !== undefined && order.events.filter((e) => e.status === to).at(-1)?.at !== at) return;
+  await notifyStatus(env, order, settings);
+}
+
 /**
  * Move an order to another standing. `from` is the standing the caller last saw, so a tap on a stale page never
  * undoes someone else's move; leave it out only where there is no page, as in tests.
  * @param {Env} env @param {{ orderId: string, to: Standing, from?: Standing }} input @param {Act} act
- * @returns {Promise<Result>}
+ * @returns {Promise<Result<{ emailDue?: Date, told?: boolean }>>}  `emailDue`: when the customer's email goes, if this
+ *   move sends one that an undo can still stop. `told`: whether they had already heard about the standing it left, if
+ *   that sends one.
  */
-export async function move(env, { orderId, to, from }, { actor, now, later }) {
+export async function move(env, { orderId, to, from }, { actor, now, later, hold }) {
   const order = await cakeOrder(env, orderId);
   if (!order) return fail("not_found", NO_ORDER);
   const was = standingOf(order);
@@ -137,12 +155,23 @@ export async function move(env, { orderId, to, from }, { actor, now, later }) {
         ? await cancelUnpaid(env, order, actor, now)
         : await moveOrder(env.DB, orderId, [order.status], to, actor, now);
   if (!changed) return fail("conflict", "This order changed while you were looking at it.");
-  // Nobody is told about a cake they didn't come for.
-  if (to !== "no_show") {
+  const [arrived, left] = await Promise.all([
+    isHeld(to) ? statusTold(env, orderId, to) : true,
+    isHeld(was) ? statusTold(env, orderId, was) : undefined,
+  ]);
+  if (isHeld(to)) {
+    // Each email goes once, so a second time ready has nothing to wait for.
+    if (!arrived) hold(() => tellOfMove(env, orderId, to, now.toISOString()));
+  } else if (to !== "no_show") {
+    // Nobody is told about a cake they didn't come for.
     const moved = { ...order, status: to, closedReason: null };
     later(getSettings(env.DB).then((settings) => notifyStatus(env, moved, settings)));
   }
-  return { ok: true };
+  return {
+    ok: true,
+    ...(arrived ? {} : { emailDue: new Date(now.getTime() + EMAIL_HOLD_MS) }),
+    ...(left === undefined ? {} : { told: left }),
+  };
 }
 
 /**
