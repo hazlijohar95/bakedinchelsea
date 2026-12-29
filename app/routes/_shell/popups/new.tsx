@@ -17,7 +17,9 @@ function NewPopup() {
   return (
     <Page>
       <p className="crumb">
-        <Link to="/popups">Pop-ups</Link>
+        <Link to="/popups" activeOptions={{ exact: true }}>
+          Pop-ups
+        </Link>
       </p>
       <header className="page-head">
         <h1>New pop-up</h1>

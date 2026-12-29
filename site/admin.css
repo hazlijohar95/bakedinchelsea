@@ -242,6 +242,11 @@ strong {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+/* More's three dots are as wide as the icon, so its count sits clear of them. */
+.nav-more .nav-badge {
+  top: 3px;
+  left: calc(50% + 10px);
+}
 .nav .nav-rare {
   display: none;
 }
@@ -1089,7 +1094,9 @@ form[aria-busy] :is(button, .btn) {
   flex: none;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  min-width: 44px;
   min-height: 44px;
   border-bottom: 2px solid transparent;
   color: var(--color-muted);
@@ -1189,7 +1196,7 @@ form[aria-busy] :is(button, .btn) {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
+  min-height: 44px;
   padding: 4px 12px 4px 14px;
   border-radius: var(--radius-full);
   background: var(--color-background);
@@ -1240,6 +1247,31 @@ form[aria-busy] :is(button, .btn) {
     line-height: var(--leading-display-md);
   }
 }
+/* Below the wide layout the day comes first, so a line above it says what is waiting further down. */
+.today-waiting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-bottom: 16px;
+  padding: 4px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--color-blush-tint);
+  text-decoration: none;
+}
+.today-waiting svg {
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+}
+#needs {
+  scroll-margin-top: 24px;
+}
+@media (min-width: 1100px) {
+  .today-waiting {
+    display: none;
+  }
+}
 /* On a phone it reads down in order. On a wide screen the day takes the main column and the rest sits beside it. */
 .today {
   display: grid;
@@ -1285,7 +1317,12 @@ form[aria-busy] :is(button, .btn) {
     grid-area: next;
   }
 }
+/* A finger's height to press, without pushing its heading apart. */
 .section-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-block: -10px;
   font-size: var(--text-sm);
   font-weight: 500;
 }
@@ -1332,6 +1369,10 @@ h2 + .section-link,
   scroll-margin-top: 56px;
 }
 .pickup h4 a {
+  display: inline-block;
+  min-width: 44px;
+  margin-block: -11px;
+  padding-block: 11px;
   text-decoration: none;
 }
 .pickup h4 a:hover {
@@ -1360,7 +1401,9 @@ h2 + .section-link,
   color: var(--color-muted);
   font-size: var(--text-sm);
 }
+/* One run of text, so a long name wraps beside its number and not under it. */
 .pickup .items li {
+  display: block;
   padding: 1px 0;
 }
 .pickup .cake {
@@ -1368,13 +1411,13 @@ h2 + .section-link,
   font-weight: 400;
 }
 .pickup .qty {
-  min-width: 0;
+  margin-right: 0.35em;
   font-weight: 400;
 }
 /* The words to pipe sit right after their cake. */
 .pickup .plaque {
-  flex-basis: auto;
-  margin: 0;
+  display: inline;
+  margin: 0 0 0 8px;
   padding: 0;
 }
 .pickup .plaque-label {
@@ -1424,11 +1467,26 @@ h2 + .section-link,
   }
 }
 .today-hint {
-  padding-top: 12px;
-  border-top: 1px solid var(--color-border);
+  margin: -4px 0 12px;
 }
 
 /* ---- An order ---- */
+
+.order-gist {
+  margin: -12px 0 24px;
+  overflow-wrap: anywhere;
+}
+.order-gist mark {
+  margin-left: 8px;
+}
+@media (min-width: 1100px) {
+  .order-gist {
+    display: none;
+  }
+}
+.stack-tight > * + * {
+  margin-top: 4px;
+}
 
 .items,
 .bake,
@@ -1631,7 +1689,7 @@ mark {
 }
 .day-cell {
   display: grid;
-  grid-template-columns: 8.5em minmax(0, 1fr);
+  grid-template-columns: 8.5em minmax(0, 1fr) auto;
   gap: 4px 12px;
   align-items: center;
   min-height: 56px;
@@ -1690,6 +1748,14 @@ mark {
   flex: none;
   width: 16px;
   height: 16px;
+}
+/* A row opens, so on a phone it has the arrow every row has. */
+.day-cell > svg {
+  grid-column: 3;
+  grid-row: 1;
+  width: 18px;
+  height: 18px;
+  color: var(--color-muted);
 }
 .day-popup__more {
   display: block;
@@ -1755,6 +1821,9 @@ mark {
     height: 100%;
     min-height: 112px;
     padding: 10px 12px 12px;
+  }
+  .day-cell > svg {
+    display: none;
   }
   .day-dow {
     position: absolute;
@@ -1849,6 +1918,8 @@ form.stack {
 }
 /* A finger's width to press, without pushing its line apart. */
 .help {
+  position: relative;
+  z-index: 1;
   flex: none;
   display: grid;
   place-items: center;
@@ -2280,6 +2351,10 @@ body:has(.door) .main {
 .door > .door-find {
   border: 0;
   background: var(--color-room-blush);
+}
+/* The usual border is too faint on pink. */
+.door-find input[type="search"] {
+  border-color: var(--color-subtle);
 }
 .door-head__sync {
   display: flex;

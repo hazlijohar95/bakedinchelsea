@@ -57,6 +57,71 @@ function WaitlistEntry() {
       </p>
 
       <div className="split">
+        <div className="split-side">
+          <section className="panel stack" aria-labelledby="invite-h">
+            <h2 id="invite-h">Invitation</h2>
+            {e.passState === "bought" && e.pass ? (
+              <p>
+                Pre-ordered: pass <A href={`/admin/orders/${e.pass.id}`}>{e.pass.id}</A>.
+              </p>
+            ) : e.passState === "paying" && e.pass ? (
+              <p>
+                Paying now: pass <A href={`/admin/orders/${e.pass.id}`}>{e.pass.id}</A>.
+              </p>
+            ) : null}
+            {e.inviteId ? (
+              <>
+                <p>
+                  Invited {e.invitedAt ? dateTime(e.invitedAt) : ""}.{" "}
+                  {e.inviteSent ? "Email sent." : "The email goes out within a few minutes."}
+                </p>
+                {v.invite && !e.passState ? (
+                  <SendInvite url={v.invite.url} message={v.invite.message} phone={e.phone} />
+                ) : null}
+                {e.passState ? null : (
+                  <ActionForm action={revokeInvite} hidden={{ id: e.id }}>
+                    <button
+                      type="submit"
+                      className="btn small danger"
+                      data-confirm={`Take back ${e.name}'s invitation? ${e.inviteSent ? "They already have the email; their link will stop letting them in early." : ""}`}
+                    >
+                      Take back the invitation
+                    </button>
+                  </ActionForm>
+                )}
+              </>
+            ) : e.canInvite ? (
+              <>
+                {e.declinedAt ? (
+                  <p className="muted">
+                    {e.declineSent
+                      ? "Told “not this time” by email. You can still invite them."
+                      : "The “not this time” email goes out soon. Invite them now and it won't."}
+                  </p>
+                ) : null}
+                {v.inviteProblem ? (
+                  <p className="alert" role="note">
+                    {v.inviteProblem}
+                  </p>
+                ) : (
+                  <InviteOne id={e.id} waitlistId={v.waitlist.id} back={back} primary />
+                )}
+              </>
+            ) : e.pick === -1 ? (
+              <p className="muted">Set aside. Bring them back to invite them.</p>
+            ) : null}
+          </section>
+
+          <section className="panel stack" aria-labelledby="contact-h">
+            <h2 id="contact-h">Contact</h2>
+            <Contact phone={e.phone} email={e.email} person={e.id} />
+            <p className="muted">
+              {e.confirmedAt
+                ? `Confirmed their email ${dateTime(e.confirmedAt)}.`
+                : "Hasn't confirmed their email yet."}
+            </p>
+          </section>
+        </div>
         <div className="split-main">
           <section className="card stack" aria-labelledby="answers-h">
             <h2 id="answers-h">Their answers</h2>
@@ -164,71 +229,6 @@ function WaitlistEntry() {
           </section>
 
           <NoteForm id={e.id} waitlistId={v.waitlist.id} note={e.note} />
-        </div>
-        <div className="split-side">
-          <section className="panel stack" aria-labelledby="invite-h">
-            <h2 id="invite-h">Invitation</h2>
-            {e.passState === "bought" && e.pass ? (
-              <p>
-                Pre-ordered: pass <A href={`/admin/orders/${e.pass.id}`}>{e.pass.id}</A>.
-              </p>
-            ) : e.passState === "paying" && e.pass ? (
-              <p>
-                Paying now: pass <A href={`/admin/orders/${e.pass.id}`}>{e.pass.id}</A>.
-              </p>
-            ) : null}
-            {e.inviteId ? (
-              <>
-                <p>
-                  Invited {e.invitedAt ? dateTime(e.invitedAt) : ""}.{" "}
-                  {e.inviteSent ? "Email sent." : "The email goes out within a few minutes."}
-                </p>
-                {v.invite && !e.passState ? (
-                  <SendInvite url={v.invite.url} message={v.invite.message} phone={e.phone} />
-                ) : null}
-                {e.passState ? null : (
-                  <ActionForm action={revokeInvite} hidden={{ id: e.id }}>
-                    <button
-                      type="submit"
-                      className="btn small danger"
-                      data-confirm={`Take back ${e.name}'s invitation? ${e.inviteSent ? "They already have the email; their link will stop letting them in early." : ""}`}
-                    >
-                      Take back the invitation
-                    </button>
-                  </ActionForm>
-                )}
-              </>
-            ) : e.canInvite ? (
-              <>
-                {e.declinedAt ? (
-                  <p className="muted">
-                    {e.declineSent
-                      ? "Told “not this time” by email. You can still invite them."
-                      : "The “not this time” email goes out soon. Invite them now and it won't."}
-                  </p>
-                ) : null}
-                {v.inviteProblem ? (
-                  <p className="alert" role="note">
-                    {v.inviteProblem}
-                  </p>
-                ) : (
-                  <InviteOne id={e.id} waitlistId={v.waitlist.id} back={back} primary />
-                )}
-              </>
-            ) : e.pick === -1 ? (
-              <p className="muted">Set aside. Bring them back to invite them.</p>
-            ) : null}
-          </section>
-
-          <section className="panel stack" aria-labelledby="contact-h">
-            <h2 id="contact-h">Contact</h2>
-            <Contact phone={e.phone} email={e.email} person={e.id} />
-            <p className="muted">
-              {e.confirmedAt
-                ? `Confirmed their email ${dateTime(e.confirmedAt)}.`
-                : "Hasn't confirmed their email yet."}
-            </p>
-          </section>
         </div>
       </div>
     </Page>

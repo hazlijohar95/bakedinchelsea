@@ -9,7 +9,8 @@ import { capacityOn } from "../domain/calendar.js";
 import { dateTime, isDate, longDate, shortDate, todayInMalaysia } from "../domain/dates.js";
 import { parseRm, rm } from "../domain/money.js";
 import { field, mailto } from "../http.js";
-import { count, whatsapp, withFlash } from "./ui.js";
+import { dayLoadHint } from "./orders.js";
+import { whatsapp, withFlash } from "./ui.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("./app.js").AdminCtx} AdminCtx */
@@ -18,7 +19,7 @@ import { count, whatsapp, withFlash } from "./ui.js";
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {{ amount: string, pickupDate: string, pickupSlot: string, description: string }} QuoteDraft */
 /** @typedef {{ totalSen: number, pickupDate: string, pickupSlot: string, description: string }} Quote */
-/** Cakes already booked on a day, against what Marina bakes that day. @typedef {{ date: string, booked: number, capacity: number }} DayLoad */
+/** @typedef {import("./orders.js").DayLoad} DayLoad */
 
 /**
  * Where a request stands, from its own status and its latest quote's order. Only "new", "quoted" and "declined" are
@@ -161,14 +162,6 @@ function declineMessage(r) {
     email: r.email ? mailto(r.email, { subject: "Your cake request", body: text }) : null,
   };
 }
-
-/** How full the chosen day is, as the date field's hint. @param {DayLoad | null} load @param {string} today */
-export const dayLoadHint = (load, today) =>
-  !load
-    ? undefined
-    : load.date < today
-      ? "That day has passed. Pick one from today."
-      : `Booked that day: ${count(load.booked, "cake")}${load.capacity ? ` of ${load.capacity}` : ", and it's closed"}.`;
 
 /** A fresh quote, or the lapsed one again with what Marina sent last time. @param {QuotedRequest} r @param {string} today @returns {QuoteDraft} */
 function initialDraft(r, today) {

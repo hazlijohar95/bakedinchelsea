@@ -48,7 +48,17 @@ export async function bookedByDay(db, from, to, now) {
   return toBooked(results);
 }
 
-const BOOKED_SQL = `SELECT pickup_date, SUM(cakes) AS cakes FROM orders WHERE pickup_date BETWEEN ? AND ? AND kind <> 'popup' AND ${HOLDING} GROUP BY pickup_date`;
+/**
+ * The same cakes per day, with how many of them are only held by a checkout still being paid.
+ * @param {Database} db @param {string} from @param {string} to @param {Date} now
+ * @returns {Promise<Map<string, { booked: number, unpaid: number }>>}
+ */
+export async function loadByDay(db, from, to, now) {
+  const { results } = await db.prepare(BOOKED_SQL).bind(from, to, now.toISOString()).all();
+  return new Map(results.map((r) => [text(r.pickup_date), { booked: num(r.cakes), unpaid: num(r.unpaid) }]));
+}
+
+const BOOKED_SQL = `SELECT pickup_date, SUM(cakes) AS cakes, SUM(CASE WHEN status = 'pending_payment' THEN cakes ELSE 0 END) AS unpaid FROM orders WHERE pickup_date BETWEEN ? AND ? AND kind <> 'popup' AND ${HOLDING} GROUP BY pickup_date`;
 
 /** @param {Record<string, unknown>[]} rows */
 const toBooked = (rows) => new Map(rows.map((r) => [text(r.pickup_date), num(r.cakes)]));

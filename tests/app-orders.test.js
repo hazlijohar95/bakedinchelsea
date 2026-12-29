@@ -748,14 +748,14 @@ test("changing the day, time and plaque warns about a closed day, then saves, lo
   const fields = { id, date: closed, slot: "16-18", "message-0": "Happy  Deepavali, Amma" };
   const warned = await h.act(saveEdit, fields);
   assert.equal("field" in warned && warned.field, "confirm");
-  assert.match("error" in warned ? warned.error : "", /is closed\. Moving it there adds 1 cake anyway\./);
+  assert.match("error" in warned ? warned.error : "", /is closed \(Wedding\)\. Moving it there adds 1 cake anyway\./);
   assert.equal((await getOrder(h.db, id))?.pickupDate, addDays(h.today, 2), "nothing saved until she confirms");
   const otherClosed = addDays(h.today, 6);
   await setDayOverride(h.db, otherClosed, 0, "Away");
   const again = await h.act(saveEdit, { ...fields, date: otherClosed, confirm: closed });
   assert.match(
     "error" in again ? again.error : "",
-    /is closed\. Moving it there/,
+    /is closed \(Away\)\. Moving it there/,
     "a yes for one day doesn't carry to another",
   );
   assert.equal((await getOrder(h.db, id))?.pickupDate, addDays(h.today, 2));

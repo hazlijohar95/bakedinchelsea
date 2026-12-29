@@ -2,7 +2,7 @@
 // The coming weeks: how full each day is, closing or resizing a day, and the baking list Marina prints. The admin app
 // draws them (app/routes/_shell/calendar/).
 
-import { bookedByDay, dayOverrides, setDayOverride } from "../db/calendar.js";
+import { dayOverrides, loadByDay, setDayOverride } from "../db/calendar.js";
 import { listOrders } from "../db/orders.js";
 import { listPopups } from "../db/popups.js";
 import { getSettings } from "../db/settings.js";
@@ -34,18 +34,20 @@ const TO_BAKE = /** @type {Status[]} */ (["paid", "baking"]);
  * @property {string} date
  * @property {number} capacity
  * @property {number} booked  Cakes holding the day, unpaid holds included.
+ * @property {number} unpaid  How many of them are still being paid for.
  * @property {"weekday" | "override" | null} closedBy
  * @property {Override | undefined} override
  */
 
 /**
  * @param {Settings} settings @param {string} date @param {Override | undefined} override @param {number} booked
+ * @param {number} [unpaid]
  * @returns {CalendarDay}
  */
-export function calendarDay(settings, date, override, booked) {
+export function calendarDay(settings, date, override, booked, unpaid = 0) {
   const capacity = capacityOn(settings, date, override?.capacity);
   const closedBy = capacity > 0 ? null : override?.capacity === 0 ? "override" : "weekday";
-  return { date, capacity, booked, closedBy, override };
+  return { date, capacity, booked, unpaid, closedBy, override };
 }
 
 /**
@@ -86,12 +88,14 @@ export function bakingList(orders, statuses = TO_BAKE) {
 
 /** @param {CalendarDay} day */
 export function dayStatus(day) {
+  // Orders and Today count only what is paid, so the day says how much of its number isn't yet.
+  const unpaid = day.unpaid ? `, ${day.unpaid} unpaid` : "";
   if (!day.closedBy)
     return day.booked > day.capacity
-      ? `${day.booked} booked, takes ${day.capacity}`
-      : `${day.booked} of ${day.capacity} cakes`;
+      ? `${day.booked} booked, takes ${day.capacity}${unpaid}`
+      : `${day.booked} of ${day.capacity} cakes${unpaid}`;
   const why = day.closedBy === "override" ? day.override?.note : "";
-  const booked = day.booked ? `, ${count(day.booked, "cake")} booked` : "";
+  const booked = day.booked ? `, ${count(day.booked, "cake")} booked${unpaid}` : "";
   return `Closed${booked}${why ? `. ${why}` : ""}`;
 }
 
@@ -155,14 +159,15 @@ export async function loadCalendar(c, query) {
   const [settings, overrides, booked, popups] = await Promise.all([
     getSettings(db),
     dayOverrides(db, first, last),
-    bookedByDay(db, first, last, c.now),
+    loadByDay(db, first, last, c.now),
     popupsByDay(db, first, last),
   ]);
   const overrideOn = new Map(overrides.map((o) => [o.date, o]));
   /** @type {CalendarCell[]} */
   const days = [];
   for (let date = first; date <= last; date = addDays(date, 1)) {
-    const day = calendarDay(settings, date, overrideOn.get(date), booked.get(date) ?? 0);
+    const held = booked.get(date);
+    const day = calendarDay(settings, date, overrideOn.get(date), held?.booked ?? 0, held?.unpaid);
     days.push({
       ...day,
       weekday: weekday(date),
@@ -193,12 +198,13 @@ export async function loadDay(c, date) {
   const [settings, overrides, booked, orders, popups] = await Promise.all([
     getSettings(db),
     dayOverrides(db, date, date),
-    bookedByDay(db, date, date, c.now),
+    loadByDay(db, date, date, c.now),
     listOrders(db, { from: date, to: date, statuses: [...CONFIRMED, "pending_payment"] }),
     popupsByDay(db, date, date),
   ]);
   const today = todayInMalaysia(c.now);
-  const day = calendarDay(settings, date, overrides[0], booked.get(date) ?? 0);
+  const held = booked.get(date);
+  const day = calendarDay(settings, date, overrides[0], held?.booked ?? 0, held?.unpaid);
   const past = date < today;
   const usual = capacityOn(settings, date, undefined);
   const bookedHint = !day.booked

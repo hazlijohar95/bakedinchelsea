@@ -228,7 +228,8 @@ const eventLabel = (kind) =>
 
 /**
  * How full a collection day is, for warning Marina before she adds to it. `capacity` 0 means the day is closed.
- * @typedef {{ date: string, capacity: number, booked: number }} DayLoad
+ * `note` is why, on a day she closed herself.
+ * @typedef {{ date: string, capacity: number, booked: number, note?: string }} DayLoad
  */
 
 /** @param {AdminCtx} c @param {string} date @param {Settings} settings @returns {Promise<DayLoad>} */
@@ -237,15 +238,26 @@ async function dayLoad(c, date, settings) {
     dayOverrides(c.env.DB, date, date),
     bookedByDay(c.env.DB, date, date, c.now),
   ]);
-  return { date, capacity: capacityOn(settings, date, overrides[0]?.capacity), booked: booked.get(date) ?? 0 };
+  const [override] = overrides;
+  const note = override?.capacity === 0 && override.note ? { note: override.note } : {};
+  return { date, capacity: capacityOn(settings, date, override?.capacity), booked: booked.get(date) ?? 0, ...note };
 }
+
+/** How full the chosen day is, as the date field's hint. @param {DayLoad | null} load @param {string} today */
+export const dayLoadHint = (load, today) =>
+  !load
+    ? undefined
+    : load.date < today
+      ? "That day has passed. Pick one from today."
+      : `Booked that day: ${count(load.booked, "cake")}${load.capacity ? ` of ${load.capacity}` : ", and it's closed"}.`;
 
 /**
  * The warning for adding `cakes` to a day, or null when they fit.
  * @param {DayLoad} load @param {number} cakes @param {string} verb  What she is about to do: "Baking it", "Moving it here".
  */
 export function overWarning(load, cakes, verb) {
-  if (load.capacity === 0) return `${longDate(load.date)} is closed. ${verb} adds ${count(cakes, "cake")} anyway.`;
+  if (load.capacity === 0)
+    return `${longDate(load.date)} is closed${load.note ? ` (${load.note})` : ""}. ${verb} adds ${count(cakes, "cake")} anyway.`;
   if (load.booked + cakes <= load.capacity) return null;
   return `${longDate(load.date)} is full: ${load.booked} of ${count(load.capacity, "cake")} booked. ${verb} makes ${load.booked + cakes}.`;
 }
@@ -353,6 +365,7 @@ export async function loadCancel(c, id) {
  * @property {Section} section
  * @property {Order} order
  * @property {string} today  The earliest day it can move to.
+ * @property {string | undefined} dayHint  What its collection day already holds.
  * @property {{ id: string, label: string }[]} slots  The collection times, with the order's own when settings no
  *   longer list it.
  */
@@ -373,6 +386,7 @@ export async function loadEdit(c, id) {
     section: sectionOf(order, today),
     order,
     today,
+    dayHint: dayLoadHint(await dayLoad(c, order.pickupDate, settings), today),
     slots: slots.some((s) => s.id === order.pickupSlot)
       ? slots
       : [...slots, { id: order.pickupSlot, label: slotText(settings, order) }],
