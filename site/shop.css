@@ -1070,6 +1070,26 @@ html:has(.chips) {
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
 }
+.summary__fine + .summary__fine {
+  margin-top: 8px;
+}
+.use-points {
+  padding: 4px 0 12px;
+}
+.use-points p {
+  margin: 0 0 0 34px;
+}
+.points-off {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0;
+  padding: 16px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.points-off[hidden] {
+  display: none;
+}
 .summary .cf-turnstile {
   margin-top: 12px;
 }

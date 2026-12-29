@@ -10,6 +10,7 @@ import {
   unconfirmedPayments,
   unsentMoveEmails,
 } from "../db/orders.js";
+import { expirePoints } from "../db/points.js";
 import { getSettings } from "../db/settings.js";
 import { waitlistDigest } from "../db/waitlist.js";
 import { buildDigest } from "../emails/digest.js";
@@ -25,6 +26,12 @@ import { confirmPayment, tellOfMove } from "./commands.js";
 /** Cron: pending orders past their hold stop counting against the day. @param {Env} env */
 export async function expireHolds(env) {
   for (const orderId of await expireLapsed(env.DB, new Date())) logEvent("hold_expired", { orderId });
+}
+
+/** Cron: points nobody used in time run out (docs/points.md). @param {Env} env @param {Date} now */
+export async function runOutPoints(env, now) {
+  const people = await expirePoints(env.DB, now);
+  if (people) logEvent("points_expired", { people });
 }
 
 /** Between a minute and a day old: past the hold, and recent enough that the email still makes sense. */

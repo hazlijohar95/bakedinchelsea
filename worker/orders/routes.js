@@ -1,9 +1,12 @@
 // @ts-check
 // The public ordering endpoints: collection days, checkout, the return from CHIP and its callback.
 
+import { pointsFor, usablePoints, worthSen } from "../../site/js/shop/points.js";
+import { accountSession } from "../account/session.js";
 import { createPurchase, isFake, isPaid, purchaseStatus } from "../chip.js";
 import { listProducts } from "../db/menu.js";
 import { getOrder, insertOrderIfRoom, liveHolds, orderIdForPayment, setPayment } from "../db/orders.js";
+import { pointsForCheckout, pointsOf } from "../db/points.js";
 import { capacityOn } from "../domain/calendar.js";
 import { isDate } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
@@ -20,6 +23,7 @@ import {
   replacedCheckout,
   UNPAID_CAKES_PER_DAY,
 } from "../domain/order.js";
+import { emailKey } from "../domain/popup.js";
 import { slotText } from "../domain/settings.js";
 import { clientKeyOf } from "../guard.js";
 import { html, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "../http.js";
@@ -55,6 +59,32 @@ export async function orderApi(request, env, _ctx, url) {
 
 /** Where a customer follows an order: a pop-up pass has its own page. @param {{ id: string, accessKey: string, kind: string }} order */
 export const orderPath = (order) => `/${order.kind === "popup" ? "pass" : "order"}/${order.id}?k=${order.accessKey}`;
+
+const POINTS_CHANGED = "Your points have changed since you opened this page. Refresh it and check the total again.";
+
+/**
+ * The points a checkout asks to use, once they've been checked: only by whoever is signed in, on an order with their
+ * own email, and no more than the rules allow. The insert has the last word on whether they're still there.
+ * @param {Request} request @param {Env} env
+ * @param {{ asked: unknown, email: string, subtotalSen: number, rules: import("../../site/js/shop/points.js").PointsRules }} v
+ * @param {Date} now @returns {Promise<{ points: number } | { error: string, status: number }>}
+ */
+async function pointsAsked(request, env, { asked, email, subtotalSen, rules }, now) {
+  if (asked === undefined || asked === 0) return { points: 0 };
+  if (typeof asked !== "number" || !Number.isSafeInteger(asked) || asked < 0)
+    return { error: POINTS_CHANGED, status: 400 };
+  const session = await accountSession(request, env, now);
+  if (!session) return { error: "Sign in to your account again to use your points.", status: 401 };
+  if (emailKey(email) !== session.emailKey)
+    return {
+      error: `Your points can only be used on an order with your account’s email, ${session.email}.`,
+      status: 400,
+    };
+  const balance = await pointsForCheckout(env.DB, session.emailKey, now);
+  return asked <= usablePoints({ balance, subtotalSen }, rules)
+    ? { points: asked }
+    : { error: POINTS_CHANGED, status: 400 };
+}
 
 /** @param {Request} request @param {Env} env */
 async function placeOrder(request, env) {
@@ -127,6 +157,16 @@ async function placeOrder(request, env) {
       { status: 409 },
     );
 
+  const spend = await pointsAsked(
+    request,
+    env,
+    { asked: body.points, email, subtotalSen: priced.totalSen, rules: settings.points },
+    now,
+  );
+  if ("error" in spend) return json({ error: spend.error }, { status: spend.status });
+  const discountSen = worthSen(spend.points);
+  const totalSen = priced.totalSen - discountSen;
+
   const holdUntil = holdEnd(
     now,
     settings.holdMinutes,
@@ -145,7 +185,10 @@ async function placeOrder(request, env) {
     pickupSlot,
     pickupSlotLabel: slotText(settings, { pickupSlot, pickupSlotLabel: null }),
     cakes: priced.cakes,
-    totalSen: priced.totalSen,
+    totalSen,
+    pointsSpent: spend.points,
+    discountSen,
+    pointsEarn: pointsFor({ lines: priced.lines, paidSen: totalSen, date: pickupDate }, settings.points),
     holdUntil: holdUntil.toISOString(),
     requestId: null,
     clientKey,
@@ -154,8 +197,12 @@ async function placeOrder(request, env) {
   const override = overrides.find((o) => o.date === pickupDate)?.capacity;
   const capacity = capacityOn(settings, pickupDate, override);
   const replaces = mine.map((h) => h.id);
-  if (!(await insertOrderIfRoom(env.DB, order, capacity, now, "customer", replaces)))
+  if (!(await insertOrderIfRoom(env.DB, order, capacity, now, "customer", replaces))) {
+    // Another checkout of theirs, on another device, may be holding the points.
+    if (spend.points && (await pointsOf(env.DB, emailKey(email), now)).balance < spend.points)
+      return json({ error: POINTS_CHANGED }, { status: 400 });
     return json({ error: "That day has just filled up. Please choose another." }, { status: 409 });
+  }
 
   /** The new order as `cancelUnpaid` takes it. @type {{ id: string, paymentId: string | null }} */
   const placed = { id: order.id, paymentId: null };
@@ -164,11 +211,20 @@ async function placeOrder(request, env) {
       orderId: order.id,
       accessKey: order.accessKey,
       customer: { name, email, phone },
-      products: priced.lines.map((l) => ({
-        name: `${l.name} ${l.sizeLabel}${l.message ? " + plaque" : ""}`,
-        priceSen: l.unitPriceSen,
-        qty: l.qty,
-      })),
+      // With points used, CHIP is given one line at the price left to pay, so its total can't differ from ours.
+      products: discountSen
+        ? [
+            {
+              name: `${priced.lines.map((l) => `${l.qty} × ${l.name}`).join(", ")}, after ${rm(discountSen)} off with points`,
+              priceSen: totalSen,
+              qty: 1,
+            },
+          ]
+        : priced.lines.map((l) => ({
+            name: `${l.name} ${l.sizeLabel}${l.message ? " + plaque" : ""}`,
+            priceSen: l.unitPriceSen,
+            qty: l.qty,
+          })),
       due: holdUntil,
     });
     placed.paymentId = purchase.id;

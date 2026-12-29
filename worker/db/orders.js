@@ -11,6 +11,8 @@ import {
   PAID_AFTER_CANCEL,
   UNPAID_CAKES_PER_DAY,
 } from "../domain/order.js";
+import { emailKey } from "../domain/popup.js";
+import { pointsToSpend } from "./points.js";
 import { beganAt, holding, notReplaced, nullable, num, OPEN_CHECKOUT, openCheckout, text, withEvent } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
@@ -35,9 +37,13 @@ import { beganAt, holding, notReplaced, nullable, num, OPEN_CHECKOUT, openChecko
  * @property {string} adminNote  Marina's private note.
  * @property {"no_show" | null} closedReason  Why a cancelled order closed, when not an ordinary cancel.
  * @property {string | null} refundedAt  When its refund was settled: made, or closed without one (a "kept" event).
- * @property {number | null} refundedSen  What went back; null when nothing did, or she only marked it.
+ * @property {number | null} refundedSen  What went back: 0 when it was closed without a refund, null when none is
+ *   settled yet, or she only marked it.
  * @property {number} cakes
- * @property {number} totalSen
+ * @property {number} totalSen  What they pay, after any points.
+ * @property {number} pointsSpent
+ * @property {number} discountSen  What those points took off.
+ * @property {number} pointsEarn  The points it earns once collected.
  * @property {string | null} holdUntil
  * @property {string | null} paymentId
  * @property {string | null} paymentUrl
@@ -73,7 +79,10 @@ const SLOT_POSITION = `COALESCE((SELECT MIN(t.place)
  * @property {string} pickupSlot
  * @property {string} pickupSlotLabel
  * @property {number} cakes
- * @property {number} totalSen
+ * @property {number} totalSen  What they pay, after any points.
+ * @property {number} [pointsSpent]
+ * @property {number} [discountSen]  What those points took off.
+ * @property {number} [pointsEarn]  The points it earns once collected.
  * @property {string} holdUntil
  * @property {string | null} requestId
  * @property {string | null} clientKey  Hash of the visitor's network while the checkout is unpaid.
@@ -83,7 +92,8 @@ const SLOT_POSITION = `COALESCE((SELECT MIN(t.place)
 /**
  * Insert the order only if its day still has room, in one transaction, so two checkouts can't take the last slot. A
  * customer's checkout also has to fit what one network may hold unpaid. The checkouts it replaces don't count: they are
- * cancelled once it can be paid. Returns false when it doesn't fit.
+ * cancelled once it can be paid. Points it spends have to be there, counting those the replaced checkouts hold; the
+ * insert itself takes them (postgres/0006_points.sql). Returns false when it doesn't fit.
  * @param {Database} db
  * @param {NewOrder} o
  * @param {number} capacity  The day's capacity from settings and overrides.
@@ -99,13 +109,16 @@ export async function insertOrderIfRoom(db, o, capacity, now, actor, replaces = 
     db
       .prepare(
         `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot,
-           pickup_slot_label, cakes, total_sen, hold_until, request_id, client_key, created_at, updated_at)
-         SELECT ?2, ?3, ?4, 'pending_payment', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12::int, ?13, ?14, ?15, ?16, ?1, ?1
+           pickup_slot_label, cakes, total_sen, hold_until, request_id, client_key, created_at, updated_at,
+           email_key, points_spent, discount_sen, points_earn)
+         SELECT ?2, ?3, ?4, 'pending_payment', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12::int, ?13, ?14, ?15, ?16, ?1, ?1,
+           ?21, ?22::int, ?23::int, ?24::int
          WHERE ?17::bigint - (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o
              WHERE o.pickup_date = ?9 AND o.kind <> 'popup' AND ${holding("o")} AND ${notReplaced("o", "?18")}) >= ?12
            AND (?16::text IS NULL OR (
              (SELECT COUNT(*) FROM orders o WHERE ${mine}) < ?19::int
-             AND (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE ${mine} AND o.pickup_date = ?9) + ?12 <= ?20::int))`,
+             AND (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE ${mine} AND o.pickup_date = ?9) + ?12 <= ?20::int))
+           AND (?22::int = 0 OR ${pointsToSpend({ emailKey: "?21", replaces: "?18" })} >= ?22::int)`,
       )
       .bind(
         at,
@@ -128,6 +141,10 @@ export async function insertOrderIfRoom(db, o, capacity, now, actor, replaces = 
         ids,
         OPEN_CHECKOUTS_PER_CLIENT,
         UNPAID_CAKES_PER_DAY,
+        emailKey(o.email),
+        o.pointsSpent ?? 0,
+        o.discountSen ?? 0,
+        o.pointsEarn ?? 0,
       ),
     ...o.lines.map((l, i) =>
       db
@@ -168,6 +185,9 @@ function toOrder(r) {
     refundedSen: r.refunded_sen === null ? null : num(r.refunded_sen),
     cakes: num(r.cakes),
     totalSen: num(r.total_sen),
+    pointsSpent: num(r.points_spent),
+    discountSen: num(r.discount_sen),
+    pointsEarn: num(r.points_earn),
     holdUntil: nullable(r.hold_until),
     paymentId: nullable(r.payment_id),
     paymentUrl: nullable(r.payment_url),
@@ -460,7 +480,7 @@ export async function settleRefund(db, id, actor, now, { how = "refunded", sen =
         "UPDATE orders SET refunded_at = ?, refunded_sen = ?, updated_at = ? WHERE id = ? AND status = 'cancelled' AND refunded_at IS NULL",
       ),
     )
-    .bind(at, sen, at, id, at, how, actor)
+    .bind(at, how === "kept" ? 0 : sen, at, id, at, how, actor)
     .run();
   return meta.changes === 1;
 }

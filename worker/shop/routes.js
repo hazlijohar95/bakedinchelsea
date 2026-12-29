@@ -4,11 +4,13 @@
 import { memberDetails } from "../account/session.js";
 import { getProduct, listProducts } from "../db/menu.js";
 import { getOrder } from "../db/orders.js";
+import { pointsForCheckout } from "../db/points.js";
 import { insertRequest } from "../db/requests.js";
 import { getSettings } from "../db/settings.js";
 import { currentWaitlist } from "../db/waitlist.js";
 import { COLLECTIONS, isCollectionId } from "../domain/catalog.js";
 import { newOrderId } from "../domain/order.js";
+import { emailKey } from "../domain/popup.js";
 import { waitlistPhase } from "../domain/waitlist.js";
 import { edgeCached, edgeForget, html, page, redirect, sameOrigin } from "../http.js";
 import { notifyRequest } from "../notify.js";
@@ -127,6 +129,8 @@ export async function shopRoutes(request, env, ctx, url) {
         currentWaitlist(env.DB, now),
         memberDetails(request, env, now),
       ]);
+      const balance =
+        member && days.settings.points.on ? await pointsForCheckout(env.DB, emailKey(member.email), now) : 0;
       const joinable = waitlist && waitlistPhase(waitlist, now) === "open" ? waitlist : null;
       return page(
         shell({
@@ -135,6 +139,7 @@ export async function shopRoutes(request, env, ctx, url) {
           body: checkoutPage(days.settings, checkoutDays(days), joinable, {
             turnstileSiteKey: env.TURNSTILE_SITE_KEY,
             member,
+            balance,
           }),
           url,
           script: "checkout.js",

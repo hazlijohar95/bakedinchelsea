@@ -25,6 +25,7 @@
  * @property {string} pickupArea  Shown before paying: "Bangsar, Kuala Lumpur".
  * @property {string} receiptDetails  The business as receipts name it, such as its registered name and number. "" shows
  *   only "Baked in Chelsea".
+ * @property {import("../../site/js/shop/points.js").PointsRules} points  Loyalty points (docs/points.md).
  */
 
 /** @type {Settings} */
@@ -49,6 +50,17 @@ export const DEFAULT_SETTINGS = {
   pickupAddress: "",
   pickupArea: "Kuala Lumpur",
   receiptDetails: "",
+  points: {
+    on: false,
+    // One point for every RM1: 5% back.
+    perTen: 10,
+    // points_last_until() in postgres/0006_points.sql falls back to the same number.
+    expiryMonths: 12,
+    maxPercent: 50,
+    minOrderSen: 0,
+    doubleDays: [],
+    doubleCakes: [],
+  },
 };
 
 /** The range each number may take. The admin form checks the same bounds, so a save is never silently swapped for a default. */
@@ -60,11 +72,43 @@ export const BOUNDS = {
   quoteDays: { min: 1, max: 30 },
 };
 
+/** The same for the points rules. Something is always left to pay, so an order still goes through CHIP. */
+export const POINTS_BOUNDS = {
+  perTen: { min: 1, max: 40 },
+  expiryMonths: { min: 0, max: 60 },
+  maxPercent: { min: 5, max: 90 },
+  minOrderSen: { min: 0, max: 1_000_000 },
+};
+
 const int = (/** @type {unknown} */ v, /** @type {number} */ min, /** @type {number} */ max) =>
   typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : undefined;
 
 const str = (/** @type {unknown} */ v, /** @type {number} */ max) =>
   typeof v === "string" && v.length <= max ? v.trim() : undefined;
+
+/** @param {unknown} raw @returns {number[] | undefined} */
+const weekdayList = (raw) =>
+  Array.isArray(raw) ? [...new Set(raw.filter((n) => int(n, 0, 6) !== undefined))] : undefined;
+
+/** @param {unknown} raw @returns {Settings["points"]} */
+function parsePoints(raw) {
+  /** @type {Record<string, unknown>} */
+  const r = raw !== null && typeof raw === "object" ? /** @type {Record<string, unknown>} */ (raw) : {};
+  const d = DEFAULT_SETTINGS.points;
+  const bound = (/** @type {keyof typeof POINTS_BOUNDS} */ key) =>
+    int(r[key], POINTS_BOUNDS[key].min, POINTS_BOUNDS[key].max) ?? d[key];
+  return {
+    on: r.on === true,
+    perTen: bound("perTen"),
+    expiryMonths: bound("expiryMonths"),
+    maxPercent: bound("maxPercent"),
+    minOrderSen: bound("minOrderSen"),
+    doubleDays: weekdayList(r.doubleDays) ?? d.doubleDays,
+    doubleCakes: Array.isArray(r.doubleCakes)
+      ? [...new Set(r.doubleCakes.filter((s) => typeof s === "string" && s !== ""))]
+      : d.doubleCakes,
+  };
+}
 
 /** @param {unknown} raw @returns {Slot[] | undefined} */
 const slotList = (raw) =>
@@ -94,9 +138,6 @@ export function parseSettings(raw) {
   /** @type {Record<string, unknown>} */
   const r = raw !== null && typeof raw === "object" ? /** @type {Record<string, unknown>} */ (raw) : {};
   const d = DEFAULT_SETTINGS;
-  const weekdays = Array.isArray(r.pickupWeekdays)
-    ? [...new Set(r.pickupWeekdays.filter((n) => int(n, 0, 6) !== undefined))]
-    : undefined;
   const slots = slotList(r.slots);
   const bound = (/** @type {keyof typeof BOUNDS} */ key) => int(r[key], BOUNDS[key].min, BOUNDS[key].max) ?? d[key];
   return {
@@ -106,7 +147,7 @@ export function parseSettings(raw) {
     leadDays: bound("leadDays"),
     windowDays: bound("windowDays"),
     dailyCapacity: bound("dailyCapacity"),
-    pickupWeekdays: weekdays ?? d.pickupWeekdays,
+    pickupWeekdays: weekdayList(r.pickupWeekdays) ?? d.pickupWeekdays,
     slots: slots?.length ? slots : d.slots,
     retiredSlots: slotList(r.retiredSlots) ?? d.retiredSlots,
     plaquePriceSen: int(r.plaquePriceSen, 0, 100_000) ?? d.plaquePriceSen,
@@ -115,6 +156,7 @@ export function parseSettings(raw) {
     pickupAddress: str(r.pickupAddress, 300) ?? d.pickupAddress,
     pickupArea: str(r.pickupArea, 80) || d.pickupArea,
     receiptDetails: str(r.receiptDetails, 300) ?? d.receiptDetails,
+    points: parsePoints(r.points),
   };
 }
 

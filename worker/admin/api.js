@@ -69,6 +69,8 @@ function orderSummary(o) {
     pickupSlotLabel: o.pickupSlotLabel,
     cakes: o.cakes,
     totalSen: o.totalSen,
+    pointsSpent: o.pointsSpent,
+    discountSen: o.discountSen,
     paidAt: o.paidAt,
     updatedAt: o.updatedAt,
     popupId: o.popupId,

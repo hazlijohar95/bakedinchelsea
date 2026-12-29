@@ -28,6 +28,10 @@ An account holds passes, which work for whoever shows them, so typing an email n
 
 **Order again**, on a past menu order, puts the same cakes in the box at today's menu and prices (`orderAgain` in `worker/domain/order.js`). A cake or size no longer sold is left out, and so are plaque messages, which were for that day. The button isn't there while the website shows just the pop-up.
 
+## Points
+
+While points are on, the account shows the balance with what it's worth, when it runs out and how it got there, and the pop-up passport only for people with stamps. How points work is in [points.md](points.md). `/account?next=checkout` signs someone in and takes them back to checkout to use them.
+
 ## Custom requests
 
 A request shows from the moment it's sent, until its day has passed: waiting for a quote, quoted (as **Finish paying**), a quote that ran out, or declined. What they wrote isn't repeated, because anyone can send a request with someone else's email.

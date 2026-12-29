@@ -9,7 +9,7 @@ import { html } from "../http.js";
 /** @typedef {import("../domain/order.js").Status} Status */
 /** @typedef {import("../domain/order.js").Standing} Standing */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
-/** @typedef {"today" | "orders" | "calendar" | "requests" | "customers" | "popups" | "waitlist" | "priority" | "menu" | "settings" | "more"} Section */
+/** @typedef {"today" | "orders" | "calendar" | "requests" | "customers" | "points" | "popups" | "waitlist" | "priority" | "menu" | "settings" | "more"} Section */
 /** @typedef {"Daily" | "People" | "Shop"} NavGroup */
 /** A rejected form: what to say, and the field to say it beside. @typedef {{ error: string, field?: string }} FormError */
 
@@ -53,6 +53,7 @@ export const NAV = [
   { id: "calendar", href: "/admin/calendar", label: "Calendar", place: "main", group: "Daily" },
   { id: "requests", href: "/admin/requests", label: "Custom requests", place: "rare", group: "Daily" },
   { id: "customers", href: "/admin/customers", label: "Customers", place: "rare", group: "People" },
+  { id: "points", href: "/admin/points", label: "Points", place: "rare", group: "People" },
   { id: "waitlist", href: "/admin/waitlist", label: "Waitlist", place: "rare", group: "People" },
   { id: "priority", href: "/admin/priority", label: "Priority list", place: "rare", group: "People" },
   { id: "popups", href: "/admin/popups", label: "Pop-ups", place: "rare", group: "Shop" },
@@ -126,6 +127,10 @@ export const FLASH = {
   cakes_soon: "Cake orders open soon. Customers can browse and fill a box, but not pay.",
   website_popup: "The website now shows just the pop-up. The shop is put away, not deleted.",
   website_shop: "The whole shop is back on the website.",
+  points_on: "Points are on. New orders earn them, and customers can see them.",
+  points_off: "Points are off. Customers can't see, earn or use them. Balances are kept.",
+  points_given: "Points added.",
+  points_taken: "Points taken off.",
   saved_overbooked: "Saved. More cakes are booked than this day now takes; they stay booked.",
 };
 

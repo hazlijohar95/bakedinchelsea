@@ -890,6 +890,10 @@ form[aria-busy] :is(button, .btn) {
 .rows li + li {
   border-top: 1px solid var(--color-border);
 }
+/* A row that opens nothing. */
+.rows li > .row-text {
+  padding: 10px 0;
+}
 .row-link {
   display: flex;
   align-items: center;
@@ -1582,6 +1586,15 @@ mark {
   font-weight: 700;
   font-size: var(--text-md);
   font-variant-numeric: tabular-nums;
+}
+/* Points taken off, a line above the total. */
+.total.is-off {
+  margin-bottom: 0;
+  font-weight: 400;
+}
+.total.is-off + .total {
+  margin-top: 0;
+  border-top: 0;
 }
 .panel.is-next form {
   margin: 0 0 8px;

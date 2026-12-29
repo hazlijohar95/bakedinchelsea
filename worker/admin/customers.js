@@ -1,14 +1,21 @@
 // @ts-check
 // Customers: everyone who has ordered a cake, bought a pass, asked for a quote or joined a list, and what each has done
-// with the shop. Read-only, put together from their records (worker/db/customers.js). Loaders for the admin app
-// (app/routes/_shell/customers).
+// with the shop, put together from their records (worker/db/customers.js). Only their points can be changed here.
+// Loaders and an action for the admin app (app/routes/_shell/customers).
 
+import { pointsText } from "../../site/js/shop/points.js";
 import { contactOf, listCustomers, recordsOf } from "../db/customers.js";
+import { adjustPoints, pointsOf } from "../db/points.js";
+import { getSettings } from "../db/settings.js";
 import { longDate } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
-import { count, STATUS_LABEL, TONE } from "./ui.js";
+import { emailKey } from "../domain/popup.js";
+import { field } from "../http.js";
+import { newSecret } from "../security/secrets.js";
+import { count, STATUS_LABEL, TONE, withFlash } from "./ui.js";
 
 /** @typedef {import("./app.js").AdminCtx} AdminCtx */
+/** @typedef {import("./ui.js").FormError} FormError */
 /** @typedef {import("../db/customers.js").Customer} Customer */
 /** @typedef {import("../db/customers.js").CustomerFilter} CustomerFilter */
 
@@ -167,7 +174,70 @@ export async function loadCustomer(c, id) {
     spentSen: kept.reduce((n, o) => n + o.totalSen, 0),
     onPriorityList: r.priority.length > 0,
     updates: r.updates,
+    points: await personPoints(c, newest("email")),
     samePhone: r.samePhone,
     deeds,
   };
+}
+
+/** The most Marina can give or take at once, so a slip of the finger isn't a fortune. */
+export const ADJUST_MAX = 10_000;
+
+/** What changed a balance, in Marina's words. @param {import("../db/points.js").PointsEntry} e */
+const entryTitle = (e) =>
+  ({
+    earned: "Earned",
+    spent: "Used",
+    adjusted: e.points > 0 ? "Added" : "Taken off",
+    expired: "Ran out",
+  })[e.kind];
+
+/**
+ * Someone's points, or null when they have no email to keep them under, or there's nothing to show while points are off.
+ * @param {AdminCtx} c @param {string} email
+ */
+async function personPoints(c, email) {
+  if (!email) return null;
+  const [{ points }, p] = await Promise.all([getSettings(c.env.DB), pointsOf(c.env.DB, emailKey(email), c.now)]);
+  if (!points.on && !p.history.length) return null;
+  return {
+    balance: p.balance,
+    coming: p.coming,
+    lastsUntil: p.lastsUntil,
+    /** This form's own id, so sending it twice changes the balance once. */
+    ref: newSecret(),
+    history: p.history.map((e) => ({ ...e, title: entryTitle(e) })),
+  };
+}
+
+/**
+ * Give someone points or take them away. `id` is any record of theirs, as in their page's address.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<{ to: string } | FormError>}
+ */
+export async function changePoints(c, form) {
+  const id = field(form, "id", 40);
+  const ref = field(form, "ref", 80);
+  const customer = RECORD.test(id) && ref ? await loadCustomer(c, id) : null;
+  if (!customer?.email) return { error: "That customer isn't there any more." };
+  const typed = field(form, "points", 10).replace(/[,\s]/g, "");
+  const n = /^\d+$/.test(typed) ? Number(typed) : 0;
+  if (n < 1 || n > ADJUST_MAX)
+    return {
+      error: `Enter a whole number of points, up to ${ADJUST_MAX.toLocaleString("en-MY")}.`,
+      field: "points",
+    };
+  const reason = field(form, "reason", 200);
+  if (!reason) return { error: "Say why, so it makes sense later.", field: "reason" };
+  const taking = field(form, "way", 4) === "take";
+  const done = await adjustPoints(
+    c.env.DB,
+    { emailKey: emailKey(customer.email), points: taking ? -n : n, reason, actor: c.admin, ref },
+    c.now,
+  );
+  if (!done)
+    return {
+      error: `They have ${pointsText(customer.points?.balance ?? 0)}, so you can't take off that many.`,
+      field: "points",
+    };
+  return { to: withFlash(`/admin/customers/${id}`, taking ? "points_taken" : "points_given") };
 }

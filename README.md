@@ -33,6 +33,8 @@ The waitlist for the next drop is at `/waitlist`, managed in the admin under **W
 
 Joining also opens the customer's account at `/account`, signed in to with an emailed code: their place, invitation, passes, stamps and receipts. See [docs/accounts.md](docs/accounts.md).
 
+Customers earn points on what they pay and use them on their next cake. Marina turns them on, sets the rules and sees who comes back in the admin under **Points**. See [docs/points.md](docs/points.md).
+
 Everyone who has ordered, asked for a quote or joined a list is under **Customers** in the admin, one page a person.
 
 ### Add a cake photo

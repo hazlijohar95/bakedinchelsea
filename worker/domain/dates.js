@@ -49,6 +49,12 @@ const SHORT_MOMENT = instantFormat({ weekday: "short", day: "numeric", month: "s
 const DATE_TIME = instantFormat({ day: "numeric", month: "short" });
 const CLOCK = instantFormat({});
 const DAY_MONTH = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: TIME_ZONE });
+const DAY_MONTH_YEAR = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: TIME_ZONE,
+});
 
 /** "Saturday 12 December". @param {string} date */
 export const longDate = (date) => LONG_DAY.format(new Date(`${date}T00:00:00Z`));
@@ -67,6 +73,9 @@ export const shortMoment = (iso) => (iso ? SHORT_MOMENT.format(new Date(iso)).re
 
 /** "5 Dec, 2:14 pm". @param {string} iso */
 export const dateTime = (iso) => DATE_TIME.format(new Date(iso));
+
+/** "3 December 2027": an instant's day in Malaysia, for one that may be another year. @param {string} iso */
+export const dayMonthYear = (iso) => DAY_MONTH_YEAR.format(new Date(iso));
 
 /** "9 Jan": an instant's day in Malaysia. @param {string} iso */
 export const dayMonth = (iso) => DAY_MONTH.format(new Date(iso));

@@ -1,6 +1,7 @@
 // @ts-check
 // Every message's words, as pure functions of the order and the shop settings. notify.js decides when they go out.
 
+import { pointsText, worthSen } from "../../site/js/shop/points.js";
 import { DRAWN } from "../domain/catalog.js";
 import { isDate, longDate, shortDate } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
@@ -52,6 +53,10 @@ function items(order, { prices }) {
       // A custom cake has no drawing, and another cake's beside it would look like a mistake.
       art: DRAWN.includes(line.slug) ? { room: /** @type {const} */ ("butter"), cake: line.slug } : undefined,
     })),
+    off:
+      prices && order.discountSen
+        ? { label: `${pointsText(order.pointsSpent)} used`, amount: `−${rm(order.discountSen)}` }
+        : undefined,
     total: prices ? rm(order.totalSen) : undefined,
   };
 }
@@ -89,6 +94,14 @@ export function orderConfirmed(order, ctx) {
         ],
       },
       items(order, { prices: true }),
+      ...(order.pointsEarn
+        ? [
+            {
+              kind: /** @type {const} */ ("note"),
+              text: `You'll earn ${pointsText(order.pointsEarn)} when you collect, worth ${rm(worthSen(order.pointsEarn))} off a later cake.`,
+            },
+          ]
+        : []),
       viewOrder(ctx, order),
     ],
   });
@@ -217,6 +230,15 @@ export function thankYou(order, siteUrl) {
     heading: `Thanks for ordering, ${order.name}.`,
     lede: "We hope there were no leftovers.",
     blocks: [
+      ...(order.pointsEarn
+        ? /** @type {Block[]} */ ([
+            {
+              kind: "text",
+              text: `You earned ${pointsText(order.pointsEarn)}, worth ${rm(worthSen(order.pointsEarn))} off your next cake. Sign in with this email to use them.`,
+            },
+            { kind: "link", label: "See my points", href: `${siteUrl}/account` },
+          ])
+        : []),
       {
         kind: "text",
         text: "If you got a photo before the knife came out, tag @bakedinchelsea on Instagram. We'd love to see it.",

@@ -36,7 +36,7 @@ import { longMoment } from "../domain/dates.js";
  * @typedef {{ title: string, detail?: string, amount?: string, art?: Art }} Item  `art` draws the cake beside it.
  * @typedef {{ kind: "text", text: string }
  *   | { kind: "facts", rows: Fact[], label?: string }
- *   | { kind: "items", items: Item[], total?: string }
+ *   | { kind: "items", items: Item[], off?: { label: string, amount: string }, total?: string }
  *   | { kind: "button", label: string, href: string }
  *   | { kind: "link", label: string, href: string }
  *   | { kind: "note", text: string }
@@ -290,6 +290,12 @@ function BlockView({ siteUrl, block }) {
         Section,
         { style: { margin: "4px 0 20px" } },
         block.items.map((item, i) => h(ItemRow, { key: i, siteUrl, item })),
+        block.off &&
+          row(
+            { className: "hair", style: S.line },
+            h(Column, { className: "fg", style: { ...S.cell, padding: "14px 12px 0 0" } }, block.off.label),
+            h(Column, { className: "fg", align: "right", style: { ...S.cell, padding: "14px 0 0" } }, block.off.amount),
+          ),
         block.total &&
           row(
             { className: "hair", style: S.line },
@@ -504,6 +510,7 @@ function blockText(block) {
     case "items":
       return [
         ...block.items.map((i) => `${i.title}${i.amount ? `  ${i.amount}` : ""}${i.detail ? `\n  ${i.detail}` : ""}`),
+        ...(block.off ? [`${block.off.label}  ${block.off.amount}`] : []),
         ...(block.total ? [`Total  ${block.total}`] : []),
       ].join("\n");
     case "button":
