@@ -70,6 +70,18 @@ export async function claimWithin(db, d, limit, now) {
   return meta.changes === 1;
 }
 
+/** Emails of these kinds sent in the last 24 hours, as `claimWithin` counts them. @param {Database} db @param {Kind[]} kinds @param {Date} now */
+export async function emailsSent(db, kinds, now) {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM notifications WHERE kind IN (SELECT jsonb_array_elements_text(?::jsonb))
+         AND recipient <> 'telegram' AND sent_at > ?`,
+    )
+    .bind(JSON.stringify(kinds), dayBefore(now))
+    .first();
+  return typeof row?.n === "number" ? row.n : 0;
+}
+
 /** Waitlist, priority-list and occasion emails sent in the last 24 hours. @param {Database} db @param {Date} now */
 export async function waitlistEmailsSent(db, now) {
   const row = await db

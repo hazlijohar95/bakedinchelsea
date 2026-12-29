@@ -31,7 +31,7 @@ const external = raw('target="_blank" rel="noopener"');
 function salesNote(v) {
   switch (v.phase) {
     case "early":
-      return html`<div class="notice notice--action"><p><strong>Early access until ${shortMoment(v.opensAt)}, then open to everyone.</strong> If you're invited, open the link in your invitation email. On the priority list or with five passport stamps, use the email and phone number you gave us before.</p></div>`;
+      return html`<div class="notice notice--action"><p><strong>Early access until ${shortMoment(v.opensAt)}, then open to everyone.</strong> If you're invited, open the link in your invitation email, or find it in <a href="/account">your account</a>. On the priority list or with five passport stamps, use the email and phone number you gave us before.</p></div>`;
     case "open":
       return v.cutoffAt
         ? html`<p class="pop-sale__close">Pre-orders close ${shortMoment(v.cutoffAt)}, or when the slices run out.</p>`

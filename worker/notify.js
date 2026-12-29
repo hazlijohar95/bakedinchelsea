@@ -3,7 +3,7 @@
 // it is recorded in the sent ledger before sending, and released if the send fails so a later run can retry.
 // A failed notification is logged, never fatal to the order.
 
-import { claim, claimWithin, recordFailure, release, waitlistEmailsSent, wasSent } from "./db/ledger.js";
+import { claim, claimWithin, emailsSent, recordFailure, release, waitlistEmailsSent, wasSent } from "./db/ledger.js";
 import * as messages from "./emails/messages.js";
 import { adminEmails } from "./env.js";
 import { errorName, logEvent } from "./security/log.js";
@@ -59,8 +59,11 @@ export const FORM_LIMITS = /** @satisfies {Record<string, Limit>} */ ({
   request_received: { kinds: ["request_received"], total: 100, each: 2 },
   new_request: { kinds: ["new_request"], total: 100, each: 50 },
   joined: { kinds: ["waitlist_joined"], total: 400, each: 6 },
-  account_code: { kinds: ["account_code"], total: 200, each: 12 },
+  account_code: { kinds: ["account_code"], total: 300, each: 12 },
 });
+
+/** Whether today's emails of these kinds still have room. @param {Env} env @param {Limit} limit @param {Date} now */
+export const hasRoom = async (env, limit, now) => (await emailsSent(env.DB, limit.kinds, now)) < limit.total;
 
 /**
  * Returns whether it went now: false when it went before, or there is no room for it today.
@@ -110,7 +113,7 @@ export const EMAIL_BATCH = 40;
  * Waitlist and priority-list emails in 24 hours, invitations included. The account sends 1,000 a day at most, and the
  * rest are for orders, passes and signing in. A wave bigger than this carries on the next day by itself.
  */
-export const EMAILS_PER_DAY = 700;
+export const EMAILS_PER_DAY = 600;
 
 /** How many of those may go now: a batch, or what is left of the day's. @param {Env} env @param {Date} now */
 export const allowance = async (env, now) =>

@@ -62,6 +62,7 @@ Each event is one JSON line, such as `{"event":"order_placed","orderId":"BIC-7K2
 | `personal_data_removed`   | The retention job removed personal data. Logged only when it removed something.                                                                                                   | `orders`, `requests`, `priority`, `waitlist`, `details`, `points` (counts) |
 | `points_expired`          | Points nobody used in time ran out.                                                                                                                                               | `people`                                                                   |
 | `waitlist_trap`           | A waitlist join filled the hidden box bots fill, so it got the thank-you and nothing was stored. Many in a row from real people would mean autofill is filling it.                | `path`                                                                     |
+| `code_limit_reached`      | The day's sign-in codes, or one address's, have run out, so someone was told to try tomorrow. See "Limits".                                                                       |                                                                            |
 
 ## Alerts
 
@@ -117,9 +118,9 @@ One network can also hold only so much without paying: two unpaid cake checkouts
 | Custom request received                  | 100    | 2              |
 | Custom request, to Marina                | 100    | 50             |
 | The first email after joining a waitlist | 400    | 6              |
-| Codes to sign in to an account           | 200    | 12             |
+| Codes to sign in to an account           | 300    | 12             |
 
-All waitlist and priority-list emails together, invitations included, stop at 700 a day (`EMAILS_PER_DAY` in `worker/notify.js`) and carry on the next day. Sign-in links to one address wait a minute between each, and ten minutes after the tenth in a day. Nothing is lost when an email doesn't go: the request is in the admin and Marina's Telegram alert still arrives, and the cron sends waitlist confirmations when there is room.
+All waitlist and priority-list emails together, invitations included, stop at 600 a day (`EMAILS_PER_DAY` in `worker/notify.js`) and carry on the next day. So the two at their most leave 100 for everything else. Sign-in codes to one address wait a minute between each, and 30 minutes after the fifth in a day. Nothing is lost when an email doesn't go: the request is in the admin and Marina's Telegram alert still arrives, and the cron sends waitlist confirmations when there is room.
 
 Methods other than GET, HEAD and POST get a `405`. So does a GET to a POST-only endpoint.
 
@@ -128,7 +129,7 @@ Methods other than GET, HEAD and POST get a `405`. So does a GET to a POST-only 
 Cloudflare Turnstile checks that a person is sending five forms: checkout, a pop-up pre-order, a custom request, the waitlist and asking for an account's code. Each either holds cakes until it is paid or emails the address typed in. Without the check, bots on many networks could fill the calendar or send strangers mail from bakedinchelsea.com, which the per-network limits don't stop.
 
 - **On the page.** `botCheckWidget()` in `worker/shop/layout.js` draws it. Most people see nothing, except on the custom request and account forms, where it stays in view because the browser sends those itself. The other three wait up to 8 seconds for its answer (`site/js/shop/bot-check.js`).
-- **On the server.** `worker/guard.js` verifies the answer before the route runs, and refuses with a 403 and `turnstile_rejected` in the logs. If Cloudflare's check is down, `turnstile_unavailable` is logged: checkouts go through, because an outage mustn't stop people paying, and custom requests, waitlist joins and account codes are asked to try again in a minute, because they email whatever address is typed.
+- **On the server.** `worker/guard.js` verifies the answer before the route runs, and refuses with a 403 and `turnstile_rejected` in the logs. Every such form waits for the check before it is sent (`site/js/shop/bot-check.js`), and shows a refusal beside itself. If Cloudflare's check is down, `turnstile_unavailable` is logged: checkouts go through, because an outage mustn't stop people paying, and custom requests, waitlist joins and account codes are asked to try again in a minute, because they email whatever address is typed.
 - **Without JavaScript** these forms are refused, because the check needs it.
 
 `TURNSTILE_SITE_KEY` in `cloudflare.config.ts` is the switch. It isn't secret. Its other half is the Worker secret `TURNSTILE_SECRET`. **If real people are being refused,** set the site key to `""` and deploy: the check goes away on every form at once.

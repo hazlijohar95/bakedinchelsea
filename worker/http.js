@@ -60,6 +60,39 @@ export function page(body, init = {}) {
   return new Response(`<!doctype html>${body.value}`, { ...init, headers });
 }
 
+/**
+ * A page that only says what went wrong, for a visitor whose request never reached its route, so it needs no database
+ * and no header or footer to fit. site/404.html is its static twin, and both use `.offline` in site/app.css.
+ * @param {string} message @param {ResponseInit & { title?: string, link?: string }} [init]  `link`: the words that lead home.
+ */
+export const errorPage = (message, { title = "Sorry about that", link = "Back to the home page", ...init } = {}) =>
+  page(
+    html`<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${title} · Baked in Chelsea</title>
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/dark.css" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main class="offline">
+  <a class="offline__logo" href="/"><img class="nav__logo" src="/assets/brand/logo.svg" width="163" height="39" alt="Baked in Chelsea, home"></a>
+  <h1 class="h1">${title}</h1>
+  <p>${message}</p>
+  <a class="btn btn--ink btn--lg" href="/">${link}</a>
+</main>
+</body>
+</html>`,
+    init,
+  );
+
 /** Never stored, unless the caller says how long it may be. @param {unknown} data @param {ResponseInit} [init] */
 export function json(data, init = {}) {
   const headers = new Headers(init.headers);

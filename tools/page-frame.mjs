@@ -11,6 +11,7 @@ export const STATIC_PAGES = [
   "index.html",
   "orders.html",
   "offline.html",
+  "404.html",
   ...readdirSync(site, { recursive: true })
     .map(String)
     .filter((f) => f.endsWith("/index.html")),

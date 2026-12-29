@@ -273,7 +273,12 @@ test("errors show a generic page and log only the error name and location", asyn
   const html = await call("/shop");
   assert.equal(html.status, 500);
   const text = await html.text();
-  assert.ok(!text.includes("aisyah") && !text.includes("at "), "no stack or message in the page");
+  assert.doesNotMatch(text, /aisyah|CHIP|\.js:\d/, "no stack or message in the page");
+  assert.match(
+    text,
+    /href="\/styles\.css"[\s\S]*logo\.svg[\s\S]*href="\/">Back to the home page/,
+    "in the shop's own look",
+  );
   respond = async () => {
     throw new Error('CHIP said:\n{"client":{"email":"aisyah@example.com"}}');
   };

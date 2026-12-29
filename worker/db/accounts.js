@@ -49,13 +49,29 @@ export async function deleteCode(db, idHash) {
   await db.prepare("DELETE FROM account_codes WHERE id_hash = ?").bind(idHash).run();
 }
 
-/** Where a browser's code was sent, or null once it is used or forgotten. @param {Database} db @param {string} idHash */
-export async function codeSentTo(db, idHash) {
+/**
+ * Where a browser's code was sent, or null once it is used or forgotten. `live` until it runs out: `tryCode` below asks
+ * the same.
+ * @param {Database} db @param {string} idHash @param {string} at @param {number} maxTries
+ */
+export async function codeSentTo(db, idHash, at, maxTries) {
   const row = await db
-    .prepare("SELECT email FROM account_codes WHERE id_hash = ? AND used_at IS NULL")
-    .bind(idHash)
+    .prepare(
+      `SELECT email, CASE WHEN tries < ?2::int AND expires_at > ?3 THEN 1 ELSE 0 END AS live FROM account_codes
+       WHERE id_hash = ?1 AND used_at IS NULL`,
+    )
+    .bind(idHash, maxTries, at)
     .first();
-  return row ? text(row.email) : null;
+  return row ? { email: text(row.email), live: num(row.live) === 1 } : null;
+}
+
+/** The codes an address has had since `dayFrom`, as `insertCode` counts them. @param {Database} db @param {string} emailKey @param {string} dayFrom */
+export async function codesSent(db, emailKey, dayFrom) {
+  const row = await db
+    .prepare("SELECT MAX(sent_at) AS last, COUNT(*) AS sent FROM account_codes WHERE email_key = ? AND sent_at > ?")
+    .bind(emailKey, dayFrom)
+    .first();
+  return { last: nullable(row?.last), sent: num(row?.sent) };
 }
 
 /**

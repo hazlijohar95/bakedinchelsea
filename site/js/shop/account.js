@@ -1,9 +1,10 @@
 // @ts-check
-// The account: the code box, slice counts that stay fresh, copying the share link, ordering a cake again, and printing
+// The account: asking for a code, the code box, slice counts that stay fresh, copying the share link, ordering a cake again, and printing
 // a receipt.
 
 import { parseBox } from "./box.js";
 import "./code.js";
+import { onSend, sayAt } from "./post-form.js";
 
 const REFRESH_MS = 20_000;
 
@@ -40,6 +41,14 @@ if (cards.length) {
   setInterval(all, REFRESH_MS);
   document.addEventListener("visibilitychange", all);
 }
+
+const signIn = /** @type {HTMLFormElement | null} */ (document.querySelector(".acct__sign-in"));
+if (signIn)
+  onSend(signIn, ({ error }) => {
+    const email = /** @type {HTMLInputElement} */ (signIn.elements.namedItem("email"));
+    sayAt(email, error);
+    if (error) email.focus();
+  });
 
 for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll("[data-copy]")))
   button.addEventListener("click", async () => {

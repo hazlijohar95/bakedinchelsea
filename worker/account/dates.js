@@ -86,7 +86,7 @@ export function datesPage({ occasions, settings, shopOpen, now, saved = false, v
   </form>`
       : shopOpen
         ? html`<p class="muted">You can save up to ${String(OCCASIONS_MAX)} dates. Remove one to add another.</p>`
-        : ""
+        : html`<p class="muted">You can add dates again once whole cakes are back on sale.</p>`
   }
 </article>`;
 }

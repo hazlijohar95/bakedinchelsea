@@ -201,7 +201,14 @@ test("cakes can't be ordered or asked for while the shop is put away", async () 
   assert.match(JSON.parse(order.text).error, /only selling slices/);
   const custom = await post("/custom", "application/x-www-form-urlencoded", "name=A");
   assert.equal(custom.status, 403);
-  assert.match(custom.text, /only selling slices/);
+  assert.match(JSON.parse(custom.text).error, /only selling slices/, "for the form's script");
+  const plain = await visit("/custom", {
+    method: "POST",
+    body: new URLSearchParams("name=A"),
+    headers: { origin: ORIGIN },
+  });
+  assert.equal(plain.status, 403);
+  assert.match(plain.text, /<h1[^>]*>Slices only, for now<[\s\S]*href="\/">See the pop-up/);
   await show("shop");
   const after = await post("/api/orders", "application/json", "{}");
   assert.doesNotMatch(after.text, /only selling slices/, "the shop answers for itself again at once");

@@ -50,6 +50,12 @@ export function parseRequestForm(form, now) {
   };
 }
 
+/** What to do about the errors, above the button. @param {FormErrors} errors */
+export function fixText(errors) {
+  const count = Object.keys(errors).length;
+  return count ? `Please fix ${count === 1 ? "the field" : `the ${count} fields`} marked above.` : "";
+}
+
 /**
  * @param {object} p
  * @param {Date} p.now
@@ -79,7 +85,7 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
     budget: "",
     ...values,
   };
-  const count = Object.keys(errors).length;
+  const problem = fixText(errors);
   /** @param {FieldName} name @param {string} label @param {Html} control */
   const row = (
     name,
@@ -88,7 +94,7 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
   ) => html`<div class="field ${name === "flavour" || name === "design" ? "field--wide" : ""}">
     <label class="field__label" for="${name}">${label}</label>
     ${control}
-    ${errors[name] ? html`<p class="field__error" id="${name}-error">${errors[name]}</p>` : ""}
+    <p class="field__error" id="${name}-error" ${errors[name] ? "" : raw("hidden")}>${errors[name] ?? ""}</p>
   </div>`;
   const firstInvalid = /** @type {FieldName[]} */ (Object.keys(LIMITS)).find((name) => errors[name]);
   /** Field names are constants, so these attributes are safe as raw markup. @param {FieldName} name */
@@ -104,7 +110,6 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
     </div>
     <img src="/assets/art/story/naked.svg" width="260" height="200" alt="">
   </header>
-  ${count ? html`<p class="notice notice--error" role="alert">Please fix ${count === 1 ? "the field" : `the ${count} fields`} marked below.</p>` : ""}
   <form class="custom__form" method="post" action="/custom">
     <div class="fields">
       ${row("name", "Name", html`<input class="input" id="name" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="next" required maxlength="${LIMITS.name}" value="${v.name}"${a11y("name")}>`)}
@@ -117,7 +122,8 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
       ${row("design", "Design ideas", html`<textarea class="input" id="design" name="design" rows="4" maxlength="${LIMITS.design}" placeholder="Two tiers, fresh flowers, or a link to an Instagram post you love"${a11y("design")}>${v.design}</textarea>`)}
     </div>
     <div class="hp" aria-hidden="true"><label for="leave_empty">Leave this empty</label><input id="leave_empty" name="leave_empty" tabindex="-1" autocomplete="off"></div>
-    ${botCheckWidget(turnstileSiteKey)}
+    ${botCheckWidget(turnstileSiteKey, { quiet: true })}
+    <p class="notice notice--error" id="custom-error" role="alert" ${problem ? "" : raw("hidden")}>${problem}</p>
     <button class="btn btn--ink btn--lg custom__send" type="submit">Send request</button>
     <p class="muted small">Sending this doesn’t book a date or take payment. Marina confirms availability in her reply.</p>
   </form>

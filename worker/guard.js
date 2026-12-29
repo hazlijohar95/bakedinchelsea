@@ -3,7 +3,7 @@
 // Turnstile on the public forms and both checkouts, security headers, and a generic error page. Route handlers never
 // see a request that fails these.
 
-import { html, json, page } from "./http.js";
+import { errorPage, json } from "./http.js";
 import { errorFrames, errorName, logEvent } from "./security/log.js";
 import { hmacHex } from "./security/secrets.js";
 
@@ -120,23 +120,7 @@ function withSecurityHeaders(response) {
 function refuse(request, status, message, headers) {
   const script = request.headers.get("accept")?.includes("application/json");
   if (script || new URL(request.url).pathname.startsWith("/api/")) return json({ error: message }, { status, headers });
-  return page(
-    html`<html lang="en">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>Baked in Chelsea</title>
-      </head>
-      <body>
-        <main>
-          <h1>Baked in Chelsea</h1>
-          <p>${message}</p>
-          <p><a href="/">Back to the home page</a></p>
-        </main>
-      </body>
-    </html>`,
-    { status, headers },
-  );
+  return errorPage(message, { status, headers });
 }
 
 /**

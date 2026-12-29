@@ -5,7 +5,7 @@
 // tell, comes in the email and in the account.
 
 import { codeEmail, deliverCode } from "../account/notify.js";
-import { accountSession, codeCookie, dropCode, issueCode } from "../account/session.js";
+import { accountSession, codeCookie, codeWaiting, dropCode, issueCode } from "../account/session.js";
 import { signupLink } from "../db/accounts.js";
 import { getPopup } from "../db/popups.js";
 import {
@@ -19,10 +19,12 @@ import {
   menuCakes,
 } from "../db/waitlist.js";
 import { DRAWN } from "../domain/catalog.js";
+import { emailKey } from "../domain/popup.js";
 import { flavourChoices, offerOf, parseSignup, SHOW_COUNT_FROM, waitlistPhase } from "../domain/waitlist.js";
 import { answersUrl, shareUrl } from "../emails/waitlist.js";
 import { clientKeyOf } from "../guard.js";
 import { edgeCached, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "../http.js";
+import { FORM_LIMITS, hasRoom } from "../notify.js";
 import { logEvent } from "../security/log.js";
 import { sameSecret } from "../security/secrets.js";
 import { shell } from "../shop/layout.js";
@@ -135,6 +137,11 @@ async function showPage(request, env, url, refused, done, status = 200, cake = "
     const value = (refused?.values[key] ?? url.searchParams.get(key) ?? "").toString().slice(0, 64);
     if (value) carry[key] = value;
   }
+  // Someone signed in who has joined already sees that, on any device. "?new" asks for the questions all the same, for a
+  // second person, and the emailed link to change their answers carries its own key.
+  const session =
+    done || refused || carry.w || url.searchParams.has("new") ? null : await accountSession(request, env, now);
+  const signup = session && (await signupLink(env.DB, session.emailKey, w.id));
   const theirs = cakeFor(offer, cake, cakeCookie(request));
   const view = {
     cake: theirs,
@@ -147,6 +154,10 @@ async function showPage(request, env, url, refused, done, status = 200, cake = "
     carry,
     refused,
     done,
+    member:
+      session && signup
+        ? { email: session.email, change: answersUrl("", { id: signup.id, accessKey: signup.key }) }
+        : null,
   };
   return page(
     shell({
@@ -261,6 +272,9 @@ async function join(request, env, ctx, url) {
     id: String(input.read("w") ?? "").slice(0, 36),
     key: String(input.read("k") ?? "").slice(0, 64),
   };
+  // Worked out before joining and for everyone alike, so what the thank-you says never tells who was already on the list.
+  const busy =
+    (await joinsFrom(env.DB, clientKey, now)) >= AT_ONCE_PER_NETWORK || !(await hasRoom(env, FORM_LIMITS.joined, now));
   const joined = await joinWaitlist(env.DB, w.id, parsed.value, clientKey, now, link);
   if (!joined) return refuse("The waitlist has closed. Thank you for wanting a slice.", "", 409);
   const outgoing = {
@@ -281,8 +295,8 @@ async function join(request, env, ctx, url) {
   // Their own link proved the address already, so there is nothing to enter a code for.
   const issued = byLink ? null : await issueCode(env.DB, parsed.value.email, now);
   if (issued) {
-    const first = joined.created && (await joinsFrom(env.DB, clientKey, now)) <= AT_ONCE_PER_NETWORK;
-    // Over the network's share, nothing goes now; the cron writes to them.
+    const first = joined.created && !busy;
+    // Over the network's share or the day's, nothing goes now; the cron writes to them.
     if (first || !joined.created)
       ctx.waitUntil(
         deliverCode(env, issued, (i) =>
@@ -292,8 +306,12 @@ async function join(request, env, ctx, url) {
       );
     else await dropCode(env.DB, issued.secret);
   }
+  // Too soon after another code for one to go now. That one works here only if this browser asked for it.
+  const waiting = issued || byLink ? null : await codeWaiting(request, env, now);
+  const here = Boolean(waiting?.live && emailKey(waiting.email) === parsed.value.emailKey);
   return thank(
     {
+      code: issued ? (busy ? "busy" : "sent") : here ? "sent" : "earlier",
       name: parsed.value.name,
       email: parsed.value.email,
       share: byLink ? shareUrl(env.SITE_URL, joined) : null,

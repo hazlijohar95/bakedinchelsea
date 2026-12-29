@@ -36,26 +36,29 @@ const REQUEST_DAYS = 60;
 
 /**
  * The box for the code once one is on its way to `sentTo`, else the box for the email it goes to.
- * @param {{ sentTo: string | null, email?: string, error?: string, query?: string, turnstileSiteKey: string }} v
- *   `query`: where to go once signed in, as "?next=…", or "".
+ * @param {{ sentTo: string | null, email?: string, error?: string, note?: string, query?: string, turnstileSiteKey: string }} v
+ *   `note`: something to know first. `query`: where to go once signed in, as "?next=…", or "".
  */
-export function signInPage({ sentTo, email = "", error = "", query = "", turnstileSiteKey }) {
+export function signInPage({ sentTo, email = "", error = "", note = "", query = "", turnstileSiteKey }) {
+  const said = note && html`<p class="notice" role="status">${note}</p>`;
   if (sentTo)
     return html`<article class="acct acct--slim">
   <h1 class="h1">Check your email</h1>
-  <p class="lede">We’ve sent a 6-digit code to <strong class="acct__email">${sentTo}</strong>. It works for 15 minutes.</p>
+  <p class="lede">We’ve sent a 6-digit code to <strong class="acct__email">${sentTo}</strong>. It works for 15 minutes, in this browser.</p>
+  ${said}
   ${codeForm(error, query)}
   <p class="muted">Nothing there? Check your spam folder, or <a href="/account?new${query.replace("?", "&")}">get a new code</a>.</p>
 </article>`;
   return html`<article class="acct acct--slim">
   <h1 class="h1">Your account</h1>
-  <p class="lede">See your orders, your passes and your receipts, and order again. There’s no password: we email you a code.</p>
+  ${said}
+  <p class="lede">Your place on the waitlist, your invitation, your passes and your orders, all in one place. There’s no password: we email you a code.</p>
   <form class="acct__sign-in" action="/account/sign-in${query}" method="post">
     <label class="field__label" for="email">Email</label>
     <input class="input" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" required maxlength="254" value="${email}" aria-describedby="email-hint email-error" ${error ? raw('aria-invalid="true"') : ""}>
     <p class="field__hint" id="email-hint">The one you joined or ordered with.</p>
     <p class="field__error" id="email-error" role="alert" ${error ? "" : raw("hidden")}>${error}</p>
-    ${botCheckWidget(turnstileSiteKey, { dark: true })}
+    ${botCheckWidget(turnstileSiteKey, { quiet: true, dark: true })}
     <button class="btn btn--ink" type="submit">Email me a code</button>
   </form>
 </article>`;
@@ -119,10 +122,13 @@ export function accountPage({
     ...ready.map((p) => passCard(p, siteUrl)),
     ...requests.filter((r) => isCurrent(r, now)).map(requestCard),
     ...theirs,
-    ...offers,
     ...waiting.map((s) => waitlistCard(s, popups.find((v) => v.id === s.waitlist.popupId) ?? null, siteUrl, now)),
+    ...offers,
   ];
   const paid = orders.filter((o) => o.status !== "pending_payment");
+  // Nothing at all is under this email, so it may not be the one they used.
+  const unknown = ![signups, orders, requests, occasions].some((list) => list.length) && !records.placeId;
+  const home = html`<p><a class="btn btn--ink" href="${menu ? "/shop" : "/"}">${menu ? "See the cakes" : "See what’s on"}</a></p>`;
 
   return html`<article class="acct">
   <header class="acct__head">
@@ -133,12 +139,13 @@ export function accountPage({
       <form action="/account/sign-out" method="post"><button class="link-btn" type="submit">Sign out</button></form>
     </div>
   </header>
+  ${unknown ? html`<div class="acct-card"><h2 class="h3">Nothing here yet</h2><p>We have no waitlist place or order under <strong class="acct__email">${email}</strong>. If you used another email, sign out and sign in with that one.</p>${current.length ? "" : home}</div>` : ""}
   ${
     current.length
       ? html`<div class="acct__now">${current}</div>`
-      : menu
-        ? html`<div class="acct-card"><h2 class="h3">Nothing coming up</h2><p>Your next cake will show here, from the day you order it to the day you collect.</p><p><a class="btn btn--ink" href="/shop">See the cakes</a></p></div>`
-        : html`<div class="acct-card"><h2 class="h3">Nothing coming up</h2><p>When there’s a pop-up to join, it’s on our home page first.</p><p><a class="btn btn--ink" href="/">See what’s on</a></p></div>`
+      : unknown
+        ? ""
+        : html`<div class="acct-card"><h2 class="h3">Nothing coming up</h2><p>${menu ? "Your next cake will show here, from the day you order it to the day you collect." : "When there’s a pop-up to join, it’s on our home page first."}</p>${home}</div>`
   }
   ${settings.points.on ? pointsCard(points, settings.points) : ""}
   ${!settings.points.on || passport.stamps > 0 ? passportCard(passport) : ""}

@@ -548,7 +548,7 @@ function start(flow, form) {
     }
     if (!returning) return;
     // The code has had its 15 minutes. The account asks for a new one, or opens if they've signed in since.
-    const code = panel.querySelector(".code-form");
+    const code = panel.querySelector(".code-form, .wl-done__open");
     if (code) {
       const words = panel.querySelector(".wl-done__words p + p");
       if (words) words.textContent = "See your place, your invitation and your pass in your account.";

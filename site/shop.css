@@ -1314,6 +1314,9 @@ html:has(.chips) {
   display: flex;
   gap: 10px;
 }
+.code-form .field__error {
+  margin-top: 8px;
+}
 .code-form__code {
   flex: 1;
   min-width: 0;
