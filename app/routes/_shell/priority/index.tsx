@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { whatsapp } from "../../../../worker/admin/ui.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
+import { WhoWhen } from "../../../components/early";
 import { ActionForm } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
 import { Matching, SearchBox } from "../../../components/list";
@@ -45,13 +46,16 @@ function EarlyNotice({ next }: { next: Next }) {
       </p>
     );
   return (
-    <p className="notice" role="note">
-      For {link}, everyone here can pre-order from {dateTime(next.earlyFrom)}. Everyone else from{" "}
-      {dateTime(next.opensAt ?? next.earlyFrom)}.{" "}
-      {next.listReserve
-        ? `${next.listReserve} slices are kept for this list until then.`
-        : "No slices are kept for this list, so other early guests could take them all. Set how many in the pop-up."}
-    </p>
+    <div className="notice stack-tight" role="note">
+      <p>The next pop-up is {link}.</p>
+      <WhoWhen from={next.earlyFrom} until={next.opensAt} kept={next.listReserve} />
+      {next.listReserve ? null : (
+        <p>
+          No slices are kept for this list, so others with early access could take them all.{" "}
+          <A href={`/admin/popups/${next.id}`}>Set how many in the pop-up</A>
+        </p>
+      )}
+    </div>
   );
 }
 

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { count } from "../../../../worker/admin/ui.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import { SHOWS, type Show } from "../../../../worker/waitlist/admin.js";
+import { WhoWhen } from "../../../components/early";
 import { ActionForm, Field } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
 import { Matching, Pager, SearchBox } from "../../../components/list";
@@ -149,15 +150,7 @@ function Plan({ v }: { v: Ready }) {
     <section className="card stack" aria-labelledby="plan-h">
       <h2 id="plan-h">Invite to {popup.title}</h2>
       <p>
-        Invitees can pre-order from <strong>{popup.earlyFrom ? dateTime(popup.earlyFrom) : "now"}</strong> until{" "}
-        <strong>{popup.opensAt ? dateTime(popup.opensAt) : "the cut-off"}</strong>. <strong>{popup.poolLeft}</strong>{" "}
-        slices are left for them, up to {popup.perPersonMax} a person.
-        {popup.kept ? ` Another ${popup.kept} are kept for the priority list until then.` : ""}
-      </p>
-      <p>
-        <A className="tap" href={`/admin/popups/${popup.id}/emails`}>
-          See the emails before they go
-        </A>
+        <strong>{count(popup.poolLeft, "slice")}</strong> left for people you invite, up to {popup.perPersonMax} each.
       </p>
       <Sending v={v} />
       {plan.left ? (
@@ -197,7 +190,7 @@ function Plan({ v }: { v: Ready }) {
                 Next: {next.list}. {next.unsure}
               </p>
             ) : null}
-            <div>
+            <div className="row">
               <button
                 type="submit"
                 className="btn primary"
@@ -205,19 +198,29 @@ function Plan({ v }: { v: Ready }) {
               >
                 Invite the next {size || "…"}
               </button>
+              <A className="tap" href={`/admin/popups/${popup.id}/emails`}>
+                See the email first
+              </A>
             </div>
           </ActionForm>
-          {plan.shortlisted ? (
-            <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, which: "shortlist", back }}>
-              <button
-                type="submit"
-                className="btn"
-                data-confirm={`Invite the ${plan.shortlisted} shortlisted now? Each gets an email with their own link.`}
-              >
-                Invite the shortlist ({plan.shortlisted})
-              </button>
-            </ActionForm>
-          ) : null}
+          <details className="fold">
+            <summary>Other ways to invite, and who can order when</summary>
+            <div className="stack">
+              {plan.shortlisted ? (
+                <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, which: "shortlist", back }}>
+                  <button
+                    type="submit"
+                    className="btn"
+                    data-confirm={`Invite the ${plan.shortlisted} shortlisted now? Each gets an email with their own link.`}
+                  >
+                    Invite the shortlist ({plan.shortlisted})
+                  </button>
+                </ActionForm>
+              ) : null}
+              <p className="hint">To choose people yourself, tick them in the list below, then tap Invite.</p>
+              <WhoWhen from={popup.earlyFrom} until={popup.opensAt} kept={popup.kept} />
+            </div>
+          </details>
         </>
       ) : (
         <Calm check>Everyone is invited, set aside or has pre-ordered.</Calm>
