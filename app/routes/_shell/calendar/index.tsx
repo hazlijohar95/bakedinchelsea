@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { type CalendarCell, WEEKS } from "../../../../worker/admin/calendar.js";
+import { count } from "../../../../worker/admin/ui.js";
 import { shortDate } from "../../../../worker/domain/dates.js";
+import { Icon } from "../../../components/Icon";
 import { Page, title } from "../../../components/Page";
 import { A } from "../../../components/ui";
 import { getCalendar } from "../../../server/calendar";
@@ -48,6 +50,17 @@ function DayCell({ day, first }: { day: CalendarCell; first: boolean }) {
           ) : null}
         </span>
         <span className="day-status">{day.status}</span>
+        {day.popups.map((p) => (
+          <span className="day-popup" key={p.id}>
+            <Icon name="popups" />
+            <span>
+              {p.title}
+              <span className="day-popup__more">
+                {p.draft ? "Draft" : "Pop-up"}, {count(p.slices, "slice")}
+              </span>
+            </span>
+          </span>
+        ))}
       </Link>
     </li>
   );

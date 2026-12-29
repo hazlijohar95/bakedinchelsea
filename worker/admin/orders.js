@@ -8,6 +8,7 @@ import { getOrder, listOrders, orderCounts, searchOrders } from "../db/orders.js
 import { getSettings } from "../db/settings.js";
 import { capacityOn } from "../domain/calendar.js";
 import { addDays, isDate, longDate, shortDate, todayInMalaysia } from "../domain/dates.js";
+import { parseRm } from "../domain/money.js";
 import {
   CONFIRMED,
   canMove,
@@ -15,6 +16,7 @@ import {
   isStanding,
   NOTE_MAX,
   PAID_AFTER_CANCEL,
+  refundByPolicy,
   refundOwed,
   standingOf,
 } from "../domain/order.js";
@@ -201,10 +203,10 @@ export async function loadOrders(c, params) {
 
 // ---- One order ----
 
-/** Who made a history entry, in Marina's words. @param {string} actor @param {string} admin */
+/** Who made a history entry, in Marina's words; a refund says how much, after her name. @param {string} actor @param {string} admin */
 const actorName = (actor, admin) =>
-  actor === admin
-    ? "you"
+  actor === admin || actor.startsWith(`${admin}, `)
+    ? `you${actor.slice(admin.length)}`
     : actor === "customer"
       ? "the customer"
       : actor === "payment"
@@ -213,11 +215,16 @@ const actorName = (actor, admin) =>
           ? "automatic"
           : actor;
 
-/** History entries that aren't a status. @type {Record<"refunded" | "changed", string>} */
-const DID = { refunded: "Marked refunded", changed: "Day, time or plaque changed" };
+/** History entries that aren't a status. @type {Record<"refunded" | "kept" | "changed", string>} */
+const DID = {
+  refunded: "Refunded",
+  kept: "Closed without a refund",
+  changed: "Day, time or plaque changed",
+};
 
 /** @param {EventKind} kind */
-const eventLabel = (kind) => (kind === "refunded" || kind === "changed" ? DID[kind] : STATUS_LABEL[kind]);
+const eventLabel = (kind) =>
+  kind === "refunded" || kind === "kept" || kind === "changed" ? DID[kind] : STATUS_LABEL[kind];
 
 /**
  * How full a collection day is, for warning Marina before she adds to it. `capacity` 0 means the day is closed.
@@ -243,6 +250,9 @@ export function overWarning(load, cakes, verb) {
   return `${longDate(load.date)} is full: ${load.booked} of ${count(load.capacity, "cake")} booked. ${verb} makes ${load.booked + cakes}.`;
 }
 
+/** When it was last cancelled. @param {Order} order */
+const cancelledAt = (order) => order.events.filter((e) => e.status === "cancelled").at(-1)?.at ?? order.updatedAt;
+
 /** Where a loader sends her instead of drawing its screen. @typedef {{ redirect: string }} Elsewhere */
 
 /**
@@ -255,9 +265,11 @@ export function overWarning(load, cakes, verb) {
  * @property {{ href: string, label: string }} crumb  The way back: the order's card on Today, or its list.
  * @property {string} dateWord  How the lede introduces the collection day: "Collecting", "Was due", "Was for"…
  * @property {string} whatsapp  What a WhatsApp chat with the customer starts with, for where the order stands.
- * @property {{ late: boolean, bakeable: boolean, overDay: string | null } | null} refund  A refund she owes: `late`
- *   when the money came after she cancelled, `bakeable` when its day is still ahead, `overDay` when baking it would
- *   overfill or open that day.
+ * @property {{ late: boolean, bakeable: boolean, overDay: string | null, policy: ReturnType<typeof refundByPolicy> | null } | null} refund
+ *   A refund she owes: `late` when the money came after she cancelled, `bakeable` when its day is still ahead,
+ *   `overDay` when baking it would overfill or open that day, `policy` what the refund policy gives back for the day it
+ *   was cancelled, null when it was paid afterwards and all of it goes back.
+ * @property {boolean} kept  It was closed without a refund.
  * @property {{ what: WatchedEmail, title: string, todo: string }[]} failed  Its customer emails that didn't send.
  * @property {boolean} noShow  A ready cake whose day has come can be closed as Didn't collect.
  * @property {boolean} cancellable
@@ -298,7 +310,15 @@ export async function loadOrder(c, id) {
       : { href: `/admin/orders?show=${homeList(order, today)}`, label: "Orders" },
     dateWord: order.pickupDate < today ? after : before,
     whatsapp: whatsappText(order, settings, today),
-    refund: owed ? { late: paidLate, bakeable: order.pickupDate >= today, overDay } : null,
+    refund: owed
+      ? {
+          late: paidLate,
+          bakeable: order.pickupDate >= today,
+          overDay,
+          policy: paidLate ? null : refundByPolicy(order, todayInMalaysia(new Date(cancelledAt(order)))),
+        }
+      : null,
+    kept: order.events.some((e) => e.status === "kept"),
     failed: failed.map((f) => ({ what: f.what, title: FAILED[f.what].title, todo: FAILED[f.what].todo })),
     noShow: standing === "ready" && order.pickupDate <= today,
     cancellable: canMove(standing, "cancelled"),
@@ -315,7 +335,8 @@ export async function loadOrder(c, id) {
 /**
  * The confirmation before a cancel. An order that can't be cancelled any more has nothing to confirm.
  * @param {AdminCtx} c @param {string} id
- * @returns {Promise<{ section: Section, order: Order, standing: Standing } | Elsewhere | null>}
+ * @returns {Promise<{ section: Section, order: Order, standing: Standing, policy: ReturnType<typeof refundByPolicy> } | Elsewhere | null>}
+ *   `policy`: what the refund policy gives back if the customer cancels today.
  */
 export async function loadCancel(c, id) {
   if (!ORDER_ID.test(id)) return null;
@@ -323,7 +344,8 @@ export async function loadCancel(c, id) {
   if (!order) return null;
   const standing = standingOf(order);
   if (!canMove(standing, "cancelled")) return { redirect: orderPath(order.id) };
-  return { section: sectionOf(order, todayInMalaysia(c.now)), order, standing };
+  const today = todayInMalaysia(c.now);
+  return { section: sectionOf(order, today), order, standing, policy: refundByPolicy(order, today) };
 }
 
 /**
@@ -389,6 +411,30 @@ export async function saveNote(c, form) {
   // A missing order: its page says so.
   if (result.code === "not_found") return { to: orderPath(id) };
   return { error: result.error, field: result.field };
+}
+
+/**
+ * Refund a cancelled order through CHIP: the amount she typed, up to what they paid.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
+ */
+export async function refundOrder(c, form) {
+  const id = orderIdOf(form);
+  if (!id) return { to: "/admin/orders" };
+  const amountSen = parseRm(field(form, "amount", 20));
+  if (amountSen === null) return { error: "Enter the amount to refund, like 240.", field: "amount" };
+  const result = await c.deps.orders.refund(c.env, { orderId: id, amountSen }, c.act);
+  if (result.ok) return { to: withFlash(orderPath(id), result.pending ? "order_refund_pending" : "order_refund_sent") };
+  if (result.code === "invalid") return { error: result.error, field: "amount" };
+  // Settled in another tab, or gone: the page shows where it stands.
+  return result.code === "upstream" ? { error: result.error } : { to: withFlash(orderPath(id), "stale") };
+}
+
+/** Close a cancelled order without a refund. @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>} */
+export async function keepPayment(c, form) {
+  const id = orderIdOf(form);
+  if (!id) return { to: "/admin/orders" };
+  const { ok } = await c.deps.orders.keepPayment(c.env, { orderId: id }, c.act);
+  return { to: withFlash(orderPath(id), ok ? "refund_kept" : "stale") };
 }
 
 /** She has sent the refund in CHIP. @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>} */

@@ -1,8 +1,10 @@
 // The Orders section's loaders and actions (worker/admin/orders.js), as the admin app's server functions call them.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  keepPayment,
   loadCancel,
   loadEdit,
   loadOrder,
@@ -10,6 +12,7 @@ import {
   markRefunded,
   moveOrder,
   nameOf,
+  refundOrder,
   reinstate,
   resend,
   saveEdit,
@@ -21,7 +24,7 @@ import { insertPassIfRoom } from "../worker/db/passes.js";
 import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { saveSettings } from "../worker/db/settings.js";
 import { addDays, todayInMalaysia } from "../worker/domain/dates.js";
-import { PAID_AFTER_CANCEL } from "../worker/domain/order.js";
+import { PAID_AFTER_CANCEL, REFUND_TIERS, refundByPolicy } from "../worker/domain/order.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { DEFAULT_SETTINGS, slotText } from "../worker/domain/settings.js";
 import { ADMIN, adminHarness, form, landed } from "./support/admin.js";
@@ -537,14 +540,19 @@ test("money paid after a cancel for a day that has passed can only be refunded",
   const id = await h.place({ status: "unpaid_cancelled", day: -1 });
   await addEvent(h.db, id, "cancelled", PAID_AFTER_CANCEL, h.now);
   const { refund } = await h.page(id);
-  assert.deepEqual(refund, { late: true, bakeable: false, overDay: null });
+  assert.deepEqual(refund, { late: true, bakeable: false, overDay: null, policy: null });
 });
 
 test("a paid order Marina cancels shows a refund owed until she marks it refunded", async () => {
   const h = harness();
   const id = await h.place({ status: "cancelled", day: 4, name: "Priya Nair" });
   const never = await h.place({ status: "unpaid_cancelled", day: 4, name: "Never Paid" });
-  assert.deepEqual((await h.page(id)).refund, { late: false, bakeable: true, overDay: null });
+  assert.deepEqual((await h.page(id)).refund, {
+    late: false,
+    bakeable: true,
+    overDay: null,
+    policy: { days: 4, percent: 100, sen: 25800 },
+  });
   assert.equal((await h.page(never)).refund, null);
   assert.equal(to(await h.act(markRefunded, { id })), `/admin/orders/${id}?m=refunded`);
   assert.equal((await h.page(id)).refund, null);
@@ -555,6 +563,107 @@ test("a paid order Marina cancels shows a refund owed until she marks it refunde
   assert.ok((await h.page(id)).order.refundedAt, "the page says Refunded and when");
   assert.equal(to(await h.act(markRefunded, { id })), `/admin/orders/${id}?m=stale`);
   assert.equal(refundMail(), 1, "and only once");
+});
+
+test("a refund starts at what the policy gives back for the day it was cancelled", () => {
+  const cake = { pickupDate: "2026-12-13", totalSen: 25850 };
+  const on = (/** @type {string} */ day) => refundByPolicy(cake, day);
+  assert.deepEqual(on("2026-12-10"), { days: 3, percent: 100, sen: 25850 });
+  assert.deepEqual(on("2026-12-11"), { days: 2, percent: 50, sen: 12925 });
+  assert.deepEqual(on("2026-12-12"), { days: 1, percent: 50, sen: 12925 });
+  assert.deepEqual(on("2026-12-13"), { days: 0, percent: 0, sen: 0 });
+  assert.equal(on("2026-12-15").sen, 0, "cancelled after its day");
+});
+
+test("the refund tiers are the ones the refunds page promises", () => {
+  const page = readFileSync(new URL("../site/refunds/index.html", import.meta.url), "utf8");
+  const tiers = [...page.matchAll(/<li><b>(\d+)%<\/b><span>([^<]+)<\/span>/g)].map((m) => [Number(m[1]), m[2]]);
+  assert.deepEqual(tiers, [
+    [100, "Cancel 3 or more days before your collection day."],
+    [50, "Cancel 1 or 2 days before your collection day."],
+    [0, "Cancel on your collection day."],
+  ]);
+  assert.deepEqual(REFUND_TIERS, [
+    { days: 3, percent: 100 },
+    { days: 1, percent: 50 },
+    { days: 0, percent: 0 },
+  ]);
+});
+
+/** A cancelled, paid order with a CHIP payment, and the refunds CHIP is asked for. */
+async function owed(/** @type {import("node:test").TestContext} */ t) {
+  const h = harness({ env: { CHIP_BRAND_ID: "brand", CHIP_SECRET_KEY: "sk_test" } });
+  const id = await h.place({ status: "cancelled", day: 2, name: "Priya Nair" });
+  await h.db.prepare("UPDATE orders SET payment_id = 'pay-1' WHERE id = ?").bind(id).run();
+  /** @type {{ url: string, amount: number }[]} */
+  const asked = [];
+  /** `purchase` is the payment's own status; `status` how CHIP answers a refund. */
+  const chip = { status: 200, purchase: "paid" };
+  t.mock.method(globalThis, "fetch", async (/** @type {string} */ url, /** @type {RequestInit} */ init) => {
+    if (!String(url).endsWith("/refund/")) return Response.json({ status: chip.purchase });
+    if (chip.status !== 200) return Response.json({}, { status: chip.status });
+    asked.push({ url: String(url), amount: JSON.parse(String(init.body)).amount });
+    chip.purchase = "refunded";
+    return Response.json({ type: "payment" });
+  });
+  return { h, id, asked, chip };
+}
+
+test("a cake's refund goes through CHIP once, for the amount she typed, and the history says how much", async (t) => {
+  const { h, id, asked } = await owed(t);
+  assert.equal((await h.page(id)).refund?.policy?.sen, 12900, "half, two days before");
+  assert.equal(to(await h.act(refundOrder, { id, amount: "RM 129" })), `/admin/orders/${id}?m=order_refund_sent`);
+  assert.deepEqual(asked, [{ url: "https://gate.chip-in.asia/api/v1/purchases/pay-1/refund/", amount: 12900 }]);
+  const v = await h.page(id);
+  assert.equal(v.refund, null);
+  assert.deepEqual([v.history.at(-1)?.what, v.history.at(-1)?.by], ["Refunded", "you, RM129 through CHIP"]);
+  assert.equal(h.customerMail(id).filter((m) => /refund is on its way/.test(m.subject)).length, 1);
+  assert.equal(to(await h.act(refundOrder, { id, amount: "129" })), `/admin/orders/${id}?m=stale`);
+  assert.equal(asked.length, 1, "a second tap sends nothing");
+});
+
+test("a refund that isn't an amount, or is more than they paid, is refused beside the box", async (t) => {
+  const { h, id, asked } = await owed(t);
+  for (const amount of ["", "lots", "0", "258.01"]) {
+    const result = await h.act(refundOrder, { id, amount });
+    assert.ok("error" in result && result.field === "amount", amount);
+  }
+  assert.equal(asked.length, 0);
+  assert.ok((await h.page(id)).refund, "still owed");
+});
+
+test("a refund CHIP refuses stays owed, and nobody is told it is on its way", async (t) => {
+  const { h, id, chip } = await owed(t);
+  chip.status = 400;
+  const result = await h.act(refundOrder, { id, amount: "129" });
+  assert.ok("error" in result);
+  assert.match(result.error, /CHIP refused the refund \(status 400\)/);
+  const v = await h.page(id);
+  assert.ok(v.refund);
+  assert.ok(!v.order.events.some((e) => e.status === "refunded"), "no refund left in its history");
+  assert.equal(h.customerMail(id).length, 0);
+});
+
+test("a part refund whose answer was lost is never sent twice", async (t) => {
+  const { h, id, asked, chip } = await owed(t);
+  for (const status of ["refunded", "pending_refund"]) {
+    chip.purchase = status;
+    const result = await h.act(refundOrder, { id, amount: "129" });
+    assert.ok("error" in result && /already has a refund/.test(result.error), status);
+  }
+  assert.equal(asked.length, 0);
+  assert.ok((await h.page(id)).refund, "still hers to mark as refunded");
+  assert.equal(to(await h.act(markRefunded, { id })), `/admin/orders/${id}?m=refunded`);
+});
+
+test("a cancelled order can be closed without a refund, and the customer isn't told one is coming", async () => {
+  const h = harness();
+  const id = await h.place({ status: "cancelled", day: 0 });
+  assert.equal(to(await h.act(keepPayment, { id })), `/admin/orders/${id}?m=refund_kept`);
+  const v = await h.page(id);
+  assert.deepEqual([v.refund, v.kept, v.history.at(-1)?.what], [null, true, "Closed without a refund"]);
+  assert.equal(h.customerMail(id).length, 0);
+  assert.equal(to(await h.act(keepPayment, { id })), `/admin/orders/${id}?m=stale`);
 });
 
 test("a cancellation from before refund tracking still says so on its page", async () => {

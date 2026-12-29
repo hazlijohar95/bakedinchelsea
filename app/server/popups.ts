@@ -1,3 +1,4 @@
+import { notFound, redirect } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import {
   autosavePopup as autosave,
@@ -5,6 +6,7 @@ import {
   cancelPass as cancelOnePass,
   createPopup as create,
   duplicatePopup as duplicate,
+  loadCancelPopup,
   loadNewPopup,
   loadPopup,
   loadPopupList,
@@ -33,6 +35,15 @@ export const getPopup = createServerFn({ method: "GET" })
 export const getPrep = createServerFn({ method: "GET" })
   .validator((d: { id: string }) => d)
   .handler(({ data, context }) => loadPrep(signedIn(context), data.id));
+
+export const getCancelPopup = createServerFn({ method: "GET" })
+  .validator((d: { id: string }) => d)
+  .handler(async ({ data, context }) => {
+    const view = await loadCancelPopup(signedIn(context), data.id);
+    if (!view) throw notFound();
+    if ("redirect" in view) throw redirect({ href: view.redirect });
+    return view;
+  });
 
 export const getPopupEmails = createServerFn({ method: "GET" })
   .validator((d: { id: string }) => d)

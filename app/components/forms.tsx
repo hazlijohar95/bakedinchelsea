@@ -60,6 +60,30 @@ async function land(router: ReturnType<typeof useRouter>, href: string) {
   preloadSections(router);
 }
 
+/**
+ * For a small form such as a private note: what she typed is saved as she leaves or presses something else on the page,
+ * rather than asked about. Spread the result on its ActionForm.
+ */
+export function useSaveOnLeave(action: Action, hidden: Record<string, string>) {
+  const form = useRef<HTMLFormElement | null>(null);
+  const flush = async () => {
+    if (!form.current) return false;
+    const data = new FormData(form.current);
+    for (const [name, value] of Object.entries(hidden)) data.set(name, value);
+    try {
+      return "to" in (await action({ data }));
+    } catch {
+      return false;
+    }
+  };
+  return {
+    flush,
+    onEdit: (edited: HTMLFormElement) => {
+      form.current = edited;
+    },
+  };
+}
+
 /** The rejected form's complaint, for the fields inside an ActionForm. */
 export const useFormError = () => useContext(ErrorContext);
 
@@ -69,9 +93,9 @@ type ActionFormProps = {
   hidden?: Record<string, string>;
   /** Asked first; a button's own `data-confirm` takes its place. */
   confirm?: string;
-  /** A long form: leaving with unsaved changes asks first. */
+  /** Leaving with something typed and not saved asks first. False for a form with nothing worth asking about, or its own guard. */
   guard?: boolean;
-  /** For a guarded form that saves as she types: saves what is left, and says whether it could. */
+  /** For a guarded form that can save by itself: saves what is left, and says whether it could. Then nothing asks. */
   flush?: Flush;
   /** For the same: whether everything typed is saved now. */
   stored?: boolean;
@@ -99,7 +123,7 @@ export function ActionForm({
   action,
   hidden,
   confirm,
-  guard = false,
+  guard = true,
   flush,
   stored = false,
   onLetGo,

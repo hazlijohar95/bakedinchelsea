@@ -1,18 +1,26 @@
 import { createFileRoute, Link, useHydrated } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Order, OrderView } from "../../../../../worker/admin/orders.js";
 import { BACK, FORWARD, nameOf, TELLS } from "../../../../../worker/admin/orders.js";
-import { whatsapp } from "../../../../../worker/admin/ui.js";
+import { count, whatsapp } from "../../../../../worker/admin/ui.js";
 import { dateTime, longDate } from "../../../../../worker/domain/dates.js";
-import { rm } from "../../../../../worker/domain/money.js";
+import { parseRm, rm } from "../../../../../worker/domain/money.js";
 import { NOTE_MAX } from "../../../../../worker/domain/order.js";
 import { slotText } from "../../../../../worker/domain/settings.js";
-import { ActionForm, Field } from "../../../../components/forms";
+import { ActionForm, Field, useSaveOnLeave } from "../../../../components/forms";
 import { Icon } from "../../../../components/Icon";
 import { ItemList, MoveForm, useOrderNotice } from "../../../../components/order";
 import { Page, title, useQuery } from "../../../../components/Page";
 import { A, Contact, Pill } from "../../../../components/ui";
-import { getOrder, markOrderRefunded, reinstateOrder, resendEmail, saveOrderNote } from "../../../../server/orders";
+import {
+  getOrder,
+  keepOrderPayment,
+  markOrderRefunded,
+  refundOrder,
+  reinstateOrder,
+  resendEmail,
+  saveOrderNote,
+} from "../../../../server/orders";
 
 export const Route = createFileRoute("/_shell/orders/$id/")({
   loader: ({ params }) => getOrder({ data: { id: params.id } }),
@@ -20,12 +28,12 @@ export const Route = createFileRoute("/_shell/orders/$id/")({
   component: OrderPage,
 });
 
-function Payment({ order }: { order: Order }) {
+function Payment({ order, kept }: { order: Order; kept: boolean }) {
   if (order.paidAt) {
     return (
       <p className="muted">
         Paid {dateTime(order.paidAt)}
-        {order.refundedAt ? `. Refunded ${dateTime(order.refundedAt)}` : ""}
+        {kept ? ". Closed without a refund" : order.refundedAt ? `. Refunded ${dateTime(order.refundedAt)}` : ""}
       </p>
     );
   }
@@ -44,49 +52,108 @@ function Payment({ order }: { order: Order }) {
       </>
     );
   }
+  if (kept) return <p className="muted">Closed without a refund.</p>;
   if (order.refundedAt) return <p className="muted">Refunded {dateTime(order.refundedAt)}</p>;
   return <p className="muted">Not paid.</p>;
 }
 
+/** Why the policy gives back what it does, for the day the order was cancelled. */
+function policyText({ days, percent }: NonNullable<NonNullable<OrderView["refund"]>["policy"]>, total: string) {
+  const notice = days === 0 ? "on the collection day" : `${count(days, "day")} before collection`;
+  if (percent === 100) return `Cancelled ${notice}, so your refund policy gives back all of it.`;
+  const share = percent === 0 ? "gives nothing back" : `gives back ${percent}%`;
+  return `Cancelled ${notice}, so your refund policy ${share}. If you were the one who cancelled, it promises the full ${total}.`;
+}
+
+/** The amount to send back through CHIP, starting at what the policy says. The button says the amount as it stands. */
+function RefundForm({ order, start }: { order: Order; start: number }) {
+  const [amount, setAmount] = useState(start ? String(start / 100) : "");
+  const sen = parseRm(amount);
+  const say = sen === null ? "Refund" : `Refund ${rm(sen)}`;
+  return (
+    <ActionForm action={refundOrder} hidden={{ id: order.id }} className="refund-form" guard={false}>
+      <Field label="Amount to refund" name="amount" className="narrow">
+        {(control) => (
+          <span className="money">
+            <span aria-hidden="true">RM</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              required
+              {...control}
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+            />
+          </span>
+        )}
+      </Field>
+      <button
+        type="submit"
+        className="btn"
+        data-confirm={
+          sen === null || sen > order.totalSen
+            ? undefined
+            : `${say} to ${nameOf(order)} through CHIP? It goes back to the card or account they paid with, and they get an email that it's on its way.`
+        }
+      >
+        {say}
+      </button>
+    </ActionForm>
+  );
+}
+
 /** A refund she owes, and, for money that came after she cancelled, the way to bake it after all. */
 function RefundNotice({ order, refund }: { order: Order; refund: NonNullable<OrderView["refund"]> }) {
-  const { late, bakeable, overDay } = refund;
+  const { late, bakeable, overDay, policy } = refund;
   const total = rm(order.totalSen);
+  const name = nameOf(order);
   return (
     <div className="alert order-alert">
-      {late ? (
-        <>
-          <p>
-            <strong>Paid after you cancelled.</strong> {total} arrived for this order.{" "}
-            {bakeable ? "Refund it in CHIP, or bake it after all." : "Its day has passed, so refund it in CHIP."}
-          </p>
-          {bakeable && overDay ? <p>{overDay}</p> : null}
-        </>
+      {policy ? (
+        <p>
+          <strong>Refund owed.</strong> They paid {total}. {policyText(policy, total)}
+        </p>
       ) : (
         <p>
-          <strong>Refund owed.</strong> They paid {total} and the order is cancelled. Refund it in CHIP, then mark it
-          refunded.
+          <strong>Paid after you cancelled.</strong> {total} arrived for this order.{" "}
+          {bakeable ? "Refund it, or bake it after all." : "Its day has passed, so it can only be refunded."}
         </p>
       )}
-      <div className="row">
-        {late && bakeable ? (
+      {late && bakeable ? (
+        <div className="stack">
+          {overDay ? <p>{overDay}</p> : null}
           <ActionForm action={reinstateOrder} hidden={{ id: order.id }}>
             <button type="submit" className="btn small">
               Bake it after all
             </button>
           </ActionForm>
-        ) : null}
+          <p className="hint">Baking it emails the customer their booking confirmation.</p>
+        </div>
+      ) : null}
+      {order.paymentId ? <RefundForm order={order} start={policy ? policy.sen : order.totalSen} /> : null}
+      <div className="row">
         <ActionForm action={markOrderRefunded} hidden={{ id: order.id }}>
           <button
             type="submit"
-            className="btn small"
-            data-confirm={`Have you sent ${total} back to ${order.name} in CHIP? Marking it refunded emails them that it is on its way.`}
+            className="btn small quiet"
+            data-confirm={`Have you already sent ${name} their refund in the CHIP portal? Marking it refunded emails them that it is on its way.`}
           >
-            Mark refunded
+            Already refunded in CHIP
           </button>
         </ActionForm>
+        {late ? null : (
+          <ActionForm action={keepOrderPayment} hidden={{ id: order.id }}>
+            <button
+              type="submit"
+              className="btn small quiet"
+              data-confirm={`Keep the ${total} and close this without a refund? ${name} isn't emailed.`}
+            >
+              Close without a refund
+            </button>
+          </ActionForm>
+        )}
       </div>
-      {late && bakeable ? <p className="hint">Baking it emails the customer their booking confirmation.</p> : null}
     </div>
   );
 }
@@ -128,8 +195,10 @@ function PrintButton() {
 }
 
 function NoteForm({ order }: { order: Order }) {
+  const hidden = { id: order.id };
+  const leaving = useSaveOnLeave(saveOrderNote, hidden);
   return (
-    <ActionForm action={saveOrderNote} hidden={{ id: order.id }} className="card stack note-form">
+    <ActionForm action={saveOrderNote} hidden={hidden} className="card stack note-form" {...leaving}>
       <Field label="Private note" name="note">
         {(control) => (
           // Keyed by the saved note, so the box shows it again after a save or someone else's change.
@@ -236,7 +305,7 @@ function OrderPage() {
             <p className="total">
               <span>Total</span> <span>{rm(order.totalSen)}</span>
             </p>
-            <Payment order={order} />
+            <Payment order={order} kept={v.kept} />
             {order.kind === "custom" && order.requestId ? (
               <p>
                 <A className="tap" href={`/admin/requests/${order.requestId}`}>

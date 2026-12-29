@@ -123,7 +123,7 @@ function WaitlistSettings() {
       </p>
       <h1>{w ? `${w.title} waitlist settings` : "Start a waitlist"}</h1>
       {w ? (
-        <ActionForm action={saveWaitlist} hidden={{ waitlistId: w.id }} className="card stack" guard noValidate>
+        <ActionForm action={saveWaitlist} hidden={{ waitlistId: w.id }} className="card stack" noValidate>
           <WaitlistFields v={v} values={w} submit="Save" />
         </ActionForm>
       ) : null}

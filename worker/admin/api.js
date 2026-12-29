@@ -225,6 +225,19 @@ async function note(c) {
 }
 
 /** @param {ApiCtx} c */
+async function refund(c) {
+  const amountSen = c.body.amountSen;
+  if (typeof amountSen !== "number") return invalid("amountSen", "amountSen is the amount to refund in sen.");
+  const result = await c.deps.orders.refund(c.env, { orderId: c.params[0], amountSen }, c.act);
+  return result.ok ? json({ ok: true, pending: result.pending }) : failure(result);
+}
+
+/** @param {ApiCtx} c */
+async function keepPayment(c) {
+  return done(await c.deps.orders.keepPayment(c.env, { orderId: c.params[0] }, c.act));
+}
+
+/** @param {ApiCtx} c */
 async function refunded(c) {
   return done(await c.deps.orders.markRefunded(c.env, { orderId: c.params[0] }, c.act));
 }
@@ -270,6 +283,8 @@ const ROUTES = [
   { method: "POST", path: new RegExp(`^/orders/${ORDER}/move$`), handle: move },
   { method: "POST", path: new RegExp(`^/orders/${ORDER}/booking$`), handle: booking },
   { method: "POST", path: new RegExp(`^/orders/${ORDER}/note$`), handle: note },
+  { method: "POST", path: new RegExp(`^/orders/${ORDER}/refund$`), handle: refund },
+  { method: "POST", path: new RegExp(`^/orders/${ORDER}/keep-payment$`), handle: keepPayment },
   { method: "POST", path: new RegExp(`^/orders/${ORDER}/refunded$`), handle: refunded },
   { method: "POST", path: new RegExp(`^/orders/${ORDER}/reinstate$`), handle: reinstate },
   { method: "POST", path: new RegExp(`^/orders/${ORDER}/resend$`), handle: resend },

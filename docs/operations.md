@@ -254,4 +254,4 @@ The sender address is `orders@bakedinchelsea.com`. It's set in `cloudflare.confi
 
 ### Cancelling a pop-up
 
-Cancel it from its admin page. Every paid pass holder is emailed, unpaid checkouts are cancelled at CHIP, and the page lists each refund with its CHIP purchase id and amount. Refund each one in the CHIP dashboard. A payment that lands after the cancel joins the list and its customer is emailed too.
+Cancel it from its admin page. Every paid pass holder is emailed, unpaid checkouts are cancelled at CHIP, and the page lists each refund with its amount. **Refund** beside each one sends it through CHIP. A payment that lands after the cancel joins the list and its customer is emailed too.

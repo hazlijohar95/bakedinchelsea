@@ -105,6 +105,10 @@ export const FLASH = {
   unchanged: "Nothing changed.",
   changed: "Order changed. The customer has an email with the new details.",
   refunded: "Marked refunded. The customer has an email saying it's on its way.",
+  order_refund_sent: "Refunded through CHIP. The customer has an email saying it's on its way.",
+  order_refund_pending:
+    "Refund sent to CHIP, which is still processing it. The customer has an email saying it's on its way.",
+  refund_kept: "Closed without a refund. The customer wasn't emailed.",
   refund_sent: "Refunded through CHIP.",
   refund_pending: "Refund sent to CHIP. CHIP is still processing it.",
   pass_cancelled: "Pass cancelled. Its holder has been emailed, and its refund is listed below.",

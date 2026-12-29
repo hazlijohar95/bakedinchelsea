@@ -756,6 +756,7 @@ export function PopupEditor(props: EditorProps) {
 
   const form = (open: ReactNode) => (
     <ActionForm
+      guard={false}
       action={send}
       hidden={saved ? { id: saved.id } : undefined}
       className="stack popup-editor"

@@ -2,6 +2,7 @@
 // An order's lifecycle, and pricing a customer's box into order lines. Prices always come from the menu, never the browser.
 
 import { isSizeId, MESSAGE_MAX, QTY_MAX, SIZES } from "./catalog.js";
+import { daysBetween } from "./dates.js";
 
 /** @typedef {import("./catalog.js").Product} Product */
 /** @typedef {import("./catalog.js").SizeId} SizeId */
@@ -131,6 +132,28 @@ export const refundOwed = (order, paidAfterCancel) =>
   order.closedReason === null &&
   order.refundedAt === null &&
   (order.paidAt !== null || paidAfterCancel);
+
+/**
+ * How much of a cancelled cake's price the refund policy gives back, by whole days of notice: the first tier the
+ * notice reaches. The promise is on the refunds page (site/refunds/index.html), so change both together.
+ */
+export const REFUND_TIERS = [
+  { days: 3, percent: 100 },
+  { days: 1, percent: 50 },
+  { days: 0, percent: 0 },
+];
+
+/**
+ * What the policy gives back when a customer cancels on `cancelledOn`, a day in Malaysia. Marina can give back more:
+ * when she is the one cancelling, the page promises all of it.
+ * @param {{ pickupDate: string, totalSen: number }} order @param {string} cancelledOn
+ * @returns {{ days: number, percent: number, sen: number }}
+ */
+export function refundByPolicy(order, cancelledOn) {
+  const days = Math.max(0, daysBetween(cancelledOn, order.pickupDate));
+  const percent = REFUND_TIERS.find((t) => days >= t.days)?.percent ?? 0;
+  return { days, percent, sen: Math.round((order.totalSen * percent) / 100) };
+}
 
 /**
  * A payment provider reported this order paid. Only an unpaid order changes; a repeat or late webhook is a no-op.

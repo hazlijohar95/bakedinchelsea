@@ -159,8 +159,8 @@ function refundItem(o) {
   if (o.bakeable) return { ...base, title: `Refund or bake for ${who(o)}`, detail: `${rm(o.totalSen)}. ${why}` };
   return {
     ...base,
-    title: `Refund ${who(o)} ${rm(o.totalSen)}`,
-    detail: `${why} Refund it in CHIP, then mark it refunded.`,
+    title: `Refund ${who(o)}`,
+    detail: `Paid ${rm(o.totalSen)}. ${why}`,
   };
 }
 

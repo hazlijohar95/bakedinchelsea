@@ -76,6 +76,13 @@ function Day() {
       </p>
       <h1>{longDate(v.date)}</h1>
       <p className="lede">{v.status}</p>
+      {v.popups.map((p) => (
+        <p className="notice" key={p.id}>
+          <A href={`/admin/popups/${p.id}`}>{p.title}</A> is {p.draft ? "planned for" : "on"} this day,{" "}
+          {count(p.slices, "slice")}
+          {p.draft ? " (draft)" : ""}.
+        </p>
+      ))}
       {day.closedBy && day.booked > 0 && !past ? (
         <p className="notice">
           This day is closed, but {count(day.booked, "cake")} {day.booked === 1 ? "is" : "are"} still booked. They stay

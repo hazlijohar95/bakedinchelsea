@@ -17,7 +17,7 @@ export const Route = createFileRoute("/_shell/orders/$id/cancel")({
 const EXACT = { exact: true };
 
 function CancelOrder() {
-  const { order, standing } = Route.useLoaderData();
+  const { order, standing, policy } = Route.useLoaderData();
   const id = order.id;
   const name = nameOf(order);
   return (
@@ -33,7 +33,11 @@ function CancelOrder() {
         <p>
           {order.status === "pending_payment"
             ? "They haven't paid. Their payment link stops working and the day frees up."
-            : `They paid ${rm(order.totalSen)}. Cancelling doesn't refund it, so send the refund in CHIP yourself. It stays under “To sort out” on Today until you mark it refunded.`}
+            : `They paid ${rm(order.totalSen)}. ${
+                policy.percent === 100
+                  ? "Cancelled today, your refund policy gives back all of it."
+                  : `If they are cancelling, your refund policy gives back ${policy.sen ? `${rm(policy.sen)} (${policy.percent}%)` : "nothing"} today. If you are, it promises all of it.`
+              } Cancelling doesn't send the refund: you choose the amount on the next page.`}
         </p>
         <p>The customer gets an email that the order is cancelled. You can't undo this.</p>
       </div>

@@ -249,7 +249,6 @@ export function ProductForm({ draft, title, action, settings, slug, removable, c
         action={submit}
         hidden={slug ? { slug } : undefined}
         className="stack"
-        guard
         flush={hidden ? flush : undefined}
         stored={state.is === "saved"}
         onLetGo={letGo}

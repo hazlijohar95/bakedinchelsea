@@ -1,23 +1,25 @@
 // @ts-check
 // Commands that change an order: payment arriving, and everything Marina does from the admin or its JSON API.
 
-import { cancelPurchase, createPurchase } from "../chip.js";
+import { ChipError, cancelPurchase, createPurchase, isFake, isPaid, purchaseStatus, refundPurchase } from "../chip.js";
 import {
   addEvent,
   changeOrder,
+  clearRefunded,
   closePaymentCheck,
   getOrder,
   insertOrderIfRoom,
-  markOrderRefunded,
   moveOrder,
   setAdminNote,
   setNoShow,
   setPayment,
+  settleRefund,
 } from "../db/orders.js";
 import { claimRequest, discardUnsentOrder, getRequest, setRequestStatus } from "../db/requests.js";
 import { getSettings } from "../db/settings.js";
 import { MESSAGE_MAX } from "../domain/catalog.js";
 import { isDate, todayInMalaysia } from "../domain/dates.js";
+import { rm } from "../domain/money.js";
 import {
   acceptsPayment,
   canMove,
@@ -44,7 +46,7 @@ import {
 } from "../notify.js";
 import { passPaid } from "../popups/notify.js";
 import { fail } from "../result.js";
-import { logEvent } from "../security/log.js";
+import { errorName, logEvent } from "../security/log.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/order.js").Standing} Standing */
@@ -216,6 +218,71 @@ export async function setNote(env, { orderId, note }, _act) {
   return { ok: true };
 }
 
+/** Whether Marina still holds a cancelled order's money. @param {import("../db/orders.js").Order} order */
+const owes = (order) =>
+  refundOwed(
+    order,
+    order.events.some((e) => e.actor === PAID_AFTER_CANCEL),
+  );
+
+/**
+ * Refund a cancelled order through CHIP, all of it or part, and tell the customer it's on its way. The order is marked
+ * refunded first, so a second tap can't send the money twice; if CHIP refuses or doesn't answer, the mark comes off and
+ * the refund stays owed. CHIP would take a second part refund, so one it has already begun or made is never followed by
+ * another: its status says so even when its answer to the first was lost. The amount is kept in the history, beside who
+ * sent it.
+ * @param {Env} env @param {{ orderId: string, amountSen: number }} input @param {Act} act
+ * @returns {Promise<Result<{ pending: boolean }>>}
+ */
+export async function refund(env, { orderId, amountSen }, { actor, now, later }) {
+  const order = await cakeOrder(env, orderId);
+  if (!order) return fail("not_found", NO_ORDER);
+  if (!owes(order)) return fail("conflict", "This order has no refund to make.");
+  if (!order.paymentId) return fail("conflict", "This order has no CHIP payment to refund.");
+  if (!Number.isSafeInteger(amountSen) || amountSen < 1 || amountSen > order.totalSen)
+    return fail("invalid", `Enter an amount up to ${rm(order.totalSen)}, what they paid.`, "amountSen");
+  const status = isFake(env) ? "paid" : await purchaseStatus(env, order.paymentId).catch(() => null);
+  if (status === null) return fail("upstream", "CHIP didn't answer, so nothing was refunded. Try again in a minute.");
+  if (status === "refunded" || status === "pending_refund")
+    return fail(
+      "upstream",
+      `CHIP says payment ${order.paymentId} already has a refund, so nothing more was sent. Check the amount in the CHIP portal, then press “Already refunded in CHIP”.`,
+    );
+  if (!isPaid(status))
+    return fail("upstream", `CHIP says payment ${order.paymentId} is “${status}”, so there is nothing to refund.`);
+  if (!(await settleRefund(env.DB, orderId, `${actor}, ${rm(amountSen)} through CHIP`, now)))
+    return fail("conflict", "This order was already refunded.");
+  try {
+    const { pending } = await refundPurchase(env, order.paymentId, amountSen);
+    later(getSettings(env.DB).then((settings) => notifyRefunded(env, order, settings)));
+    return { ok: true, pending };
+  } catch (error) {
+    await clearRefunded(env.DB, orderId, now);
+    const answer = error instanceof ChipError ? error.status : undefined;
+    logEvent("chip_refund_failed", { orderId, status: answer, error: errorName(error) });
+    return fail(
+      "upstream",
+      answer !== undefined && answer < 500
+        ? `CHIP refused the refund (status ${answer}). Check payment ${order.paymentId} in the CHIP portal: it may already be refunded, or allow only a full refund.`
+        : `CHIP didn't answer, so the refund may or may not have gone through. Check payment ${order.paymentId} in the CHIP portal before trying again.`,
+    );
+  }
+}
+
+/**
+ * Close a cancelled order without giving its money back, as the policy says for one cancelled on its day. Nobody is
+ * emailed.
+ * @param {Env} env @param {{ orderId: string }} input @param {Act} act
+ * @returns {Promise<Result>}
+ */
+export async function keepPayment(env, { orderId }, { actor, now }) {
+  const order = await cakeOrder(env, orderId);
+  if (!order) return fail("not_found", NO_ORDER);
+  if (!owes(order) || !(await settleRefund(env.DB, orderId, actor, now, "kept")))
+    return fail("conflict", "This order has no refund to make.");
+  return { ok: true };
+}
+
 /**
  * Marina refunded a cancelled order in CHIP and records it here, which tells the customer it's on its way. Pop-up passes are refunded from the pop-up.
  * @param {Env} env @param {{ orderId: string }} input @param {Act} act
@@ -224,16 +291,10 @@ export async function setNote(env, { orderId, note }, _act) {
 export async function markRefunded(env, { orderId }, { actor, now, later }) {
   const order = await cakeOrder(env, orderId);
   if (!order) return fail("not_found", NO_ORDER);
-  if (!(await markOrderRefunded(env.DB, orderId, actor, now)))
+  if (!(await settleRefund(env.DB, orderId, actor, now)))
     return fail("conflict", "Only a cancelled order not yet refunded can be marked refunded.");
   // Marking an order that was never paid is only tidying up: there's no refund to tell them about.
-  if (
-    refundOwed(
-      order,
-      order.events.some((e) => e.actor === PAID_AFTER_CANCEL),
-    )
-  )
-    later(getSettings(env.DB).then((settings) => notifyRefunded(env, order, settings)));
+  if (owes(order)) later(getSettings(env.DB).then((settings) => notifyRefunded(env, order, settings)));
   return { ok: true };
 }
 

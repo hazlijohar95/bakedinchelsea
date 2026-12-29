@@ -17,6 +17,9 @@ export const hourInMalaysia = (now) => new Date(now.getTime() + MYT_OFFSET_MS).g
 export const addDays = (date, days) =>
   new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 
+/** Whole days from one day to another; negative when `to` is earlier. @param {string} from @param {string} to */
+export const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
+
 /** @param {string} date */
 export const weekday = (date) => new Date(`${date}T00:00:00Z`).getUTCDay();
 

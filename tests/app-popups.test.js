@@ -24,6 +24,7 @@ import {
   cancelPopup,
   createPopup as create,
   duplicatePopup,
+  loadCancelPopup,
   loadNewPopup,
   loadPopup,
   loadPopupList,
@@ -764,6 +765,21 @@ test("a change of time after sales tells pass holders once, ten minutes after th
   assert.ok(emails[0].text.includes(id));
   landed(await savePopup(h.ctx(), form(editForm(changed, { title: "Pop-up №2, now with gelato" }))));
   assert.equal((await popupOf("popup-02")).revision, 1, "a new title alone isn't a change notice");
+});
+
+test("cancelling asks first, with who hears and what goes back", async () => {
+  await createPopup("popup-02");
+  await pass("popup-02");
+  await pass("popup-02", { lines: [{ slug: "mango", name: "Mango & Cream", qty: 2 }] });
+  await pass("popup-02", { status: "collected" });
+  await pass("popup-02", { status: "pending_payment" });
+  const v = await loadCancelPopup(h.ctx(), "popup-02");
+  assert.ok(v && !("redirect" in v));
+  assert.deepEqual([v.holders, v.slices, v.owedSen, v.collected, v.paying], [2, 3, 9000, 1, 1]);
+  assert.equal((await popupOf("popup-02")).status, "published", "nothing has changed yet");
+  await settled(cancelPopup(h.ctx(), form({ id: "popup-02" })));
+  assert.deepEqual(await loadCancelPopup(h.ctx(), "popup-02"), { redirect: "/admin/popups/popup-02" });
+  assert.equal(await loadCancelPopup(h.ctx(), "nope"), null);
 });
 
 test("cancelling refunds everyone who paid, stops unpaid checkouts, and lists the refunds", async () => {

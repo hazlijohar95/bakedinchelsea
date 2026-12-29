@@ -312,18 +312,6 @@ export async function setPassRefunded(db, popupId, orderId, actor, now) {
   return meta.changes === 1;
 }
 
-/**
- * Take back a refund mark that CHIP then refused, so the pass is owed again. Only the mark made at `at`.
- * @param {Database} db @param {string} orderId @param {Date} at
- */
-export async function clearPassRefunded(db, orderId, at) {
-  const iso = at.toISOString();
-  await db.batch([
-    db.prepare("DELETE FROM order_events WHERE order_id = ? AND status = 'refunded' AND at = ?").bind(orderId, iso),
-    db.prepare("UPDATE orders SET refunded_at = NULL WHERE id = ? AND refunded_at = ?").bind(orderId, iso),
-  ]);
-}
-
 /** One pass with its pop-up id, or null if it isn't a pass. @param {Database} db @param {string} id */
 export async function getPass(db, id) {
   const [rows, items] = await db.batch([

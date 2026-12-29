@@ -136,7 +136,7 @@ function Plan({ v }: { v: Ready }) {
       <Sending v={v} />
       {plan.left ? (
         <>
-          <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, back }} className="stack">
+          <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, back }} className="stack" guard={false}>
             <Field
               label="People to invite"
               name="count"
