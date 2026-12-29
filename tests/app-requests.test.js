@@ -156,7 +156,10 @@ test("a quote asks before it goes: the price, the day, and whether the day has r
 
   await setDayOverride(h.db, typed.pickupDate, 0, "Family wedding");
   const closed = await quoteRequest(h.ctx(), form(typed));
-  assert.match("error" in closed ? closed.error : "", /is closed \(Family wedding\)\. Quoting it adds 1 cake anyway\.$/);
+  assert.match(
+    "error" in closed ? closed.error : "",
+    /is closed \(Family wedding\)\. Quoting it adds 1 cake anyway\.$/,
+  );
   landed(await quoteRequest(h.ctx(), saidYes(typed)));
   assert.equal(await orderCount(h), 1);
 });
