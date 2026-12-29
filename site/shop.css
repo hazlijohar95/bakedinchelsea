@@ -1261,3 +1261,46 @@ html:has(.chips) {
     scroll-padding-bottom: 16px;
   }
 }
+
+/* ---------- parts of an account that other pages show (worker/shop/member.js) ---------- */
+.passport {
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+.passport__stamps {
+  display: flex;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+.passport__stamp {
+  width: 36px;
+  height: 36px;
+  border: 2px dashed var(--color-border-strong);
+  border-radius: 50%;
+}
+.passport__stamp.is-stamped {
+  border: 0;
+  background: var(--color-accent);
+}
+.passport__text {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+}
+.code-form__row {
+  display: flex;
+  gap: 10px;
+}
+.code-form__code {
+  flex: 1;
+  min-width: 0;
+  max-width: 220px;
+  font-size: var(--text-xl);
+  font-variant-numeric: tabular-nums;
+}
+.code-form__code:not(:placeholder-shown) {
+  letter-spacing: 0.16em;
+}

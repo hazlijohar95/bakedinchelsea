@@ -1,8 +1,12 @@
 // @ts-check
 // The public side of the waitlist: the page, joining it, the confirmation link, and a small state answer for the
-// home page. Joining answers the same whether the email was new or already there, so the form can't be used to find
-// out who is on the list; the share link, which would tell, comes in the email and on the page that email opens.
+// home page. Joining emails a code that opens their account (worker/account/session.js). It answers the same whether the
+// email was new or already there, so the form can't be used to find out who is on the list; the share link, which would
+// tell, comes in the email and in the account.
 
+import { codeEmail, deliverCode } from "../account/notify.js";
+import { accountSession, codeCookie, dropCode, issueCode } from "../account/session.js";
+import { signupLink } from "../db/accounts.js";
 import { getPopup } from "../db/popups.js";
 import {
   confirmEntry,
@@ -18,11 +22,11 @@ import { DRAWN } from "../domain/catalog.js";
 import { flavourChoices, offerOf, parseSignup, SHOW_COUNT_FROM, waitlistPhase } from "../domain/waitlist.js";
 import { answersUrl, shareUrl } from "../emails/waitlist.js";
 import { clientKeyOf } from "../guard.js";
-import { edgeCached, isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
+import { edgeCached, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "../http.js";
 import { logEvent } from "../security/log.js";
 import { sameSecret } from "../security/secrets.js";
 import { shell } from "../shop/layout.js";
-import { sendAnswersLink, sendJoined } from "./notify.js";
+import { sendJoined } from "./notify.js";
 import { confirmPage, joinedPanel, waitlistPage } from "./pages.js";
 
 /** @typedef {import("../env.js").Env} Env */
@@ -38,10 +42,11 @@ const CARRY = ["ref", "utm_source", "utm_medium", "utm_campaign"];
 const OWNER = ["w", "k"];
 
 /**
- * How many confirmation emails one network's signups get at once in a day. The rest go with the cron, which shares its
- * runs out between networks: a phone company's customers share an address too, so they are only slower, not refused.
+ * How many codes one network's signups get at once in a day, so that nobody can use up the day's emails. After that the
+ * cron sends a link to confirm instead, sharing its runs out between networks. A phone company's customers share an
+ * address too: they can still ask for a code on /account.
  */
-const AT_ONCE_PER_NETWORK = 10;
+const AT_ONCE_PER_NETWORK = 30;
 
 /** Which cake a browser was given, kept only to give it the same one again. */
 const CAKE_COOKIE = "waitlist_cake";
@@ -219,14 +224,15 @@ async function join(request, env, ctx, url) {
   /**
    * The thank-you: for the script, the panel's markup to put in place of the poster, drawn here so both read alike; for
    * a plain post, the whole page.
-   * @param {Done} done
+   * @param {Done} done @param {string} [cookie]
    */
-  const thank = async (done) => {
-    if (input.json) {
-      const theirs = cakeFor(offer, cake, cakeCookie(request));
-      return json({ ok: true, html: joinedPanel(done, w, theirs).value });
-    }
-    return (await showPage(request, env, url, null, done, 200, cake)) ?? json({ ok: true });
+  const thank = async (done, cookie) => {
+    const theirs = cakeFor(offer, cake, cakeCookie(request));
+    const response =
+      (input.json ? null : await showPage(request, env, url, null, done, 200, cake)) ??
+      json({ ok: true, html: joinedPanel(done, w, theirs).value });
+    if (cookie) response.headers.append("set-cookie", cookie);
+    return response;
   };
 
   const name = typeof input.read("name") === "string" ? String(input.read("name")).trim().slice(0, 100) : "";
@@ -248,7 +254,13 @@ async function join(request, env, ctx, url) {
   if (!parsed.ok) return refuse(parsed.error, parsed.field, 400);
 
   const clientKey = await clientKeyOf(request, env);
-  const link = { id: String(input.read("w") ?? "").slice(0, 36), key: String(input.read("k") ?? "").slice(0, 64) };
+  const session = await accountSession(request, env, now);
+  // Signed in with this address, so any signup it already has is theirs to change.
+  const signedIn = session?.emailKey === parsed.value.emailKey;
+  const link = (signedIn ? await signupLink(env.DB, parsed.value.emailKey, w.id) : null) ?? {
+    id: String(input.read("w") ?? "").slice(0, 36),
+    key: String(input.read("k") ?? "").slice(0, 64),
+  };
   const joined = await joinWaitlist(env.DB, w.id, parsed.value, clientKey, now, link);
   if (!joined) return refuse("The waitlist has closed. Thank you for wanting a slice.", "", 409);
   const outgoing = {
@@ -262,25 +274,35 @@ async function join(request, env, ctx, url) {
   };
   const byLink = link.id === joined.id && sameSecret(link.key, joined.accessKey);
   const mine = joined.created || byLink || (!joined.confirmed && joined.phone === parsed.value.phone);
-  // Not theirs as far as we can tell, so nothing changed: the owner of the address gets a link to change it.
-  if (!mine) ctx.waitUntil(sendAnswersLink(env, outgoing, w));
-  // Joining again with the same email and phone before confirming sends the email once more, for someone whose first
-  // copy went missing.
-  else if (!joined.confirmed && !joined.created) ctx.waitUntil(sendJoined(env, outgoing, w, "waitlist_resent"));
-  else if (joined.created)
-    ctx.waitUntil(
-      joinsFrom(env.DB, clientKey, now).then((n) =>
-        n <= AT_ONCE_PER_NETWORK ? sendJoined(env, outgoing, w, "waitlist_joined") : undefined,
-      ),
-    );
-  return thank({
-    name: parsed.value.name,
-    email: parsed.value.email,
-    share: byLink ? shareUrl(env.SITE_URL, joined) : null,
-    confirmed: byLink,
-    // For anyone else's signup, an id that means nothing, so the reply still doesn't tell.
-    signup: mine ? joined.id : crypto.randomUUID(),
-  });
+  if (signedIn) {
+    await confirmEntry(env.DB, joined.id, now);
+    return input.json ? json({ ok: true, url: "/account" }) : redirect("/account");
+  }
+  // Their own link proved the address already, so there is nothing to enter a code for.
+  const issued = byLink ? null : await issueCode(env.DB, parsed.value.email, now);
+  if (issued) {
+    const first = joined.created && (await joinsFrom(env.DB, clientKey, now)) <= AT_ONCE_PER_NETWORK;
+    // Over the network's share, nothing goes now; the cron writes to them.
+    if (first || !joined.created)
+      ctx.waitUntil(
+        deliverCode(env, issued, (i) =>
+          // Not theirs as far as we can tell, so nothing changed: the email says so, and the account can change it.
+          first ? sendJoined(env, outgoing, w, i) : codeEmail(env, { kept: !mine })(i),
+        ),
+      );
+    else await dropCode(env.DB, issued.secret);
+  }
+  return thank(
+    {
+      name: parsed.value.name,
+      email: parsed.value.email,
+      share: byLink ? shareUrl(env.SITE_URL, joined) : null,
+      confirmed: byLink,
+      // For anyone else's signup, an id that means nothing, so the reply still doesn't tell.
+      signup: mine ? joined.id : crypto.randomUUID(),
+    },
+    issued ? codeCookie(env).set(issued.secret) : undefined,
+  );
 }
 
 /** `/waitlist/confirm?w=<signup>&k=<key>`: mark the email confirmed. @param {Request} request @param {Env} env @param {URL} url */

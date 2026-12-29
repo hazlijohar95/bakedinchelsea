@@ -11,7 +11,7 @@ import { hmacHex } from "./security/secrets.js";
 
 /** @typedef {import("./env.js").RateLimiter} RateLimiter */
 /** @typedef {"ORDER_LIMITER" | "CUSTOM_LIMITER" | "LOGIN_LIMITER" | "CHIP_LIMITER" | "WAITLIST_LIMITER"
- *   | "POPUP_LIMITER"} LimiterName */
+ *   | "POPUP_LIMITER" | "ACCOUNT_LIMITER"} LimiterName */
 /** @typedef {Env} GuardEnv */
 
 /** @typedef {(request: Request, env: GuardEnv, ctx: ExecutionContext) => Promise<Response>} Handler */
@@ -46,6 +46,9 @@ const POLICIES = {
   "/waitlist": { methods: FORM, post: { limiter: "WAITLIST_LIMITER", maxBytes: 8 * KB, turnstile: "closed" } },
   "/waitlist/confirm": { methods: READ },
   "/api/waitlist": { methods: READ },
+  // Asking for a sign-in code emails the address typed. Typing one only reads: five tries end it (account/session.js).
+  "/account/sign-in": { methods: FORM, post: { limiter: "ACCOUNT_LIMITER", maxBytes: 4 * KB, turnstile: "closed" } },
+  "/account/code": { methods: FORM, post: { limiter: "ACCOUNT_LIMITER", maxBytes: 4 * KB } },
   "/admin/login": { methods: FORM, post: { limiter: "LOGIN_LIMITER", maxBytes: 4 * KB } },
   "/admin/auth": { methods: FORM, post: { limiter: "LOGIN_LIMITER", maxBytes: 4 * KB } },
 };

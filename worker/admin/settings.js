@@ -34,6 +34,7 @@ import { count, withFlash } from "./ui.js";
  * @property {string} plaquePrice  Ringgit.
  * @property {string} pickupArea
  * @property {string} pickupAddress
+ * @property {string} receiptDetails
  * @property {string} windowDays
  * @property {string} holdMinutes
  * @property {string} quoteDays
@@ -64,6 +65,7 @@ export const settingsDraft = (s) => ({
   plaquePrice: (s.plaquePriceSen / 100).toFixed(s.plaquePriceSen % 100 === 0 ? 0 : 2),
   pickupArea: s.pickupArea,
   pickupAddress: s.pickupAddress,
+  receiptDetails: s.receiptDetails,
   windowDays: String(s.windowDays),
   holdMinutes: String(s.holdMinutes),
   quoteDays: String(s.quoteDays),
@@ -88,6 +90,7 @@ export function settingsDraftFromForm(form) {
     plaquePrice: field(form, "plaquePrice", 20),
     pickupArea: field(form, "pickupArea", 100),
     pickupAddress: field(form, "pickupAddress", 400),
+    receiptDetails: field(form, "receiptDetails", 400),
     windowDays: field(form, "windowDays", 5),
     holdMinutes: field(form, "holdMinutes", 5),
     quoteDays: field(form, "quoteDays", 5),
@@ -183,6 +186,7 @@ export function settingsFromDraft(d, current) {
   if (!d.pickupArea) need("pickupArea", "Add the area customers see before paying.");
   else if (d.pickupArea.length > 80) need("pickupArea", "Keep the area under 80 characters.");
   if (d.pickupAddress.length > 300) need("pickupAddress", "Keep the address under 300 characters.");
+  if (d.receiptDetails.length > 300) need("receiptDetails", "Keep the receipt details under 300 characters.");
   if (plaquePriceSen === null || plaquePriceSen > 100_000)
     need("plaquePrice", "Enter the plaque price, like 10 or 10.50. Use 0 to make it free.");
 
@@ -219,6 +223,7 @@ export function settingsFromDraft(d, current) {
       plaquePriceSen,
       pickupArea: d.pickupArea,
       pickupAddress: d.pickupAddress,
+      receiptDetails: d.receiptDetails,
     }),
   };
 }

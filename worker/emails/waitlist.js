@@ -34,44 +34,41 @@ export const inviteUrl = (siteUrl, e, popupId) => `${siteUrl}/popups/${popupId}?
 export const answersUrl = (siteUrl, e) => `${siteUrl}/waitlist?w=${e.id}&k=${e.accessKey}`;
 
 /**
- * Someone joined again with an email that is already on the list, without showing it is theirs, so nothing changed. No
- * name: whoever typed the first one may not be who reads this.
- * @param {Outgoing} e @param {Waitlist} w @param {string} siteUrl @returns {Rendered}
+ * The first email, with the code that opens their account. `code` is null when it goes later, from the cron, and the
+ * page they joined on has closed: then it has a link that confirms the address instead.
+ * @param {Outgoing} e @param {Waitlist} w @param {string} siteUrl @param {string | null} code @returns {Rendered}
  */
-export function changeAnswers(e, w, siteUrl) {
-  return renderEmail({
-    siteUrl,
-    subject: `You're already on the ${w.title} waitlist`,
-    preheader: "Change your answers with the link inside.",
-    art: ART,
-    heading: "You're already on the waitlist.",
-    lede: "Someone joined again with this email. We kept the first answers, in case it wasn't you. If it was, you can change them here.",
-    blocks: [
-      { kind: "button", label: "Change my answers", href: answersUrl(siteUrl, e) },
-      { kind: "text", text: `You can change them until the waitlist closes, ${moment(w.closesAt)}.` },
-      { kind: "text", text: "Happy with what you told us, or wasn't it you? There's nothing you need to do." },
-    ],
-  });
-}
-
-/** @param {Outgoing} e @param {Waitlist} w @param {string} siteUrl @returns {Rendered} */
-export function joined(e, w, siteUrl) {
+export function joined(e, w, siteUrl, code) {
   const share = shareUrl(siteUrl, e);
   return renderEmail({
     siteUrl,
-    subject: `Confirm your email for the ${w.title} waitlist`,
-    preheader: "You're on the list. One tap, so we know an invitation will reach you.",
+    subject: code
+      ? `${code} is your code for the ${w.title} waitlist`
+      : `Confirm your email for the ${w.title} waitlist`,
+    preheader: code
+      ? "You're on the list. Enter this code to open your account."
+      : "You're on the list. One tap, so we know an invitation will reach you.",
     art: ART,
     heading: `You're on the waitlist, ${e.name}.`,
-    lede: "One last step: confirm this is your email, so we know an invitation will reach you. It counts in your favour when we choose, too.",
+    lede: code
+      ? "One last step: enter this code on the page you joined from. It opens your account, and shows us an invitation will reach you."
+      : "One last step: confirm this is your email, so we know an invitation will reach you. It counts in your favour when we choose, too.",
     blocks: [
-      { kind: "button", label: "Confirm my email", href: confirmUrl(siteUrl, e) },
+      ...(code
+        ? [
+            { kind: /** @type {const} */ ("code"), code },
+            {
+              kind: /** @type {const} */ ("text"),
+              text: `It works for 15 minutes. After that, sign in at ${siteUrl.replace(/^https?:\/\//, "")}/account with this email and we'll send you another.`,
+            },
+          ]
+        : [{ kind: /** @type {const} */ ("button"), label: "Confirm my email", href: confirmUrl(siteUrl, e) }]),
       { kind: "section", text: "What happens next" },
       {
         kind: "list",
         items: [
           `The waitlist closes ${moment(w.closesAt)}. It isn't first come, first served: we read every answer.`,
-          "If you're invited, we'll email you a link to order.",
+          "If you're invited, we'll email you a link to order, and it will be in your account.",
           "Use it to choose and pay before pre-orders open to everyone.",
         ],
       },

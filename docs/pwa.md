@@ -56,7 +56,7 @@ Checkout never lets someone pay against old availability. Pay turns off when the
 
 ## My orders
 
-`/orders` lists the orders placed or opened on this device, newest collection day first. Each entry holds the order id, its tracker link with the access key, the collection date, a one-line summary such as "2 × Black Forest", and the order's status as last seen on this device. Nothing else is stored, and nothing leaves the device.
+`/orders` lists the orders placed or opened on this device, newest collection day first. Each entry holds the order id, its tracker link with the access key, the collection date, a one-line summary such as "2 × Black Forest", and the order's status as last seen on this device. Nothing else is stored, and nothing leaves the device. Pop-up passes and receipts are in the customer's account instead ([accounts.md](accounts.md)), which the menu and footer link to.
 
 - Checkout writes the entry when the order is created, before the customer goes to CHIP, marked "Awaiting payment". This matters on iPhone, where an installed app keeps its own storage apart from Safari's. Opening the order page updates the status. An unpaid order that expired shows "Not paid" and a cancelled one "Cancelled", both under Earlier.
 - An order page whose status can still change reloads when the app comes back to the front after more than a minute, because the installed app has no pull-to-refresh.

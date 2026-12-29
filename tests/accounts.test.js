@@ -1,0 +1,430 @@
+// Customers' accounts end to end against a real Postgres: joining the waitlist opens one, the emailed code signs in and
+// nothing else does, and the page shows each person their own waitlist, invitation, passes and receipts.
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, test } from "node:test";
+import { localDb } from "../tools/local-db.mjs";
+import { accountRoutes } from "../worker/account/public.js";
+import { BUSY_AFTER, CODE_TRIES, CODE_TTL_MS, purgeSignIns, SESSION_TTL_MS } from "../worker/account/session.js";
+import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
+import { insertPriorityEntry } from "../worker/db/priority.js";
+import { getSettings, saveSettings } from "../worker/db/settings.js";
+import { emailKey, mailbox } from "../worker/domain/popup.js";
+import { reconcilePayments } from "../worker/orders/jobs.js";
+import { popupRoutes } from "../worker/popups/public.js";
+import { waitlistRoutes } from "../worker/waitlist/public.js";
+
+const ORIGIN = "https://bakedinchelsea.com";
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const realFetch = globalThis.fetch;
+console.log = () => {};
+
+let env;
+/** @type {{ to: string, subject: string, text: string }[]} */
+let emails;
+/** @type {Map<string, string>} */
+let chip;
+/** @type {Promise<unknown>[]} */
+const pending = [];
+const ctx = { waitUntil: (/** @type {Promise<unknown>} */ p) => void pending.push(p), passThroughOnException() {} };
+const sql = () => env.DB;
+
+beforeEach(() => {
+  emails = [];
+  chip = new Map();
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith("https://api.telegram.org/")) return Response.json({ ok: true });
+    if (url.endsWith("/purchases/") && init?.method === "POST") {
+      const id = `purchase-${chip.size + 1}`;
+      chip.set(id, "created");
+      return Response.json({ id, checkout_url: `https://gate.chip-in.asia/p/${id}/` });
+    }
+    const get = url.match(/\/purchases\/([^/]+)\/$/);
+    if (get) return Response.json({ status: chip.get(get[1]) ?? "created" });
+    throw new Error(`unexpected fetch ${url}`);
+  };
+  env = {
+    DB: localDb(),
+    DEV: "0",
+    SITE_URL: ORIGIN,
+    MAIL_FROM: "orders@bakedinchelsea.com",
+    ADMIN_EMAILS: "marina@example.com",
+    CHIP_BRAND_ID: "brand",
+    CHIP_SECRET_KEY: "sk_test",
+    REPLY_TO: "",
+    EMAIL: {
+      async send(/** @type {{ to: string, subject: string, text: string }} */ mail) {
+        emails.push(mail);
+      },
+    },
+  };
+});
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+// ---- Helpers ----
+
+const myt = (/** @type {number} */ t) => `${new Date(t + 8 * HOUR).toISOString().slice(0, 16)}:00+08:00`;
+
+/** A browser: it keeps its cookies between requests. */
+function browser() {
+  /** @type {Map<string, string>} */
+  const jar = new Map();
+  /** @param {typeof accountRoutes} routes @param {string} path @param {RequestInit} [init] */
+  const send = async (routes, path, init = {}) => {
+    const url = new URL(path, ORIGIN);
+    const cookie = [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+    const request = new Request(url, { ...init, headers: { ...init.headers, cookie, "cf-connecting-ip": "10.0.0.1" } });
+    const response = await routes(request, env, ctx, url);
+    assert.ok(response, path);
+    await Promise.all(pending.splice(0));
+    for (const line of response.headers.getSetCookie()) {
+      const [, name, value] = /^([^=]+)=([^;]*)/.exec(line) ?? [];
+      if (/Max-Age=0/.test(line)) jar.delete(name);
+      else jar.set(name, value);
+    }
+    const type = response.headers.get("content-type") ?? "";
+    return {
+      status: response.status,
+      location: response.headers.get("location"),
+      cookies: response.headers.getSetCookie(),
+      body: type.includes("json") ? await response.json() : await response.text(),
+    };
+  };
+  const post = (/** @type {typeof accountRoutes} */ routes, /** @type {string} */ path, /** @type {object} */ body) =>
+    send(routes, path, {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { origin: ORIGIN, "content-type": "application/json", accept: "application/json" },
+    });
+  return {
+    jar,
+    get: (/** @type {string} */ path) => send(accountRoutes, path),
+    post: (/** @type {string} */ path, /** @type {object} */ body) => post(accountRoutes, path, body),
+    form: (/** @type {string} */ path, /** @type {Record<string, string>} */ body) =>
+      send(accountRoutes, path, { method: "POST", body: new URLSearchParams(body), headers: { origin: ORIGIN } }),
+    join: (over = {}) =>
+      post(waitlistRoutes, "/waitlist", {
+        been: "popup",
+        flavours: ["Black Forest"],
+        slices: "2",
+        source: "instagram",
+        name: "Aisha Rahman",
+        email: "aisha@example.com",
+        phone: "012-345 6789",
+        website: "",
+        ...over,
+      }),
+    buy: (over = {}) =>
+      post(popupRoutes, "/api/popup-orders", {
+        popupId: "popup-02",
+        lines: [{ slug: "black-forest", qty: 2 }],
+        windowId: "any",
+        name: "Aisha Rahman",
+        email: "aisha@example.com",
+        phone: "012-345 6789",
+        ...over,
+      }),
+  };
+}
+
+/** The code in the last email. */
+const lastCode = () => /^(\d{6}) is your/.exec(emails.at(-1)?.subject ?? "")?.[1] ?? "";
+const wrongCode = () => (lastCode() === "111111" ? "222222" : "111111");
+
+/** A browser signed in with this address. */
+async function signedIn(email = "aisha@example.com") {
+  const b = browser();
+  await b.form("/account/sign-in", { email });
+  assert.equal((await b.form("/account/code", { code: lastCode() })).location, "/account");
+  return b;
+}
+
+const openWaitlist = (popupId = /** @type {string | null} */ (null), closesIn = 5 * DAY) =>
+  sql()
+    .prepare("UPDATE waitlists SET opens_at = ?, closes_at = ?, popup_id = ?, flavours = '[\"Black Forest\"]'")
+    .bind(myt(Date.now() - 6 * DAY), myt(Date.now() + closesIn), popupId)
+    .run();
+
+/** A published pop-up, in early access unless `opensIn` says it has opened to everyone. */
+async function popup({ opensIn = DAY, listReserve = 0 } = {}) {
+  const start = Math.ceil(Date.now() / HOUR) * HOUR + 3 * DAY;
+  const now = new Date(Date.now() - MIN);
+  const fields = {
+    title: "The secret pop-up",
+    venue: "Paolo Paolo",
+    area: "Kuala Lumpur",
+    mapsQuery: "",
+    startsAt: myt(start),
+    endsAt: myt(start + 3 * HOUR),
+    notes: [],
+    partners: [],
+    cover: "",
+    priceSen: 3000,
+    perPersonMax: 4,
+    walkinReserve: 0,
+    listReserve,
+    opensAt: myt(Date.now() + opensIn),
+    cutoffAt: null,
+    earlyHours: 48,
+    windowMinutes: /** @type {0} */ (0),
+    windowCapacity: 0,
+    flavours: [{ slug: "black-forest", name: "Black Forest", stock: 6 }],
+  };
+  assert.ok(await insertPopup(env.DB, "popup-02", fields, now));
+  assert.ok(await setPopupStatus(env.DB, "popup-02", ["draft"], "published", now));
+}
+
+const invite = async () => {
+  const entry = await sql().prepare("SELECT * FROM waitlist_entries").first();
+  await sql()
+    .prepare(
+      "INSERT INTO priority_list (id, position, name, phone, email, email_key, note, created_at, popup_id, waitlist_entry_id) VALUES ('invite-1', 0, ?, ?, ?, ?, '', ?, 'popup-02', ?)",
+    )
+    .bind(entry.name, entry.phone, entry.email, entry.email_key, new Date().toISOString(), entry.id)
+    .run();
+  return entry;
+};
+
+async function payAll() {
+  for (const id of chip.keys()) chip.set(id, "paid");
+  await reconcilePayments(env, new Date());
+}
+
+// ---- Signing in ----
+
+test("joining the waitlist, then the emailed code, opens the account signed in and confirms the email", async () => {
+  await openWaitlist();
+  const b = browser();
+  const joined = await b.join();
+  assert.equal(joined.status, 200);
+  assert.match(joined.body.html, /action="\/account\/code"/);
+  assert.match((await b.get("/account")).body, /Check your email/, "the form's answer alone opens nothing");
+  assert.equal((await sql().prepare("SELECT confirmed_at FROM waitlist_entries").first()).confirmed_at, null);
+
+  const wrong = await b.post("/account/code", { code: wrongCode() });
+  assert.deepEqual([wrong.status, wrong.body.over], [400, false]);
+  const right = await b.post("/account/code", { code: ` ${lastCode().slice(0, 3)} ${lastCode().slice(3)}` });
+  assert.deepEqual(right.body, { ok: true, url: "/account" });
+  const page = await b.get("/account");
+  assert.match(page.body, /Hello, Aisha Rahman\.[\s\S]*You’re on the waitlist[\s\S]*\?ref=/);
+  assert.ok((await sql().prepare("SELECT confirmed_at FROM waitlist_entries").first()).confirmed_at);
+  assert.match(right.cookies[0], /^__Host-bic_account=[\w-]{43}; Path=\/; HttpOnly; SameSite=Lax; Secure; Max-Age=/);
+
+  const sent = emails.length;
+  const again = await b.join({ name: "Aisha R." });
+  assert.deepEqual(again.body, { ok: true, url: "/account" }, "signed in, so straight to the account");
+  assert.equal(emails.length, sent);
+  assert.match((await b.get("/account")).body, /Hello, Aisha R\./, "and the new answers count");
+
+  await b.form("/account/sign-out", {});
+  assert.match((await b.get("/account")).body, /Email me a code/);
+});
+
+test("a code works once, only in the browser that asked, for a few tries and fifteen minutes", async () => {
+  const b = browser();
+  const asked = await b.form("/account/sign-in", { email: "aisha@example.com" });
+  assert.deepEqual([asked.status, asked.location], [303, "/account"]);
+  const code = lastCode();
+  assert.equal((await browser().post("/account/code", { code })).body.over, true, "another browser has no use for it");
+  for (let i = 1; i < CODE_TRIES; i++)
+    assert.equal((await b.post("/account/code", { code: wrongCode() })).body.over, false);
+  assert.equal((await b.post("/account/code", { code: "12" })).body.over, false, "not a code, so not a try");
+  assert.equal((await b.post("/account/code", { code: wrongCode() })).body.over, true, "the last try");
+  assert.equal((await b.post("/account/code", { code })).status, 400, "even the right one is too late");
+
+  const old = browser();
+  await old.form("/account/sign-in", { email: "ben@example.com" });
+  await sql()
+    .prepare("UPDATE account_codes SET expires_at = ?")
+    .bind(new Date(Date.now() - 1).toISOString())
+    .run();
+  assert.equal((await old.post("/account/code", { code: lastCode() })).body.over, true);
+
+  const used = await signedIn("cara@example.com");
+  const session = used.jar.get("__Host-bic_account");
+  used.jar.delete("__Host-bic_account");
+  assert.equal((await used.post("/account/code", { code: lastCode() })).status, 400);
+  assert.ok(session);
+  const stored = await sql().prepare("SELECT id_hash FROM account_sessions").first();
+  assert.notEqual(stored.id_hash, session, "only a hash is kept");
+});
+
+test("guesses sent together can't get past the tries", async () => {
+  const b = browser();
+  await b.form("/account/sign-in", { email: "aisha@example.com" });
+  await Promise.all(Array.from({ length: 20 }, () => b.post("/account/code", { code: wrongCode() })));
+  assert.equal((await sql().prepare("SELECT tries FROM account_codes").first()).tries, CODE_TRIES);
+});
+
+test("codes to one address keep their distance, a failed email doesn't count, and nothing says who is a customer", async () => {
+  const known = browser();
+  await openWaitlist();
+  await known.join();
+  emails = [];
+  const a = await browser().form("/account/sign-in", { email: "nobody@example.com" });
+  assert.deepEqual(
+    [a.status, a.location, emails.length],
+    [303, "/account", 1],
+    "the same for an address we don't know",
+  );
+  const soon = await browser().form("/account/sign-in", { email: "aisha@example.com" });
+  assert.equal(soon.status, 429);
+  assert.equal(emails.length, 1);
+
+  const age = (/** @type {number} */ ms) =>
+    sql()
+      .prepare("UPDATE account_codes SET sent_at = ? WHERE email = 'nobody@example.com'")
+      .bind(new Date(Date.now() - ms).toISOString())
+      .run();
+  for (let i = 1; i < BUSY_AFTER; i++) {
+    await age(2 * MIN);
+    assert.equal((await browser().form("/account/sign-in", { email: "nobody@example.com" })).status, 303);
+  }
+  await age(2 * MIN);
+  assert.equal((await browser().form("/account/sign-in", { email: "nobody@example.com" })).status, 429, "a busy day");
+  await age(31 * MIN);
+  assert.equal((await browser().form("/account/sign-in", { email: "nobody@example.com" })).status, 303);
+
+  const send = env.EMAIL.send;
+  env.EMAIL.send = async () => {
+    throw new Error("rejected");
+  };
+  assert.equal((await browser().form("/account/sign-in", { email: "ben@example.com" })).status, 503);
+  env.EMAIL.send = send;
+  assert.equal((await browser().form("/account/sign-in", { email: "ben@example.com" })).status, 303);
+  assert.equal((await browser().form("/account/sign-in", { email: "not an email" })).status, 400);
+});
+
+test("a tagged address signs in to the same account, so the code goes to the mailbox itself", async () => {
+  assert.equal(mailbox(" Aisha+cake@Example.com "), "aisha@example.com");
+  assert.equal(emailKey(mailbox("aisha+cake@example.com")), emailKey("aisha+cake@example.com"));
+  await browser().form("/account/sign-in", { email: "aisha+someoneelse@example.com" });
+  assert.equal(emails[0].to, "aisha@example.com");
+});
+
+test("another site can't sign anyone in or out", async () => {
+  const url = new URL("/account/sign-out", ORIGIN);
+  const request = new Request(url, { method: "POST", headers: { origin: "https://evil.example" } });
+  assert.equal((await accountRoutes(request, env, ctx, url))?.status, 403);
+});
+
+test("a device in use stays signed in, one that isn't is signed out, and old sign-ins are cleared", async () => {
+  const b = await signedIn();
+  assert.deepEqual((await b.get("/account")).cookies, [], "nothing to renew yet");
+  const expires = (/** @type {number} */ ms) =>
+    sql()
+      .prepare("UPDATE account_sessions SET expires_at = ?")
+      .bind(new Date(Date.now() + ms).toISOString())
+      .run();
+  await expires(SESSION_TTL_MS / 2 - DAY);
+  assert.equal((await b.get("/account")).cookies.length, 1);
+  const row = await sql().prepare("SELECT expires_at FROM account_sessions").first();
+  assert.ok(Date.parse(row.expires_at) > Date.now() + SESSION_TTL_MS - MIN);
+  await expires(-1);
+  assert.match((await b.get("/account")).body, /Email me a code/);
+  await purgeSignIns(env.DB, new Date(Date.now() + DAY + CODE_TTL_MS));
+  for (const table of ["account_codes", "account_sessions"])
+    assert.equal((await sql().prepare(`SELECT COUNT(*) AS n FROM ${table}`).first()).n, 0, table);
+  assert.equal(
+    (await sql().prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'account_code'").first()).n,
+    0,
+    "the ledger lets the address go too",
+  );
+});
+
+// ---- What it shows ----
+
+test("invited: the account has the counts and the invitation's own link; then the pass, its QR and a receipt", async () => {
+  await popup({ listReserve: 2 });
+  await openWaitlist("popup-02");
+  await browser().join();
+  await sql().prepare("DELETE FROM account_codes").run();
+  const b = await signedIn();
+  assert.match((await b.get("/account")).body, /You’re on the waitlist/);
+
+  const entry = await invite();
+  const invited = (await b.get("/account")).body;
+  assert.match(invited, /You’re invited[\s\S]*The secret pop-up[\s\S]*4 left/, "without the slices kept for the list");
+  assert.ok(invited.includes(`href="/popups/popup-02?w=${entry.id}&amp;k=${entry.access_key}"`), "and uses it");
+  assert.doesNotMatch(invited, /You’re on the waitlist/);
+
+  const bought = await b.buy({ invite: { w: entry.id, k: entry.access_key } });
+  assert.equal(bought.status, 200, JSON.stringify(bought.body));
+  assert.match((await b.get("/account")).body, /Finish paying[\s\S]*2 × Black Forest, RM60/);
+  await payAll();
+  const order = await sql().prepare("SELECT * FROM orders WHERE kind = 'popup'").first();
+  const paid = (await b.get("/account")).body;
+  assert.match(paid, /acct-pass__qr"><svg[\s\S]*Your pass[\s\S]*Open my pass/);
+  assert.ok(paid.includes(`/pass/${order.id}?k=${order.access_key}`));
+  assert.doesNotMatch(paid, /You’re invited|Finish paying/);
+
+  await saveSettings(env.DB, { ...(await getSettings(env.DB)), receiptDetails: "A registered name\n<b>12345</b>" });
+  const receipt = await b.get(`/account/receipt/${order.id}`);
+  assert.equal(receipt.status, 200);
+  assert.match(receipt.body, /A registered name[\s\S]*&lt;b&gt;12345[\s\S]*2 × Black Forest[\s\S]*RM30[\s\S]*RM60/);
+  assert.match(receipt.body, /Paid<\/dt><dd>\d+ \w+ 20\d\d, /, "with the year");
+  assert.doesNotMatch(receipt.body, new RegExp(order.access_key), "safe to send to anyone");
+
+  const other = await signedIn("ben@example.com");
+  assert.equal((await other.get(`/account/receipt/${order.id}`)).status, 404, "nobody else's");
+  assert.doesNotMatch((await other.get("/account")).body, /BIC-|Aisha/);
+  assert.match((await browser().get(`/account/receipt/${order.id}`)).body, /Email me a code/);
+
+  await sql().prepare("UPDATE orders SET status = 'cancelled', refunded_at = ?").bind(new Date().toISOString()).run();
+  await sql()
+    .prepare("INSERT INTO order_events (order_id, at, status, actor) VALUES (?, ?, 'refunded', 'marina')")
+    .bind(order.id, new Date().toISOString())
+    .run();
+  const refunded = (await b.get("/account")).body;
+  assert.match(refunded, /Refunded/);
+  assert.doesNotMatch(refunded, /Open my pass/);
+  assert.match((await b.get(`/account/receipt/${order.id}`)).body, /Refunded[\s\S]*−RM60/);
+});
+
+test("a place on the priority list and pre-orders open to everyone each lead to the right page", async () => {
+  await popup({ listReserve: 2 });
+  const b = await signedIn();
+  assert.match((await b.get("/account")).body, /Nothing coming up/);
+  const place = await insertPriorityEntry(
+    env.DB,
+    { name: "Aisha", phone: "", email: "aisha@example.com", note: "" },
+    new Date(),
+  );
+  const listed = (await b.get("/account")).body;
+  assert.match(listed, /On the priority list[\s\S]*6 left/, "the kept slices are theirs");
+  assert.ok(listed.includes(`href="/popups/popup-02?p=${place}"`));
+
+  await sql().prepare("DELETE FROM priority_list").run();
+  await sql()
+    .prepare("UPDATE popups SET opens_at = ?")
+    .bind(myt(Date.now() - HOUR))
+    .run();
+  const open = (await b.get("/account")).body;
+  assert.match(open, /Open now[\s\S]*href="\/popups\/popup-02">Choose my/);
+});
+
+test("“not this time” shows once its email has gone, and a cancelled pop-up's waitlist says nothing more", async () => {
+  await popup();
+  await openWaitlist("popup-02", -HOUR);
+  await sql()
+    .prepare(
+      `INSERT INTO waitlist_entries (id, waitlist_id, code, access_key, name, email, email_key, phone, been, flavours,
+         slices, why, source, updates, landing, created_at, updated_at, declined_at)
+       VALUES ('e1', 'waitlist-01', 'ABC234', 'KEY', 'Aisha', 'aisha@example.com', ?1, '+60123456789', 'new', '[]', 1, '', '', 0, '', ?2, ?2, ?2)`,
+    )
+    .bind(emailKey("aisha@example.com"), new Date().toISOString())
+    .run();
+  const b = await signedIn();
+  assert.match((await b.get("/account")).body, /The waitlist has closed, and we’re reading/);
+  await sql()
+    .prepare("INSERT INTO notifications VALUES ('waitlist_regret', 'e1', 'aisha@example.com', ?)")
+    .bind(new Date().toISOString())
+    .run();
+  assert.match((await b.get("/account")).body, /Not this time[\s\S]*go on sale to everyone <strong>/);
+  await sql().prepare("UPDATE popups SET status = 'cancelled'").run();
+  assert.match((await b.get("/account")).body, /Nothing coming up/);
+});

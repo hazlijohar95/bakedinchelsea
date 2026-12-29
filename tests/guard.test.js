@@ -46,6 +46,7 @@ beforeEach(() => {
     LOGIN_LIMITER: limiter(5),
     CHIP_LIMITER: limiter(300),
     POPUP_LIMITER: limiter(60),
+    ACCOUNT_LIMITER: limiter(30),
   };
   seen = [];
   logs = [];

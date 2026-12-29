@@ -25,6 +25,7 @@
  * @property {RateLimiter} [CHIP_LIMITER]
  * @property {RateLimiter} [WAITLIST_LIMITER]
  * @property {RateLimiter} [POPUP_LIMITER]
+ * @property {RateLimiter} [ACCOUNT_LIMITER]
  * @property {string} [TURNSTILE_SECRET]  Secret.
  * @property {string} [TURNSTILE_SITE_KEY]  Empty turns the bot check off on every form.
  * @property {{ id: string, tag: string, timestamp: string }} [CF_VERSION_METADATA]

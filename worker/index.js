@@ -2,6 +2,7 @@
 // Routes. Static files in site/ are served by the assets layer; only the paths below reach this Worker.
 // Every request passes worker/guard.js first.
 
+import { accountRoutes } from "./account/public.js";
 import { adminApi, adminRoutes } from "./admin/routes.js";
 import { database } from "./database.js";
 import { guard } from "./guard.js";
@@ -32,6 +33,7 @@ const ROUTES = [
   adminRoutes,
   popupRoutes,
   waitlistRoutes,
+  accountRoutes,
   shopRoutes,
 ];
 

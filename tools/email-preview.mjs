@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
+import { signInCode } from "../worker/emails/account.js";
 import { buildDigest } from "../worker/emails/digest.js";
 import * as m from "../worker/emails/messages.js";
 import * as pp from "../worker/emails/popups.js";
@@ -231,7 +232,9 @@ const emails = {
     invited: 40,
     bought: 9,
   }),
-  "waitlist-joined": wl.joined(signup, waitlist, ctx.siteUrl),
+  "account-code": signInCode("042993", ctx.siteUrl),
+  "waitlist-joined": wl.joined(signup, waitlist, ctx.siteUrl, "042993"),
+  "waitlist-joined-later": wl.joined(signup, waitlist, ctx.siteUrl, null),
   "waitlist-invitation": wl.invitation(signup, popup, { total: 640, invited: 120 }, ctx.siteUrl, inviteDay),
   "waitlist-last-call": wl.lastCall(signup, popup, ctx.siteUrl),
   "waitlist-not-this-time": wl.notThisTime(signup, waitlist, popup, ctx.siteUrl, new Date("2027-01-08T09:00:00+08:00")),

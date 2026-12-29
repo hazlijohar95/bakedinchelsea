@@ -52,23 +52,27 @@ async function telegram(env, text) {
 /**
  * The emails a stranger can set off by filling in a form, and how many may go in a day. The account's limit is 1,000 a
  * day and order emails share it, so these leave room for them. What doesn't go is still stored: Marina sees the request
- * in the admin, and the cron sends a waitlist confirmation when there is room.
+ * in the admin, and the cron sends a waitlist confirmation when there is room. Someone who can't get a sign-in code
+ * still has the links in their emails.
  */
 export const FORM_LIMITS = /** @satisfies {Record<string, Limit>} */ ({
   request_received: { kinds: ["request_received"], total: 100, each: 2 },
   new_request: { kinds: ["new_request"], total: 100, each: 50 },
-  joined: { kinds: ["waitlist_joined", "waitlist_resent", "waitlist_answers"], total: 400, each: 6 },
+  joined: { kinds: ["waitlist_joined"], total: 400, each: 6 },
+  account_code: { kinds: ["account_code"], total: 200, each: 12 },
 });
 
 /**
+ * Returns whether it went now: false when it went before, or there is no room for it today.
  * @param {Env} env @param {import("./db/ledger.js").Delivery} delivery @param {() => Promise<void>} send
  * @param {Limit} [limit]
  */
 async function once(env, delivery, send, limit) {
   const now = new Date();
-  if (!(await (limit ? claimWithin(env.DB, delivery, limit, now) : claim(env.DB, delivery, now)))) return;
+  if (!(await (limit ? claimWithin(env.DB, delivery, limit, now) : claim(env.DB, delivery, now)))) return false;
   try {
     await send();
+    return true;
   } catch (error) {
     // The recipient is a customer's address, so only what it was about goes in the log.
     await release(env.DB, delivery).catch((e) =>
@@ -83,9 +87,8 @@ async function once(env, delivery, send, limit) {
  * @param {Env} env @param {Kind} kind @param {string} ref @param {string} to @param {Rendered} rendered
  * @param {Limit} [limit]
  */
-export const email = async (env, kind, ref, to, rendered, limit) => {
-  if (to) await once(env, { kind, ref, recipient: to }, () => sendEmail(env, { to, ...rendered }), limit);
-};
+export const email = async (env, kind, ref, to, rendered, limit) =>
+  to !== "" && once(env, { kind, ref, recipient: to }, () => sendEmail(env, { to, ...rendered }), limit);
 
 /**
  * A waitlist or priority-list email, whose failure is remembered so the next run tries other people first.

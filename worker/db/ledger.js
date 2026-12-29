@@ -7,10 +7,11 @@
  * @typedef {"confirmed" | "new_order" | "ready" | "cancelled" | "refunded" | "thank_you" | "request_received" | "new_request"
  *   | "quote" | "quote_reminder" | "reminder" | "digest" | "paid_after_cancel" | "ops" | "pass" | "popup_reminder"
  *   | "popup_changed" | "popup_cancelled" | "popup_thanks" | "pass_cancelled" | "popup_soldout" | "popup_cutoff" | "popup_late" | "order_changed"
- *   | "waitlist_joined" | "waitlist_resent" | "waitlist_answers" | "waitlist_invite" | "waitlist_nudge" | "waitlist_off" | "waitlist_regret"
- *   | "priority_start" | "priority_soon" | "priority_open" | "priority_off"} Kind
+ *   | "waitlist_joined" | "waitlist_invite" | "waitlist_nudge" | "waitlist_off" | "waitlist_regret"
+ *   | "account_code" | "priority_start" | "priority_soon" | "priority_open" | "priority_off"} Kind
  * `ref` starts with the order id for messages about an order (a change notice adds "~revision"); retention relies on it.
  * Waitlist messages use the signup's id, and retention deletes them with the signup.
+ * A sign-in code uses the hash that names it (db/accounts.js), and goes after a day.
  * Priority-list messages use `<entry id>~<pop-up id>`, and go when the entry does.
  * Three more kinds are records rather than messages: "waitlist_failed" (see recordFailure), "signin" (db/sessions.js)
  * and "priority_start", which says Marina has started a pop-up's priority-list emails (see db/priority.js).

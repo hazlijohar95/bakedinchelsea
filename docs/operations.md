@@ -100,6 +100,7 @@ Every POST body is capped before any route runs. The posts below are also rate l
 | `POST /api/popup-orders`, `POST /api/popup-early` | 60, shared        | 16 KB, 4 KB |
 | `POST /waitlist`                                  | 30                | 8 KB        |
 | `POST /custom`                                    | 3                 | 32 KB       |
+| `POST /account/sign-in`, `POST /account/code`     | 30, shared        | 4 KB        |
 | `POST /admin/login`, `POST /admin/auth`           | 5, shared         | 4 KB        |
 | `POST /api/chip/callback`                         | 300               | 256 KB      |
 | Any other POST                                    | none              | 64 KB       |
@@ -110,11 +111,12 @@ One network can also hold only so much without paying: two unpaid cake checkouts
 
 **Emails.** The account can send 1,000 a day, and order emails share that. So the emails a stranger can set off by filling in a form are capped over 24 hours (`FORM_LIMITS` in `worker/notify.js`):
 
-| Emails                                 | In all | To one address |
-| -------------------------------------- | ------ | -------------- |
-| Custom request received                | 100    | 2              |
-| Custom request, to Marina              | 100    | 50             |
-| Waitlist confirmations and their links | 400    | 6              |
+| Emails                                   | In all | To one address |
+| ---------------------------------------- | ------ | -------------- |
+| Custom request received                  | 100    | 2              |
+| Custom request, to Marina                | 100    | 50             |
+| The first email after joining a waitlist | 400    | 6              |
+| Codes to sign in to an account           | 200    | 12             |
 
 All waitlist and priority-list emails together, invitations included, stop at 700 a day (`EMAILS_PER_DAY` in `worker/notify.js`) and carry on the next day. Sign-in links to one address wait a minute between each, and ten minutes after the tenth in a day. Nothing is lost when an email doesn't go: the request is in the admin and Marina's Telegram alert still arrives, and the cron sends waitlist confirmations when there is room.
 
@@ -122,10 +124,10 @@ Methods other than GET, HEAD and POST get a `405`. So does a GET to a POST-only 
 
 ## The bot check
 
-Cloudflare Turnstile checks that a person is sending four forms: checkout, a pop-up pre-order, a custom request and the waitlist. Each either holds cakes until it is paid or emails the address typed in. Without the check, bots on many networks could fill the calendar or send strangers mail from bakedinchelsea.com, which the per-network limits don't stop.
+Cloudflare Turnstile checks that a person is sending five forms: checkout, a pop-up pre-order, a custom request, the waitlist and asking for an account's code. Each either holds cakes until it is paid or emails the address typed in. Without the check, bots on many networks could fill the calendar or send strangers mail from bakedinchelsea.com, which the per-network limits don't stop.
 
-- **On the page.** `botCheckWidget()` in `worker/shop/layout.js` draws it. Most people see nothing, except on the custom request form, where it stays in view because the browser sends that form itself. The other three wait up to 8 seconds for its answer (`site/js/shop/bot-check.js`).
-- **On the server.** `worker/guard.js` verifies the answer before the route runs, and refuses with a 403 and `turnstile_rejected` in the logs. If Cloudflare's check is down, `turnstile_unavailable` is logged: checkouts go through, because an outage mustn't stop people paying, and custom requests and waitlist joins are asked to try again in a minute, because they email whatever address is typed.
+- **On the page.** `botCheckWidget()` in `worker/shop/layout.js` draws it. Most people see nothing, except on the custom request and account forms, where it stays in view because the browser sends those itself. The other three wait up to 8 seconds for its answer (`site/js/shop/bot-check.js`).
+- **On the server.** `worker/guard.js` verifies the answer before the route runs, and refuses with a 403 and `turnstile_rejected` in the logs. If Cloudflare's check is down, `turnstile_unavailable` is logged: checkouts go through, because an outage mustn't stop people paying, and custom requests, waitlist joins and account codes are asked to try again in a minute, because they email whatever address is typed.
 - **Without JavaScript** these forms are refused, because the check needs it.
 
 `TURNSTILE_SITE_KEY` in `cloudflare.config.ts` is the switch. It isn't secret. Its other half is the Worker secret `TURNSTILE_SECRET`. **If real people are being refused,** set the site key to `""` and deploy: the check goes away on every form at once.

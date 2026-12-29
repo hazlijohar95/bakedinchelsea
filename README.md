@@ -31,6 +31,8 @@ In the admin's **Settings**, **The website shows** switches between the whole sh
 
 The waitlist for the next drop is at `/waitlist`, managed in the admin under **Waitlist**: set when it opens and closes and which pop-up it invites to in **Settings**, read who joined, ranked, shortlist people, and invite them. An invitation is early access to that pop-up, bought through its ordinary checkout. How it works is in [docs/waitlist.md](docs/waitlist.md).
 
+Joining also opens the customer's account at `/account`, signed in to with an emailed code: their place, invitation, passes, stamps and receipts. See [docs/accounts.md](docs/accounts.md).
+
 Everyone who has ordered, asked for a quote or joined a list is under **Customers** in the admin, one page a person.
 
 ### Add a cake photo
@@ -119,16 +121,16 @@ The admin is at <http://localhost:4173/admin>. Sign in with an address listed in
 
 `worker/index.js` sends each request through `guard.js`, then `website.js`, which decides between the whole shop and just the pop-up, then to the first section that answers its path, and runs the timed jobs from the cron. The code is in layers, lowest first. A module imports from its own layer or below, and one section's routes reach another's only through the admin's shared words and formats in `admin/ui.js` and the shop's page shell and drawn scenes in `shop/layout.js` and `shop/scene.js`. The admin app's server functions in `app/server/` call the loaders and actions in `worker/admin/`, `worker/popups/admin.js` and `worker/waitlist/admin.js`. `tests/architecture.test.js` fails when a module breaks a rule, or when anything outside `worker/db/` runs SQL, `app/server/` included.
 
-| Layer    | Where                                                                                     | What it holds                                                                                    |
-| -------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Domain   | `domain/`                                                                                 | The rules, as plain functions: orders, pop-ups, the waitlist, the menu, money and dates.         |
-| Shared   | `env.js`, `database.js`, `http.js`, `result.js`, `security/log.js`, `security/secrets.js` | Bindings, the database client, HTML templating and responses, command results, logs and secrets. |
-| Data     | `db/`                                                                                     | Every query, one module per group of tables. Nothing else runs SQL.                              |
-| Services | `chip.js`, `guard.js`, `emails/`                                                          | Payments, the request gate, and the words of every email and alert.                              |
-| Notify   | `notify.js`, `popups/notify.js`, `popups/live.js`, `waitlist/notify.js`                   | Sending email and Telegram once, a pop-up's live stock, and the waitlist's emails.               |
-| Commands | `orders/commands.js`, `orders/availability.js`                                            | Everything that changes an order, and which days are bookable.                                   |
-| Jobs     | `orders/jobs.js`, `popups/schedule.js`, `retention.js`                                    | What the cron runs: payment checks, reminders, pop-up notices, retention.                        |
-| Routes   | `shop/`, `popups/`, `waitlist/`, `admin/`, `orders/routes.js`, `security/health.js`       | Pages, endpoints and the admin's loaders and actions.                                            |
+| Layer    | Where                                                                                           | What it holds                                                                                    |
+| -------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Domain   | `domain/`                                                                                       | The rules, as plain functions: orders, pop-ups, the waitlist, the menu, money and dates.         |
+| Shared   | `env.js`, `database.js`, `http.js`, `result.js`, `security/log.js`, `security/secrets.js`       | Bindings, the database client, HTML templating and responses, command results, logs and secrets. |
+| Data     | `db/`                                                                                           | Every query, one module per group of tables. Nothing else runs SQL.                              |
+| Services | `chip.js`, `guard.js`, `emails/`, `account/session.js`                                          | Payments, the request gate, customers' sign-in, and the words of every email and alert.          |
+| Notify   | `notify.js`, `popups/notify.js`, `popups/live.js`, `waitlist/notify.js`, `account/notify.js`    | Sending email and Telegram once, a pop-up's live stock, and the waitlist's emails.               |
+| Commands | `orders/commands.js`, `orders/availability.js`                                                  | Everything that changes an order, and which days are bookable.                                   |
+| Jobs     | `orders/jobs.js`, `popups/schedule.js`, `retention.js`                                          | What the cron runs: payment checks, reminders, pop-up notices, retention.                        |
+| Routes   | `shop/`, `popups/`, `waitlist/`, `account/`, `admin/`, `orders/routes.js`, `security/health.js` | Pages, endpoints and the admin's loaders and actions.                                            |
 
 The admin's sections take the order commands through `admin/routes.js`, so tests can run the admin without CHIP or email.
 

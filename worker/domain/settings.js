@@ -23,6 +23,8 @@
  * @property {number} quoteDays  How long a custom-cake quote stays payable.
  * @property {string} pickupAddress  Sent once an order is paid.
  * @property {string} pickupArea  Shown before paying: "Bangsar, Kuala Lumpur".
+ * @property {string} receiptDetails  The business as receipts name it, such as its registered name and number. "" shows
+ *   only "Baked in Chelsea".
  */
 
 /** @type {Settings} */
@@ -46,6 +48,7 @@ export const DEFAULT_SETTINGS = {
   quoteDays: 3,
   pickupAddress: "",
   pickupArea: "Kuala Lumpur",
+  receiptDetails: "",
 };
 
 /** The range each number may take. The admin form checks the same bounds, so a save is never silently swapped for a default. */
@@ -111,6 +114,7 @@ export function parseSettings(raw) {
     quoteDays: bound("quoteDays"),
     pickupAddress: str(r.pickupAddress, 300) ?? d.pickupAddress,
     pickupArea: str(r.pickupArea, 80) || d.pickupArea,
+    receiptDetails: str(r.receiptDetails, 300) ?? d.receiptDetails,
   };
 }
 

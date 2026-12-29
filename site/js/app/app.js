@@ -262,7 +262,7 @@ ${earlier.length ? `<h2 class="h4">Earlier</h2><ul class="orders__list">${earlie
   const confirmForget = () =>
     openSheet({
       title: "Forget this device?",
-      body: `<p>This removes your orders, passes and box from this browser, with your name, email and phone number. Nothing is cancelled, and your emails still have every link.</p>
+      body: `<p>This signs you out and removes your orders, passes and box from this browser, with your name, email and phone number. Nothing is cancelled, and your emails still have every link.</p>
 <div class="sheet__actions">
   <button class="btn btn--ink" type="button" data-forget autofocus>Remove everything</button>
   <button class="btn" type="submit" form="sheet-keep">Keep it</button>
@@ -271,6 +271,8 @@ ${earlier.length ? `<h2 class="h4">Earlier</h2><ul class="orders__list">${earlie
       wire: (sheet) =>
         sheet.querySelector("[data-forget]")?.addEventListener("click", async () => {
           await forgetDevice({ local: storage, session: sessionStore(), caches: passCaches });
+          // Without a connection they stay signed in, which the account's own page shows, with its Sign out.
+          await fetch("/account/sign-out", { method: "POST", redirect: "manual" }).catch(() => {});
           pass = false;
           sheet.close();
           // As another tab would hear it, so the list and the box's count in the header both redraw.

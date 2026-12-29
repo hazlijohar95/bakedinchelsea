@@ -9,14 +9,14 @@ Switching needs no deploy, deletes nothing and changes no cake, order or price. 
 
 ## What visitors get with just the pop-up
 
-| Address                                                                    | What happens                                                                                          |
-| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `/`                                                                        | The pop-up's page, which moves by itself from waitlist to invited guests to open to everyone to ended |
-| `/shop`, every cake page, `/custom`, `/checkout`                           | Lead to `/`. The redirect is temporary (303), so search engines keep the addresses for later          |
-| `/faq`                                                                     | Leads to **Good to know** on the home page, which answers only what applies to a pop-up               |
-| Contact, terms, refunds, privacy, allergens, brand kit, My orders          | Work, with the pop-up's menu and footer. CHIP requires the refund and privacy links on the home page  |
-| `/waitlist`, invitations, passes, order pages, quote links, `/popups/<id>` | Work as always, with the same menu and footer                                                         |
-| `POST /api/orders`, `POST /custom`                                         | Refused with 403, for someone who still had a shop page open                                          |
+| Address                                                                                | What happens                                                                                          |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `/`                                                                                    | The pop-up's page, which moves by itself from waitlist to invited guests to open to everyone to ended |
+| `/shop`, every cake page, `/custom`, `/checkout`                                       | Lead to `/`. The redirect is temporary (303), so search engines keep the addresses for later          |
+| `/faq`                                                                                 | Leads to **Good to know** on the home page, which answers only what applies to a pop-up               |
+| Contact, terms, refunds, privacy, allergens, brand kit, My orders                      | Work, with the pop-up's menu and footer. CHIP requires the refund and privacy links on the home page  |
+| `/waitlist`, `/account`, invitations, passes, order pages, quote links, `/popups/<id>` | Work as always, with the same menu and footer                                                         |
+| `POST /api/orders`, `POST /custom`                                                     | Refused with 403, for someone who still had a shop page open                                          |
 
 The home page also says **Slices only for this one. Whole cakes are coming soon.** and doesn't offer to add the shop to the home screen. The installed app's tabs are **Pop-up** and **Orders**.
 

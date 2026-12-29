@@ -479,6 +479,16 @@ function SettingsForm({
           </SettingsField>
         </section>
         <section className="card stack">
+          <h2>Receipts</h2>
+          <SettingsField
+            label="Your business details"
+            name="receiptDetails"
+            help="At the top of every receipt: the registered name, the SSM number and the address. Empty shows only Baked in Chelsea."
+          >
+            {(control) => <textarea rows={3} maxLength={300} {...control} defaultValue={d.receiptDetails} />}
+          </SettingsField>
+        </section>
+        <section className="card stack">
           <h2>Chocolate plaque</h2>
           <SettingsField label="Price" name="plaquePrice" className="narrow" help="Use 0 to make it free.">
             {(control) => <MoneyInput control={control} defaultValue={d.plaquePrice} />}

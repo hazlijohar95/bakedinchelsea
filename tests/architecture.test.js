@@ -9,11 +9,11 @@ const LAYERS = [
   ["domain", /^worker\/domain\//],
   ["shared", /^worker\/(database|env|http|result)\.js$|^worker\/security\/(log|secrets)\.js$/],
   ["db", /^worker\/db\//],
-  ["services", /^worker\/(chip|guard)\.js$|^worker\/emails\//],
-  ["notify", /^worker\/notify\.js$|^worker\/(popups|waitlist)\/notify\.js$|^worker\/popups\/live\.js$/],
+  ["services", /^worker\/(chip|guard)\.js$|^worker\/emails\/|^worker\/account\/session\.js$/],
+  ["notify", /^worker\/notify\.js$|^worker\/(account|popups|waitlist)\/notify\.js$|^worker\/popups\/live\.js$/],
   ["commands", /^worker\/orders\/(availability|commands)\.js$/],
   ["jobs", /^worker\/(retention|orders\/jobs|popups\/schedule)\.js$/],
-  ["routes", /^worker\/(admin|shop|popups|waitlist|orders|security)\//],
+  ["routes", /^worker\/(account|admin|shop|popups|waitlist|orders|security)\//],
   ["entry", /^worker\/(index|website)\.js$/],
 ];
 
@@ -34,8 +34,13 @@ const dependsOn = (file) => [...importsOf(file), ...resolved(file, /import\("(\.
 
 /** The section a routes module belongs to: worker/<section>/. @param {string} file */
 const sectionOf = (file) => file.split("/")[1];
-/** What one section may use from another: the admin's shared words and formats, and the shop's page shell. */
-const SHARED_MARKUP = new Set(["worker/admin/ui.js", "worker/shop/layout.js", "worker/shop/scene.js"]);
+/** What one section may use from another: the admin's words and formats, the shop's page shell, and the account's parts. */
+const SHARED_MARKUP = new Set([
+  "worker/admin/ui.js",
+  "worker/shop/layout.js",
+  "worker/shop/member.js",
+  "worker/shop/scene.js",
+]);
 /** Dispatchers, which wire other sections' routes in. */
 const DISPATCHERS = new Set(["worker/admin/app.js", "worker/index.js", "worker/website.js"]);
 

@@ -6,6 +6,7 @@
 
 import { botCheck, newBotCheck } from "./bot-check.js";
 import { browserStorage } from "./box.js";
+import "./code.js";
 import { detailsError, isEmail, loadDetails, sessionStore, suggestEmail } from "./details.js";
 import { COVER, cameraOn, createRoom, ENTER, hurry, play, REVEAL, STATE } from "./waitlist-room.js";
 
@@ -546,6 +547,20 @@ function start(flow, form) {
       change.addEventListener("click", () => again(NAMES.indexOf("email")));
     }
     if (!returning) return;
+    // The code has had its 15 minutes. The account asks for a new one, or opens if they've signed in since.
+    const code = panel.querySelector(".code-form");
+    if (code) {
+      const words = panel.querySelector(".wl-done__words p + p");
+      if (words) words.textContent = "See your place, your invitation and your pass in your account.";
+      for (const done of panel.querySelectorAll(".wl-done__resend, [data-last-step]")) done.remove();
+      code.replaceWith(
+        Object.assign(document.createElement("a"), {
+          className: "btn btn--ink wl-done__open",
+          href: "/account",
+          textContent: "Open my account",
+        }),
+      );
+    }
     const other = document.createElement("p");
     other.className = "wl-other";
     const button = Object.assign(document.createElement("button"), {
@@ -558,6 +573,12 @@ function start(flow, form) {
       limitFlavours();
       again(0);
     });
+    // One kept since before accounts, or from the emailed link, has no way in of its own.
+    if (!panel.querySelector('a[href="/account"]'))
+      other.append(
+        Object.assign(document.createElement("a"), { href: "/account", textContent: "Open my account" }),
+        " ",
+      );
     other.append("Not you? ", button);
     panel.append(other);
   };
@@ -705,9 +726,15 @@ function start(flow, form) {
         headers: { "content-type": "application/json", accept: "application/json" },
         body: JSON.stringify(body),
       });
-      const data = /** @type {{ ok?: boolean, html?: string, error?: string, field?: string }} */ (
+      const data = /** @type {{ ok?: boolean, html?: string, url?: string, error?: string, field?: string }} */ (
         await response.json().catch(() => ({}))
       );
+      // Already signed in, so there is no code to enter.
+      if (response.ok && data.url) {
+        forget();
+        location.assign(data.url);
+        return;
+      }
       ready();
       if (response.ok && data.ok && data.html) {
         forget();

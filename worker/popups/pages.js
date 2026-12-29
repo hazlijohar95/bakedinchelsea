@@ -8,13 +8,14 @@ import { qrSvg } from "../../site/js/qr.js";
 import { format, timeRange } from "../../site/js/schedule.js";
 import { clock, dayMonth, shortMoment } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
-import { BEARER_NOTE, DOOR_GRACE_MS, NO_SHOW_POLICY, STAMPS_FOR_REWARD, sliceWord } from "../domain/popup.js";
+import { BEARER_NOTE, DOOR_GRACE_MS, NO_SHOW_POLICY, passStage, sliceWord } from "../domain/popup.js";
 import { isPoster, posterWords } from "../domain/posters.js";
 import { venueLogo } from "../domain/venues.js";
 import { drawingOf } from "../domain/waitlist.js";
 import { whenText, windowText } from "../emails/popups.js";
 import { html, raw } from "../http.js";
 import { botCheckWidget, photo } from "../shop/layout.js";
+import { passportCard } from "../shop/member.js";
 import { COVERED, scene } from "../shop/scene.js";
 
 /** @typedef {import("../../site/js/icons.js").IconName} IconName */
@@ -426,46 +427,6 @@ export function popupPage(v, options) {
 }
 
 // ---- The pass ----
-
-/**
- * @typedef {"pay" | "lapsed" | "ready" | "collected" | "missed" | "cancelled"} PassStage
- */
-
-/** @param {Pass} pass @param {Popup} popup @param {Date} now @returns {PassStage} */
-export function passStage(pass, popup, now) {
-  if (pass.status === "collected") return "collected";
-  if (pass.status === "cancelled" || popup.status === "cancelled") return "cancelled";
-  if (pass.status === "pending_payment")
-    return pass.holdUntil && Date.parse(pass.holdUntil) > now.getTime() ? "pay" : "lapsed";
-  if (pass.status === "expired") return "lapsed";
-  if (now.getTime() > Date.parse(popup.endsAt) + DOOR_GRACE_MS) return "missed";
-  return "ready";
-}
-
-/**
- * The passport on a pass. A card fills to five, shows full while its reward waits, and starts afresh once the reward
- * is used, so it never shows a full card for early access already spent.
- * @param {Passport} card
- */
-export function passportCard(card) {
-  const filled = card.rewards > 0 && card.onCard === 0 ? STAMPS_FOR_REWARD : card.onCard;
-  const more = `${card.toNext} more and the next pop-up opens to you early.`;
-  return html`<section class="passport" aria-labelledby="passport-title">
-  <h2 class="h4" id="passport-title">Pop-up passport</h2>
-  <ol class="passport__stamps" aria-label="${filled} of ${STAMPS_FOR_REWARD} stamps on this card">
-    ${Array.from({ length: STAMPS_FOR_REWARD }, (_, i) => html`<li class="passport__stamp ${i < filled ? "is-stamped" : ""}"></li>`)}
-  </ol>
-  <p class="passport__text">${
-    card.rewards > 0
-      ? html`<strong>You've earned early access.</strong> Your next pop-up opens to you before everyone else.`
-      : card.stamps === 0
-        ? `Collect this pass for your first stamp. At ${STAMPS_FOR_REWARD}, the next pop-up opens to you early.`
-        : card.onCard === 0
-          ? `You've used your early access. ${STAMPS_FOR_REWARD} more stamps earn the next.`
-          : `${card.onCard} of ${STAMPS_FOR_REWARD} stamps. ${more}`
-  }</p>
-</section>`;
-}
 
 /**
  * @param {{ popup: Popup, pass: Pass, link: string, passport: Passport, now: Date }} p
