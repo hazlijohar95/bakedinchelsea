@@ -63,9 +63,13 @@ export function page(body, init = {}) {
 /**
  * A page that only says what went wrong, for a visitor whose request never reached its route, so it needs no database
  * and no header or footer to fit. site/404.html is its static twin, and both use `.offline` in site/app.css.
- * @param {string} message @param {ResponseInit & { title?: string, link?: string }} [init]  `link`: the words that lead home.
+ * @param {string} message @param {ResponseInit & { title?: string, to?: string, link?: string }} [init]
+ *   `to` and `link`: where its button leads, and what the button says.
  */
-export const errorPage = (message, { title = "Sorry about that", link = "Back to the home page", ...init } = {}) =>
+export const errorPage = (
+  message,
+  { title = "Sorry about that", to = "/", link = "Back to the home page", ...init } = {},
+) =>
   page(
     html`<html lang="en">
 <head>
@@ -86,7 +90,7 @@ export const errorPage = (message, { title = "Sorry about that", link = "Back to
   <a class="offline__logo" href="/"><img class="nav__logo" src="/assets/brand/logo.svg" width="163" height="39" alt="Baked in Chelsea, home"></a>
   <h1 class="h1">${title}</h1>
   <p>${message}</p>
-  <a class="btn btn--ink btn--lg" href="/">${link}</a>
+  <a class="btn btn--ink btn--lg" href="${to}">${link}</a>
 </main>
 </body>
 </html>`,

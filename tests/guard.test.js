@@ -288,6 +288,25 @@ test("errors show a generic page and log only the error name and location", asyn
   assert.equal(events()[0].error, "Error");
 });
 
+test("a refused form leads back to the page it was sent from, and only to one of ours", async () => {
+  respond = async () => {
+    throw new Error("down");
+  };
+  const back = async (/** @type {string | null} */ referer, method = "POST") => {
+    const response = await call("/account/sign-in", { method, headers: referer ? { referer } : {} });
+    return (await response.text()).match(/<a class="btn[^>]* href="([^"]*)">([^<]*)/)?.slice(1);
+  };
+  const home = ["/", "Back to the home page"];
+  assert.deepEqual(await back("https://bakedinchelsea.com/account?new"), [
+    "https://bakedinchelsea.com/account?new",
+    "Go back",
+  ]);
+  assert.deepEqual(await back("https://elsewhere.example/account"), home);
+  assert.deepEqual(await back("not an address"), home);
+  assert.deepEqual(await back(null), home);
+  assert.deepEqual(await back("https://bakedinchelsea.com/account", "GET"), home, "a page is only opened again");
+});
+
 test("a placed order and a failed CHIP callback are logged with ids only", async () => {
   respond = async () => Response.json({ url: "https://gate.chip-in.asia/p/1", orderId: "BIC-ABC123" });
   await call("/api/orders", json({ name: "Aisyah", email: "aisyah@example.com" }));
