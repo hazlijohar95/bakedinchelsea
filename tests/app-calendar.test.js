@@ -115,6 +115,7 @@ test("calendar days say why they're closed and still show what's booked", () => 
   const saturday = "2026-12-12";
   const monday = "2026-12-14";
   assert.equal(dayStatus(calendarDay(settings, saturday, undefined, 4)), "4 of 6 cakes");
+  assert.equal(dayStatus(calendarDay(settings, saturday, undefined, 4, 1)), "4 of 6 cakes, 1 unpaid");
   assert.equal(dayStatus(calendarDay(settings, monday, undefined, 0)), "Closed");
   assert.equal(
     dayStatus(calendarDay(settings, saturday, { capacity: 0, note: "Wedding" }, 2)),

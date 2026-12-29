@@ -61,6 +61,7 @@ function DayCell({ day, first }: { day: CalendarCell; first: boolean }) {
             </span>
           </span>
         ))}
+        <Icon name="chevron" />
       </Link>
     </li>
   );

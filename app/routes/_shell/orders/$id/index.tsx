@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useHydrated } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import type { Order, OrderView } from "../../../../../worker/admin/orders.js";
-import { BACK, FORWARD, nameOf, TELLS } from "../../../../../worker/admin/orders.js";
+import { BACK, FORWARD, itemSummary, nameOf, TELLS } from "../../../../../worker/admin/orders.js";
 import { count, whatsapp } from "../../../../../worker/admin/ui.js";
 import { dateTime, longDate } from "../../../../../worker/domain/dates.js";
 import { parseRm, rm } from "../../../../../worker/domain/money.js";
@@ -212,6 +212,19 @@ function NoteForm({ order }: { order: Order }) {
   );
 }
 
+/** The cake in a line, for a phone, where its own card is below the button that acts on it. */
+function Gist({ order }: { order: Order }) {
+  return (
+    <p className="order-gist no-print">
+      {itemSummary(order.items)}
+      {order.items.map((i, n) =>
+        // biome-ignore lint/suspicious/noArrayIndexKey: an order's lines are never reordered
+        i.message ? <mark key={n}>{i.message}</mark> : null,
+      )}
+    </p>
+  );
+}
+
 /** The box label, shown only when printing. It sits straight inside <main>, which the print styles rely on. */
 function PrintLabel({ v }: { v: OrderView }) {
   const { order } = v;
@@ -268,6 +281,7 @@ function OrderPage() {
           {longDate(order.pickupDate)}, {slotText(v.settings, order)}
         </strong>
       </p>
+      <Gist order={order} />
       {v.refund ? <RefundNotice order={order} refund={v.refund} /> : null}
       {v.failed.map((f) => (
         <FailedNotice key={f.what} order={order} failed={f} text={v.whatsapp} />
@@ -281,7 +295,7 @@ function OrderPage() {
               {TELLS[next.to] ? <p className="hint">{TELLS[next.to]}</p> : null}
               {v.noShow ? (
                 <>
-                  <MoveForm id={id} from={standing} to="no_show" back={here} label="Didn't collect" cls="big" />
+                  <MoveForm id={id} from={standing} to="no_show" back={here} label="Didn't collect" cls="small" />
                   <p className="hint">The customer isn't emailed.</p>
                 </>
               ) : null}

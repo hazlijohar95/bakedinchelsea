@@ -73,7 +73,7 @@ function Button({
   );
 }
 
-function Actions({ v, onError, guard }: { v: View; onError: OnError; guard: Guard }) {
+function Actions({ v, onError, guard, onEdit }: { v: View; onError: OnError; guard: Guard; onEdit: () => void }) {
   const p = v.popup;
   return (
     <div className="row room-links">
@@ -81,6 +81,11 @@ function Actions({ v, onError, guard }: { v: View; onError: OnError; guard: Guar
         <A className="btn primary" href={`/admin/popups/${p.id}/door`}>
           Door mode
         </A>
+      ) : null}
+      {p.status === "published" ? (
+        <button type="button" className="btn quiet" onClick={onEdit}>
+          Edit details
+        </button>
       ) : null}
       {p.status !== "draft" ? (
         <a className="btn quiet" href={`/popups/${p.id}`} target="_blank" rel="noopener">
@@ -616,6 +621,14 @@ function PopupPage() {
   const [problem, setProblem] = useState<FormError>();
   const [editing, setEditing] = useState(false);
   const guard = useEditorGuard(v, () => setProblem(undefined));
+  const details = useRef<HTMLDetailsElement>(null);
+  /** The editor is below every pass, so opening it from the top of the page goes there. */
+  const edit = () => {
+    if (!details.current) return;
+    details.current.open = true;
+    details.current.querySelector("summary")?.focus({ preventScroll: true });
+    details.current.scrollIntoView();
+  };
   const refused: OnError = (error) => {
     guard.stayed();
     setProblem(error);
@@ -662,10 +675,12 @@ function PopupPage() {
     <Page>
       {problem ? <FormAlert key={problem.error} error={problem} /> : null}
       <p className="crumb">
-        <Link to="/popups">Pop-ups</Link>
+        <Link to="/popups" activeOptions={{ exact: true }}>
+          Pop-ups
+        </Link>
       </p>
       <Banner v={v} name={heading.of === v ? heading.title : p.title}>
-        <Actions v={v} onError={refused} guard={guard} />
+        <Actions v={v} onError={refused} guard={guard} onEdit={edit} />
       </Banner>
       {v.clashes.map((o) => (
         <p className="notice" role="note" key={o.id}>
@@ -691,7 +706,7 @@ function PopupPage() {
       {p.status === "cancelled" ? (
         <CancelledDetails v={v} />
       ) : p.status === "published" ? (
-        <details className="popup-edit" open={editing} onToggle={(e) => setEditing(e.currentTarget.open)}>
+        <details className="popup-edit" ref={details} open={editing} onToggle={(e) => setEditing(e.currentTarget.open)}>
           <summary className="btn">Edit details</summary>
           {editor}
         </details>

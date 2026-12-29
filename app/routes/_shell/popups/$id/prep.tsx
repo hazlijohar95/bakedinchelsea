@@ -48,7 +48,7 @@ function Prep() {
   return (
     <Page>
       <p className="crumb">
-        <Link to="/popups/$id" params={{ id: v.popup.id }}>
+        <Link to="/popups/$id" params={{ id: v.popup.id }} activeOptions={{ exact: true }}>
           {v.popup.title}
         </Link>
       </p>

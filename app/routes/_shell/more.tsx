@@ -1,5 +1,5 @@
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
-import { RARE } from "../../../worker/admin/ui.js";
+import { NAV_GROUPS, RARE } from "../../../worker/admin/ui.js";
 import { Icon } from "../../components/Icon";
 import { Page, title } from "../../components/Page";
 import { SignOut } from "../../components/sign-out";
@@ -22,22 +22,29 @@ function More() {
       <header className="page-head">
         <h1>More</h1>
       </header>
-      <ul className="rows">
-        {RARE.map((n) => (
-          <li key={n.id}>
-            <A className="row-link" href={n.href}>
-              <span className="row-icon">
-                <Icon name={n.id} />
-              </span>
-              <span className="row-text">
-                <strong>{n.label}</strong>
-              </span>
-              {n.id === "requests" && waiting ? <span className="count is-waiting">{waiting}</span> : null}
-              <Icon name="chevron" />
-            </A>
-          </li>
-        ))}
-      </ul>
+      {NAV_GROUPS.map((group) => (
+        <section className="more-group" key={group} aria-labelledby={`more-${group}`}>
+          <h2 className="day-head" id={`more-${group}`}>
+            {group}
+          </h2>
+          <ul className="rows">
+            {RARE.filter((n) => n.group === group).map((n) => (
+              <li key={n.id}>
+                <A className="row-link" href={n.href}>
+                  <span className="row-icon">
+                    <Icon name={n.id} />
+                  </span>
+                  <span className="row-text">
+                    <strong>{n.label}</strong>
+                  </span>
+                  {n.id === "requests" && waiting ? <span className="count is-waiting">{waiting}</span> : null}
+                  <Icon name="chevron" />
+                </A>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
       <SignOut className="after" button="btn small" />
     </Page>
   );

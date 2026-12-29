@@ -160,7 +160,7 @@ function refundItem(o) {
   return {
     ...base,
     title: `Refund ${who(o)}`,
-    detail: `Paid ${rm(o.totalSen)}. ${why}`,
+    detail: `${rm(o.totalSen)}. ${why}`,
   };
 }
 

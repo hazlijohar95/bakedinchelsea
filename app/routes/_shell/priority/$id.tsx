@@ -24,7 +24,9 @@ function PriorityEntry() {
   return (
     <Page>
       <p className="crumb">
-        <Link to="/priority">Priority list</Link>
+        <Link to="/priority" activeOptions={{ exact: true }}>
+          Priority list
+        </Link>
       </p>
       <h1>{e.name}</h1>
       <p className="lede">

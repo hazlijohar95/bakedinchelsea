@@ -1,13 +1,12 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { useRef, useState } from "react";
 import type { loadRequest } from "../../../../worker/admin/requests.js";
-import { isDate } from "../../../../worker/domain/dates.js";
+import { useDayHint } from "../../../components/day";
 import { ActionForm, Field, FieldError, useFormError } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
 import { Page, title } from "../../../components/Page";
 import { StatePill } from "../../../components/requests";
 import { A, Contact } from "../../../components/ui";
-import { declineRequest, getDayLoad, getRequest, quoteRequest } from "../../../server/requests";
+import { declineRequest, getRequest, quoteRequest } from "../../../server/requests";
 
 export const Route = createFileRoute("/_shell/requests/$id")({
   staticData: { section: "requests" },
@@ -53,21 +52,7 @@ function SlotChoices({ slots, chosen }: { slots: RequestData["settings"]["slots"
 
 /** The quote form. The date's hint says what that day already holds, and follows the date as she changes it. */
 function QuoteForm({ v }: { v: RequestData }) {
-  const [hint, setHint] = useState(v.dayHint);
-  const asked = useRef(0);
-  async function check(date: string) {
-    const n = ++asked.current;
-    if (!isDate(date)) {
-      setHint(undefined);
-      return;
-    }
-    try {
-      const day = await getDayLoad({ data: { date } });
-      if (n === asked.current) setHint(day.hint);
-    } catch {
-      if (n === asked.current) setHint(undefined);
-    }
-  }
+  const { hint, check } = useDayHint(v.dayHint);
   return (
     <section className="card">
       <h2>{v.again ? "Send the quote again" : "Send a quote"}</h2>
@@ -89,7 +74,7 @@ function QuoteForm({ v }: { v: RequestData }) {
               required
               {...c}
               defaultValue={v.draft.pickupDate}
-              onChange={(e) => void check(e.currentTarget.value)}
+              onChange={(e) => check(e.currentTarget.value)}
             />
           )}
         </Field>
@@ -127,12 +112,6 @@ function RequestPage() {
         ) : null}
       </p>
       <div className="split">
-        <div className="split-side">
-          <section className="panel" aria-labelledby="contact-h">
-            <h2 id="contact-h">Contact</h2>
-            <Contact phone={r.phone} email={r.email} person={r.id} />
-          </section>
-        </div>
         <div className="split-main">
           <section className="card">
             <h2>What they asked for</h2>
@@ -189,6 +168,12 @@ function RequestPage() {
               </button>
             </ActionForm>
           ) : null}
+        </div>
+        <div className="split-side">
+          <section className="panel" aria-labelledby="contact-h">
+            <h2 id="contact-h">Contact</h2>
+            <Contact phone={r.phone} email={r.email} person={r.id} />
+          </section>
         </div>
       </div>
     </Page>

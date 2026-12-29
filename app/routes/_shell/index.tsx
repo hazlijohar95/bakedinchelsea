@@ -207,8 +207,13 @@ function Today() {
           <A href="/admin/settings">Resume in Settings</A>
         </p>
       )}
+      {v.inbox.length ? (
+        <a className="today-waiting" href="#needs">
+          <strong>{count(v.inbox.length, "thing")}</strong> to sort out
+          <Icon name="down" />
+        </a>
+      ) : null}
       <div className="today">
-        <ToSortOut inbox={v.inbox} />
         <section className="today-main" aria-labelledby="collecting">
           <h2 className="section-head" id="collecting">
             Today
@@ -223,6 +228,9 @@ function Today() {
               </A>
             ) : null}
           </h2>
+          {v.collecting.some((o) => o.status !== "collected") ? (
+            <p className="hint today-hint">Marking an order ready or collected emails the customer.</p>
+          ) : null}
           {v.collecting.length ? (
             timeline(v.collecting, v.settings).map((slot) => (
               <div className="slot" key={slot.label}>
@@ -252,10 +260,8 @@ function Today() {
               </div>
             </div>
           ))}
-          {v.collecting.some((o) => o.status !== "collected") ? (
-            <p className="hint today-hint">Marking an order ready or collected emails the customer.</p>
-          ) : null}
         </section>
+        <ToSortOut inbox={v.inbox} />
         <ComingUp v={v} />
       </div>
     </Page>

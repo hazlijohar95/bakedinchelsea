@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { EditView } from "../../../../../worker/admin/orders.js";
 import { CONFIRM_FIELD, nameOf } from "../../../../../worker/admin/orders.js";
 import { MESSAGE_MAX } from "../../../../../worker/domain/catalog.js";
+import { useDayHint } from "../../../../components/day";
 import { ActionForm, Field, FormAlert, useFormError } from "../../../../components/forms";
 import { Page, title } from "../../../../components/Page";
 import { getEdit, saveOrderEdit } from "../../../../server/orders";
@@ -37,7 +38,7 @@ function DayWarning({ warning }: { warning: string }) {
     ref.current?.scrollIntoView({ block: "nearest" });
   }, []);
   return (
-    <div className="alert order-alert" role="alert" ref={ref}>
+    <div className="notice is-warning stack-tight" role="alert" ref={ref}>
       <p>{warning}</p>
       <p>Save anyway if you can fit it in.</p>
     </div>
@@ -51,6 +52,7 @@ function EditForm({ v }: { v: EditView }) {
   const sent = useRef("");
   /** The day she was warned about. Sent back as her yes, which holds for that day only. */
   const [warned, setWarned] = useState("");
+  const { hint, check } = useDayHint(v.dayHint);
   return (
     <ActionForm
       action={saveOrderEdit}
@@ -60,9 +62,17 @@ function EditForm({ v }: { v: EditView }) {
       className="card stack"
     >
       <EditAlert />
-      <Field label="Collection day" name="date" className="narrow">
+      <Field label="Collection day" name="date" className="narrow" hint={hint}>
         {(control) => (
-          <input type="date" min={v.today} required defaultValue={order.pickupDate} ref={dateInput} {...control} />
+          <input
+            type="date"
+            min={v.today}
+            required
+            defaultValue={order.pickupDate}
+            ref={dateInput}
+            onChange={(e) => check(e.currentTarget.value)}
+            {...control}
+          />
         )}
       </Field>
       <Field label="Collection time" name="slot" className="narrow">

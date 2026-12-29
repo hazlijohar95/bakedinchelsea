@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import { ActionForm, Field } from "../../../components/forms";
+import { Icon } from "../../../components/Icon";
 import { Page, title } from "../../../components/Page";
 import { A } from "../../../components/ui";
 import { createWaitlist, getWaitlistSettings, saveWaitlist } from "../../../server/waitlist";
@@ -150,6 +151,7 @@ function WaitlistSettings() {
                       {dateTime(x.opensAt)} to {dateTime(x.closesAt)}
                     </span>
                   </span>
+                  <Icon name="chevron" />
                 </A>
               </li>
             ))}
