@@ -3,7 +3,7 @@
 // pop-up is off. worker/popups/notify.js decides when they go out. The list was written by hand, so each carries a
 // personal link that uses the place whatever details they type.
 
-import { earlyFrom, opensAt } from "../domain/popup.js";
+import { earlyFrom, opensAt, sliceWord } from "../domain/popup.js";
 import { moment, renderEmail } from "./layout.js";
 import { whenText } from "./popups.js";
 import { ART, popupFacts } from "./waitlist.js";
@@ -14,9 +14,6 @@ import { ART, popupFacts } from "./waitlist.js";
 
 /** Their own link: it fills in their details on the pop-up's page and uses their place. @param {string} siteUrl @param {string} placeId @param {string} popupId */
 export const placeUrl = (siteUrl, placeId, popupId) => `${siteUrl}/popups/${popupId}?p=${placeId}`;
-
-/** @param {Popup} p */
-const choose = (p) => `Choose my slice${p.perPersonMax === 1 ? "" : "s"}`;
 
 const RULES = [
   "Slices go in the order people pay, while they last.",
@@ -65,7 +62,7 @@ export function yourTurnNow(e, p, siteUrl) {
     heading: `It's your turn, ${e.name}.`,
     lede: `You're on our priority list, so you can pre-order for ${p.title} now.${until ? ` Pre-orders open to everyone ${moment(until)}, if any slices are left.` : ""}`,
     blocks: [
-      { kind: "button", label: choose(p), href: placeUrl(siteUrl, e.id, p.id) },
+      { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: placeUrl(siteUrl, e.id, p.id) },
       { kind: "facts", rows: popupFacts(p) },
       { kind: "section", text: "Good to know" },
       { kind: "list", items: RULES },

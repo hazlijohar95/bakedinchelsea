@@ -1340,7 +1340,7 @@ test("the day after, whoever collected gets one thank-you, and an older pop-up g
   await runPopupSchedules(env, new Date(start + DAY + HOUR + 10 * MIN));
   assert.deepEqual(
     emails.map((e) => [e.to, e.subject]),
-    [["aisha@example.com", "How were the slices?"]],
+    [["aisha@example.com", "How was the slice?"]],
   );
 });
 
@@ -1592,6 +1592,41 @@ test("Marina starts the list's emails: when their turn is, then that it's come, 
   await run(removePriority, { id: ben });
   const kept = await env.DB.prepare("SELECT COUNT(*) AS n FROM notifications WHERE ref LIKE ?").bind(`${ben}%`).first();
   assert.equal(kept?.n, 0, "removing someone removes the record of their emails, which holds the address");
+});
+
+test("the pop-up's page compares the groups, from joining to collecting", async () => {
+  const ben = await insertPriorityEntry(
+    env.DB,
+    { name: "Ben", phone: "", email: "ben@example.com", note: "" },
+    new Date(),
+  );
+  await insertPriorityEntry(env.DB, { name: "Cara", phone: "+60133333333", email: "", note: "" }, new Date());
+  await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
+  await run(emailPriority, { popupId: "popup-02" });
+  const byLink = await buyByLink(ben, { email: "ben@example.com", phone: "0122222222" });
+  await pay(byLink.body.orderId);
+  await env.DB.prepare("UPDATE popups SET opens_at = ? WHERE id = 'popup-02'")
+    .bind(myt(Date.now() - HOUR))
+    .run();
+  const later = await buyAndPay({ email: "dee@example.com", phone: "0144444444" });
+  await env.DB.prepare("UPDATE orders SET status = 'collected' WHERE id = ?").bind(later).run();
+  await buy({ email: "eve@example.com", phone: "0155555555" });
+  assert.deepEqual((await popupPage("popup-02")).groups, [
+    { name: "Priority list", joined: 2, invited: 1, paid: 1, collected: 0 },
+    { name: "Everyone else", joined: null, invited: null, paid: 1, collected: 1 },
+  ]);
+  await run(removePriority, { id: ben });
+  assert.equal((await popupPage("popup-02")).groups[0].paid, 1, "his pass still counts as the list's");
+});
+
+test("with one slice each, the page says slice, not slices", async () => {
+  await createPopup("popup-02", { perPersonMax: 1 });
+  const url = new URL(`${ORIGIN}/popups/popup-02`);
+  const one = (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
+  assert.match(one, /Choose your slice</);
+  assert.match(one, /<strong>One<\/strong> slice per person/);
+  assert.match(one, /aria-label="Choose Black Forest"/);
+  assert.doesNotMatch(one, /your slices/);
 });
 
 test("the list isn't told to come while it's sold out, and a corrected address gets its own email", async () => {

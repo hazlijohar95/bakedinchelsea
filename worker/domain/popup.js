@@ -491,7 +491,9 @@ export function parsePreorder(rawLines, rawWindow, p) {
 }
 
 /** "1 slice", "3 slices". @param {number} n */
-export const slicesText = (n) => `${n} slice${n === 1 ? "" : "s"}`;
+export const slicesText = (n) => `${n} ${sliceWord(n)}`;
+/** "slice" or "slices", for how many one person may have as well as how many there are. @param {number} n */
+export const sliceWord = (n) => (n === 1 ? "slice" : "slices");
 
 /**
  * Why this pre-order can't be placed right now, or null if it fits. The store re-checks the same rules atomically;

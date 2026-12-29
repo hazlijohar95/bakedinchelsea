@@ -201,6 +201,45 @@ function Sales({ v }: { v: View }) {
   );
 }
 
+/** Each group from joining to collecting, so she can see who early access brought in. */
+function Groups({ v }: { v: View }) {
+  if (!v.groups.length) return null;
+  return (
+    <section className="card stack">
+      <h2>Who's coming</h2>
+      <TableScroll label="People by how they got in">
+        <table className="popup-table">
+          <thead>
+            <tr>
+              <th scope="col">Group</th>
+              <th scope="col">Joined</th>
+              <th scope="col">Invited</th>
+              <th scope="col">Paid</th>
+              <th scope="col">Collected</th>
+            </tr>
+          </thead>
+          <tbody>
+            {v.groups.map((g) => (
+              <tr key={g.name}>
+                <th scope="row">{g.name}</th>
+                <td>{g.joined ?? "–"}</td>
+                <td>{g.invited ?? "–"}</td>
+                <td>
+                  <strong>{g.paid}</strong>
+                </td>
+                <td>{g.collected}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
+      <p className="muted">
+        Paid counts passes, by the early access they used. For the priority list, invited means emailed their link.
+      </p>
+    </section>
+  );
+}
+
 function Refunds({ v, onError, guard }: { v: View; onError: OnError; guard: Guard }) {
   const r = v.refunds;
   if (!r) return null;
@@ -641,6 +680,7 @@ function PopupPage() {
       ) : null}
       {v.dayEnd ? <DayEnd id={p.id} day={v.dayEnd} /> : null}
       <Sales v={v} />
+      <Groups v={v} />
       <Refunds v={v} onError={refused} guard={guard} />
       <Passes v={v} onError={refused} guard={guard} />
       {p.status === "cancelled" ? (

@@ -440,6 +440,7 @@
 .pop-step {
   position: relative;
   display: grid;
+  align-content: start;
   gap: 2px;
   padding: 0 0 28px 36px;
 }

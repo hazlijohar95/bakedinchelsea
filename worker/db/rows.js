@@ -24,7 +24,7 @@ export function jsonList(v) {
   }
 }
 
-const CONFIRMED_SQL = CONFIRMED.map((s) => `'${s}'`).join(", ");
+export const CONFIRMED_SQL = CONFIRMED.map((s) => `'${s}'`).join(", ");
 
 /** An order that holds capacity: confirmed, or unpaid within its hold. The next `?` must be bound to now. */
 export const HOLDING = `(status IN (${CONFIRMED_SQL}) OR (status = 'pending_payment' AND hold_until > ?))`;
