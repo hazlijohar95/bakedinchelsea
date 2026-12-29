@@ -233,7 +233,8 @@ function passCard(p, siteUrl) {
 
 /** Where an order stands, in a word or two. @param {AccountOrder} o @param {Date} now */
 function standing(o, now) {
-  if (o.refunded) return "Refunded";
+  if (o.refunded)
+    return o.refundedSen !== null && o.refundedSen < o.totalSen ? `${rm(o.refundedSen)} refunded` : "Refunded";
   if (o.noShow) return "Not collected";
   if (!isPass(o)) return STATUSES[o.status].label;
   const stage = passStage(o, o.popup, now);
@@ -285,7 +286,7 @@ export function receiptPage(order, details) {
     <tbody>${lines.map((l) => html`<tr><td>${l.qty} × ${l.name}${order.kind === "menu" ? html`<br><span class="muted">${l.sizeLabel}${l.message ? `, “${l.message}”` : ""}</span>` : ""}</td><td>${rm(l.unitPriceSen)}</td><td>${rm(l.sen)}</td></tr>`)}</tbody>
     <tfoot>
       <tr><th scope="row" colspan="2">Total paid</th><td>${rm(order.totalSen)}</td></tr>
-      ${refunded ? html`<tr><th scope="row" colspan="2">Refunded</th><td>−${rm(order.totalSen)}</td></tr>` : ""}
+      ${refunded && order.refundedSen !== null ? html`<tr><th scope="row" colspan="2">Refunded</th><td>−${rm(order.refundedSen)}</td></tr>` : ""}
     </tfoot>
   </table>
   ${owed ? html`<p class="notice">This order is cancelled, and no refund is recorded yet. Once it’s sent, it shows here.</p>` : ""}

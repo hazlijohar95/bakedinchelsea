@@ -149,7 +149,8 @@ export async function purgeSignIns(db, at, dayFrom) {
  * @property {number} totalSen
  * @property {string | null} holdUntil
  * @property {string | null} paidAt
- * @property {boolean} refunded  Its money was sent back.
+ * @property {boolean} refunded  Its money was sent back, all or some of it.
+ * @property {number | null} refundedSen  How much, where it's known.
  * @property {string} what  "2 × Black Forest, 1 × The Vamp"
  * @property {{ id: string, title: string, venue: string, startsAt: string, endsAt: string,
  *   windowMinutes: 0 | 15 | 20, status: import("../domain/popup.js").PopupStatus } | null} popup
@@ -227,6 +228,7 @@ export async function recordsOfAccount(db, emailKey, now) {
       holdUntil: nullable(r.hold_until),
       paidAt: nullable(r.paid_at),
       refunded: r.refunded === 1,
+      refundedSen: r.refunded_sen === null ? null : num(r.refunded_sen),
       what: text(r.what),
       popup: r.popup_id
         ? {

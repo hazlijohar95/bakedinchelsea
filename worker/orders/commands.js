@@ -279,7 +279,7 @@ export async function refund(env, { orderId, amountSen }, { actor, now, later })
     );
   if (!isPaid(status))
     return fail("upstream", `CHIP says payment ${order.paymentId} is “${status}”, so there is nothing to refund.`);
-  if (!(await settleRefund(env.DB, orderId, `${actor}, ${rm(amountSen)} through CHIP`, now)))
+  if (!(await settleRefund(env.DB, orderId, `${actor}, ${rm(amountSen)} through CHIP`, now, { sen: amountSen })))
     return fail("conflict", "This order was already refunded.");
   try {
     const { pending } = await refundPurchase(env, order.paymentId, amountSen);
@@ -307,7 +307,7 @@ export async function refund(env, { orderId, amountSen }, { actor, now, later })
 export async function keepPayment(env, { orderId }, { actor, now }) {
   const order = await cakeOrder(env, orderId);
   if (!order) return fail("not_found", NO_ORDER);
-  if (!owes(order) || !(await settleRefund(env.DB, orderId, actor, now, "kept")))
+  if (!owes(order) || !(await settleRefund(env.DB, orderId, actor, now, { how: "kept" })))
     return fail("conflict", "This order has no refund to make.");
   return { ok: true };
 }

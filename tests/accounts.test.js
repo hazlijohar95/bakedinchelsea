@@ -5,6 +5,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { localDb } from "../tools/local-db.mjs";
 import { accountRoutes } from "../worker/account/public.js";
 import { BUSY_AFTER, CODE_TRIES, CODE_TTL_MS, purgeSignIns, SESSION_TTL_MS } from "../worker/account/session.js";
+import { settleRefund } from "../worker/db/orders.js";
 import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { insertPriorityEntry } from "../worker/db/priority.js";
 import { getSettings, saveSettings } from "../worker/db/settings.js";
@@ -374,7 +375,10 @@ test("invited: the account has the counts and the invitation's own link; then th
   assert.doesNotMatch((await other.get("/account")).body, /BIC-|Aisha/);
   assert.match((await browser().get(`/account/receipt/${order.id}`)).body, /Email me a code/);
 
-  await sql().prepare("UPDATE orders SET status = 'cancelled', refunded_at = ?").bind(new Date().toISOString()).run();
+  await sql()
+    .prepare("UPDATE orders SET status = 'cancelled', refunded_at = ?, refunded_sen = total_sen")
+    .bind(new Date().toISOString())
+    .run();
   await sql()
     .prepare("INSERT INTO order_events (order_id, at, status, actor) VALUES (?, ?, 'refunded', 'marina')")
     .bind(order.id, new Date().toISOString())
@@ -427,4 +431,34 @@ test("“not this time” shows once its email has gone, and a cancelled pop-up'
   assert.match((await b.get("/account")).body, /Not this time[\s\S]*go on sale to everyone <strong>/);
   await sql().prepare("UPDATE popups SET status = 'cancelled'").run();
   assert.match((await b.get("/account")).body, /Nothing coming up/);
+});
+
+test("a receipt shows what was really given back: some of it, or no amount when it isn't known", async () => {
+  const at = new Date().toISOString();
+  const cancelled = async (/** @type {string} */ id) => {
+    await sql()
+      .prepare(
+        `INSERT INTO orders (id, access_key, kind, status, name, email, phone, pickup_date, pickup_slot, cakes, total_sen, paid_at, created_at, updated_at)
+         VALUES (?1, 'KEY', 'menu', 'cancelled', 'Aisha', 'aisha@example.com', '+60123456789', '2027-02-10', '11-13', 1, 32000, ?2, ?2, ?2)`,
+      )
+      .bind(id, at)
+      .run();
+    await sql()
+      .prepare("INSERT INTO order_items VALUES (?, 0, 'black-forest', 'Black Forest', '9in', '9\"', 1, '', 32000)")
+      .bind(id)
+      .run();
+  };
+  await cancelled("BIC-PART22");
+  await cancelled("BIC-MARK22");
+  await cancelled("BIC-KEPT22");
+  assert.ok(await settleRefund(env.DB, "BIC-PART22", "marina, RM160 through CHIP", new Date(), { sen: 16000 }));
+  assert.ok(await settleRefund(env.DB, "BIC-MARK22", "marina", new Date()));
+  assert.ok(await settleRefund(env.DB, "BIC-KEPT22", "marina", new Date(), { how: "kept" }));
+  const b = await signedIn();
+  assert.match((await b.get("/account")).body, /RM160 refunded/);
+  assert.match((await b.get("/account/receipt/BIC-PART22")).body, /Total paid[\s\S]*RM320[\s\S]*Refunded[\s\S]*−RM160/);
+  const marked = (await b.get("/account/receipt/BIC-MARK22")).body;
+  assert.match(marked, /<dt>Refunded<\/dt>/);
+  assert.doesNotMatch(marked, /−RM/, "it doesn't guess");
+  assert.doesNotMatch((await b.get("/account/receipt/BIC-KEPT22")).body, /Refunded|−RM/);
 });

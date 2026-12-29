@@ -297,14 +297,14 @@ export async function passesOf(db, popupId, now) {
 
 /**
  * Record that a cancelled pass of this pop-up is refunded, once, with who did it in its history. A refund sent through
- * CHIP marks it first, so a second click finds it taken and can't send the money twice.
+ * CHIP marks it first, so a second click finds it taken and can't send the money twice. A pass gets everything back.
  * @param {Database} db @param {string} popupId @param {string} orderId @param {string} actor @param {Date} now
  */
 export async function setPassRefunded(db, popupId, orderId, actor, now) {
   const at = now.toISOString();
   const { meta } = await db
     .prepare(
-      withEvent(`UPDATE orders SET refunded_at = ?, updated_at = ?
+      withEvent(`UPDATE orders SET refunded_at = ?, refunded_sen = total_sen, updated_at = ?
        WHERE id = ? AND popup_id = ? AND status = 'cancelled' AND refunded_at IS NULL`),
     )
     .bind(at, at, orderId, popupId, at, "refunded", actor)
