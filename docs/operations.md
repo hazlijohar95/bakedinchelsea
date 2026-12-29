@@ -155,6 +155,7 @@ Once a day, during the cron runs at 3am Malaysia time, `worker/retention.js` rem
 | Custom request                                        | About 11 months and 20 days after it arrived, unless an order made from it is live or took money                    |
 | Order that took money                                 | On 1 January, seven full years after the year of payment or collection, whichever is later                          |
 | Details and dates saved in an account, points history | About 11 months and 20 days after they last changed, once nothing else of theirs is left and no device is signed in |
+| When someone first and last signed in                 | The same, after their last visit                                                                                    |
 
 The page promises the first two "within" 90 days and 12 months, so the job starts 10 days early (`marginDays`). That absorbs failed nights and the batch cap. A quote that lapsed unpaid doesn't hold its request back: the order keeps its own copy until its own 80 days.
 
@@ -181,7 +182,7 @@ The job can't reach these copies:
 
 Clearing the first two is up to Marina. `[Marina to confirm]` whether to delete old Telegram messages and emails on the same schedule.
 
-A customer's own deletion request (privacy page, "Your rights") is still handled by hand. There is no admin button for it.
+A customer's own deletion request (privacy page, "Your rights") is still handled by hand. There is no admin button for it. **Stop pop-up emails** on their page in the admin covers someone who only wants those to end.
 
 ## Backups and restore
 

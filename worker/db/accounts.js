@@ -1,9 +1,9 @@
 // @ts-check
 // Customers' accounts: the codes that sign them in, the devices signed in, and what an account shows. Only hashes of
 // the secrets are stored; account/session.js makes the secrets and sets how long each lasts. An account is every record
-// with the same email key, as in customers.js, so signing up or buying is all it takes to have one.
+// with the same email key, as in customers.js, so signing up or buying is all it takes to have one. The `accounts` table
+// only remembers who has signed in, and when.
 
-import { emailKeySql } from "./customers.js";
 import { CONFIRMED_SQL, jsonList, nullable, num, record, rowsOf, text } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
@@ -95,6 +95,18 @@ export async function tryCode(db, idHash, codeHash, at, maxTries) {
 }
 
 /**
+ * Remember that someone was here: `?1` their key, `?2` the mailbox, `?3` now.
+ * @param {Database} db @param {{ email: string, emailKey: string }} who @param {string} at
+ */
+const seen = (db, who, at) =>
+  db
+    .prepare(
+      `INSERT INTO accounts (email_key, email, created_at, seen_at) VALUES (?1, ?2, ?3, ?3)
+       ON CONFLICT (email_key) DO UPDATE SET email = excluded.email, seen_at = excluded.seen_at`,
+    )
+    .bind(who.emailKey, who.email, at);
+
+/**
  * Sign a device in. The code reached the address, so it also confirms every waitlist signup made with it.
  * @param {Database} db @param {{ idHash: string, email: string, emailKey: string, expiresAt: string }} s @param {string} at
  */
@@ -106,6 +118,7 @@ export async function insertSession(db, s, at) {
     db
       .prepare("UPDATE waitlist_entries SET confirmed_at = ? WHERE email_key = ? AND confirmed_at IS NULL")
       .bind(at, s.emailKey),
+    seen(db, s, at),
   ]);
 }
 
@@ -118,9 +131,15 @@ export async function findSession(db, idHash, at) {
   return row ? { email: text(row.email), emailKey: text(row.email_key), expiresAt: text(row.expires_at) } : null;
 }
 
-/** @param {Database} db @param {string} idHash @param {string} expiresAt */
-export async function extendSession(db, idHash, expiresAt) {
-  await db.prepare("UPDATE account_sessions SET expires_at = ? WHERE id_hash = ?").bind(expiresAt, idHash).run();
+/**
+ * A signed-in device came back: it stays signed in for longer.
+ * @param {Database} db @param {{ idHash: string, email: string, emailKey: string, expiresAt: string }} s @param {string} at
+ */
+export async function extendSession(db, s, at) {
+  await db.batch([
+    db.prepare("UPDATE account_sessions SET expires_at = ? WHERE id_hash = ?").bind(s.expiresAt, s.idHash),
+    seen(db, s, at),
+  ]);
 }
 
 /** @param {Database} db @param {string} idHash */
@@ -162,11 +181,11 @@ export async function detailsOf(db, emailKey) {
        FROM (
          SELECT 0 AS after, name, phone, updated_at AS at FROM account_profiles WHERE email_key = ?1
          UNION ALL SELECT CASE WHEN o.paid_at IS NULL THEN 2 ELSE 1 END, o.name, o.phone, o.created_at
-           FROM orders o WHERE o.email <> '' AND ${emailKeySql("o.email")} = ?1
+           FROM orders o WHERE o.email_key = ?1
          UNION ALL SELECT CASE WHEN confirmed_at IS NULL THEN 2 ELSE 1 END, name, phone, updated_at
            FROM waitlist_entries WHERE email_key = ?1
          UNION ALL SELECT 2, r.name, r.phone, r.created_at
-           FROM custom_requests r WHERE r.email <> '' AND ${emailKeySql("r.email")} = ?1
+           FROM custom_requests r WHERE r.email_key = ?1
        ) AS d ORDER BY d.after, d.at DESC LIMIT 1`,
     )
     .bind(emailKey)
@@ -175,23 +194,95 @@ export async function detailsOf(db, emailKey) {
 }
 
 /**
- * Save them. The choice about emails is one choice, so it is written to every waitlist signup of theirs too.
- * @param {Database} db @param {AccountDetails & { email: string, emailKey: string }} d @param {string} at
+ * Save them, for the customer or for Marina putting them right. The choice about emails is the customer's alone, so
+ * hers leave it as it is.
+ * @param {Database} db
+ * @param {{ email: string, emailKey: string, name: string, phone: string, by: string }} d  `by`: "customer", or her email.
+ * @param {string} at
  */
+const details = (db, d, at) =>
+  db
+    .prepare(
+      `INSERT INTO account_profiles (email_key, email, name, phone, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (email_key) DO UPDATE SET email = excluded.email, name = excluded.name, phone = excluded.phone,
+         updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+    )
+    .bind(d.emailKey, d.email, d.name, d.phone, at, d.by);
+
+/**
+ * Whether to email them about future pop-ups. It is one choice, so it is written to their saved details and to every
+ * waitlist signup of theirs.
+ * @param {Database} db @param {string} emailKey @param {boolean} on
+ */
+const emailChoice = (db, emailKey, on) =>
+  ["account_profiles", "waitlist_entries"].map((table) =>
+    db
+      .prepare(`UPDATE ${table} SET updates = ?1::int WHERE email_key = ?2 AND updates <> ?1::int`)
+      .bind(on ? 1 : 0, emailKey),
+  );
+
+/** What a customer saves in their account. @param {Database} db @param {AccountDetails & { email: string, emailKey: string }} d @param {string} at */
 export async function saveDetails(db, d, at) {
-  const updates = d.updates ? 1 : 0;
-  await db.batch([
+  await db.batch([details(db, { ...d, by: "customer" }, at), ...emailChoice(db, d.emailKey, d.updates)]);
+}
+
+/** Marina puts someone's name or phone right. @param {Database} db @param {Parameters<typeof details>[1]} d @param {string} at */
+export async function correctDetails(db, d, at) {
+  await details(db, d, at).run();
+}
+
+/** Marina stops the emails about future pop-ups for someone who asked her to. @param {Database} db @param {string} emailKey */
+export async function stopUpdates(db, emailKey) {
+  await db.batch(emailChoice(db, emailKey, false));
+}
+
+// ---- What Marina sees ----
+
+/**
+ * @typedef {object} AccountUse  How someone uses their account.
+ * @property {{ first: string, last: string } | null} seen  Their first and last visits, or null when they never signed in.
+ * @property {number} devices  Signed in now.
+ * @property {{ at: string, by: string } | null} saved  When their details were last saved, and who by.
+ * @property {{ sentAt: string, usedAt: string | null, expiresAt: string, tries: number } | null} code  The last one, for a day.
+ */
+
+/** @param {Database} db @param {string} emailKey @param {string} at @returns {Promise<AccountUse>} */
+export async function accountUse(db, emailKey, at) {
+  const [accounts, devices, saved, codes] = await db.batch([
+    db.prepare("SELECT created_at, seen_at FROM accounts WHERE email_key = ?").bind(emailKey),
+    db.prepare("SELECT COUNT(*) AS n FROM account_sessions WHERE email_key = ? AND expires_at > ?").bind(emailKey, at),
+    db.prepare("SELECT updated_at, updated_by FROM account_profiles WHERE email_key = ?").bind(emailKey),
     db
       .prepare(
-        `INSERT INTO account_profiles (email_key, email, name, phone, updates, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT (email_key) DO UPDATE SET email = excluded.email, name = excluded.name, phone = excluded.phone,
-           updates = excluded.updates, updated_at = excluded.updated_at`,
+        "SELECT sent_at, used_at, expires_at, tries FROM account_codes WHERE email_key = ? ORDER BY sent_at DESC LIMIT 1",
       )
-      .bind(d.emailKey, d.email, d.name, d.phone, updates, at),
-    db
-      .prepare("UPDATE waitlist_entries SET updates = ?1 WHERE email_key = ?2 AND updates <> ?1::int")
-      .bind(updates, d.emailKey),
+      .bind(emailKey),
   ]);
+  const account = rowsOf(accounts)[0];
+  const profile = rowsOf(saved)[0];
+  const code = rowsOf(codes)[0];
+  return {
+    seen: account ? { first: text(account.created_at), last: text(account.seen_at) } : null,
+    devices: num(rowsOf(devices)[0]?.n),
+    saved: profile ? { at: text(profile.updated_at), by: text(profile.updated_by) } : null,
+    code: code
+      ? {
+          sentAt: text(code.sent_at),
+          usedAt: nullable(code.used_at),
+          expiresAt: text(code.expires_at),
+          tries: num(code.tries),
+        }
+      : null,
+  };
+}
+
+/** How many people have ever signed in, and how many since `since`. @param {Database} db @param {string} since */
+export async function accountCounts(db, since) {
+  const row = await db
+    .prepare("SELECT COUNT(*) AS ever, COUNT(*) FILTER (WHERE seen_at >= ?) AS lately FROM accounts")
+    .bind(since)
+    .first();
+  return { ever: num(row?.ever), lately: num(row?.lately) };
 }
 
 // ---- What an account shows ----
@@ -264,7 +355,7 @@ export async function recordsOfAccount(db, emailKey, now) {
            (SELECT json_agg(json_build_object('slug', i.slug, 'size', i.size, 'qty', i.qty, 'message', i.message) ORDER BY i.line)::text
              FROM order_items i WHERE i.order_id = o.id) AS lines
          FROM orders o LEFT JOIN popups p ON p.id = o.popup_id
-         WHERE o.email <> '' AND ${emailKeySql("o.email")} = ?1 AND (o.paid_at IS NOT NULL
+         WHERE o.email_key = ?1 AND (o.paid_at IS NOT NULL
            OR o.status IN (${CONFIRMED_SQL}) OR (o.status = 'pending_payment' AND o.hold_until > ?2))
          ORDER BY o.created_at DESC`,
       )
@@ -272,7 +363,7 @@ export async function recordsOfAccount(db, emailKey, now) {
     db
       .prepare(
         `SELECT r.id, r.status, r.wanted_date, r.created_at FROM custom_requests r
-         WHERE r.email <> '' AND ${emailKeySql("r.email")} = ?1 AND NOT EXISTS (SELECT 1 FROM orders o
+         WHERE r.email_key = ?1 AND NOT EXISTS (SELECT 1 FROM orders o
            WHERE o.request_id = r.id AND (o.paid_at IS NOT NULL OR o.status IN (${CONFIRMED_SQL})
              OR (o.status = 'pending_payment' AND o.hold_until > ?2)))
          ORDER BY r.created_at DESC`,

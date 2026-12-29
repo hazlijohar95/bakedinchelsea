@@ -2,7 +2,7 @@
 // Loyalty points: the ledger, and what is made of it. Orders write their own rows through a trigger
 // (postgres/0006_points.sql); only Marina's adjustments and points running out are written here.
 
-import { emailKeySql, KEPT } from "./customers.js";
+import { KEPT } from "./customers.js";
 import { CONFIRMED_SQL, nullable, num, rowsOf, text } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
@@ -127,9 +127,9 @@ export async function expirePoints(db, now) {
 
 /** Every order whose money she keeps, with the person's place in their own history. */
 const BOUGHT = `bought AS (
-  SELECT ${emailKeySql("o.email")} AS k, o.id, o.name, o.total_sen, o.pickup_date, o.created_at,
-    ROW_NUMBER() OVER (PARTITION BY ${emailKeySql("o.email")} ORDER BY o.created_at, o.id) AS nth
-  FROM orders o WHERE o.email <> '' AND ${KEPT})`;
+  SELECT o.email_key AS k, o.id, o.name, o.total_sen, o.pickup_date, o.created_at,
+    ROW_NUMBER() OVER (PARTITION BY o.email_key ORDER BY o.created_at, o.id) AS nth
+  FROM orders o WHERE o.email_key IS NOT NULL AND ${KEPT})`;
 
 /**
  * @typedef {object} Loyalty

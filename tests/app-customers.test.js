@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadCustomer, loadCustomers } from "../worker/admin/customers.js";
-import { emailKeySql, listCustomers } from "../worker/db/customers.js";
+import { listCustomers } from "../worker/db/customers.js";
 import { searchOrders } from "../worker/db/orders.js";
 import { insertPriorityEntry } from "../worker/db/priority.js";
 import { insertRequest } from "../worker/db/requests.js";
@@ -217,7 +217,7 @@ test("a cancelled order that was paid says a refund is owed until it's made", as
   assert.equal((await loadCustomer(h.ctx(), "BIC-AAAAAA"))?.spentSen, 0);
 });
 
-test("emailKeySql reads an address as emailKey does", async () => {
+test("the database reads an address as emailKey does", async () => {
   const h = adminHarness();
   for (const email of [
     "Mia.Tan+cake@Gmail.com",
@@ -226,10 +226,8 @@ test("emailKeySql reads an address as emailKey does", async () => {
     " plain@example.com ",
     "+odd@gmail.com",
   ]) {
-    const row = await h.db
-      .prepare(`SELECT ${emailKeySql("e")} AS k FROM (SELECT ? AS e)`)
-      .bind(email)
-      .first();
+    const row = await h.db.prepare("SELECT person_key(?) AS k").bind(email).first();
     assert.equal(row?.k, emailKey(email), email);
   }
+  assert.equal((await h.db.prepare("SELECT person_key('') AS k").first())?.k, null, "a blanked address is nobody's");
 });

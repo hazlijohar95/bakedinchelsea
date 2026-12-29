@@ -261,6 +261,23 @@ test("a blanked custom request can't be quoted", async () => {
   assert.equal((await d1.prepare("SELECT COUNT(*) AS n FROM orders").first())?.n, 0);
 });
 
+test("a record of signing in goes once it's old, nothing else is left and nobody is signed in", async () => {
+  const account = (/** @type {string} */ who, /** @type {number} */ days) =>
+    d1
+      .prepare("INSERT INTO accounts (email_key, email, created_at, seen_at) VALUES (?1, ?1, ?2, ?2)")
+      .bind(`${who}@example.com`, ago(days))
+      .run();
+  await seedOrder("BIC-KEPT01", { status: "collected", createdAt: ago(500), paidAt: ago(500) });
+  for (const who of ["bic-kept01", "gone"]) await account(who, 500);
+  await account("recent", 100);
+  assert.equal((await removePersonalData(d1, NOW)).details, 1);
+  const { results } = await d1.prepare("SELECT email FROM accounts ORDER BY email").all();
+  assert.deepEqual(
+    results.map((r) => r.email),
+    ["bic-kept01@example.com", "recent@example.com"],
+  );
+});
+
 test("saved account details go once they're old, nothing else is left and nobody is signed in", async () => {
   const profile = (/** @type {string} */ who, /** @type {number} */ days) =>
     d1

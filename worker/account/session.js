@@ -27,8 +27,12 @@ export const CODE_TRIES = 5;
 export const RESEND_GAP_MS = MIN_MS;
 export const BUSY_AFTER = 5;
 export const BUSY_GAP_MS = 30 * MIN_MS;
-/** A device stays signed in this long after its last visit. */
+/**
+ * A device stays signed in this long after its last visit. A visit is written down once a day at most, so reading a
+ * page rarely has to write.
+ */
 export const SESSION_TTL_MS = 180 * DAY_MS;
+const RENEW_AFTER_MS = DAY_MS;
 
 /** `__Host-` requires Secure, which http://localhost can't set, so DEV drops both. @param {Pick<Env, "DEV">} env @param {string} name @param {number} maxAgeMs */
 function cookie(env, name, maxAgeMs) {
@@ -122,7 +126,7 @@ export async function redeemCode(request, env, typed, now) {
 }
 
 /**
- * Who is signed in on this browser, or null. `renewal` is the cookie to send again once half its time has gone, so a
+ * Who is signed in on this browser, or null. `renewal` is the cookie to send again on the first visit in a day, so a
  * device in use stays signed in.
  * @param {Request} request @param {Env} env @param {Date} now
  * @returns {Promise<{ email: string, emailKey: string, renewal: string | null } | null>}
@@ -134,8 +138,13 @@ export async function accountSession(request, env, now) {
   const found = await accounts.findSession(env.DB, idHash, now.toISOString());
   if (!found) return null;
   const { email, emailKey: key, expiresAt } = found;
-  if (Date.parse(expiresAt) - now.getTime() >= SESSION_TTL_MS / 2) return { email, emailKey: key, renewal: null };
-  await accounts.extendSession(env.DB, idHash, later(now, SESSION_TTL_MS));
+  if (Date.parse(expiresAt) - now.getTime() >= SESSION_TTL_MS - RENEW_AFTER_MS)
+    return { email, emailKey: key, renewal: null };
+  await accounts.extendSession(
+    env.DB,
+    { idHash, email, emailKey: key, expiresAt: later(now, SESSION_TTL_MS) },
+    now.toISOString(),
+  );
   return { email, emailKey: key, renewal: sessionCookie(env).set(id) };
 }
 

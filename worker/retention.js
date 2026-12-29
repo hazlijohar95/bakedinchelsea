@@ -23,7 +23,7 @@ export const RETENTION = {
   priorityMonths: 12,
   /** Waitlist signups, from when their waitlist closed. A pass bought with an invitation keeps its own details. */
   waitlistMonths: 12,
-  /** Details saved in an account, and a history of points, from when they last changed, once nothing else of that person's is left. */
+  /** Details saved in an account and a history of points, from when they last changed, and a record of signing in, from the last visit, once nothing else of that person's is left. */
   detailsMonths: 12,
   /** Orders that took money: tax records, kept until seven full years after the year of payment or collection. */
   paidYears: 7,

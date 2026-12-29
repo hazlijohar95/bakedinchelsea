@@ -131,6 +131,8 @@ export const FLASH = {
   points_off: "Points are off. Customers can't see, earn or use them. Balances are kept.",
   points_given: "Points added.",
   points_taken: "Points taken off.",
+  updates_stopped: "Stopped. They won't get emails about future pop-ups.",
+  customer_signed_out: "Signed out on every device. They need a new code to sign in again.",
   saved_overbooked: "Saved. More cakes are booked than this day now takes; they stay booked.",
 };
 
@@ -148,6 +150,14 @@ export const signinEmail = (link) => ({
 });
 
 // ---- Shared bits ----
+
+/** Which people the Customers list shows. @type {Record<import("../db/customers.js").CustomerFilter, string>} */
+export const CUSTOMER_FILTERS = {
+  all: "Everyone",
+  regulars: "Regulars",
+  waitlist: "On a waitlist",
+  accounts: "Use their account",
+};
 
 /** What each status is called in the admin: what Marina does next, not the database's word for it. @type {Record<Standing, string>} */
 export const STATUS_LABEL = {

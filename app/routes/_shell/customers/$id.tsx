@@ -3,6 +3,7 @@ import { pointsText, worthSen } from "../../../../site/js/shop/points.js";
 import { count } from "../../../../worker/admin/ui.js";
 import { dateTime, dayMonthYear } from "../../../../worker/domain/dates.js";
 import { rm } from "../../../../worker/domain/money.js";
+import { AccountPanel } from "../../../components/account";
 import { ActionForm, Field } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
 import { Page, title } from "../../../components/Page";
@@ -18,9 +19,12 @@ export const Route = createFileRoute("/_shell/customers/$id")({
     if (!customer) throw notFound();
     return customer;
   },
-  head: ({ loaderData }) => title(loaderData?.name ?? "Customers"),
+  head: ({ loaderData }) => title(loaderData ? nameOf(loaderData) : "Customers"),
   component: Customer,
 });
+
+/** What to call someone: an account opened with nothing else done has no name yet. */
+const nameOf = (v: { name: string; phone: string; email: string }) => v.name || v.email || v.phone;
 
 type PointsView = NonNullable<NonNullable<Awaited<ReturnType<typeof getCustomer>>>["points"]>;
 
@@ -94,14 +98,13 @@ function Customer() {
       <p className="crumb">
         <A href="/admin/customers">Customers</A>
       </p>
-      <h1>{v.name}</h1>
+      <h1 className="break">{nameOf(v)}</h1>
       {bought ? <p className="lede">{bought}</p> : null}
       <div className="split">
         <div className="split-side">
           <section className="panel" aria-labelledby="contact-h">
             <h2 id="contact-h">Contact</h2>
             <Contact phone={v.phone} email={v.email} />
-            <p className="muted">{v.updates ? "Wants" : "Hasn't asked for"} emails about future pop-ups.</p>
             {v.otherPhones.length ? (
               <p className="muted">Not confirmed, so check before using: {v.otherPhones.join(", ")}.</p>
             ) : null}
@@ -118,10 +121,20 @@ function Customer() {
               </p>
             ) : null}
           </section>
+          {v.account ? (
+            <AccountPanel
+              key={`${v.name}-${v.phone}`}
+              id={v.id}
+              name={v.name}
+              phone={v.phone}
+              updates={v.updates}
+              account={v.account}
+            />
+          ) : null}
           {v.points ? (
             <PointsPanel key={`${v.points.balance}-${v.points.history.length}`} id={v.id} points={v.points} />
           ) : null}
-          {v.onPriorityList ? null : (
+          {v.onPriorityList || !v.name ? null : (
             <ActionForm action={addPriority} hidden={{ name: v.name, phone: v.phone, email: v.email, note: "" }}>
               <button type="submit" className="btn small">
                 Add to the priority list
@@ -131,6 +144,7 @@ function Customer() {
         </div>
         <div className="split-main">
           <h2>History</h2>
+          {v.deeds.length ? null : <p className="muted">Nothing yet, only an account.</p>}
           <ul className="rows">
             {v.deeds.map((d) => (
               <li key={d.id}>

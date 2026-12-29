@@ -433,7 +433,9 @@ test("a device in use stays signed in, one that isn't is signed out, and old sig
       .prepare("UPDATE account_sessions SET expires_at = ?")
       .bind(new Date(Date.now() + ms).toISOString())
       .run();
-  await expires(SESSION_TTL_MS / 2 - DAY);
+  await expires(SESSION_TTL_MS - DAY + MIN);
+  assert.deepEqual((await b.get("/account")).cookies, [], "one write a day is enough");
+  await expires(SESSION_TTL_MS - DAY - MIN);
   assert.equal((await b.get("/account")).cookies.length, 1);
   const row = await sql().prepare("SELECT expires_at FROM account_sessions").first();
   assert.ok(Date.parse(row.expires_at) > Date.now() + SESSION_TTL_MS - MIN);

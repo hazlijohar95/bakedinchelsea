@@ -93,8 +93,8 @@ export async function insertPassIfRoom(db, p, now) {
     db
       .prepare(
         `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes,
-           total_sen, hold_until, request_id, client_key, created_at, updated_at, popup_id, email_key, priority_id, points_earn)
-         SELECT ?2, ?3, 'popup', 'pending_payment', ?4, ?5, ?6, '', ?7, ?8, ?9::int, ?10, ?11, NULL, ?12, ?1, ?1, ?13, ?14, ?16, ?21::int
+           total_sen, hold_until, request_id, client_key, created_at, updated_at, popup_id, priority_id, points_earn)
+         SELECT ?2, ?3, 'popup', 'pending_payment', ?4, ?5, ?6, '', ?7, ?8, ?9::int, ?10, ?11, NULL, ?12, ?1, ?1, ?13, ?16, ?21::int
          FROM popups p
          WHERE p.id = ?13 AND p.status = 'published'
            AND (?16::text IS NULL OR (
