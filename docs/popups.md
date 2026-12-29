@@ -49,6 +49,8 @@ The cost is that code reading orders by collection day must not count passes as 
 
 Slices are cut from whole cakes, so stock is physical and per flavour: 36 Black Forest, 24 Mango. A person's limit is on slices of any flavour, because the point of the limit is fairness, not flavour balance.
 
+**Kept for the priority list** (`list_reserve`) is a second number for the whole pop-up. Until pre-orders open to everyone, only passes that use a place on the priority list may take those slices: a waitlist invitation or a passport reward can't. What is still kept is the reserve less what the list already holds (`keptForList()`), checked again inside `insertPassIfRoom()`. The list isn't limited to it, and may take any slice. When pre-orders open to everyone, nothing is kept any more, so what the list leaves is never wasted. With early access off, nothing is kept.
+
 The walk-in reserve is one number for the whole pop-up. Pre-orders may take at most `total stock − reserve` slices. Walk-ins get whatever is physically left of each flavour.
 
 For each flavour f:
@@ -173,6 +175,8 @@ People who sign up at a pop-up table to be served first next time go on the prio
 Entries are deleted 12 months after they were added (`RETENTION.priorityMonths`), and the privacy page says so `[Marina to confirm]`.
 
 **How it went.** A pop-up's page in the admin has **Who's coming**: joined, invited, paid and collected for the priority list, the waitlist and everyone else (`waysIn()`). A paid pass counts by the early access it used, so someone on the list who buys in the general sale is under everyone else.
+
+**Reading the emails first.** A pop-up's **Emails** page (`worker/popups/emails.js`) draws each email to the priority list and to waitlist invitees with the functions that send it, to a made-up Aisha whose links carry no real place. Marina can add her own words to each group's emails (`email_notes`), which every email still to go then carries, and send herself a test, which isn't recorded in the ledger. An email that fails shows on the Priority list or Waitlist page, and the cron tries it again.
 
 **Telling them.** Nothing goes to the list until Marina presses **Email … people** on the Priority list page, for the next published pop-up. That records `priority_start`, and from then on the cron, with the waitlist's emails and before them (`sendPriorityEmails()`), sends each person with an email at most two, in the list's order: when their turn is, then that it has come. Someone added later is told too, and a corrected address gets its own. Whoever has pre-ordered or used their place isn't told again, and nothing goes while the pop-up is sold out. If it's cancelled, those told and not holding a pass hear so once. For someone with only a phone number, the page has a WhatsApp message with their link, for Marina to send. A failed email is tried again like the waitlist's.
 

@@ -136,6 +136,7 @@ function fields(over = {}) {
     priceSen: 3000,
     perPersonMax: 2,
     walkinReserve: 0,
+    listReserve: 0,
     opensAt: null,
     cutoffAt: null,
     earlyHours: 0,
@@ -307,6 +308,7 @@ function editForm(p, over = {}) {
     price: String(p.priceSen / 100),
     perPersonMax: String(p.perPersonMax),
     walkinReserve: String(p.walkinReserve),
+    listReserve: String(p.listReserve),
     earlyHours: String(p.earlyHours),
     windowMinutes: String(p.windowMinutes),
     windowCapacity: String(p.windowCapacity || 1),
@@ -800,6 +802,7 @@ test("a pass is a bearer ticket on its own page, offline-ready, with a calendar 
 test("walk-ins can never take a slice a pass holds, whatever order things happen in", async () => {
   await createPopup("popup-02", {
     walkinReserve: 2,
+    listReserve: 0,
     flavours: [
       { slug: "black-forest", name: "Black Forest", stock: 4 },
       { slug: "mango", name: "Mango & Cream", stock: 3 },
@@ -958,7 +961,11 @@ test("five stamps open the next pop-up early, to the same email and a phone that
     });
     return (await popupRoutes(request, env, ctx, url))?.json();
   };
-  assert.deepEqual(await ask("AISHA@example.com", "012 345 6789"), { early: true }, "asked before choosing slices");
+  assert.deepEqual(
+    await ask("AISHA@example.com", "012 345 6789"),
+    { early: true, onList: false },
+    "asked before choosing slices",
+  );
   const no = await ask("b@example.com", "0122222222");
   assert.equal(no.early, false);
   assert.match(no.message, /No early access on these details\. Pre-orders open to everyone/);
@@ -1436,8 +1443,12 @@ test("the priority list opens the next pop-up early, once, to whoever has every 
   const phoneOnly = await askEarly("someone@example.com", "011-1111 111");
   assert.equal(phoneOnly.early, false, "with both on the list, the phone alone isn't enough");
   assert.equal((await askEarly("nadia.z@gmail.com", "0199999999")).early, false, "nor the email alone");
-  assert.deepEqual(await askEarly("NadiaZ+pop@gmail.com", "011-1111 111"), { early: true }, "both, as matched");
-  assert.deepEqual(await askEarly("cara@example.com", "0188888888"), { early: true });
+  assert.deepEqual(
+    await askEarly("NadiaZ+pop@gmail.com", "011-1111 111"),
+    { early: true, onList: true },
+    "both, as matched",
+  );
+  assert.deepEqual(await askEarly("cara@example.com", "0188888888"), { early: true, onList: true });
   const stranger = await askEarly("x@example.com", "0177777777");
   assert.equal(stranger.early, false);
   assert.match(stranger.message, /priority list/);

@@ -176,6 +176,7 @@ const popup = {
   priceSen: 3000,
   perPersonMax: 4,
   walkinReserve: 0,
+  listReserve: 0,
   opensAt: "2027-01-12T20:00:00+08:00",
   cutoffAt: null,
   earlyHours: 48,

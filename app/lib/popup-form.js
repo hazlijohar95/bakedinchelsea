@@ -30,6 +30,7 @@ export const SCALARS = /** @type {const} */ ([
   "price",
   "perPersonMax",
   "walkinReserve",
+  "listReserve",
   "earlyHours",
   "windowMinutes",
   "windowCapacity",
@@ -193,6 +194,7 @@ export const sameDraft = (a, b) => JSON.stringify(keptDraft(a)) === JSON.stringi
  * @property {string} windowCapacity
  * @property {string} price
  * @property {string} walkinReserve
+ * @property {string} listReserve
  * @property {string[]} stocks  Slices typed for each flavour row, "" when empty.
  */
 
@@ -207,6 +209,7 @@ export const sameDraft = (a, b) => JSON.stringify(keptDraft(a)) === JSON.stringi
  * @property {string | null} order  Steps out of order that the save will refuse, said while she can still fix them.
  * @property {string | null} late  Pre-orders that would already have closed, which publishing refuses.
  * @property {string | null} early  Why early access is off, when it's asked for but can't apply.
+ * @property {{ text: string, warn: boolean } | null} list  How the slices are split until pre-orders open to everyone, when some are kept for the priority list.
  * @property {string | null} windows  How many collection windows and passes, when there are windows.
  */
 
@@ -237,6 +240,7 @@ export const valuesFrom = (read, readAll, { isNew, published, saved }) => ({
   windowCapacity: read("windowCapacity"),
   price: read("price"),
   walkinReserve: read("walkinReserve"),
+  listReserve: read("listReserve"),
   stocks: readAll("flavourStock"),
 });
 
@@ -297,6 +301,22 @@ export function summarise(v, now) {
               .join(" "),
             warn: false,
           };
+
+  const kept = whole(v.listReserve);
+  const list =
+    kept === 0 || total === 0 || reserve > total
+      ? null
+      : kept > preorder
+        ? { text: `You're keeping ${kept} for the priority list but have ${preorder} for pre-orders.`, warn: true }
+        : !mytInstant(v.opensDate, v.opensTime) || !whole(v.earlyHours)
+          ? {
+              text: "Nothing is kept for the priority list yet. Set when pre-orders open and the early access hours below.",
+              warn: false,
+            }
+          : {
+              text: `${kept} only for the priority list, ${preorder - kept} for waitlist invitations and passport holders. Any left open to everyone ${moment(mytInstant(v.opensDate, v.opensTime) ?? "")}.`,
+              warn: false,
+            };
 
   const start = times ? Date.parse(times.startsAt) : null;
   const moved = !v.saved || (start !== null && start !== Date.parse(v.saved.startsAt));
@@ -362,6 +382,7 @@ export function summarise(v, now) {
       times && day(times.endsAt) !== day(times.startsAt) ? `Ends after midnight, on ${day(times.endsAt)}.` : null,
     passed,
     slices,
+    list,
     timeline,
     order,
     late:
@@ -399,6 +420,7 @@ export function beforePublishing(d, sum, waitlist = null) {
   if (sum.slices.warn) must(sum.slices.text, "walkinReserve");
   else if (!sum.timeline.length)
     look("No slices to pre-order, so it's walk-in only.", d.flavours.length ? "flavour-0" : "walkinReserve");
+  if (sum.list?.warn) must(sum.list.text, "listReserve");
   if (priceSen(d.price) === null) must("Set the price of a slice.", "price");
   if (sum.order) must(sum.order, "opens");
   else if (sum.late) must(sum.late, "cutoff");

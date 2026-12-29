@@ -72,3 +72,11 @@ export const beganAt = (ids, at) => `LEAST(${at}::text, (SELECT MIN(e.at) FROM o
  */
 export const withEvent = (update) => `WITH moved AS (${update} RETURNING id)
   INSERT INTO order_events (order_id, at, status, actor) SELECT id, ?, ?, ? FROM moved`;
+
+/**
+ * A pass that used a hand-written place on the priority list, not a waitlist invitation. One whose place was removed
+ * since still counts as the list's.
+ * @param {string} alias  The orders alias.
+ */
+export const onList = (alias) => `(${alias}.priority_id IS NOT NULL AND NOT EXISTS (
+  SELECT 1 FROM priority_list pl WHERE pl.id = ${alias}.priority_id AND pl.waitlist_entry_id IS NOT NULL))`;

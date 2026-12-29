@@ -1056,8 +1056,10 @@ export function PopupEditor(props: EditorProps) {
           </EditorField>
           {number("perPersonMax", "Most per person", 1, 20)}
           {number("walkinReserve", "Keep for walk-ins", 0, 2000)}
+          {number("listReserve", "Keep for the priority list", 0, 2000)}
         </div>
         <Live out="slices" text={sum.slices.text} className={sum.slices.warn ? "popup-live--warn" : ""} status />
+        <Live out="list" text={sum.list?.text ?? null} className={sum.list?.warn ? "popup-live--warn" : ""} status />
       </fieldset>
 
       <fieldset className="card stack">

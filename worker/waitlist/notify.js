@@ -3,6 +3,7 @@
 // the cron can all call these without anyone hearing twice. Invitations and "not this time" go in batches from the
 // 10-minute cron, so inviting a thousand people never sends a thousand emails from one request.
 
+import { emailNotes } from "../db/email-notes.js";
 import { getPopup, listPopups } from "../db/popups.js";
 import {
   cancelledInvites,
@@ -13,7 +14,7 @@ import {
   nudgesToSend,
   waitlistCounts,
 } from "../db/waitlist.js";
-import { earlyFrom, opensAt } from "../domain/popup.js";
+import { earlyFrom, leftForOthers, opensAt } from "../domain/popup.js";
 import * as words from "../emails/waitlist.js";
 import { allowance, FORM_LIMITS, settle, waitlistEmail } from "../notify.js";
 import { liveState } from "../popups/live.js";
@@ -52,7 +53,9 @@ function cache(env) {
   /** @type {Map<string, Promise<Waitlist | null>>} */
   const waitlists = new Map();
   /** @type {Map<string, Promise<boolean>>} */
-  const soldOut = new Map();
+  const nothingLeft = new Map();
+  /** @type {Map<string, Promise<string>>} */
+  const notes = new Map();
   /** @type {Map<string, Promise<{ total: number, invited: number }>>} */
   const counts = new Map();
   /** @template T @param {Map<string, Promise<T>>} m @param {string} k @param {() => Promise<T>} load */
@@ -65,8 +68,13 @@ function cache(env) {
   };
   return {
     popup: (/** @type {string} */ id) => get(popups, id, () => getPopup(env.DB, id)),
-    soldOut: (/** @type {Popup} */ p, /** @type {Date} */ now) =>
-      get(soldOut, p.id, async () => (await liveState(env.DB, p, now)).phase === "sold_out"),
+    /** Sold out, or down to the slices kept for the priority list, which an invitation can't take. */
+    nothingLeft: (/** @type {Popup} */ p, /** @type {Date} */ now) =>
+      get(nothingLeft, p.id, async () => {
+        const live = await liveState(env.DB, p, now);
+        return live.phase === "sold_out" || (live.kept > 0 && !leftForOthers(live));
+      }),
+    note: (/** @type {string} */ id) => get(notes, id, async () => (await emailNotes(env.DB, id)).waitlist),
     waitlist: (/** @type {string} */ id) => get(waitlists, id, () => getWaitlist(env.DB, id)),
     counts: (/** @type {string} */ id) => get(counts, id, () => waitlistCounts(env.DB, id)),
   };
@@ -74,7 +82,7 @@ function cache(env) {
 
 /**
  * Send waiting invitations, up to `limit`. Called by the cron and straight after Marina invites, so a small wave
- * goes at once. While the pop-up is sold out they wait, in case an unpaid checkout lets its slices go: nobody is asked
+ * goes at once. While nothing is left for them they wait, in case an unpaid checkout lets its slices go: nobody is asked
  * to choose from nothing. Returns how many it tried.
  * @param {Env} env @param {Date} now @param {number} [limit]
  */
@@ -84,9 +92,10 @@ export async function sendInvitations(env, now, limit) {
   await settle(
     "waitlist_invite",
     due.map(async (e) => {
-      const [p, counts] = await Promise.all([c.popup(e.popupId ?? ""), c.counts(e.waitlistId)]);
-      if (!p || (await c.soldOut(p, now))) return;
-      await waitlistEmail(env, "waitlist_invite", e, words.invitation(e, p, counts, env.SITE_URL, now));
+      const popupId = e.popupId ?? "";
+      const [p, counts, note] = await Promise.all([c.popup(popupId), c.counts(e.waitlistId), c.note(popupId)]);
+      if (!p || (await c.nothingLeft(p, now))) return;
+      await waitlistEmail(env, "waitlist_invite", e, words.invitation(e, p, counts, env.SITE_URL, now, note));
     }),
   );
   return due.length;
@@ -136,7 +145,7 @@ export async function runWaitlistSchedules(env, now) {
       if (!from || !until || budget <= 0) continue;
       const t = now.getTime();
       if (t < Date.parse(from) || t >= Date.parse(until) || Date.parse(until) - t > NUDGE_BEFORE_MS) continue;
-      if (await c.soldOut(p, now)) continue;
+      if (await c.nothingLeft(p, now)) continue;
       const due = await nudgesToSend(env.DB, p.id, now, NUDGE_MIN_AGE_MS, budget);
       budget -= due.length;
       await settle(

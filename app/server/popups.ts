@@ -16,6 +16,7 @@ import {
   savePopup as save,
   unpublishPopup as unpublish,
 } from "../../worker/popups/admin.js";
+import { loadPopupEmails, saveNote, sendTest } from "../../worker/popups/emails.js";
 import { formInput, signedIn } from "./session";
 import { websiteChanged } from "./shop";
 
@@ -32,6 +33,18 @@ export const getPopup = createServerFn({ method: "GET" })
 export const getPrep = createServerFn({ method: "GET" })
   .validator((d: { id: string }) => d)
   .handler(({ data, context }) => loadPrep(signedIn(context), data.id));
+
+export const getPopupEmails = createServerFn({ method: "GET" })
+  .validator((d: { id: string }) => d)
+  .handler(({ data, context }) => loadPopupEmails(signedIn(context), data.id));
+
+export const saveEmailNote = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => saveNote(signedIn(context), data));
+
+export const sendTestEmail = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(({ data, context }) => sendTest(signedIn(context), data));
 
 export const createPopup = createServerFn({ method: "POST" })
   .validator(formInput)

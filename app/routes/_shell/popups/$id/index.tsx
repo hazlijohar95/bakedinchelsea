@@ -95,6 +95,11 @@ function Actions({ v, onError, guard }: { v: View; onError: OnError; guard: Guar
           Prep list
         </Link>
       ) : null}
+      {p.status !== "cancelled" && p.earlyHours > 0 ? (
+        <Link className="btn quiet" to="/popups/$id/emails" params={{ id: p.id }}>
+          Emails
+        </Link>
+      ) : null}
       <Button action={duplicatePopup} id={p.id} label="Duplicate" className="quiet" onError={onError} guard={guard} />
     </div>
   );
@@ -185,6 +190,13 @@ function Sales({ v }: { v: View }) {
       ) : (
         <p className="muted">Walk-in only: no flavours listed.</p>
       )}
+      {s.kept ? (
+        <p>
+          <strong>{s.kept.list}</strong> of the slices left are kept for the priority list, and{" "}
+          <strong>{s.kept.others}</strong> are for waitlist invitations and passport holders. Any still left open to
+          everyone {dateTime(s.kept.until ?? "")}.
+        </p>
+      ) : null}
       {s.windows.length ? (
         <dl className="facts">
           {s.windows.map((w) => (

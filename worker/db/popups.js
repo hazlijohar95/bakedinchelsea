@@ -2,7 +2,7 @@
 // Pop-ups, their flavours, the stock passes hold, and the door's tally of slices sold without a pass.
 
 import { isIcon } from "../domain/popup.js";
-import { holding, jsonList, nullable, num, record, rowsOf, text } from "./rows.js";
+import { holding, jsonList, nullable, num, onList, record, rowsOf, text } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
@@ -52,6 +52,7 @@ function toPopup(r, flavours) {
     priceSen: num(r.price_sen),
     perPersonMax: num(r.per_person_max),
     walkinReserve: num(r.walkin_reserve),
+    listReserve: num(r.list_reserve),
     opensAt: nullable(r.opens_at),
     cutoffAt: nullable(r.cutoff_at),
     earlyHours: num(r.early_hours),
@@ -138,7 +139,7 @@ export async function popupsForList(db, now, pastLimit) {
       .bind(now.toISOString()),
     db
       .prepare(
-        `SELECT o.popup_id, COALESCE(SUM(o.cakes), 0) AS held, COUNT(*) AS passes FROM orders o
+        `SELECT o.popup_id, COALESCE(SUM(o.cakes), 0) AS held, COALESCE(SUM(o.cakes) FILTER (WHERE ${onList("o")}), 0) AS list_held, COUNT(*) AS passes FROM orders o
          JOIN popups p ON p.id = o.popup_id WHERE ${CURRENT("p")} AND ${holding("o")} GROUP BY o.popup_id`,
       )
       .bind(now.toISOString()),
@@ -159,6 +160,7 @@ export async function popupsForList(db, now, pastLimit) {
               .map((u) => [text(u.slug), { held: num(u.held), tally: num(u.tally) }]),
           ),
           held: num(total.held),
+          listHeld: num(total.list_held),
           passes: num(total.passes),
           windows: new Map(),
         },
@@ -230,6 +232,7 @@ const fieldValues = (f) => [
   f.priceSen,
   f.perPersonMax,
   f.walkinReserve,
+  f.listReserve,
   f.opensAt,
   f.cutoffAt,
   f.earlyHours,
@@ -238,7 +241,7 @@ const fieldValues = (f) => [
 ];
 
 const FIELD_COLUMNS = `title, venue, area, maps_query, starts_at, ends_at, notes, partners, cover, price_sen,
-  per_person_max, walkin_reserve, opens_at, cutoff_at, early_hours, window_minutes, window_capacity`;
+  per_person_max, walkin_reserve, list_reserve, opens_at, cutoff_at, early_hours, window_minutes, window_capacity`;
 
 /** A new draft. Returns false if the id is taken. @param {Database} db @param {string} id @param {PopupFields} f @param {Date} now */
 export async function insertPopup(db, id, f, now) {
@@ -248,7 +251,7 @@ export async function insertPopup(db, id, f, now) {
     db
       .prepare(
         `INSERT INTO popups (id, status, ${FIELD_COLUMNS}, created_at, updated_at, save_token)
-         SELECT ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM popups WHERE id = ?)`,
+         SELECT ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM popups WHERE id = ?)`,
       )
       .bind(id, ...fieldValues(f), at, at, token, id),
     ...flavourStatements(db, id, f, token),
@@ -272,28 +275,28 @@ export async function updatePopup(db, id, f, { notify, base = "", editor = "" },
   const [updated] = await db.batch([
     db
       .prepare(
-        `UPDATE popups SET (${FIELD_COLUMNS}) = (?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13::int, ?14, ?15, ?16, ?17::int, ?18::int),
-           updated_at = ?19, save_token = ?24,
-           changed_at = CASE WHEN ?20::int = 1 THEN ?19 ELSE changed_at END,
-           revision = revision + ?20::int
-         WHERE id = ?21 AND (?25 = '' OR updated_at = ?25)
-           AND ?22::int - ?13::int >= (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?21 AND ${holding("o")})
+        `UPDATE popups SET (${FIELD_COLUMNS}) = (?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13::int, ?14::int, ?15, ?16, ?17, ?18::int, ?19::int),
+           updated_at = ?20, save_token = ?25,
+           changed_at = CASE WHEN ?21::int = 1 THEN ?20 ELSE changed_at END,
+           revision = revision + ?21::int
+         WHERE id = ?22 AND (?26 = '' OR updated_at = ?26)
+           AND ?23::int - ?13::int >= (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?22 AND ${holding("o")})
            AND NOT EXISTS (
              SELECT 1 FROM popup_flavours f
-             WHERE f.popup_id = ?21 AND (${HELD_OF_FLAVOUR} + ${TALLY_OF_FLAVOUR}) > 0 AND (
+             WHERE f.popup_id = ?22 AND (${HELD_OF_FLAVOUR} + ${TALLY_OF_FLAVOUR}) > 0 AND (
                (${HELD_OF_FLAVOUR} + ${TALLY_OF_FLAVOUR}) > COALESCE(
-                 (SELECT (j.flavour ->> 'stock')::int FROM jsonb_array_elements(?23::jsonb) AS j (flavour) WHERE j.flavour ->> 'slug' = f.slug LIMIT 1), 0)
+                 (SELECT (j.flavour ->> 'stock')::int FROM jsonb_array_elements(?24::jsonb) AS j (flavour) WHERE j.flavour ->> 'slug' = f.slug LIMIT 1), 0)
                OR f.name <> COALESCE(
-                 (SELECT j.flavour ->> 'name' FROM jsonb_array_elements(?23::jsonb) AS j (flavour) WHERE j.flavour ->> 'slug' = f.slug LIMIT 1), '')
+                 (SELECT j.flavour ->> 'name' FROM jsonb_array_elements(?24::jsonb) AS j (flavour) WHERE j.flavour ->> 'slug' = f.slug LIMIT 1), '')
              )
            )
-           AND (window_minutes = ?17 OR NOT EXISTS (SELECT 1 FROM orders o WHERE o.popup_id = ?21 AND ${holding("o")}))
+           AND (window_minutes = ?18 OR NOT EXISTS (SELECT 1 FROM orders o WHERE o.popup_id = ?22 AND ${holding("o")}))
            AND NOT EXISTS (
              SELECT 1 FROM orders o
-             WHERE o.popup_id = ?21 AND o.pickup_slot <> 'any' AND ${holding("o")} AND (
+             WHERE o.popup_id = ?22 AND o.pickup_slot <> 'any' AND ${holding("o")} AND (
                CASE WHEN o.pickup_slot = 'any' THEN 0 ELSE o.pickup_slot::int END >= round(EXTRACT(EPOCH FROM instant(?7) - instant(?6)) / 60)
                OR (SELECT COUNT(*) FROM orders o2
-                   WHERE o2.popup_id = ?21 AND o2.pickup_slot = o.pickup_slot AND ${holding("o2")}) > ?18
+                   WHERE o2.popup_id = ?22 AND o2.pickup_slot = o.pickup_slot AND ${holding("o2")}) > ?19
              )
            )`,
       )
@@ -376,7 +379,8 @@ export async function usageOf(db, popupId, now) {
       .bind(at, popupId),
     db
       .prepare(
-        `SELECT COALESCE(SUM(o.cakes), 0) AS held, COUNT(*) AS passes FROM orders o WHERE o.popup_id = ?2 AND ${holding("o")}`,
+        `SELECT COALESCE(SUM(o.cakes), 0) AS held, COALESCE(SUM(o.cakes) FILTER (WHERE ${onList("o")}), 0) AS list_held,
+           COUNT(*) AS passes FROM orders o WHERE o.popup_id = ?2 AND ${holding("o")}`,
       )
       .bind(at, popupId),
     db
@@ -389,6 +393,7 @@ export async function usageOf(db, popupId, now) {
   return {
     flavours: new Map(rowsOf(flavours).map((r) => [text(r.slug), { held: num(r.held), tally: num(r.tally) }])),
     held: num(total.held),
+    listHeld: num(total.list_held),
     passes: num(total.passes),
     windows: new Map(rowsOf(windows).map((r) => [text(r.slot), num(r.passes)])),
   };

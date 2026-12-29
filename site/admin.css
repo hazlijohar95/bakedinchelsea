@@ -3511,3 +3511,15 @@ html:has(.save-bar) {
   color: var(--color-muted);
   cursor: pointer;
 }
+
+/* ---- An email drawn as it will be sent ---- */
+.email-frame {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+}
+.email-group {
+  margin-top: 40px;
+}

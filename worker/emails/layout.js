@@ -452,6 +452,13 @@ export function renderEmail(email) {
   };
 }
 
+/** What Marina added in her own words, a paragraph for each line. @param {string} note @returns {Block[]} */
+export const ownWords = (note) =>
+  note
+    .split("\n")
+    .filter((line) => line.trim())
+    .map((text) => ({ kind: "text", text: text.trim() }));
+
 /** @param {Block} block @returns {string} */
 function blockText(block) {
   switch (block.kind) {

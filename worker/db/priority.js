@@ -77,12 +77,12 @@ export async function getPriorityEntry(db, id, now) {
  * @param {Database} db @param {{ emailKey: string, phone: string, signupId: string | null, placeId: string | null }} who
  * @param {string} popupId @param {Date} now
  * @param {string[]} [except]
- * @returns {Promise<string | null>} The entry's id.
+ * @returns {Promise<{ id: string, onList: boolean } | null>}  `onList`: a hand-written place, not an invitation.
  */
 export async function priorityFor(db, who, popupId, now, except = []) {
   const row = await db
     .prepare(
-      `SELECT e.id FROM priority_list e
+      `SELECT e.id, e.waitlist_entry_id FROM priority_list e
        WHERE (e.waitlist_entry_id = ?6 OR (e.waitlist_entry_id IS NULL AND (e.id = ?7
            OR ((e.phone <> '' OR e.email_key <> '') AND e.phone IN ('', ?2) AND e.email_key IN ('', ?3)))))
          AND (e.popup_id IS NULL OR e.popup_id = ?5)
@@ -92,7 +92,7 @@ export async function priorityFor(db, who, popupId, now, except = []) {
     )
     .bind(now.toISOString(), who.phone, who.emailKey, JSON.stringify(except), popupId, who.signupId, who.placeId)
     .first();
-  return row ? text(row.id) : null;
+  return row ? { id: text(row.id), onList: row.waitlist_entry_id === null } : null;
 }
 
 /**
@@ -193,7 +193,8 @@ export async function priorityToTell(db, kind, popupId, now, limit) {
 }
 
 /**
- * Whether Marina has started a pop-up's emails to the list, and the entries that have been sent this one.
+ * Whether Marina has started a pop-up's emails to the list, the entries that have been sent this one, and those it
+ * failed for, which the cron tries again.
  * @param {Database} db @param {"priority_soon" | "priority_open"} kind @param {string} popupId
  */
 export async function priorityEmails(db, kind, popupId) {
@@ -201,13 +202,17 @@ export async function priorityEmails(db, kind, popupId) {
     .prepare(
       `SELECT DISTINCT kind, split_part(ref, '~', 1) AS entry FROM notifications
        WHERE (kind = 'priority_start' AND ref = ?1)
-         OR (kind = ?2 AND split_part(ref, '~', 2) = ?1)`,
+         OR (kind = ?2 AND split_part(ref, '~', 2) = ?1)
+         OR (kind = 'waitlist_failed' AND split_part(ref, '~', 2) = ?1 AND starts_with(recipient, ?2 || '~'))`,
     )
     .bind(popupId, kind)
     .all();
+  const entries = (/** @type {Kind | "waitlist_failed"} */ of) =>
+    new Set(results.filter((r) => r.kind === of).map((r) => text(r.entry)));
   return {
     started: results.some((r) => r.kind === "priority_start"),
-    told: new Set(results.filter((r) => r.kind !== "priority_start").map((r) => text(r.entry))),
+    told: entries(kind),
+    failed: entries("waitlist_failed"),
   };
 }
 

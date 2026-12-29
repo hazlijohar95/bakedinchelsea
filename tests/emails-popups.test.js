@@ -21,6 +21,7 @@ const popup = {
   priceSen: 3000,
   perPersonMax: 2,
   walkinReserve: 0,
+  listReserve: 0,
   opensAt: null,
   cutoffAt: null,
   earlyHours: 0,

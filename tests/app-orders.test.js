@@ -346,6 +346,7 @@ test("a pop-up pass's pages go to its pop-up, and it can't be rescheduled throug
       priceSen: 3000,
       perPersonMax: 3,
       walkinReserve: 0,
+      listReserve: 0,
       opensAt: null,
       cutoffAt: null,
       earlyHours: 0,

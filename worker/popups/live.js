@@ -7,6 +7,8 @@ import {
   cutoffAt,
   earlyFrom,
   inventory,
+  keptForList,
+  leftForOthers,
   offersPreorders,
   opensAt,
   phaseOf,
@@ -27,7 +29,7 @@ import {
 /** @param {Popup} popup @param {Usage} usage @param {Date} now @returns {Live} */
 function liveOf(popup, usage, now) {
   const inv = inventory(popup, usage);
-  return { popup, usage, inv, phase: phaseOf(popup, inv, now) };
+  return { popup, usage, inv, kept: keptForList(popup, inv, usage, now), phase: phaseOf(popup, inv, now) };
 }
 
 /** @param {Database} db @param {Popup} popup @param {Date} now @returns {Promise<Live>} */
@@ -51,9 +53,7 @@ export async function livePopup(db, id, now) {
  */
 export function liveWithout(live, passes, now) {
   if (!passes.length) return live;
-  const usage = usageWithout(live.usage, passes);
-  const inv = inventory(live.popup, usage);
-  return { popup: live.popup, usage, inv, phase: phaseOf(live.popup, inv, now) };
+  return liveOf(live.popup, usageWithout(live.usage, passes), now);
 }
 
 /**
@@ -61,7 +61,8 @@ export function liveWithout(live, passes, now) {
  * Nothing personal, so it can be cached briefly. Its waitlist only shows until pre-orders open to everyone.
  * @param {Live} live @param {PopupWaitlist | null} waitlist
  */
-export function publicView({ popup: p, usage, inv, phase }, waitlist) {
+export function publicView({ popup: p, usage, inv, kept, phase }, waitlist) {
+  const forOthers = leftForOthers({ inv, kept });
   return {
     id: p.id,
     title: p.title,
@@ -83,7 +84,14 @@ export function publicView({ popup: p, usage, inv, phase }, waitlist) {
     opensAt: opensAt(p),
     earlyFrom: earlyFrom(p),
     cutoffAt: cutoffAt(p),
-    flavours: inv.flavours.map((f) => ({ slug: f.slug, name: f.name, left: f.preorderable, atTable: f.left })),
+    /** `forOthers`: what someone off the priority list could take, while slices are kept for the list. */
+    flavours: inv.flavours.map((f) => ({
+      slug: f.slug,
+      name: f.name,
+      left: f.preorderable,
+      forOthers: Math.min(f.left, forOthers),
+      atTable: f.left,
+    })),
     windows: windowsOf(p).map((w) => ({
       ...w,
       left: Math.max(0, p.windowCapacity - (usage.windows.get(w.id) ?? 0)),

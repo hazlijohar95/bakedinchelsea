@@ -123,6 +123,7 @@ function fields(over = {}) {
     priceSen: 3000,
     perPersonMax: 4,
     walkinReserve: 0,
+    listReserve: 0,
     opensAt: null,
     cutoffAt: null,
     earlyHours: 0,
@@ -214,6 +215,7 @@ function editForm(p, over = {}) {
     price: String(p.priceSen / 100),
     perPersonMax: String(p.perPersonMax),
     walkinReserve: String(p.walkinReserve),
+    listReserve: String(p.listReserve),
     earlyHours: String(p.earlyHours),
     windowMinutes: String(p.windowMinutes),
     windowCapacity: String(p.windowCapacity || 1),
@@ -939,6 +941,7 @@ const values = (over = {}) => ({
   windowCapacity: "10",
   price: "30",
   walkinReserve: "4",
+  listReserve: "0",
   stocks: ["12", "8", ""],
   ...over,
 });

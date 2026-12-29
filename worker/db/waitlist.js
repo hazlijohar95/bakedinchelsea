@@ -334,6 +334,7 @@ export async function confirmEntry(db, id, now) {
  * @property {string | null} invitePopupId  The pop-up their invitation is for.
  * @property {{ id: string, status: Status } | null} pass  Their holding pass for the waitlist's pop-up, if any.
  * @property {boolean} inviteSent
+ * @property {boolean} inviteFailed  Its email has failed at least once.
  * @property {boolean} declineSent
  */
 
@@ -374,6 +375,7 @@ function toEntry(r) {
     invitePopupId: nullable(r.invite_popup_id),
     pass: r.pass_id ? { id: text(r.pass_id), status: /** @type {Status} */ (text(r.pass_status)) } : null,
     inviteSent: num(r.invite_sent) > 0,
+    inviteFailed: num(r.invite_failed) > 0,
     declineSent: num(r.decline_sent) > 0,
   };
 }
@@ -410,6 +412,8 @@ const ENTRY_SELECT = `SELECT e.*,
     i.id AS invite_id, i.created_at AS invited_at, i.popup_id AS invite_popup_id,
     po.id AS pass_id, po.status AS pass_status,
     EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id) AS invite_sent,
+    EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_failed' AND n.ref = e.id
+      AND starts_with(n.recipient, 'waitlist_invite~')) AS invite_failed,
     EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_regret' AND n.ref = e.id) AS decline_sent
   FROM waitlist_entries e
   LEFT JOIN priority_list i ON i.waitlist_entry_id = e.id AND i.popup_id = ?2
@@ -561,11 +565,12 @@ export async function openInvitations(db, waitlistId, popupId, now) {
 
 /**
  * Someone still to hear "not this time", with `e` the signup and `w` its waitlist: not invited to the waitlist's
- * pop-up and holding no pass for it, since a place on the priority list may have got them in anyway. `?1` is now.
+ * pop-up, holding no pass for it, and not on the priority list, whose place is still good. `?1` is now.
  */
 const LEFT_OUT = `NOT EXISTS (SELECT 1 FROM priority_list i WHERE i.waitlist_entry_id = e.id AND i.popup_id = w.popup_id)
   AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = w.popup_id AND ${holding("o")}
-    AND ${SAME_PERSON})`;
+    AND ${SAME_PERSON})
+  AND NOT (e.confirmed_at IS NOT NULL AND EXISTS (SELECT 1 FROM priority_list p WHERE ${LISTED}))`;
 
 /**
  * Mark everyone left out, and not told yet, to hear "not this time". The cron sends the emails.

@@ -81,7 +81,12 @@ function Sending({ v }: { v: Ready }) {
   if (s.inviteSent >= s.invited) return null;
   return (
     <p>
-      {s.inviteSent} of {s.invited} invitation emails sent. The rest are on their way.
+      {s.inviteSent} of {s.invited} invitation emails sent.{" "}
+      {s.inviteFailed.length
+        ? `We couldn't reach ${s.inviteFailed.slice(0, 5).join(", ")}${s.inviteFailed.length > 5 ? ` and ${s.inviteFailed.length - 5} more` : ""} yet, and keep trying. Check the address, or send their link by WhatsApp from their page.`
+        : v.popup?.kept && !v.popup.poolLeft
+          ? "The rest wait until there is a slice for them."
+          : "The rest are on their way."}
     </p>
   );
 }
@@ -120,7 +125,13 @@ function Plan({ v }: { v: Ready }) {
       <p>
         Invitees can pre-order from <strong>{popup.earlyFrom ? dateTime(popup.earlyFrom) : "now"}</strong> until{" "}
         <strong>{popup.opensAt ? dateTime(popup.opensAt) : "the cut-off"}</strong>. <strong>{popup.poolLeft}</strong>{" "}
-        slices are left, up to {popup.perPersonMax} a person.
+        slices are left for them, up to {popup.perPersonMax} a person.
+        {popup.kept ? ` Another ${popup.kept} are kept for the priority list until then.` : ""}
+      </p>
+      <p>
+        <A className="tap" href={`/admin/popups/${popup.id}/emails`}>
+          See the emails before they go
+        </A>
       </p>
       <Sending v={v} />
       {plan.left ? (
@@ -133,7 +144,7 @@ function Plan({ v }: { v: Ready }) {
               hint={plan.suggestion ? undefined : "The slices left are already covered by people invited."}
               help={
                 <>
-                  Invitations go in ranking order and skip anyone set aside.{" "}
+                  Invitations go in ranking order and skip anyone set aside or already on the priority list.{" "}
                   {plan.suggestion
                     ? `${plan.suggestion} would cover the ${plan.unclaimed} slices not yet spoken for. `
                     : ""}
