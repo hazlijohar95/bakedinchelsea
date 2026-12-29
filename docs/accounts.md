@@ -34,7 +34,7 @@ Only hashes of the cookies and codes are stored, in `account_codes` and `account
 
 ## Receipts
 
-`/account/receipt/<order>` is for signed-in customers only, and its address has no key in it, so a printed one can go to an employer. It shows what the order recorded: the items, the amount, when it was paid, and any refund.
+`/account/receipt/<order>` is for signed-in customers only, and its address has no key in it, so a printed one can go to an employer. It shows what the order recorded: the items, the amount, when it was paid, and any refund. A refund Marina made in the CHIP portal and only marked in the admin shows its date without an amount, because the site isn't told how much.
 
 **Settings → Receipts** in the admin holds the business's registered name, number and address for the top of every receipt. While it is empty a receipt says only "Baked in Chelsea". `[Marina to fill in, and to check with her accountant what a receipt or e-Invoice must say]`
 

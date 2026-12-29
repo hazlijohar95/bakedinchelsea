@@ -35,6 +35,7 @@ import { beganAt, holding, notReplaced, nullable, num, OPEN_CHECKOUT, openChecko
  * @property {string} adminNote  Marina's private note.
  * @property {"no_show" | null} closedReason  Why a cancelled order closed, when not an ordinary cancel.
  * @property {string | null} refundedAt  When its refund was settled: made, or closed without one (a "kept" event).
+ * @property {number | null} refundedSen  What went back; null when nothing did, or she only marked it.
  * @property {number} cakes
  * @property {number} totalSen
  * @property {string | null} holdUntil
@@ -164,6 +165,7 @@ function toOrder(r) {
     adminNote: text(r.admin_note),
     closedReason: r.closed_reason === "no_show" ? "no_show" : null,
     refundedAt: nullable(r.refunded_at),
+    refundedSen: r.refunded_sen === null ? null : num(r.refunded_sen),
     cakes: num(r.cakes),
     totalSen: num(r.total_sen),
     holdUntil: nullable(r.hold_until),
@@ -446,18 +448,19 @@ export async function setNoShow(db, id, noShow, actor, now) {
 
 /**
  * Settle a cancelled order's refund, once: "refunded", or "kept" when no money goes back. Returns false if it was
- * already settled.
- * @param {Database} db @param {string} id @param {string} actor @param {Date} now @param {"refunded" | "kept"} [how]
+ * already settled. `sen` is what went back, where it's known.
+ * @param {Database} db @param {string} id @param {string} actor @param {Date} now
+ * @param {{ how?: "refunded" | "kept", sen?: number | null }} [refund]
  */
-export async function settleRefund(db, id, actor, now, how = "refunded") {
+export async function settleRefund(db, id, actor, now, { how = "refunded", sen = null } = {}) {
   const at = now.toISOString();
   const { meta } = await db
     .prepare(
       withEvent(
-        "UPDATE orders SET refunded_at = ?, updated_at = ? WHERE id = ? AND status = 'cancelled' AND refunded_at IS NULL",
+        "UPDATE orders SET refunded_at = ?, refunded_sen = ?, updated_at = ? WHERE id = ? AND status = 'cancelled' AND refunded_at IS NULL",
       ),
     )
-    .bind(at, at, id, at, how, actor)
+    .bind(at, sen, at, id, at, how, actor)
     .run();
   return meta.changes === 1;
 }
@@ -470,7 +473,9 @@ export async function clearRefunded(db, id, at) {
   const iso = at.toISOString();
   await db.batch([
     db.prepare("DELETE FROM order_events WHERE order_id = ? AND status = 'refunded' AND at = ?").bind(id, iso),
-    db.prepare("UPDATE orders SET refunded_at = NULL WHERE id = ? AND refunded_at = ?").bind(id, iso),
+    db
+      .prepare("UPDATE orders SET refunded_at = NULL, refunded_sen = NULL WHERE id = ? AND refunded_at = ?")
+      .bind(id, iso),
   ]);
 }
 
