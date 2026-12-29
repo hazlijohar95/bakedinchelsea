@@ -58,7 +58,7 @@ function Customers() {
       ) : (
         <nav className="chips" aria-label="Which customers">
           {Object.entries(FILTERS).map(([id, label]) => (
-            <A key={id} href={address(id, "")} aria-current={id === v.filter ? "page" : undefined}>
+            <A key={id} href={address(id, "")} stay aria-current={id === v.filter ? "page" : undefined}>
               {label}
             </A>
           ))}

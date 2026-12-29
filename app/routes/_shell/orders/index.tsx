@@ -100,7 +100,7 @@ function Orders() {
             {SHOW_IDS.map((id) => {
               const n = v.counts[id];
               return (
-                <A key={id} href={`/admin/orders?show=${id}`} aria-current={id === v.show ? "page" : undefined}>
+                <A key={id} href={`/admin/orders?show=${id}`} stay aria-current={id === v.show ? "page" : undefined}>
                   {SHOWS[id]}
                   {n ? (
                     <>

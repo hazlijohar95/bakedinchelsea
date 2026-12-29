@@ -31,13 +31,13 @@ Server functions are served under `/admin/_fn/…`, behind the same gate. They r
 
 **Look and layout**: a screen is built from the same few parts, so a new one should need no new CSS.
 
-- `.room` is a block of the shop's colour at the top of a screen, once: yellow for Today, pink (`.is-blush`) for a pop-up and its waitlist. `.figures` are the big numbers inside it.
+- `.room` is a block of the shop's colour at the top of a screen, once: yellow for Today, pink (`.is-blush`) for a pop-up. A screen that is mostly a list, such as the waitlist, has a plain `.page-head`, so the list starts near the top. `.figures` are the big numbers inside it.
 - `.split` is a main column (`.split-main`) with a narrower one beside it (`.split-side`) from 1100px. On a phone they stack in the order they are written, so put first what she needs first. Today puts the day's orders first there, under a line that counts what is in **To sort out**; an order says its cake and plaque in a line above the button that acts on them (`.order-gist`).
 - `.card` is a section under a hairline; `.panel` is a filled box in the side column. `.panel.is-next` is yellow and holds the one next step.
 - `.rows` is a list of things to open. Add `.table` and a `--lanes` rule to make each row one line on a wide screen.
 - `.pill` says where something stands, in the colours of `TONE`. Show one only when it isn't what the list already implies: Upcoming leaves out "To bake", Past leaves out "Collected". Give a screen one `.btn.primary`, and label buttons with what they do ("Mark ready"), not with a status.
 - Say each thing once, and only if she needs it to act. Facts on one line are separated by space (`.spaced`), not by dots or bars, and icons come from `Icon.tsx`, not from characters such as ★ or ↑.
-- A long list has one `SearchBox` and one `Pager`. A search runs on Enter, sits in the page's address and looks through everything, so its results replace the tabs. The cross in the box clears it.
+- A long list has one `SearchBox` and one `Pager`. A search runs on Enter, sits in the page's address and looks through everything, so its results replace the tabs. The cross in the box clears it. Tabs are `<A stay>`, so tapping one changes the list and leaves the page where it is.
 - A refused form says one complaint beside its field, and nowhere else. Several are listed at the top, each a link to its field (`FormAlert`). A second form on a page with the same fields needs `ids`, so labels and links reach its own.
 - On a phone, a page that is one long form with its own way back (a new pop-up, a cake) puts its Save bar where the bottom bar was. Settings keeps both.
 - Who can pre-order a pop-up when is `WhoWhen` (`app/components/early.tsx`), in the same words on the pop-up, the waitlist and the priority list.

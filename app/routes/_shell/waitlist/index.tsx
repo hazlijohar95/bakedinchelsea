@@ -57,32 +57,12 @@ function PhaseLine({ v }: { v: Ready }) {
   return <>Closed {dateTime(w.closesAt)}.</>;
 }
 
-function Stats({ v }: { v: Ready }) {
-  const s = v.stats;
-  return (
-    <ul className="figures">
-      <li>
-        <strong>{s.joined}</strong> joined{s.today ? `, ${s.today} today` : ""}
-      </li>
-      <li>
-        <strong>{s.confirmed}</strong> confirmed their email
-      </li>
-      <li>
-        <strong>{s.bought}</strong> pre-ordered{s.invited ? ` of ${s.invited} invited` : ""}
-      </li>
-      <li>
-        <strong>{v.demand.slices}</strong> slices wanted
-      </li>
-    </ul>
-  );
-}
-
 /** How far the invitation emails have got, until they have all gone. */
 function Sending({ v }: { v: Ready }) {
   const s = v.stats;
   if (s.inviteSent >= s.invited) return null;
   return (
-    <p>
+    <p className="notice" role="note">
       {s.inviteSent} of {s.invited} invitation emails sent.{" "}
       {s.inviteFailed.length
         ? `We couldn't reach ${s.inviteFailed.slice(0, 5).join(", ")}${s.inviteFailed.length > 5 ? ` and ${s.inviteFailed.length - 5} more` : ""} yet, and keep trying. Check the address, or send their link by WhatsApp from their page.`
@@ -116,6 +96,28 @@ function whoIsNext({ names, unconfirmed, left }: Ready["plan"], size: number) {
   };
 }
 
+/** Whether anyone can be invited now, so the page has its Invite people button. */
+const canInvite = (v: Ready) => Boolean(v.popup && !v.plan.problem && v.plan.left);
+
+/** What stands between her and inviting, in one line under the heading, with where to put it right. */
+function Standing({ v }: { v: Ready }) {
+  const { plan, popup } = v;
+  if (plan.problem)
+    return (
+      <p className="notice" role="note">
+        {plan.problem}{" "}
+        {popup ? (
+          <A href={`/admin/popups/${popup.id}`}>Open {popup.title}</A>
+        ) : (
+          <Link to="/waitlist/settings" search={{ w: v.waitlist.id }}>
+            Waitlist settings
+          </Link>
+        )}
+      </p>
+    );
+  return v.stats.joined && !plan.left ? <Calm check>Everyone is invited, set aside or has pre-ordered.</Calm> : null;
+}
+
 function Plan({ v }: { v: Ready }) {
   const { plan, popup } = v;
   const back = href(v, {});
@@ -124,119 +126,93 @@ function Plan({ v }: { v: Ready }) {
   const [size, setSize] = useState(start);
   // After a wave goes, the box offers the next one.
   useEffect(() => setSize(start), [start]);
-  if (plan.problem)
-    return (
-      <section className="card stack" aria-labelledby="plan-h">
-        <h2 id="plan-h">Invitations</h2>
-        <p className="alert" role="note">
-          {plan.problem}
-        </p>
-        <Sending v={v} />
-        <p>
-          {popup ? (
-            <A className="tap" href={`/admin/popups/${popup.id}`}>
-              Open {popup.title}
-            </A>
-          ) : null}{" "}
-          <Link className="tap" to="/waitlist/settings" search={{ w: v.waitlist.id }}>
-            Waitlist settings
-          </Link>
-        </p>
-      </section>
-    );
   if (!popup) return null;
   const next = whoIsNext(plan, Number(size));
   return (
-    <section className="card stack" aria-labelledby="plan-h">
-      <h2 id="plan-h">Invite to {popup.title}</h2>
+    <div className="panel stack">
+      <h2>Invite to {headingOf(popup.title)}</h2>
       <p>
         <strong>{count(popup.poolLeft, "slice")}</strong> left for people you invite, up to {popup.perPersonMax} each.
       </p>
-      <Sending v={v} />
-      {plan.left ? (
-        <>
-          <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, back }} className="stack" guard={false}>
-            <Field
-              label="People to invite"
-              name="count"
-              className="narrow"
-              hint={
-                plan.suggestion
-                  ? `${plan.suggestion} would cover the ${count(plan.unclaimed, "slice")} not yet spoken for.`
-                  : "The slices left are already covered by people invited."
-              }
-              help={
-                <>
-                  Invitations go in ranking order and skip anyone set aside or already on the priority list. Inviting a
-                  few more is safe: slices go to whoever pays first.
-                </>
-              }
-            >
-              {(c) => (
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={plan.left}
-                  required
-                  {...c}
-                  value={size}
-                  onChange={(event) => setSize(event.target.value)}
-                />
-              )}
-            </Field>
-            {next ? (
-              <p className="hint break">
-                Next: {next.list}. {next.unsure}
-              </p>
-            ) : null}
-            <div className="row">
-              <button
-                type="submit"
-                className="btn primary"
-                data-confirm={`Invite the next ${size === "1" ? "person" : `${size} people`} now? Each gets an email with their own link.${next?.unsure ? ` ${next.unsure}` : ""}`}
-              >
-                Invite the next {size || "…"}
-              </button>
-              <A className="tap" href={`/admin/popups/${popup.id}/emails`}>
-                See the email first
-              </A>
-            </div>
-          </ActionForm>
-          <details className="fold">
-            <summary>Other ways to invite, and who can order when</summary>
-            <div className="stack">
-              {plan.shortlisted ? (
-                <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, which: "shortlist", back }}>
-                  <button
-                    type="submit"
-                    className="btn"
-                    data-confirm={`Invite the ${plan.shortlisted} shortlisted now? Each gets an email with their own link.`}
-                  >
-                    Invite the shortlist ({plan.shortlisted})
-                  </button>
-                </ActionForm>
-              ) : null}
-              <p className="hint">To choose people yourself, tick them in the list below, then tap Invite.</p>
-              <WhoWhen from={popup.earlyFrom} until={popup.opensAt} kept={popup.kept} />
-            </div>
-          </details>
-        </>
-      ) : (
-        <Calm check>Everyone is invited, set aside or has pre-ordered.</Calm>
-      )}
-    </section>
+      <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, back }} className="stack" guard={false}>
+        <Field
+          label="People to invite"
+          name="count"
+          className="narrow"
+          hint={
+            plan.spare
+              ? `${plan.left} left to invite, and slices enough for them all.`
+              : plan.suggestion
+                ? `${plan.suggestion} would cover the ${count(plan.unclaimed, "slice")} not yet spoken for.`
+                : "The slices left are already covered by people invited."
+          }
+          help={
+            <>
+              Invitations go in ranking order and skip anyone set aside or already on the priority list. Inviting a few
+              more is safe: slices go to whoever pays first.
+            </>
+          }
+        >
+          {(c) => (
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={plan.left}
+              required
+              {...c}
+              value={size}
+              onChange={(event) => setSize(event.target.value)}
+            />
+          )}
+        </Field>
+        {next ? (
+          <p className="hint break">
+            Next: {next.list}. {next.unsure}
+          </p>
+        ) : null}
+        <div className="row">
+          <button
+            type="submit"
+            className="btn primary"
+            data-confirm={`Invite the next ${size === "1" ? "person" : `${size} people`} now? Each gets an email with their own link.${next?.unsure ? ` ${next.unsure}` : ""}`}
+          >
+            Invite the next {size || "…"}
+          </button>
+          <A className="tap" href={`/admin/popups/${popup.id}/emails`}>
+            See the email first
+          </A>
+        </div>
+      </ActionForm>
+      {plan.shortlisted ? (
+        <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, which: "shortlist", back }}>
+          <button
+            type="submit"
+            className="btn"
+            data-confirm={`Invite the ${plan.shortlisted} shortlisted now? Each gets an email with their own link.`}
+          >
+            Invite the shortlist ({plan.shortlisted})
+          </button>
+        </ActionForm>
+      ) : null}
+      <p className="hint">To choose people yourself, tick them in the list, then tap Invite.</p>
+      <WhoWhen from={popup.earlyFrom} until={popup.opensAt} kept={popup.kept} />
+    </div>
   );
 }
 
+/** Everyone's answers added up, folded to one line. */
 function Demand({ v }: { v: Ready }) {
-  if (!v.stats.joined) return null;
+  const { joined, confirmed } = v.stats;
   const top = v.demand.flavours[0];
   return (
-    <details className="panel wl-more">
+    <details className="wl-more">
       <summary>
         <h2>What they want</h2>
-        {top ? <span className="muted">{top.label} leads</span> : null}
+        <span className="muted">
+          {count(v.demand.slices, "slice")}
+          {top ? `, mostly ${top.label}` : ""}
+        </span>
       </summary>
       <div className="wl-demand">
         <div>
@@ -246,10 +222,18 @@ function Demand({ v }: { v: Ready }) {
         <div>
           <h3 className="wl-h3">Had our cake</h3>
           <Bars items={v.demand.been} label="Had our cake before" />
+        </div>
+        <div>
           <h3 className="wl-h3">Found us</h3>
           <Bars items={v.demand.sources} label="How they found us" />
         </div>
       </div>
+      <p>
+        {confirmed} of {joined} confirmed their email.{" "}
+        <a className="tap" href={`/admin/waitlist/${v.waitlist.id}/export.csv`} download>
+          Download everyone (CSV)
+        </a>
+      </p>
     </details>
   );
 }
@@ -382,6 +366,7 @@ function Waitlist() {
   const v = Route.useLoaderData();
   // Read so the list re-renders when only the query string changes.
   useRouterState({ select: (s) => s.location.searchStr });
+  const [inviting, setInviting] = useState(false);
   if (!("phase" in v) || !v.waitlist)
     return (
       <Page>
@@ -394,84 +379,100 @@ function Waitlist() {
     );
   return (
     <Page>
-      <header className="room is-blush">
+      <header className="page-head">
         <h1>{headingOf(v.waitlist.title)} waitlist</h1>
-        <p>
-          <PhaseLine v={v} />
-        </p>
-        {v.stats.joined ? <Stats v={v} /> : null}
-        <div className="row room-links">
-          <Link className="btn small" to="/waitlist/settings" search={{ w: v.waitlist.id }}>
+        <div className="row">
+          {canInvite(v) ? (
+            <button
+              type="button"
+              className={inviting ? "btn" : "btn primary"}
+              aria-expanded={inviting}
+              aria-controls="invite"
+              onClick={() => setInviting(!inviting)}
+            >
+              {inviting ? "Done inviting" : "Invite people"}
+            </button>
+          ) : null}
+          <Link className="btn" to="/waitlist/settings" search={{ w: v.waitlist.id }}>
             Settings
           </Link>
-          <a className="btn small quiet" href="/waitlist" target="_blank" rel="noopener">
-            View on site
-            <Icon name="external" />
-          </a>
-          {v.stats.joined ? (
-            <a className="btn small quiet" href={`/admin/waitlist/${v.waitlist.id}/export.csv`} download>
-              Download CSV
-            </a>
-          ) : null}
         </div>
       </header>
+      <p className="lede">
+        <PhaseLine v={v} />{" "}
+        <a href="/waitlist" target="_blank" rel="noopener">
+          View on site
+        </a>
+      </p>
       {v.waitlists.length > 1 ? (
         <nav className="chips" aria-label="Which waitlist">
           {v.waitlists.map((w) => (
-            <A key={w.id} href={`/admin/waitlist?w=${w.id}`} aria-current={w.id === v.waitlist.id ? "page" : undefined}>
+            <A
+              key={w.id}
+              href={`/admin/waitlist?w=${w.id}`}
+              stay
+              aria-current={w.id === v.waitlist.id ? "page" : undefined}
+            >
               {w.title}
             </A>
           ))}
         </nav>
       ) : null}
-      <div className="split">
-        <div className="split-main">
-          <Plan v={v} />
-        </div>
-        <div className="split-side">
-          <Demand v={v} />
-        </div>
-      </div>
+      <Standing v={v} />
+      <Sending v={v} />
+      {canInvite(v) ? (
+        <section id="invite" className="wl-invite" aria-label="Invite people" hidden={!inviting}>
+          <Plan v={v} key={v.waitlist.id} />
+        </section>
+      ) : null}
+      <Decline v={v} />
       {v.stats.joined ? (
         <>
-          <div className="section-bar">
-            <div className="with-help">
-              <h2 id="people">People</h2>
-              <Help id="help-people" about="the order people are in">
-                Ranked by your shortlist, then their score, then who joined first. Open someone to see their score, or
-                tick a few to shortlist, set aside or invite them together.
-              </Help>
+          <Demand v={v} />
+          <section className="wl-people" aria-labelledby="people">
+            <div className="section-bar">
+              <div className="with-help">
+                <h2 id="people">People</h2>
+                <Help id="help-people" about="the order people are in">
+                  Ranked by your shortlist, then their score, then who joined first. Open someone to see their score, or
+                  tick a few to shortlist, set aside or invite them together.
+                </Help>
+              </div>
+              <SearchBox
+                label="Search the waitlist"
+                placeholder="Name, email or phone"
+                query={v.query}
+                href={(q) => href(v, { q: q || undefined, show: "all", page: "1" })}
+              />
             </div>
-            <SearchBox
-              label="Search the waitlist"
-              placeholder="Name, email or phone"
-              query={v.query}
-              href={(q) => href(v, { q: q || undefined, show: "all", page: "1" })}
-            />
-          </div>
-          {v.query ? (
-            <Matching query={v.query} found={v.rows.length > 0} />
-          ) : (
-            <nav className="chips" aria-label="Which people">
-              {SHOW_IDS.map((id) => (
-                <A key={id} href={href(v, { show: id, page: "1" })} aria-current={id === v.show ? "page" : undefined}>
-                  {SHOWS[id]}
-                  {v.counts[id] ? (
-                    <>
-                      {" "}
-                      <span className="count">{v.counts[id]}</span>
-                    </>
-                  ) : null}
-                </A>
-              ))}
-            </nav>
-          )}
-          <Entries v={v} />
+            {v.query ? (
+              <Matching query={v.query} found={v.rows.length > 0} />
+            ) : (
+              <nav className="chips" aria-label="Which people">
+                {SHOW_IDS.map((id) => (
+                  <A
+                    key={id}
+                    href={href(v, { show: id, page: "1" })}
+                    stay
+                    aria-current={id === v.show ? "page" : undefined}
+                  >
+                    {SHOWS[id]}
+                    {v.counts[id] ? (
+                      <>
+                        {" "}
+                        <span className="count">{v.counts[id]}</span>
+                      </>
+                    ) : null}
+                  </A>
+                ))}
+              </nav>
+            )}
+            <Entries v={v} />
+          </section>
         </>
       ) : (
         <Calm>Nobody has joined yet. People show here, ranked, as they do.</Calm>
       )}
-      <Decline v={v} />
     </Page>
   );
 }

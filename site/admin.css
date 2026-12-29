@@ -42,6 +42,8 @@
 html {
   /* Keeps a focused field or an anchored order clear of the phone's bottom bar. */
   scroll-padding-bottom: calc(var(--nav-h) + 24px);
+  /* A short page is as wide as a long one, so nothing shifts sideways between them. */
+  scrollbar-gutter: stable;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
 }
@@ -3349,7 +3351,7 @@ body:has(.door) .main {
   color: var(--color-error);
 }
 
-/* ---- Waitlist: the totals, what people want, and the ranked list with one-tap picks. ---- */
+/* ---- Waitlist: inviting, what people want, and the ranked list with one-tap picks. ---- */
 
 .wl-more summary {
   min-height: 44px;
@@ -3359,8 +3361,13 @@ body:has(.door) .main {
 .wl-more summary h2 {
   margin: 0 8px 0 0;
 }
+.wl-more {
+  border-block: 1px solid var(--color-border);
+  padding-block: 4px;
+}
 .wl-demand {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 16px 32px;
   margin: 12px 0;
 }
@@ -3368,8 +3375,12 @@ body:has(.door) .main {
   margin: 0 0 8px;
   font-size: var(--text-base);
 }
-.wl-h3:not(:first-child) {
-  margin-top: 16px;
+.wl-invite {
+  margin-bottom: 24px;
+}
+/* A screen tall however few people a tab holds, so the page never shortens and slides under her finger. */
+.wl-people {
+  min-height: 100dvh;
 }
 .wl-bars {
   list-style: none;
