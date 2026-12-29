@@ -353,13 +353,22 @@ export async function searchOrders(db, query, limit) {
   );
 }
 
-/** Pending orders whose hold has lapsed. Their CHIP purchase expires at the same moment (`due_strict`). @param {Database} db @param {Date} now */
-export async function expiredHolds(db, now) {
+/**
+ * Expire the pending orders whose hold has lapsed, all in one statement however many a busy sale leaves, and return
+ * their ids. Their CHIP purchase expires at the same moment (`due_strict`).
+ * @param {Database} db @param {Date} now
+ */
+export async function expireLapsed(db, now) {
   const { results } = await db
-    .prepare("SELECT id FROM orders WHERE status = 'pending_payment' AND hold_until <= ?")
+    .prepare(
+      `WITH moved AS (UPDATE orders SET status = 'expired', updated_at = ?1, client_key = NULL
+         WHERE status = 'pending_payment' AND hold_until <= ?1 RETURNING id)
+       INSERT INTO order_events (order_id, at, status, actor) SELECT id, ?1, 'expired', 'system' FROM moved
+       RETURNING order_id`,
+    )
     .bind(now.toISOString())
     .all();
-  return results.map((r) => text(r.id));
+  return results.map((r) => text(r.order_id));
 }
 
 /**

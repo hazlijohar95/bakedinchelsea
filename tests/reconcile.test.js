@@ -250,7 +250,7 @@ test("a failing scheduled job is logged and alerted", async () => {
   const real = env.DB;
   env.DB = {
     prepare: (sql) =>
-      sql.includes("FROM orders")
+      /(FROM|UPDATE) orders/.test(sql)
         ? { bind: () => ({ all: () => Promise.reject(new Error("D1")) }) }
         : real.prepare(sql),
     batch: (statements) => real.batch(statements),
@@ -405,7 +405,7 @@ test("a failed scheduled job names the job and where it failed", async () => {
   const real = env.DB;
   env.DB = {
     prepare: (sql) =>
-      sql.includes("FROM orders")
+      /(FROM|UPDATE) orders/.test(sql)
         ? { bind: () => ({ all: () => Promise.reject(new Error("D1")) }) }
         : real.prepare(sql),
     batch: (statements) => real.batch(statements),

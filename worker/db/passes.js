@@ -3,7 +3,7 @@
 
 import { PAID_AFTER_CANCEL } from "../domain/order.js";
 import { OPEN_PASSES_PER_CLIENT, STAMPS_FOR_REWARD } from "../domain/popup.js";
-import { TALLY_OF_FLAVOUR } from "./popups.js";
+import { TALLY_OF_FLAVOUR, tallyStatement } from "./popups.js";
 import {
   beganAt,
   holding,
@@ -267,7 +267,7 @@ const SINCE_UNDO = `e.order_id = o.id AND e.status = 'collected' AND e.seq > COA
 const PASS_SELECT = `SELECT o.*,
   (SELECT MIN(e.at) FROM order_events e WHERE ${SINCE_UNDO}) AS collected_at,
   (SELECT COUNT(*) FROM order_events e WHERE ${SINCE_UNDO}) AS handovers,
-  (SELECT string_agg(t.slug, ',' ORDER BY t.at) FROM popup_tally t WHERE t.order_id = o.id AND t.kind = 'replacement') AS swapped_in,
+  (SELECT string_agg(t.slug, ',' ORDER BY t.at) FROM popup_tally t WHERE t.popup_id = o.popup_id AND t.order_id = o.id AND t.kind = 'replacement') AS swapped_in,
   (SELECT COUNT(*) FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1) AS paid_after_cancel,
   EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'pass_cancelled' AND n.ref = o.id) AS told_cancelled
   FROM orders o`;
@@ -332,38 +332,75 @@ export async function getPass(db, id) {
  */
 
 /**
- * Hand a pass over: compare-and-set from paid to collected, at the moment the device recorded. If another device got
- * there first, the second hand-over is recorded in the order's history as well, so Marina can see two people may
- * have been given the same slices.
- * @param {Database} db @param {{ orderId: string, popupId: string, at: string, actor: string }} r
- * @returns {Promise<{ outcome: RedeemOutcome, collectedAt: string | null }>}
+ * An UPDATE of one pass by a door tap, with its line in the pass's history and the tap's answer: one statement, so a
+ * tap that changed the pass always has its answer kept, and sending it again gets that answer. `?1` when, `?2` the
+ * pass, `?3` the pop-up, `?4` who, `?5` the tap's id.
+ * @param {string} update @param {"paid" | "collected"} status @param {"collected" | "undone"} outcome
  */
-export async function redeemPass(db, { orderId, popupId, at, actor }) {
-  const { meta } = await db
-    .prepare(
-      withEvent(
-        "UPDATE orders SET status = 'collected', updated_at = ? WHERE id = ? AND popup_id = ? AND status = 'paid'",
-      ),
-    )
-    .bind(at, orderId, popupId, at, "collected", actor)
-    .run();
-  if (meta.changes === 1) return { outcome: "collected", collectedAt: at };
+const byTap = (update, status, outcome) => `WITH moved AS (${update} RETURNING id),
+  tapped AS (INSERT INTO popup_door_taps (id, popup_id, order_id, outcome, collected_at)
+    SELECT ?5, ?3, id, '${outcome}', ${outcome === "collected" ? "?1" : "NULL"} FROM moved)
+  INSERT INTO order_events (order_id, at, status, actor) SELECT id, ?1, '${status}', ?4 FROM moved`;
+
+/** @typedef {{ id: string, orderId: string, popupId: string, at: string, actor: string }} Tap  `id`: made on the device. */
+
+/**
+ * Hand a pass over: compare-and-set from paid to collected, at the moment the device recorded, with the slices swapped
+ * for damaged ones. All of it is kept, or none. If another device got there first, the second hand-over is recorded in
+ * the order's history as well, so Marina can see two people may have been given the same slices.
+ * @param {Database} db @param {Tap & { swaps: string[] }} tap  `swaps`: the flavours handed over instead, one a slice.
+ * @param {Date} now
+ * @returns {Promise<{ outcome: string, collectedAt: string | null, noneLeft: string[] }>}  `noneLeft`: swaps with no
+ *   free slice.
+ */
+export async function redeemPass(db, { id, orderId, popupId, at, actor, swaps }, now) {
+  const [moved, ...swapped] = await db.batch([
+    db
+      .prepare(
+        byTap(
+          "UPDATE orders SET status = 'collected', updated_at = ?1 WHERE id = ?2 AND popup_id = ?3 AND status = 'paid'",
+          "collected",
+          "collected",
+        ),
+      )
+      .bind(at, orderId, popupId, actor, id),
+    ...swaps.map((slug, i) =>
+      tallyStatement(db, { id: `${id}-r${i}`, popupId, slug, kind: "replacement", orderId, at, actor }, now, id),
+    ),
+  ]);
+  if (moved.meta.changes === 1)
+    return { outcome: "collected", collectedAt: at, noneLeft: swaps.filter((_, i) => !swapped[i].meta.changes) };
   const row = await db
     .prepare(
-      `SELECT status, (SELECT MAX(at) FROM order_events WHERE order_id = orders.id AND status = 'collected') AS collected_at
-       FROM orders WHERE id = ? AND popup_id = ?`,
+      `SELECT o.status, t.outcome AS answered, t.collected_at AS answered_at,
+         (SELECT MAX(e.at) FROM order_events e WHERE e.order_id = o.id AND e.status = 'collected') AS collected_at
+       FROM orders o LEFT JOIN popup_door_taps t ON t.id = ?3 WHERE o.id = ?1 AND o.popup_id = ?2`,
     )
-    .bind(orderId, popupId)
+    .bind(orderId, popupId, id)
     .first();
-  if (!row) return { outcome: "unknown", collectedAt: null };
-  if (row.status === "collected") {
-    await db
-      .prepare("INSERT INTO order_events (order_id, at, status, actor) VALUES (?, ?, 'collected', ?)")
-      .bind(orderId, at, `${actor} (second hand-over)`)
-      .run();
-    return { outcome: "already_collected", collectedAt: nullable(row.collected_at) };
-  }
-  return { outcome: row.status === "cancelled" ? "cancelled" : "not_paid", collectedAt: null };
+  // The same tap, sent twice at once: the other one answered it.
+  if (row?.answered) return { outcome: text(row.answered), collectedAt: nullable(row.answered_at), noneLeft: [] };
+  /** @type {RedeemOutcome} */
+  const outcome = !row
+    ? "unknown"
+    : row.status === "collected"
+      ? "already_collected"
+      : row.status === "cancelled"
+        ? "cancelled"
+        : "not_paid";
+  const collectedAt = outcome === "already_collected" ? nullable(row?.collected_at) : null;
+  const answer = tapStatement(db, { id, popupId, orderId, outcome, collectedAt });
+  await db.batch(
+    outcome === "already_collected"
+      ? [
+          db
+            .prepare("INSERT INTO order_events (order_id, at, status, actor) VALUES (?, ?, 'collected', ?)")
+            .bind(orderId, at, `${actor} (second hand-over)`),
+          answer,
+        ]
+      : [answer],
+  );
+  return { outcome, collectedAt, noneLeft: [] };
 }
 
 /**
@@ -377,40 +414,44 @@ export async function tapAnswer(db, id) {
 }
 
 /**
+ * Keep the answer to a tap that changed nothing.
  * @param {Database} db
  * @param {{ id: string, popupId: string, orderId: string, outcome: string, collectedAt: string | null }} tap
  */
-export async function recordTap(db, tap) {
-  await db
+const tapStatement = (db, tap) =>
+  db
     .prepare(
       "INSERT INTO popup_door_taps (id, popup_id, order_id, outcome, collected_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
     )
-    .bind(tap.id, tap.popupId, tap.orderId, tap.outcome, tap.collectedAt)
-    .run();
-}
+    .bind(tap.id, tap.popupId, tap.orderId, tap.outcome, tap.collectedAt);
 
 /**
  * Undo a mistaken hand-over: collected back to paid. Its stamp goes with it, and so do any swapped slices recorded
  * with it, because those weren't handed over either.
- * @param {Database} db @param {{ orderId: string, popupId: string, at: string, actor: string }} r
+ * @param {Database} db @param {Tap} tap @returns {Promise<"undone" | "not_collected">}
  */
-export async function undoRedeem(db, { orderId, popupId, at, actor }) {
-  const [updated] = await db.batch([
+export async function undoRedeem(db, { id, orderId, popupId, at, actor }) {
+  const [, , , answer] = await db.batch([
     db
       .prepare(
-        withEvent(
-          "UPDATE orders SET status = 'paid', updated_at = ? WHERE id = ? AND popup_id = ? AND status = 'collected'",
+        byTap(
+          "UPDATE orders SET status = 'paid', updated_at = ?1 WHERE id = ?2 AND popup_id = ?3 AND status = 'collected'",
+          "paid",
+          "undone",
         ),
       )
-      .bind(at, orderId, popupId, at, "paid", `${actor} (undo)`),
+      .bind(at, orderId, popupId, `${actor} (undo)`, id),
     db
       .prepare(
         `DELETE FROM popup_tally WHERE order_id = ? AND kind = 'replacement'
-           AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND status = 'paid' AND updated_at = ?)`,
+           AND EXISTS (SELECT 1 FROM popup_door_taps WHERE id = ? AND outcome = 'undone')
+           AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND status = 'paid')`,
       )
-      .bind(orderId, orderId, at),
+      .bind(orderId, id, orderId),
+    tapStatement(db, { id, popupId, orderId, outcome: "not_collected", collectedAt: null }),
+    db.prepare("SELECT outcome FROM popup_door_taps WHERE id = ?").bind(id),
   ]);
-  return updated.meta.changes === 1;
+  return answer.results[0]?.outcome === "undone" ? "undone" : "not_collected";
 }
 
 /**

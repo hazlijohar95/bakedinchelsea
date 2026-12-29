@@ -29,8 +29,13 @@ import { neon, neonConfig } from "@neondatabase/serverless";
  */
 
 const WRITES = /\b(insert|update|delete)\b/i;
-/** Held until the transaction ends. Any number would do, as long as every write uses the same one. */
-const TAKE_TURNS = "SELECT pg_advisory_xact_lock(1)";
+/**
+ * Held until the transaction ends. Any number would do, as long as every write uses the same one. Every other write
+ * waits behind this one, so it may neither wait for a lock nor run for long: past the limit Postgres stops it and
+ * undoes it, and the rest carry on.
+ */
+const TAKE_TURNS = `SELECT set_config('lock_timeout', '10s', true), set_config('statement_timeout', '15s', true),
+  pg_advisory_xact_lock(1)`;
 
 // Postgres sends every value as text, with its type's number. Counts and sums arrive as numbers, and a true or false
 // as 1 or 0, like the columns that store one.

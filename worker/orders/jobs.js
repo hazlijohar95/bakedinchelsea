@@ -4,10 +4,9 @@
 import { ChipError, isClosed, isFake, isPaid, purchaseStatus } from "../chip.js";
 import {
   closePaymentCheck,
-  expiredHolds,
+  expireLapsed,
   getOrder,
   listOrders,
-  moveOrder,
   unconfirmedPayments,
   unsentMoveEmails,
 } from "../db/orders.js";
@@ -25,11 +24,7 @@ import { confirmPayment, tellOfMove } from "./commands.js";
 
 /** Cron: pending orders past their hold stop counting against the day. @param {Env} env */
 export async function expireHolds(env) {
-  const now = new Date();
-  for (const id of await expiredHolds(env.DB, now)) {
-    if (await moveOrder(env.DB, id, ["pending_payment"], "expired", "system", now))
-      logEvent("hold_expired", { orderId: id });
-  }
+  for (const orderId of await expireLapsed(env.DB, new Date())) logEvent("hold_expired", { orderId });
 }
 
 /** Between a minute and a day old: past the hold, and recent enough that the email still makes sense. */

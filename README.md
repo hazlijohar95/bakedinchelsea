@@ -144,7 +144,7 @@ Run `npm run format` to apply the formatting.
 
 ## Deploy
 
-The site runs as the Cloudflare Worker `bakedinchelsea`, with the static files in `site/` as its assets, the admin app built into the same Worker, and orders in a Postgres database on Neon, in Singapore. It serves `bakedinchelsea.com` and `www.bakedinchelsea.com`. Deploys use the [`cf` CLI](https://developers.cloudflare.com/cf/). Sign in once with `cf auth login`. The account, domains, bindings and the cron live in `cloudflare.config.ts`, and day-to-day operation is in [docs/operations.md](docs/operations.md). A new file in `postgres/` has to run on the live database before the deploy that needs it: `DATABASE_URL=… node tools/migrate.mjs`.
+The site runs as the Cloudflare Worker `bakedinchelsea`, with the static files in `site/` as its assets, the admin app built into the same Worker, and orders in a Postgres database on Neon, in Singapore. It serves `bakedinchelsea.com` and `www.bakedinchelsea.com`. Deploys use the [`cf` CLI](https://developers.cloudflare.com/cf/). Sign in once with `cf auth login`. The account, domains, bindings and the cron live in `cloudflare.config.ts`, and day-to-day operation is in [docs/operations.md](docs/operations.md). A new file in `postgres/` has to run on the live database before the deploy that needs it: `DATABASE_URL=… node tools/migrate.mjs`. If the site is using a table it changes, it gives up after 5 seconds rather than hold visitors up; run it again.
 
 ## Design
 

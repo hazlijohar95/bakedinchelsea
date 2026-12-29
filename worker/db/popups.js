@@ -400,23 +400,32 @@ export async function usageOf(db, popupId, now) {
 }
 
 /**
- * Record one slice leaving the table without a pass, only if a slice of that flavour is uncommitted. Never takes a
- * slice a pass holds. The id comes from the device, so a repeated sync is a no-op.
- * @param {Database} db
- * @param {{ id: string, popupId: string, slug: string, kind: "walkin" | "replacement", orderId: string | null, at: string, actor: string }} t
- * @param {Date} now
- * @returns {Promise<"recorded" | "duplicate" | "none_left">}
+ * @typedef {{ id: string, popupId: string, slug: string, kind: "walkin" | "replacement", orderId: string | null, at: string, actor: string }} TallyRow
  */
-export async function addTally(db, t, now) {
-  const { meta } = await db
+
+/**
+ * The statement behind `addTally`. With `tap`, only if that door tap handed its pass over.
+ * @param {Database} db @param {TallyRow} t @param {Date} now @param {string | null} [tap]
+ */
+export const tallyStatement = (db, t, now, tap = null) =>
+  db
     .prepare(
       `INSERT INTO popup_tally (id, popup_id, slug, kind, order_id, at, actor)
        SELECT ?2, ?3, ?4, ?5, ?6, ?7, ?8 FROM popup_flavours f
        WHERE f.popup_id = ?3 AND f.slug = ?4 AND NOT EXISTS (SELECT 1 FROM popup_tally WHERE id = ?2)
+         AND (?9::text IS NULL OR EXISTS (SELECT 1 FROM popup_door_taps d WHERE d.id = ?9 AND d.outcome = 'collected'))
          AND f.stock - ${HELD_OF_FLAVOUR} - ${TALLY_OF_FLAVOUR} >= 1`,
     )
-    .bind(now.toISOString(), t.id, t.popupId, t.slug, t.kind, t.orderId, t.at, t.actor)
-    .run();
+    .bind(now.toISOString(), t.id, t.popupId, t.slug, t.kind, t.orderId, t.at, t.actor, tap);
+
+/**
+ * Record one slice leaving the table without a pass, only if a slice of that flavour is uncommitted. Never takes a
+ * slice a pass holds. The id comes from the device, so a repeated sync is a no-op.
+ * @param {Database} db @param {TallyRow} t @param {Date} now
+ * @returns {Promise<"recorded" | "duplicate" | "none_left">}
+ */
+export async function addTally(db, t, now) {
+  const { meta } = await tallyStatement(db, t, now).run();
   if (meta.changes === 1) return "recorded";
   const exists = await db.prepare("SELECT 1 AS x FROM popup_tally WHERE id = ?").bind(t.id).first("x");
   return exists ? "duplicate" : "none_left";

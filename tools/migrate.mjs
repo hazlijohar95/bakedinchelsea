@@ -26,7 +26,11 @@ export async function migrate(db) {
   const done = new Set(rows.map((r) => r.name));
   const due = migrationFiles().filter((m) => !done.has(m.name));
   for (const { name, sql } of due) {
-    await db.script(`BEGIN;\n${sql}\nINSERT INTO applied_migrations (name) VALUES ('${name}');\nCOMMIT;`);
+    // A change to a table waits for whoever is using it, and everyone after waits behind the change. On the live
+    // database it gives up instead, changing nothing; run it again.
+    await db.script(
+      `BEGIN;\nSET LOCAL lock_timeout = '5s';\n${sql}\nINSERT INTO applied_migrations (name) VALUES ('${name}');\nCOMMIT;`,
+    );
   }
   return due.map((m) => m.name);
 }

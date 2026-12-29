@@ -9,7 +9,7 @@ import { schedule } from "../site/js/schedule.js";
 import { localDb } from "../tools/local-db.mjs";
 import { loadOrder } from "../worker/admin/orders.js";
 import { getOrder, listOrders } from "../worker/db/orders.js";
-import { insertPassIfRoom, passesOf } from "../worker/db/passes.js";
+import { insertPassIfRoom, passesOf, redeemPass, undoRedeem } from "../worker/db/passes.js";
 import { addTally, getPopup, insertPopup, setPopupStatus, updatePopup, usageOf } from "../worker/db/popups.js";
 import { insertPriorityEntry, listPriority } from "../worker/db/priority.js";
 import { PAID_AFTER_CANCEL } from "../worker/domain/order.js";
@@ -1130,6 +1130,32 @@ test("double hand-over: online, offline on two devices, and a retried sync", asy
   assert.equal(redone.results[0].outcome, "collected");
   assert.equal(redone.guests[0].collectedAt, again.at, "the time is the hand-over that stood, not the undone one");
   assert.equal(redone.guests[0].handovers, 1);
+});
+
+test("a hand-over and its answer are kept together, so a Worker that stops before replying leaves no false alarm", async () => {
+  const start = Date.now() - 30 * MIN;
+  await createPopup("popup-02", { startsAt: myt(Date.now() + DAY), endsAt: myt(Date.now() + DAY + 3 * HOUR) });
+  const id = await buyAndPay();
+  await env.DB.prepare("UPDATE popups SET starts_at = ?, ends_at = ? WHERE id = 'popup-02'")
+    .bind(myt(start), myt(start + 3 * HOUR))
+    .run();
+  const at = new Date(Date.now() - MIN).toISOString();
+  const tap = { id: uid(), orderId: id, popupId: "popup-02", at, actor: "door" };
+  // What the first sync did before it stopped, without its reply.
+  const [a, b] = await Promise.all([
+    redeemPass(env.DB, { ...tap, swaps: [] }, new Date()),
+    redeemPass(env.DB, { ...tap, swaps: [] }, new Date()),
+  ]);
+  assert.deepEqual([a.outcome, b.outcome], ["collected", "collected"], "even sent twice at once");
+  const again = await sync("popup-02", [{ uid: tap.id, type: "redeem", orderId: id, at }]);
+  assert.deepEqual(again.results[0], { uid: tap.id, outcome: "collected", collectedAt: at });
+  assert.equal(again.guests[0].handovers, 1);
+
+  const undo = { ...tap, id: uid() };
+  assert.equal(await undoRedeem(env.DB, undo), "undone");
+  assert.equal(await undoRedeem(env.DB, undo), "undone", "the same tap, the same answer");
+  assert.equal(await undoRedeem(env.DB, { ...tap, id: uid() }), "not_collected");
+  assert.equal(await statusOf(id), "paid");
 });
 
 test("a swap at the hand-over stays on the pass for the next phone to see, and goes with an undo", async () => {
