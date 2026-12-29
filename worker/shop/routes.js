@@ -1,6 +1,7 @@
 // @ts-check
 // The customer-facing storefront: menu, cake pages, checkout, order status and custom requests.
 
+import { memberDetails } from "../account/session.js";
 import { getProduct, listProducts } from "../db/menu.js";
 import { getOrder } from "../db/orders.js";
 import { insertRequest } from "../db/requests.js";
@@ -121,13 +122,20 @@ export async function shopRoutes(request, env, ctx, url) {
       });
 
     case "checkout": {
-      const [days, waitlist] = await Promise.all([availability(env, now), currentWaitlist(env.DB, now)]);
+      const [days, waitlist, member] = await Promise.all([
+        availability(env, now),
+        currentWaitlist(env.DB, now),
+        memberDetails(request, env, now),
+      ]);
       const joinable = waitlist && waitlistPhase(waitlist, now) === "open" ? waitlist : null;
       return page(
         shell({
           title: "Checkout · Baked in Chelsea",
           description: "Choose your collection day and pay.",
-          body: checkoutPage(days.settings, checkoutDays(days), joinable, env.TURNSTILE_SITE_KEY),
+          body: checkoutPage(days.settings, checkoutDays(days), joinable, {
+            turnstileSiteKey: env.TURNSTILE_SITE_KEY,
+            member,
+          }),
           url,
           script: "checkout.js",
           noindex: true,
@@ -154,8 +162,11 @@ export async function shopRoutes(request, env, ctx, url) {
       );
     }
 
-    case "custom":
-      return customResponse(url, { now, sent: url.searchParams.has("sent"), turnstileSiteKey: env.TURNSTILE_SITE_KEY });
+    case "custom": {
+      const sent = url.searchParams.has("sent");
+      const member = sent ? null : await memberDetails(request, env, now);
+      return customResponse(url, { now, sent, values: member ?? {}, turnstileSiteKey: env.TURNSTILE_SITE_KEY });
+    }
 
     case "custom-post": {
       if (!sameOrigin(request))

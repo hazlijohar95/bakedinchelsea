@@ -5,6 +5,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { localDb } from "../tools/local-db.mjs";
 import { accountRoutes } from "../worker/account/public.js";
 import { BUSY_AFTER, CODE_TRIES, CODE_TTL_MS, purgeSignIns, SESSION_TTL_MS } from "../worker/account/session.js";
+import { listProducts } from "../worker/db/menu.js";
 import { settleRefund } from "../worker/db/orders.js";
 import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { insertPriorityEntry } from "../worker/db/priority.js";
@@ -12,6 +13,7 @@ import { getSettings, saveSettings } from "../worker/db/settings.js";
 import { emailKey, mailbox } from "../worker/domain/popup.js";
 import { reconcilePayments } from "../worker/orders/jobs.js";
 import { popupRoutes } from "../worker/popups/public.js";
+import { shopRoutes } from "../worker/shop/routes.js";
 import { waitlistRoutes } from "../worker/waitlist/public.js";
 
 const ORIGIN = "https://bakedinchelsea.com";
@@ -104,6 +106,7 @@ function browser() {
   return {
     jar,
     get: (/** @type {string} */ path) => send(accountRoutes, path),
+    shop: (/** @type {string} */ path) => send(/** @type {typeof accountRoutes} */ (shopRoutes), path),
     post: (/** @type {string} */ path, /** @type {object} */ body) => post(accountRoutes, path, body),
     form: (/** @type {string} */ path, /** @type {Record<string, string>} */ body) =>
       send(accountRoutes, path, { method: "POST", body: new URLSearchParams(body), headers: { origin: ORIGIN } }),
@@ -461,4 +464,132 @@ test("a receipt shows what was really given back: some of it, or no amount when 
   assert.match(marked, /<dt>Refunded<\/dt>/);
   assert.doesNotMatch(marked, /−RM/, "it doesn't guess");
   assert.doesNotMatch((await b.get("/account/receipt/BIC-KEPT22")).body, /Refunded|−RM/);
+});
+
+// ---- Whole cakes, their details, and other devices ----
+
+/** A cake order of this person's, straight into the database. */
+async function cake(over = {}) {
+  const o = {
+    id: "BIC-CAKE01",
+    kind: "menu",
+    status: "paid",
+    email: "aisha@example.com",
+    day: "2099-01-16",
+    paidAt: /** @type {string | null} */ (new Date().toISOString()),
+    holdUntil: /** @type {string | null} */ (null),
+    requestId: /** @type {string | null} */ (null),
+    slug: "black-forest",
+    size: "9in",
+    message: "",
+    ...over,
+  };
+  const at = new Date().toISOString();
+  await sql()
+    .prepare(
+      `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot,
+         pickup_slot_label, cakes, total_sen, paid_at, hold_until, request_id, created_at, updated_at)
+       VALUES (?, 'key', ?, ?, 'Aisha Rahman', ?, '+60123456789', '', ?, '11-13', '11am to 1pm', 2, 64000, ?, ?, ?, ?, ?)`,
+    )
+    .bind(o.id, o.kind, o.status, o.email, o.day, o.paidAt, o.holdUntil, o.requestId, at, at)
+    .run();
+  await sql()
+    .prepare(
+      `INSERT INTO order_items (order_id, line, slug, name, size, size_label, qty, message, unit_price_sen)
+       VALUES (?, 0, ?, 'Black Forest', ?, '9"', 2, ?, 32000)`,
+    )
+    .bind(o.id, o.slug, o.size, o.message)
+    .run();
+}
+
+/** @param {string} status @param {string} wanted */
+const request = (status, wanted) =>
+  sql()
+    .prepare(
+      `INSERT INTO custom_requests (id, status, name, email, phone, wanted_date, servings, flavour, design, budget, created_at)
+       VALUES ('REQ-AAAAAA', ?, 'Aisha', 'Aisha@example.com', '+60123456789', ?, '20', 'TYPED TEXT', '', '', ?)`,
+    )
+    .bind(status, wanted, new Date().toISOString())
+    .run();
+
+test("a booked cake shows until it's collected, and can be ordered again at today's price without its plaque", async () => {
+  await saveSettings(env.DB, { ...(await getSettings(env.DB)), website: "shop" });
+  await cake({ message: "Happy birthday" });
+  const b = await signedIn();
+  const booked = (await b.get("/account")).body;
+  assert.match(booked, /Your cake is booked[\s\S]*16 January[\s\S]*11am to 1pm[\s\S]*2 × Black Forest/);
+
+  const product = (await listProducts(env.DB)).find((p) => p.slug === "black-forest");
+  const price = product?.prices["9in"] ?? 0;
+  assert.ok(price > 0 && price !== 32001);
+  const again = /data-again="([^"]*)" data-note="([^"]*)"/.exec(booked);
+  const [line, ...rest] = JSON.parse((again?.[1] ?? "").replaceAll("&quot;", '"').replaceAll("&#39;", "'"));
+  assert.deepEqual(
+    [line.slug, line.size, line.qty, line.message, line.unitPriceSen, rest.length],
+    ["black-forest", "9in", 2, "", price, 0],
+  );
+  assert.match(again?.[2] ?? "", /Plaque messages aren’t copied/);
+
+  await sql().prepare("UPDATE orders SET status = 'collected'").run();
+  assert.doesNotMatch((await b.get("/account")).body, /Your cake is booked/);
+  await sql().prepare("UPDATE products SET active = 0 WHERE slug = 'black-forest'").run();
+  assert.doesNotMatch((await b.get("/account")).body, /data-again/, "no longer sold");
+});
+
+test("a custom request shows from the moment it's sent, then its quote to pay, a lapsed quote or a no", async () => {
+  await request("new", "2099-02-01");
+  const b = await signedIn();
+  const see = async () => (await b.get("/account")).body;
+  const sent = await see();
+  assert.match(sent, /Custom cake for [^<]*1 February[\s\S]*Marina has your request/);
+  assert.doesNotMatch(sent, /TYPED TEXT/, "anyone can type someone else's email");
+  assert.doesNotMatch((await (await signedIn("ben@example.com")).get("/account")).body, /Marina has your request/);
+
+  await sql().prepare("UPDATE custom_requests SET status = 'quoted'").run();
+  const held = new Date(Date.now() + DAY).toISOString();
+  await cake({ kind: "custom", status: "pending_payment", paidAt: null, holdUntil: held, requestId: "REQ-AAAAAA" });
+  const quoted = await see();
+  assert.match(quoted, /Finish paying/);
+  assert.doesNotMatch(quoted, /Custom cake for|run out/);
+  await sql().prepare("UPDATE orders SET status = 'expired'").run();
+  assert.match(await see(), /Your quote has run out/);
+  await sql().prepare("UPDATE custom_requests SET status = 'declined'").run();
+  assert.match(await see(), /We can’t make this one/);
+  await sql().prepare("UPDATE custom_requests SET wanted_date = '2020-01-01'").run();
+  assert.doesNotMatch(await see(), /We can’t make this one/, "its day has passed");
+});
+
+test("saved details fill in checkout and the custom form, and the email choice covers every signup", async () => {
+  await openWaitlist();
+  await browser().join({ updates: "1" });
+  await sql().prepare("DELETE FROM account_codes").run();
+  const b = await signedIn();
+  const first = (await b.get("/account/details")).body;
+  assert.match(first, /value="Aisha Rahman"[\s\S]*value="\+60123456789"[\s\S]*name="updates" value="1" checked/);
+
+  const bad = await b.form("/account/details", { name: "Aisha <b>", phone: "12" });
+  assert.equal(bad.status, 400);
+  assert.match(bad.body, /value="Aisha &lt;b&gt;"[\s\S]*Please check your phone number/);
+  const saved = await b.form("/account/details", { name: "Aisha R", phone: "019 876 5432" });
+  assert.equal(saved.location, "/account/details?saved");
+  assert.doesNotMatch((await b.get("/account/details")).body, /value="1" checked/);
+  assert.equal((await sql().prepare("SELECT updates FROM waitlist_entries").first()).updates, 0);
+  assert.match((await b.get("/account")).body, /Hello, Aisha R\./);
+
+  const checkout = (await b.shop("/checkout")).body;
+  assert.match(checkout, /id="member-data">\{"name":"Aisha R","email":"aisha@example.com","phone":"\+60198765432"\}/);
+  assert.match((await b.shop("/custom")).body, /value="Aisha R"[\s\S]*value="aisha@example.com"/);
+  assert.doesNotMatch((await browser().shop("/checkout")).body, /member-data/, "nobody signed in, nobody's details");
+  assert.equal((await browser().form("/account/details", { name: "X", phone: "0123456789" })).location, "/account");
+  assert.equal((await sql().prepare("SELECT COUNT(*) AS n FROM account_profiles").first()).n, 1);
+});
+
+test("signing out everywhere ends every device of this account, and nobody else's", async () => {
+  const phone = await signedIn();
+  await sql().prepare("DELETE FROM account_codes").run();
+  const laptop = await signedIn();
+  const ben = await signedIn("ben@example.com");
+  assert.equal((await phone.form("/account/sign-out-everywhere", {})).location, "/account");
+  for (const b of [phone, laptop]) assert.match((await b.get("/account")).body, /Email me a code/);
+  assert.match((await ben.get("/account")).body, /ben@example\.com/);
 });

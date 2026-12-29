@@ -185,7 +185,7 @@ function RequestPage() {
               <button
                 type="submit"
                 className="btn small danger"
-                data-confirm={`Decline ${r.name}'s request? You'll get a message to send them next.`}
+                data-confirm={`Decline ${r.name}'s request? Their account will say you can't make it, and you'll get a message to send them next.`}
               >
                 Decline request
               </button>

@@ -41,6 +41,7 @@ function Customer() {
           <section className="panel" aria-labelledby="contact-h">
             <h2 id="contact-h">Contact</h2>
             <Contact phone={v.phone} email={v.email} />
+            <p className="muted">{v.updates ? "Wants" : "Hasn't asked for"} emails about future pop-ups.</p>
             {v.otherPhones.length ? (
               <p className="muted">Not confirmed, so check before using: {v.otherPhones.join(", ")}.</p>
             ) : null}

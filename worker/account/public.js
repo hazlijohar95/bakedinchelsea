@@ -3,18 +3,28 @@
 // waitlist or bought something has one already, so there is no sign-up. Asking for a code answers the same for every
 // address, so nobody can find out who is a customer. docs/accounts.md explains it.
 
-import { recordsOfAccount } from "../db/accounts.js";
+import { detailsOf, recordsOfAccount, saveDetails } from "../db/accounts.js";
+import { listProducts } from "../db/menu.js";
 import { getOrder } from "../db/orders.js";
 import { passportOf } from "../db/passes.js";
 import { listPopups } from "../db/popups.js";
 import { getSettings } from "../db/settings.js";
+import { websiteNow } from "../db/website.js";
 import { emailKey, passport } from "../domain/popup.js";
-import { isEmail, json, page, redirect, sameOrigin } from "../http.js";
+import { field, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "../http.js";
 import { liveState, publicView } from "../popups/live.js";
 import { shell } from "../shop/layout.js";
 import { codeEmail, deliverCode } from "./notify.js";
-import { accountPage, noReceipt, receiptPage, signInPage } from "./pages.js";
-import { accountSession, codeCookie, codeWaiting, issueCode, redeemCode, signOut } from "./session.js";
+import { accountPage, detailsPage, noReceipt, receiptPage, signInPage } from "./pages.js";
+import {
+  accountSession,
+  codeCookie,
+  codeWaiting,
+  issueCode,
+  redeemCode,
+  signOut,
+  signOutEverywhere,
+} from "./session.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../http.js").Html} Html */
@@ -50,18 +60,28 @@ export async function accountRoutes(request, env, _ctx, url) {
     if (path === `${HOME}/sign-in`) return askForCode(request, env, url, now);
     if (path === `${HOME}/code`) return enterCode(request, env, url, now);
     if (path === `${HOME}/sign-out`) return redirect(HOME, { "set-cookie": await signOut(request, env) });
+    if (path === `${HOME}/sign-out-everywhere`)
+      return redirect(HOME, { "set-cookie": await signOutEverywhere(request, env, now) });
+    if (path === `${HOME}/details`) return changeDetails(request, env, url, now);
     return null;
   }
-  if (path === `${HOME}/sign-in` || path === `${HOME}/code` || path === `${HOME}/sign-out`) return redirect(HOME);
+  if ([`${HOME}/sign-in`, `${HOME}/code`, `${HOME}/sign-out`, `${HOME}/sign-out-everywhere`].includes(path))
+    return redirect(HOME);
 
   const receipt = /^\/account\/receipt\/(BIC-[A-Z0-9]{6})$/.exec(path);
-  if (path !== HOME && !receipt) return null;
+  const details = path === `${HOME}/details`;
+  if (path !== HOME && !details && !receipt) return null;
   const session = await accountSession(request, env, now);
   if (!session) {
     const sentTo = url.searchParams.has("new") ? null : await codeWaiting(request, env);
     return show(url, "Sign in", signIn(env, { sentTo }));
   }
   const cookie = session.renewal;
+  if (details) {
+    const values = await detailsOf(env.DB, session.emailKey);
+    const saved = url.searchParams.has("saved");
+    return show(url, "My details", detailsPage({ email: session.email, values, saved }), { cookie });
+  }
   if (!receipt) return show(url, "My account", await account(env, session, now), { cookie });
   const order = await getOrder(env.DB, receipt[1]);
   // Someone else's order answers as if it weren't there.
@@ -123,10 +143,31 @@ async function enterCode(request, env, url, now) {
   );
 }
 
+/** Save the name, phone and email choice for next time. @param {Request} request @param {Env} env @param {URL} url @param {Date} now */
+async function changeDetails(request, env, url, now) {
+  const session = await accountSession(request, env, now);
+  if (!session) return redirect(HOME);
+  const form = await request.formData().catch(() => new FormData());
+  const values = { name: field(form, "name", 100), phone: field(form, "phone", 30), updates: form.has("updates") };
+  const phone = normalisePhone(values.phone);
+  const errors = {
+    name: values.name ? "" : "Please add your name.",
+    phone: phone ? "" : "Please check your phone number, for example 012 345 6789.",
+  };
+  if (errors.name || !phone)
+    return show(url, "My details", detailsPage({ email: session.email, values, errors }), { status: 400 });
+  await saveDetails(env.DB, { ...values, phone, email: session.email, emailKey: session.emailKey }, now.toISOString());
+  return redirect(`${HOME}/details?saved`, session.renewal ? { "set-cookie": session.renewal } : {});
+}
+
 /** @param {Env} env @param {{ email: string, emailKey: string }} who @param {Date} now */
 async function account(env, who, now) {
-  const [records, popups] = await Promise.all([
+  const [records, details, products, settings, { popupOnly }, popups] = await Promise.all([
     recordsOfAccount(env.DB, who.emailKey, now),
+    detailsOf(env.DB, who.emailKey),
+    listProducts(env.DB),
+    getSettings(env.DB),
+    websiteNow(env.DB, now),
     listPopups(env.DB, { statuses: ["published"], endedAfter: now.toISOString() }),
   ]);
   const passes = records.orders.filter((o) => o.kind === "popup");
@@ -138,7 +179,10 @@ async function account(env, who, now) {
   ]);
   return accountPage({
     email: who.email,
+    name: details.name,
     records,
+    settings,
+    menu: popupOnly ? null : products,
     popups: live,
     passport: passport(stamps.stamps, stamps.used),
     siteUrl: env.SITE_URL,

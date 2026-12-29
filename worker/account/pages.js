@@ -3,10 +3,11 @@
 
 import { icon } from "../../site/js/icons.js";
 import { qrSvg } from "../../site/js/qr.js";
-import { fullMoment, longDate, shortMoment } from "../domain/dates.js";
+import { fullMoment, isDate, longDate, shortMoment, todayInMalaysia } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
-import { CONFIRMED, STATUSES } from "../domain/order.js";
+import { CONFIRMED, orderAgain, STATUSES } from "../domain/order.js";
 import { BEARER_NOTE, passStage, sliceWord } from "../domain/popup.js";
+import { slotText } from "../domain/settings.js";
 import { waitlistPhase } from "../domain/waitlist.js";
 import { passUrl, whenText, windowText } from "../emails/popups.js";
 import { placeUrl } from "../emails/priority.js";
@@ -18,11 +19,16 @@ import { codeForm, passportCard } from "../shop/member.js";
 /** @typedef {import("../http.js").Html} Html */
 /** @typedef {import("../db/accounts.js").AccountOrder} AccountOrder */
 /** @typedef {import("../db/accounts.js").AccountRecords} AccountRecords */
+/** @typedef {import("../db/accounts.js").AccountRequest} AccountRequest */
 /** @typedef {import("../db/accounts.js").AccountSignup} AccountSignup */
+/** @typedef {import("../domain/catalog.js").Product} Product */
+/** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {import("../popups/live.js").PublicPopup} PublicPopup */
 /** @typedef {AccountOrder & { popup: NonNullable<AccountOrder["popup"]> }} AccountPass */
 
 const DAY_MS = 24 * 60 * 60_000;
+/** How long a request without a readable day stays on the page. */
+const REQUEST_DAYS = 60;
 
 // ---- Signing in ----
 
@@ -60,10 +66,13 @@ const isPass = (o) => o.kind === "popup" && o.popup !== null;
 /** What this person could take of a flavour. Only a place on the priority list can take the slices kept for it. @param {PublicPopup["flavours"][number]} f @param {boolean} onList */
 const leftFor = (f, onList) => (onList ? f.left : f.forOthers);
 
-/** @param {{ email: string, records: AccountRecords, popups: PublicPopup[], passport: import("../shop/member.js").Passport, siteUrl: string, now: Date }} v */
-export function accountPage({ email, records, popups, passport, siteUrl, now }) {
-  const { signups, orders } = records;
-  const name = signups[0]?.name || orders[0]?.name || "";
+/**
+ * @param {{ email: string, name: string, records: AccountRecords, popups: PublicPopup[], settings: Settings,
+ *   menu: Product[] | null, passport: import("../shop/member.js").Passport, siteUrl: string, now: Date }} v
+ *   `menu`: the cakes on sale, or null while the website shows just the pop-up.
+ */
+export function accountPage({ email, name, records, popups, settings, menu, passport, siteUrl, now }) {
+  const { signups, orders, requests } = records;
   const passes = orders.filter(isPass);
   const unpaid = orders.filter((o) => o.status === "pending_payment");
   const ready = passes.filter((p) => passStage(p, p.popup, now) === "ready");
@@ -89,7 +98,9 @@ export function accountPage({ email, records, popups, passport, siteUrl, now }) 
   });
   const current = [
     ...unpaid.map(unpaidCard),
+    ...orders.filter(isComing).map((o) => cakeCard(o, settings)),
     ...ready.map((p) => passCard(p, siteUrl)),
+    ...requests.filter((r) => isCurrent(r, now)).map(requestCard),
     ...theirs,
     ...offers,
     ...waiting.map((s) => waitlistCard(s, popups.find((v) => v.id === s.waitlist.popupId) ?? null, siteUrl, now)),
@@ -101,20 +112,23 @@ export function accountPage({ email, records, popups, passport, siteUrl, now }) 
     <h1 class="h1">${name ? `Hello, ${name}.` : "Your account"}</h1>
     <div class="acct__who">
       <p class="acct__email">${email}</p>
+      <a class="link-btn" href="/account/details">My details</a>
       <form action="/account/sign-out" method="post"><button class="link-btn" type="submit">Sign out</button></form>
     </div>
   </header>
   ${
     current.length
       ? html`<div class="acct__now">${current}</div>`
-      : html`<div class="acct-card"><h2 class="h3">Nothing coming up</h2><p>When there’s a pop-up to join, it’s on our home page first.</p><p><a class="btn btn--ink" href="/">See what’s on</a></p></div>`
+      : menu
+        ? html`<div class="acct-card"><h2 class="h3">Nothing coming up</h2><p>Your next cake will show here, from the day you order it to the day you collect.</p><p><a class="btn btn--ink" href="/shop">See the cakes</a></p></div>`
+        : html`<div class="acct-card"><h2 class="h3">Nothing coming up</h2><p>When there’s a pop-up to join, it’s on our home page first.</p><p><a class="btn btn--ink" href="/">See what’s on</a></p></div>`
   }
   ${passportCard(passport)}
   <section class="acct__orders" aria-labelledby="orders-title">
     <h2 class="h3" id="orders-title">Orders and receipts</h2>
     ${
       paid.length
-        ? html`<ul>${paid.map((o) => orderRow(o, now))}</ul>`
+        ? html`<ul>${paid.map((o) => orderRow(o, menu, now))}</ul>`
         : html`<p class="muted">Your orders and their receipts will be here.</p>`
     }
   </section>
@@ -215,6 +229,50 @@ const unpaidCard = (o) => html`<section class="acct-card acct-card--blush">
   <p><a class="btn btn--ink" href="${pageOf(o)}">Finish paying</a></p>
 </section>`;
 
+/** A cake paid for and not yet collected. @param {AccountOrder} o */
+const isComing = (o) => o.kind !== "popup" && CONFIRMED.includes(o.status) && o.status !== "collected";
+
+/** @param {AccountOrder} o @param {Settings} settings */
+const cakeCard = (o, settings) => html`<section class="acct-card acct-card--blush">
+  <p class="label">${o.status === "ready" ? STATUSES.ready.label : o.status === "baking" ? "In the kitchen" : "Your cake is booked"}</p>
+  <h2 class="h2">${longDate(o.pickupDate)}</h2>
+  <p>Collect ${slotText(settings, { pickupSlot: o.windowId, pickupSlotLabel: o.slotLabel })}<br>${settings.pickupAddress || settings.pickupArea}</p>
+  <p><strong>${o.what}</strong></p>
+  <p><a class="btn btn--ink" href="${pageOf(o)}">See my order</a></p>
+</section>`;
+
+/** A request still worth showing: its day is to come, or, with no day we can read, it's recent. @param {AccountRequest} r @param {Date} now */
+const isCurrent = (r, now) =>
+  isDate(r.wantedDate)
+    ? r.wantedDate >= todayInMalaysia(now)
+    : now.getTime() < Date.parse(r.createdAt) + REQUEST_DAYS * DAY_MS;
+
+/**
+ * Where a custom request stands before there's a quote to pay. What they wrote isn't repeated: anyone can send a
+ * request with someone else's email. @param {AccountRequest} r
+ */
+function requestCard(r) {
+  const [title, text] = {
+    new: [
+      "Marina has your request",
+      html`She’ll reply by email with a quote and a payment link, usually within two days. The quote will be here too, and your day is booked once it’s paid.`,
+    ],
+    lapsed: [
+      "Your quote has run out",
+      html`It wasn’t paid in time, so your day isn’t held any more. Still want the cake? <a href="/contact/">Ask Marina for a new quote</a>.`,
+    ],
+    declined: [
+      "We can’t make this one",
+      html`Sorry, Marina can’t take this one on. <a href="/contact/">Get in touch</a> if another day or design would work.`,
+    ],
+  }[r.stage];
+  return html`<section class="acct-card">
+  <p class="label">Custom cake${isDate(r.wantedDate) ? ` for ${longDate(r.wantedDate)}` : ""}</p>
+  <h2 class="h2">${title}</h2>
+  <p>${text}</p>
+</section>`;
+}
+
 /** @param {AccountPass} p @param {string} siteUrl */
 function passCard(p, siteUrl) {
   const window = windowText(p.popup, p.windowId);
@@ -248,15 +306,76 @@ function standing(o, now) {
   }[stage];
 }
 
-/** @param {AccountOrder} o @param {Date} now */
-const orderRow = (o, now) => html`<li class="acct-order">
+/**
+ * Puts a past order's cakes back in the box (site/js/shop/account.js), if any is still sold.
+ * @param {AccountOrder} o @param {Product[] | null} menu
+ */
+function againButton(o, menu) {
+  if (!menu || o.kind !== "menu") return "";
+  const { lines, partly, plaques } = orderAgain(o.lines, menu);
+  if (!lines.length) return "";
+  const note = [
+    partly ? "The rest of that order isn’t on the menu now." : "",
+    plaques ? "Plaque messages aren’t copied. Open a cake to write one." : "",
+  ];
+  return html`<button class="link-btn" type="button" data-again="${JSON.stringify(lines)}" data-note="${note.filter(Boolean).join(" ")}" hidden>Order again</button>
+    <p class="field__error" role="alert" hidden></p>`;
+}
+
+/** @param {AccountOrder} o @param {Product[] | null} menu @param {Date} now */
+const orderRow = (o, menu, now) => html`<li class="acct-order">
   <div>
     <p><strong>${o.popup?.title ?? longDate(o.pickupDate)}</strong> <span class="acct-order__status">${standing(o, now)}</span></p>
     <p class="muted">${o.what}</p>
     <p class="acct-order__links"><a href="${pageOf(o)}">${o.kind === "popup" ? "Pass" : "Order"} ${o.id}</a>${o.paidAt ? html`<a href="/account/receipt/${o.id}">Receipt</a>` : ""}</p>
+    ${againButton(o, menu)}
   </div>
   <p>${rm(o.totalSen)}</p>
 </li>`;
+
+// ---- Their details ----
+
+/**
+ * @param {{ email: string, values: import("../db/accounts.js").AccountDetails, errors?: { name: string, phone: string },
+ *   saved?: boolean }} v
+ */
+export function detailsPage({ email, values, errors = { name: "", phone: "" }, saved = false }) {
+  const a11y = (/** @type {"name" | "phone"} */ id) =>
+    errors[id] ? raw(`aria-invalid="true" aria-describedby="${id}-error"`) : "";
+  const error = (/** @type {"name" | "phone"} */ id) =>
+    errors[id] ? html`<p class="field__error" id="${id}-error" role="alert">${errors[id]}</p>` : "";
+  return html`<article class="acct acct--slim">
+  <p class="receipt__back"><a href="/account">${raw(icon("back"))}My account</a></p>
+  <h1 class="h1">My details</h1>
+  <p>These fill in your next order for you. To change an order you’ve already placed, <a href="/contact/">tell us</a>.</p>
+  ${saved ? html`<p class="notice" role="status">Saved.</p>` : ""}
+  <form class="acct__details" action="/account/details" method="post">
+    <div class="field">
+      <label class="field__label" for="name">Name</label>
+      <input class="input" id="name" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="next" required maxlength="100" value="${values.name}" ${a11y("name")}>
+      ${error("name")}
+    </div>
+    <div class="field">
+      <label class="field__label" for="phone">Phone</label>
+      <input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="done" required maxlength="30" placeholder="012 345 6789" value="${values.phone}" ${a11y("phone")}>
+      ${error("phone")}
+    </div>
+    <div class="field">
+      <p class="field__label">Email</p>
+      <p class="acct__email">${email}</p>
+      <p class="field__hint">Your account is this address, so it can’t be changed here.</p>
+    </div>
+    <label class="check"><input type="checkbox" name="updates" value="1" ${values.updates ? raw("checked") : ""}><span>Email me about future pop-ups</span></label>
+    <p class="field__hint">We always email you about orders and waitlists of your own.</p>
+    <button class="btn btn--ink" type="submit">Save</button>
+  </form>
+  <section class="acct__devices" aria-labelledby="devices-title">
+    <h2 class="h3" id="devices-title">Signed in somewhere else?</h2>
+    <p>If you’ve lost a phone, or used someone else’s, sign out of every device at once, this one too.</p>
+    <form action="/account/sign-out-everywhere" method="post"><button class="btn" type="submit">Sign out everywhere</button></form>
+  </section>
+</article>`;
+}
 
 // ---- Receipts ----
 

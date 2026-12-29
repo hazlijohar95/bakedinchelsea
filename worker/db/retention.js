@@ -3,13 +3,14 @@
 // periods.
 
 import { PAID_AFTER_CANCEL } from "../domain/order.js";
+import { emailKeySql } from "./customers.js";
 import { LIST_EMAIL } from "./priority.js";
 
 /** @typedef {import("../database.js").Database} Database */
 
 /**
  * ISO cutoffs: records from before each are due.
- * @typedef {{ unpaid: string, request: string, priority: string, waitlist: string, paid: string }} Cutoffs
+ * @typedef {{ unpaid: string, request: string, priority: string, waitlist: string, details: string, paid: string }} Cutoffs
  */
 
 /** When money was received: `paid_at`, or the event logged when a cancelled order was paid anyway. */
@@ -37,7 +38,7 @@ const DUE_REQUESTS = `
  * Priority-list entries and waitlist signups are deleted outright: nothing counts them once they're gone. Their
  * emails in the ledger go first, in the same batch, since they hold the address.
  * @param {Database} db @param {Cutoffs} cut @param {number} batch @param {Date} now
- * @returns {Promise<{ orders: number, requests: number, priority: number, waitlist: number }>}
+ * @returns {Promise<{ orders: number, requests: number, priority: number, waitlist: number, details: number }>}
  */
 export async function redactDue(db, cut, batch, now) {
   const at = now.toISOString();
@@ -93,7 +94,21 @@ export async function redactDue(db, cut, batch, now) {
     db.prepare(`DELETE FROM notifications WHERE kind LIKE 'waitlist_%' AND ref IN (${due})`).bind(cut.waitlist, batch),
     db.prepare(`DELETE FROM waitlist_entries WHERE id IN (${due})`).bind(cut.waitlist, batch),
   ]);
+  // Details kept in an account go last, once nothing they belong to is left and nobody is signed in to it.
+  const details = await db
+    .prepare(
+      `DELETE FROM account_profiles WHERE email_key IN (SELECT p.email_key FROM account_profiles p
+         WHERE p.updated_at < ?1
+           AND NOT EXISTS (SELECT 1 FROM account_sessions s WHERE s.email_key = p.email_key AND s.expires_at > ?2)
+           AND NOT EXISTS (SELECT 1 FROM waitlist_entries e WHERE e.email_key = p.email_key)
+           AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.email <> '' AND ${emailKeySql("o.email")} = p.email_key)
+           AND NOT EXISTS (SELECT 1 FROM custom_requests r WHERE r.email <> '' AND ${emailKeySql("r.email")} = p.email_key)
+         ORDER BY p.email_key LIMIT ?3)`,
+    )
+    .bind(cut.details, at, batch)
+    .run();
   return {
+    details: details.meta.changes,
     orders: markedOrders?.meta.changes ?? 0,
     requests: markedRequests?.meta.changes ?? 0,
     priority: priority?.meta.changes ?? 0,

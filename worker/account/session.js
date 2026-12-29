@@ -129,10 +129,29 @@ export async function accountSession(request, env, now) {
   return { email, emailKey: key, renewal: sessionCookie(env).set(id) };
 }
 
+/**
+ * The details to fill a form in with, for whoever is signed in on this browser, or null.
+ * @param {Request} request @param {Env} env @param {Date} now
+ * @returns {Promise<{ name: string, email: string, phone: string } | null>}
+ */
+export async function memberDetails(request, env, now) {
+  const session = await accountSession(request, env, now);
+  if (!session) return null;
+  const { name, phone } = await accounts.detailsOf(env.DB, session.emailKey);
+  return { name, email: session.email, phone };
+}
+
 /** Sign this browser out. Returns the cookie that clears its own. @param {Request} request @param {Env} env */
 export async function signOut(request, env) {
   const id = sessionCookie(env).read(request);
   if (id) await accounts.deleteSession(env.DB, await sha256Hex(id));
+  return sessionCookie(env).clear();
+}
+
+/** Sign out every device this browser's account is signed in on. Returns the cookie that clears its own. @param {Request} request @param {Env} env @param {Date} now */
+export async function signOutEverywhere(request, env, now) {
+  const session = await accountSession(request, env, now);
+  if (session) await accounts.deleteSessionsOf(env.DB, session.emailKey);
   return sessionCookie(env).clear();
 }
 

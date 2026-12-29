@@ -33,14 +33,19 @@ const soonDialog = (waitlist) => html`<dialog class="soon" id="soon" aria-labell
     <form method="dialog"><button class="link-btn">Back to my order</button></form>
   </dialog>`;
 
-/** @param {Settings} settings @param {Days} days @param {{ title: string } | null} waitlist @param {string} [turnstileSiteKey] */
-export function checkoutPage(settings, days, waitlist, turnstileSiteKey = "") {
+/**
+ * @param {Settings} settings @param {Days} days @param {{ title: string } | null} waitlist
+ * @param {{ turnstileSiteKey?: string, member?: { name: string, email: string, phone: string } | null }} [options]
+ *   `member`: the details of whoever is signed in, to fill the form in.
+ */
+export function checkoutPage(settings, days, waitlist, { turnstileSiteKey = "", member = null } = {}) {
   return html`<div class="checkout" id="checkout">
   <header class="checkout__head">
     <a class="icon-btn" href="/shop">${raw(icon("back"))}<span class="visually-hidden">Back to the cakes</span></a>
     <h1 class="checkout__title">Checkout</h1>
   </header>
   <script type="application/json" id="days-data">${scriptJson(days)}</script>
+  ${member ? html`<script type="application/json" id="member-data">${scriptJson(member)}</script>` : ""}
 
   <p class="muted" data-show="loading" hidden>Loading collection days…</p>
   <noscript><p class="notice">Checkout needs JavaScript. Please turn it on, or <a href="/contact/">get in touch</a> to order.</p></noscript>
@@ -87,7 +92,7 @@ export function checkoutPage(settings, days, waitlist, turnstileSiteKey = "") {
 
       <section class="step" aria-labelledby="step-details">
         <h2 class="h2" id="step-details">Your details</h2>
-        <p class="saved" id="saved" hidden>Filled in from your last order on this device. <button class="link-btn" type="button" id="forget">Forget my details</button></p>
+        <p class="saved" id="saved" hidden>${member ? html`Filled in from your account. <a class="link-btn" href="/account/details">Change my details</a>` : html`Filled in from your last order on this device. <button class="link-btn" type="button" id="forget">Forget my details</button>`}</p>
         <div class="fields">
           <div class="field">
             <label class="field__label" for="name">Name</label>

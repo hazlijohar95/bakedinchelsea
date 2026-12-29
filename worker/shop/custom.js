@@ -54,7 +54,7 @@ export function parseRequestForm(form, now) {
  * @param {object} p
  * @param {Date} p.now
  * @param {boolean} [p.sent]
- * @param {RequestForm} [p.values]
+ * @param {Partial<RequestForm>} [p.values]  What they typed, or what their account knows.
  * @param {FormErrors} [p.errors]
  * @param {string} [p.turnstileSiteKey]  Shows the bot check; guard.js verifies it before the request is saved.
  */
@@ -64,10 +64,11 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
   <img src="/assets/art/story/cloche.svg" width="260" height="200" alt="">
   <h1 class="h1">Marina has your request</h1>
   <p>She’ll reply by email with a quote and a payment link, usually within two days. Your collection day is confirmed once it’s paid.</p>
+  <p>You can follow it in <a href="/account">your account</a>, with the same email.</p>
   <a class="btn btn--ink" href="/shop">See the cakes</a>
 </section>`;
   }
-  const v = values ?? {
+  const v = {
     name: "",
     email: "",
     phone: "",
@@ -76,6 +77,7 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
     flavour: "",
     design: "",
     budget: "",
+    ...values,
   };
   const count = Object.keys(errors).length;
   /** @param {FieldName} name @param {string} label @param {Html} control */

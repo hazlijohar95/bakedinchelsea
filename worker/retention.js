@@ -23,6 +23,8 @@ export const RETENTION = {
   priorityMonths: 12,
   /** Waitlist signups, from when their waitlist closed. A pass bought with an invitation keeps its own details. */
   waitlistMonths: 12,
+  /** Details saved in an account, from when they were saved, once nothing else of that person's is left. */
+  detailsMonths: 12,
   /** Orders that took money: tax records, kept until seven full years after the year of payment or collection. */
   paidYears: 7,
   /** The page promises "within" the first two periods, so they start this much early to absorb failed nights and the batch cap. */
@@ -42,7 +44,10 @@ function cutoffs(now) {
   priority.setUTCMonth(priority.getUTCMonth() - RETENTION.priorityMonths);
   const waitlist = new Date(early);
   waitlist.setUTCMonth(waitlist.getUTCMonth() - RETENTION.waitlistMonths);
+  const details = new Date(early);
+  details.setUTCMonth(details.getUTCMonth() - RETENTION.detailsMonths);
   return {
+    details: details.toISOString(),
     unpaid: new Date(early.getTime() - RETENTION.unpaidDays * DAY_MS).toISOString(),
     request: request.toISOString(),
     priority: priority.toISOString(),
@@ -54,7 +59,7 @@ function cutoffs(now) {
 /**
  * Blank or delete what is due now, in batches of RETENTION.batch per table.
  * @param {Database} db @param {Date} now
- * @returns {Promise<{ orders: number, requests: number, priority: number, waitlist: number }>}
+ * @returns {Promise<{ orders: number, requests: number, priority: number, waitlist: number, details: number }>}
  */
 export const removePersonalData = (db, now) => redactDue(db, cutoffs(now), RETENTION.batch, now);
 
@@ -63,6 +68,5 @@ export async function enforceRetention(env, now) {
   if (hourInMalaysia(now) !== RETENTION.hour) return;
   await purgeSignIns(env.DB, now);
   const removed = await removePersonalData(env.DB, now);
-  if (removed.orders || removed.requests || removed.priority || removed.waitlist)
-    logEvent("personal_data_removed", removed);
+  if (Object.values(removed).some((n) => n > 0)) logEvent("personal_data_removed", removed);
 }

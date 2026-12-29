@@ -252,6 +252,12 @@ function inlineDays() {
   }
 }
 
+/** Whoever is signed in, from their account. @returns {import("./details.js").Details | null} */
+function member() {
+  const text = document.getElementById("member-data")?.textContent;
+  return text ? JSON.parse(text) : null;
+}
+
 /** Say why every day is struck through when the box is bigger than any open day can take. */
 function renderHint() {
   const api = /** @type {Availability} */ (state.api);
@@ -281,12 +287,12 @@ function keepDraft() {
   saveDraft(session, { date: state.date, slot: state.slot, ...details.values(), note: note.value });
 }
 
-/** Put back the checkout as it was left in this tab, else the details from the last order on this device. */
+/** Put back the checkout as it was left in this tab, else the details from their account or the last order here. */
 function restore() {
   const draft = loadDraft(session);
   state.date = draft.date;
   state.slot = draft.slot;
-  details.restore(draft);
+  details.restore(draft, member());
   note.value = draft.note;
   noteFold.open = Boolean(draft.note);
 }
