@@ -48,7 +48,7 @@ function salesNote(v) {
 /** @param {number} n */
 const leftText = (n) => (n === 0 ? "Sold out" : `${n} left`);
 
-/** The photos of slices, each in two sizes: one for every cake we've drawn, and six.webp, the group. */
+/** The photos of slices, in two sizes: one for every cake we've drawn. */
 const SLICES = "/assets/slices";
 
 /**
@@ -61,23 +61,6 @@ function flavourPhoto(flavour, menu, sizes) {
     ? html`<span class="pop-cake"><img src="${SLICES}/${cake}_s.webp" srcset="${SLICES}/${cake}_s.webp 360w, ${SLICES}/${cake}.webp 720w" sizes="${sizes}" width="720" height="900" alt="" loading="lazy" decoding="async"></span>`
     : html`<span class="pop-cake pop-cake--covered"><img src="${COVERED}" width="310" height="326" alt="" loading="lazy" decoding="async"></span>`;
 }
-
-/** The cakes in the group photo. */
-const IN_GROUP = [
-  "black-forest",
-  "caramel-popcorn",
-  "caramel-walnut",
-  "chocolate-berries",
-  "red-velvet-rose",
-  "the-vamp",
-];
-
-/** Whether a pop-up sells exactly the cakes in the group photo, so it never shows one that isn't there. @param {PublicPopup} v @param {Cake[]} menu */
-const inGroup = (v, menu) =>
-  v.flavours
-    .map((f) => drawingOf(f, menu))
-    .sort()
-    .join() === IN_GROUP.join();
 
 /** @param {PublicPopup} v @param {boolean} enabled @param {Cake[]} menu */
 function flavourRows(v, enabled, menu) {
@@ -134,23 +117,15 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
     when: opens ? `From ${shortMoment(opens)}, while slices last` : "After the waitlist, while slices last",
     now: false,
   });
-  const about = html`<div class="pop-form__head">
-      <h2 class="h2" id="slices-title">The slices</h2>
-      <p><strong>${rm(v.priceSen)}</strong> a slice</p>
-    </div>
-    <p class="pop-limit">${aboutSlices(v.slices)}, ${v.perPersonMax === 1 ? "one" : `up to ${v.perPersonMax}`} each. Pay online, then collect at the pop-up.</p>`;
   return html`<div class="pop-soon">
     ${
       v.flavours.length
         ? html`<section class="pop-slices" aria-labelledby="slices-title">
-    ${
-      inGroup(v, menu)
-        ? html`<div class="pop-group">
-      <div class="pop-group__words">${about}</div>
-      <img src="${SLICES}/six_s.webp" srcset="${SLICES}/six_s.webp 900w, ${SLICES}/six.webp 1536w" sizes="(min-width: 1280px) 1216px, 100vw" width="1536" height="1024" alt="Six slices of cake on white plates, one of each flavour" loading="lazy" decoding="async">
-    </div>`
-        : about
-    }
+    <div class="pop-form__head">
+      <h2 class="h2" id="slices-title">The slices</h2>
+      <p><strong>${rm(v.priceSen)}</strong> a slice</p>
+    </div>
+    <p class="pop-limit">${aboutSlices(v.slices)}, ${v.perPersonMax === 1 ? "one" : `up to ${v.perPersonMax}`} each. Pay online, then collect at the pop-up.</p>
     <ul class="pop-cakes">${v.flavours.map((f) => html`<li>${flavourPhoto(f, menu, "(min-width: 900px) 280px, (min-width: 600px) 33vw, 50vw")}<span>${f.name}</span></li>`)}</ul>
     ${slicesOnly ? SLICES_ONLY : ""}
     </section>`
