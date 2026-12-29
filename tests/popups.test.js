@@ -1515,6 +1515,46 @@ test("two checkouts can't both take one place on the list", async () => {
   assert.equal(await insertPassIfRoom(env.DB, pass("BIC-RACE02", "b@example.com"), new Date()), false);
 });
 
+test("people on one phone company's address don't block each other: not on the list, and not in the general sale", async () => {
+  const from = "10.9.9.9";
+  const many = [{ slug: "black-forest", name: "Black Forest", stock: 60 }];
+  await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48, flavours: many });
+  for (let i = 0; i < 15; i++) {
+    const phone = `+6012000${String(i).padStart(4, "0")}`;
+    await insertPriorityEntry(env.DB, { name: `P${i}`, phone, email: "", note: "" }, new Date());
+    const bought = await buy({ email: `p${i}@example.com`, phone, from });
+    assert.equal(bought.status, 200, bought.body.error);
+  }
+  // Open to everyone now. The places above are still being paid for, and don't count against the network.
+  await env.DB.prepare("UPDATE popups SET opens_at = ? WHERE id = 'popup-02'")
+    .bind(myt(Date.now() - HOUR))
+    .run();
+  const statuses = [];
+  for (let i = 0; i < 13; i++)
+    statuses.push(
+      (await buy({ email: `q${i}@example.com`, phone: `+6013000${String(i).padStart(4, "0")}`, from })).status,
+    );
+  assert.deepEqual(statuses, [...Array(12).fill(200), 429], "a network still can't hold slices without end");
+});
+
+test("when early access takes every slice, the page and Marina's alert say sold out before it opens to everyone", async () => {
+  await insertPriorityEntry(env.DB, { name: "Ben", phone: "+60122222222", email: "", note: "" }, new Date());
+  await insertPriorityEntry(env.DB, { name: "Cara", phone: "+60133333333", email: "", note: "" }, new Date());
+  const one = [{ slug: "black-forest", name: "Black Forest", stock: 1 }];
+  await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48, flavours: one });
+  const ben = await buy({ email: "ben@example.com", phone: "012 222 2222" });
+  assert.equal(ben.status, 200, ben.body.error);
+  await pay(ben.body.orderId);
+  const url = new URL(`${ORIGIN}/popups/popup-02`);
+  const text = await (await popupRoutes(new Request(url), env, ctx, url))?.text();
+  assert.match(text ?? "", /Pre-orders are sold out/);
+  const late = await buy({ email: "cara@example.com", phone: "013 333 3333" });
+  assert.equal(late.status, 409);
+  assert.match(late.body.error, /sold out/);
+  const told = await env.DB.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'popup_soldout'").first();
+  assert.equal(told?.n, 1);
+});
+
 test("retention removes priority-list entries a year after they were added", async () => {
   const now = new Date();
   await insertPriorityEntry(

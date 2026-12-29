@@ -45,6 +45,7 @@ beforeEach(() => {
     CUSTOM_LIMITER: limiter(3),
     LOGIN_LIMITER: limiter(5),
     CHIP_LIMITER: limiter(300),
+    POPUP_LIMITER: limiter(60),
   };
   seen = [];
   logs = [];
@@ -233,6 +234,32 @@ test("www redirects to the apex for reads, keeping path and query", async () => 
   assert.equal(response.headers.get("location"), "https://bakedinchelsea.com/shop/cake?x=1");
   assert.equal((await call("https://www.bakedinchelsea.com/custom", form({}))).status, 200, "posts are served");
   assert.equal((await call("https://evil.example/shop")).status, 200, "other hosts are never redirected");
+});
+
+test("http moves to https for reads, and nothing sent over http is accepted", async () => {
+  const response = await call("http://bakedinchelsea.com/admin/login?x=1");
+  assert.equal(response.status, 301);
+  assert.equal(response.headers.get("location"), "https://bakedinchelsea.com/admin/login?x=1");
+  const www = await call("http://www.bakedinchelsea.com/");
+  assert.equal(www.headers.get("location"), "https://bakedinchelsea.com/", "in one step");
+  const posted = await call("http://bakedinchelsea.com/waitlist", form({ email: "a@example.com" }));
+  assert.equal(posted.status, 403);
+  assert.deepEqual(seen, [], "no route saw any of them");
+  env.SITE_URL = "http://localhost:4173";
+  assert.equal((await call("http://localhost:4173/")).status, 200, "development stays on http");
+});
+
+test("a sale's crowd on one shared address isn't turned away, and cakes keep their own limit", async () => {
+  const statuses = [];
+  for (let i = 0; i < 30; i++) {
+    statuses.push(
+      (await call("/api/popup-early", json({}))).status,
+      (await call("/api/popup-orders", json({}))).status,
+    );
+  }
+  assert.deepEqual([...new Set(statuses)], [200], "30 people asking, then paying, in one minute");
+  assert.equal((await call("/api/popup-orders", json({}))).status, 429);
+  assert.equal((await call("/api/orders", json({}))).status, 200);
 });
 
 test("errors show a generic page and log only the error name and location", async () => {

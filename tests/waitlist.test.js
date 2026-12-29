@@ -997,6 +997,32 @@ test("the cron sends invitations in batches, reminds in the last hours, and send
   assert.ok(emails.every((m) => !/invit/i.test(m.subject)));
 });
 
+test("once early access has sold every slice, nobody is invited or reminded to choose from nothing", async () => {
+  const one = [{ slug: "black-forest", name: "Black Forest", stock: 1 }];
+  await earlyPopup("popup-02", { opensAt: myt(hourFrom(Date.now() + 6 * HOUR)), flavours: one });
+  await openWaitlist({ popupId: "popup-02" });
+  for (const [i, name] of ["Ben", "Cara", "Dee"].entries())
+    await join({ email: `${name}@example.com`, phone: `011 2000 000${i}`, name });
+  await run(invite, { waitlistId: "waitlist-01", count: "2" });
+  const invited = (await sql().prepare("SELECT waitlist_entry_id AS id FROM priority_list").all()).results;
+  const keys = await sql()
+    .prepare("SELECT id, access_key FROM waitlist_entries WHERE id = ?")
+    .bind(invited[0].id)
+    .first();
+  const bought = await buy({
+    lines: [{ slug: "black-forest", qty: 1 }],
+    invite: { w: keys.id, k: keys.access_key },
+  });
+  assert.equal(bought.status, 200, bought.body.error);
+  await pay(bought.body.orderId);
+
+  emails = [];
+  const refused = await run(invite, { waitlistId: "waitlist-01", count: "1" });
+  assert.match(refused.error ?? "", /is sold out/);
+  await runWaitlistSchedules(env, new Date(Date.now() + 3 * HOUR + MIN));
+  assert.deepEqual(emails, []);
+});
+
 test("a cancelled pop-up is news to invitees who hadn't paid, once, and an invitation to the next one still goes", async () => {
   await earlyPopup("popup-02", { opensAt: myt(hourFrom(Date.now() + 6 * HOUR)) });
   await openWaitlist({ popupId: "popup-02" });

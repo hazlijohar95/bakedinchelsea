@@ -397,7 +397,7 @@ export function popupPage(v, options) {
         : v.preorders || joinable(v, options)
           ? html`<section class="pop-sale" aria-labelledby="sale-title">
     <h2 class="visually-hidden" id="sale-title">Pre-order</h2>
-    ${invite && v.phase !== "sold_out" ? invitation(v, invite) : ""}
+    ${invite && (invite.pass || v.phase !== "sold_out") ? invitation(v, invite) : ""}
     ${soon ? comingUp(v, options) : html`<div id="pop-note">${invite && v.phase === "early" ? "" : salesNote(v)}</div>`}
     ${live || v.phase === "closed" || v.phase === "sold_out" ? html`<p class="pop-table" id="pop-table" ${v.atTable > 0 ? "" : raw("hidden")}><span data-at-table>${v.atTable}</span> slices at the table right now.</p>` : ""}
     ${soon ? "" : html`${slicesOnly ? SLICES_ONLY : ""}${preorderForm(v, options)}`}
