@@ -772,6 +772,7 @@ test("the list ranks the priority list first, then a considered answer, then who
   assert.deepEqual(v.plan.names, ["Cara", "First In"], "who the next invitations go to, in order");
   assert.deepEqual(v.plan.unconfirmed, [0, 1], "neither has confirmed their address");
   assert.equal(v.plan.suggestion, 2, "twelve left: both of those without a place on the priority list already");
+  assert.equal(v.plan.spare, true, "and slices left over after them");
   assert.deepEqual(
     v.demand.flavours.map((f) => [f.label, f.count]),
     [["Black Forest", 3]],

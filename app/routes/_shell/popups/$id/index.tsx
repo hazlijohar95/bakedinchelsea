@@ -392,7 +392,7 @@ function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard
     const query = new URLSearchParams();
     if (q) query.set("q", q);
     if (show) query.set("show", show);
-    return `/admin/popups/${p.id}${query.size ? `?${query}` : ""}#passes`;
+    return `/admin/popups/${p.id}${query.size ? `?${query}` : ""}`;
   };
   const shows = [
     { show: "", label: "All", on: !list.waitingOnly },
@@ -415,7 +415,7 @@ function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard
       ) : (
         <nav className="chips" aria-label="Which passes">
           {shows.map((x) => (
-            <A key={x.show} href={address(x.show)} aria-current={x.on ? "page" : undefined}>
+            <A key={x.show} href={address(x.show)} stay aria-current={x.on ? "page" : undefined}>
               {x.label}
             </A>
           ))}

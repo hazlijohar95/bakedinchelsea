@@ -30,7 +30,7 @@ export function SearchBox({
     event.preventDefault();
     const q = new FormData(event.currentTarget).get("q");
     onSearch?.();
-    void router.navigate({ href: href(typeof q === "string" ? q.trim() : "") });
+    void router.navigate({ href: href(typeof q === "string" ? q.trim() : ""), resetScroll: false });
   }
   return (
     // biome-ignore lint/a11y/useSemanticElements: the form itself is the search landmark admin.css styles as .search
@@ -53,7 +53,7 @@ export function SearchBox({
         enterKeyHint="search"
       />
       {query ? (
-        <A className="search-clear" href={href("")} aria-label="Clear search">
+        <A className="search-clear" href={href("")} stay aria-label="Clear search">
           <Icon name="close" />
         </A>
       ) : null}

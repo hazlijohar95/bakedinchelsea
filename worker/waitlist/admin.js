@@ -295,6 +295,8 @@ export async function loadWaitlist(c, query) {
         unclaimed,
         perPersonMax,
       ),
+      /** Inviting everyone left wouldn't take every slice, so there is nothing to choose between. */
+      spare: next.reduce((n, e) => n + expectedSlices(e.slices, perPersonMax), 0) < unclaimed,
     },
   };
 }
