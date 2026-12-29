@@ -54,8 +54,8 @@ export const CONFIRMED = /** @type {Status[]} */ (["paid", "baking", "ready", "c
 /** The actor on the event recorded when money arrives for an order that was already cancelled. */
 export const PAID_AFTER_CANCEL = "payment received after cancellation";
 
-/** Unpaid checkouts one network may hold at once, for cakes and for pop-up passes alike. Two allows a household
- * ordering separately; more is someone hoarding days or slices. */
+/** Unpaid cake checkouts one network may hold at once. Two allows a household ordering separately; more is someone
+ * hoarding days. Pop-ups have their own limit, OPEN_PASSES_PER_CLIENT in popup.js. */
 export const OPEN_CHECKOUTS_PER_CLIENT = 2;
 
 /** Unpaid cakes one network may hold for one day, so a checkout nobody pays for can't close an ordinary day. */

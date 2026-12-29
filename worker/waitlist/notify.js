@@ -17,6 +17,7 @@ import {
 import { earlyFrom, opensAt } from "../domain/popup.js";
 import * as words from "../emails/waitlist.js";
 import { FORM_LIMITS, settle, waitlistEmail } from "../notify.js";
+import { liveState } from "../popups/live.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
@@ -64,6 +65,8 @@ function cache(env) {
   const popups = new Map();
   /** @type {Map<string, Promise<Waitlist | null>>} */
   const waitlists = new Map();
+  /** @type {Map<string, Promise<boolean>>} */
+  const soldOut = new Map();
   /** @type {Map<string, Promise<{ total: number, invited: number }>>} */
   const counts = new Map();
   /** @template T @param {Map<string, Promise<T>>} m @param {string} k @param {() => Promise<T>} load */
@@ -76,6 +79,8 @@ function cache(env) {
   };
   return {
     popup: (/** @type {string} */ id) => get(popups, id, () => getPopup(env.DB, id)),
+    soldOut: (/** @type {Popup} */ p, /** @type {Date} */ now) =>
+      get(soldOut, p.id, async () => (await liveState(env.DB, p, now)).phase === "sold_out"),
     waitlist: (/** @type {string} */ id) => get(waitlists, id, () => getWaitlist(env.DB, id)),
     counts: (/** @type {string} */ id) => get(counts, id, () => waitlistCounts(env.DB, id)),
   };
@@ -83,7 +88,8 @@ function cache(env) {
 
 /**
  * Send waiting invitations, up to `limit`. Called by the cron and straight after Marina invites, so a small wave
- * goes at once. Returns how many it tried.
+ * goes at once. While the pop-up is sold out they wait, in case an unpaid checkout lets its slices go: nobody is asked
+ * to choose from nothing. Returns how many it tried.
  * @param {Env} env @param {Date} now @param {number} [limit]
  */
 export async function sendInvitations(env, now, limit) {
@@ -93,7 +99,7 @@ export async function sendInvitations(env, now, limit) {
     "waitlist_invite",
     due.map(async (e) => {
       const [p, counts] = await Promise.all([c.popup(e.popupId ?? ""), c.counts(e.waitlistId)]);
-      if (!p) return;
+      if (!p || (await c.soldOut(p, now))) return;
       await waitlistEmail(env, "waitlist_invite", e, words.invitation(e, p, counts, env.SITE_URL, now));
     }),
   );
@@ -138,6 +144,7 @@ export async function runWaitlistSchedules(env, now) {
       if (!from || !until || budget <= 0) continue;
       const t = now.getTime();
       if (t < Date.parse(from) || t >= Date.parse(until) || Date.parse(until) - t > NUDGE_BEFORE_MS) continue;
+      if (await c.soldOut(p, now)) continue;
       const due = await nudgesToSend(env.DB, p.id, now, NUDGE_MIN_AGE_MS, budget);
       budget -= due.length;
       await settle(

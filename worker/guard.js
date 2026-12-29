@@ -10,7 +10,8 @@ import { hmacHex } from "./security/secrets.js";
 /** @typedef {import("./env.js").Env} Env */
 
 /** @typedef {import("./env.js").RateLimiter} RateLimiter */
-/** @typedef {"ORDER_LIMITER" | "CUSTOM_LIMITER" | "LOGIN_LIMITER" | "CHIP_LIMITER" | "WAITLIST_LIMITER"} LimiterName */
+/** @typedef {"ORDER_LIMITER" | "CUSTOM_LIMITER" | "LOGIN_LIMITER" | "CHIP_LIMITER" | "WAITLIST_LIMITER"
+ *   | "POPUP_LIMITER"} LimiterName */
 /** @typedef {Env} GuardEnv */
 
 /** @typedef {(request: Request, env: GuardEnv, ctx: ExecutionContext) => Promise<Response>} Handler */
@@ -32,9 +33,11 @@ const POLICIES = {
   "/api/days": { methods: READ },
   "/api/health": { methods: READ },
   "/api/orders": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 16 * KB, turnstile: "open" } },
-  "/api/popup-orders": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 16 * KB, turnstile: "open" } },
+  // A sale brings many people on one mobile network's shared address in the same minute, so the limit is far above the
+  // cakes'. The bot check, the stock and the per-person limit are what stop someone taking more than their share.
+  "/api/popup-orders": { methods: ["POST"], post: { limiter: "POPUP_LIMITER", maxBytes: 16 * KB, turnstile: "open" } },
   // Answers only yes or no for an email and phone together, the same as a checkout would, so it shares its limiter.
-  "/api/popup-early": { methods: ["POST"], post: { limiter: "ORDER_LIMITER", maxBytes: 4 * KB } },
+  "/api/popup-early": { methods: ["POST"], post: { limiter: "POPUP_LIMITER", maxBytes: 4 * KB } },
   // CHIP retries failed callbacks and sends them all from a few addresses, so this limit is effectively global.
   "/api/chip/callback": { methods: ["POST"], post: { limiter: "CHIP_LIMITER", maxBytes: 256 * KB } },
   "/custom": { methods: FORM, post: { limiter: "CUSTOM_LIMITER", maxBytes: 32 * KB, turnstile: "closed" } },
@@ -134,15 +137,22 @@ function refuse(request, status, message, headers) {
 }
 
 /**
- * www and the apex both reach this Worker. Send readers to the apex, built from SITE_URL rather than the Host header
- * so the redirect can never point anywhere else. Only GET and HEAD move: a redirected POST would fail sameOrigin.
- * @param {URL} url @param {string} method @param {GuardEnv} env
+ * www and the apex both reach this Worker, over http as well as https. Send readers to the apex over https, built from
+ * SITE_URL rather than the Host header so the redirect can never point anywhere else. Only GET and HEAD move: a
+ * redirected POST would fail sameOrigin. One sent over http is refused, because anyone on its way could read it.
+ * @param {Request} request @param {URL} url @param {GuardEnv} env
  */
-function canonicalRedirect(url, method, env) {
-  if (method !== "GET" && method !== "HEAD") return null;
+function canonicalRedirect(request, url, env) {
   const canonical = new URL(env.SITE_URL);
-  if (url.hostname !== `www.${canonical.hostname}`) return null;
-  return new Response(null, { status: 301, headers: { location: `${canonical.origin}${url.pathname}${url.search}` } });
+  const www = url.hostname === `www.${canonical.hostname}`;
+  if (!www && url.hostname !== canonical.hostname) return null;
+  const insecure = canonical.protocol === "https:" && url.protocol === "http:";
+  if (request.method === "GET" || request.method === "HEAD") {
+    if (!www && !insecure) return null;
+    const location = `${canonical.origin}${url.pathname}${url.search}`;
+    return new Response(null, { status: 301, headers: { location } });
+  }
+  return insecure ? refuse(request, 403, `Please use ${canonical.origin}, which keeps what you send private.`) : null;
 }
 
 // CHIP's servers post payment results and uptime checks call health; neither can answer a password prompt.
@@ -344,7 +354,7 @@ async function screen(request, env, ctx, next) {
   const url = new URL(request.url);
   const method = request.method;
 
-  const redirect = canonicalRedirect(url, method, env);
+  const redirect = canonicalRedirect(request, url, env);
   if (redirect) return redirect;
 
   const path = normalisePath(url.pathname);

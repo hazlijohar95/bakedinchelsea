@@ -23,6 +23,9 @@ const form = /** @type {HTMLFormElement | null} */ ($("pop-form"));
  */
 
 const REFRESH_MS = 20_000;
+/** The page and its counts are shared copies up to this old (KEPT in worker/popups/public.js), so wait for a new one. */
+const KEPT_MS = 3_000;
+const reload = () => setTimeout(() => location.reload(), KEPT_MS);
 /** @param {string} popupId @returns {Promise<Live | null>} */
 const loadLive = async (popupId) => {
   try {
@@ -55,7 +58,7 @@ if (article && !form && article.querySelector(".pop-soon"))
   whileShown(async () => {
     const live = await loadLive(article.dataset.popup ?? "");
     if (live && (live.phase !== article.dataset.phase || (live.waitlist?.phase ?? "") !== article.dataset.waitlist))
-      location.reload();
+      reload();
   });
 
 if (form) {
@@ -298,7 +301,7 @@ if (form) {
     }
     if (article && article.dataset.phase !== live.phase) {
       // The page's notice and form are drawn for one phase; a new phase (sold out, closed) needs the server's version.
-      if (!submitting) location.reload();
+      if (!submitting) reload();
       return;
     }
     render();
@@ -356,7 +359,7 @@ if (form) {
       submitting = false;
       newBotCheck();
       fail(data.error ?? "Something went wrong. Please try again.");
-      if (response.status === 409) refresh();
+      if (response.status === 409) setTimeout(refresh, KEPT_MS);
     } catch {
       submitting = false;
       newBotCheck();

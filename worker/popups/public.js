@@ -17,13 +17,13 @@ import {
   MIN_HOLD_MS,
   newAccessKey,
   newOrderId,
-  OPEN_CHECKOUTS_PER_CLIENT,
   replacedCheckout,
 } from "../domain/order.js";
 import {
   cutoffAt,
   emailKey,
   eventDate,
+  OPEN_PASSES_PER_CLIENT,
   opensAt,
   parsePreorder,
   passport,
@@ -43,6 +43,13 @@ import { hasBar, passPage, popupPage } from "./pages.js";
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../http.js").Routes} Routes */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
+
+/**
+ * A pop-up's page and its counts are the same for everyone, so a crowd shares a copy at the edge, never more than this
+ * old, instead of each asking the database. site/js/shop/popup.js waits as long before it reloads for a new phase.
+ * Checkout always reads what's left afresh.
+ */
+const KEPT = { edgeSeconds: 3, cache: "no-store" };
 
 /** @type {Routes} */
 export async function popupRoutes(request, env, ctx, url) {
@@ -64,8 +71,10 @@ export async function popupRoutes(request, env, ctx, url) {
   }
   const api = path.match(/^\/api\/popups\/([a-z0-9-]{2,40})$/);
   if (api && get) {
-    const view = await shown(env.DB, api[1], new Date());
-    return view ? json(view.view) : json({ error: "Not found" }, { status: 404 });
+    return edgeCached(env, ctx, { key: `${url.origin}${path}`, ...KEPT }, async () => {
+      const found = await shown(env.DB, api[1], new Date());
+      return found ? json(found.view) : json({ error: "Not found" }, { status: 404 });
+    });
   }
   const calendar = path.match(/^\/popups\/([a-z0-9-]{2,40})\/calendar\.ics$/);
   if (calendar && get) {
@@ -75,20 +84,18 @@ export async function popupRoutes(request, env, ctx, url) {
   }
   const show = path.match(/^\/popups\/([a-z0-9-]{2,40})$/);
   if (show && get) {
-    const [found, menu, settings, invite] = await Promise.all([
-      shown(env.DB, show[1], new Date()),
-      menuCakes(env.DB),
-      getSettings(env.DB),
-      invitation(env.DB, url, show[1]),
-    ]);
-    if (!found) return null;
-    const markup = pageOf(found, env, url, {
-      menu,
-      slicesOnly: settings.website === "popup",
-      invite,
-      early: url.searchParams.has("early"),
-    });
-    return page(markup);
+    const early = url.searchParams.has("early");
+    const invite = await invitation(env.DB, url, show[1]);
+    // Their own page, with their details on it: never kept.
+    if (invite) return popupShow(env, url, show[1], { invite, early });
+    const key = `${url.origin}${path}${early ? "?early" : ""}`;
+    const kept = await edgeCached(
+      env,
+      ctx,
+      { key, ...KEPT },
+      async () => (await popupShow(env, url, show[1], { invite: null, early })) ?? new Response(null, { status: 404 }),
+    );
+    return kept.status === 404 ? null : kept;
   }
   const pass = path.match(/^\/pass\/(BIC-[A-Z0-9]{6})(\/calendar\.ics)?$/);
   if (pass && get) return passRoute(env, url, pass[1], Boolean(pass[2]));
@@ -156,6 +163,21 @@ function pageOf({ popup, view }, env, url, more) {
     bodyClass: hasBar(view, options) ? "has-bar" : "",
     image: shareImage(popup.cover),
   });
+}
+
+/**
+ * A pop-up's own page, or null when there's nothing to show.
+ * @param {Env} env @param {URL} url @param {string} id
+ * @param {{ invite: import("./pages.js").Invitee | null, early: boolean }} visitor
+ */
+async function popupShow(env, url, id, visitor) {
+  const [found, menu, settings] = await Promise.all([
+    shown(env.DB, id, new Date()),
+    menuCakes(env.DB),
+    getSettings(env.DB),
+  ]);
+  if (!found) return null;
+  return page(pageOf(found, env, url, { menu, slicesOnly: settings.website === "popup", ...visitor }));
 }
 
 /**
@@ -389,7 +411,8 @@ async function placePreorder(request, env) {
   if (held.getTime() - now.getTime() < MIN_HOLD_MS) return refuse(HELD_TOO_LONG, 409);
   const holdUntil = new Date(Math.min(held.getTime(), cutoff));
 
-  if (clientKey && open.length - mine.length >= OPEN_CHECKOUTS_PER_CLIENT)
+  const others = open.filter((o) => !mine.includes(o) && !o.placed);
+  if (clientKey && !early?.priorityId && others.length >= OPEN_PASSES_PER_CLIENT)
     return refuse(
       "There are already checkouts open from your connection. Finish paying for those, or try again later.",
       429,

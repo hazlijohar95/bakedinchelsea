@@ -69,23 +69,23 @@ Every write that adds to `held` or `tally` is one SQL statement whose `WHERE` cl
 
 The one write that doesn't check is a payment that arrives after its hold expired, when the slices may already have gone to someone else. CHIP's `due_strict` makes this rare. The money is real, so the pass is honoured and Marina gets a Telegram alert naming the flavour and how many slices short she is.
 
-**Per-person limit.** A pre-order is refused if the slices already held by passes for this pop-up with the same email (normalised: lower case, `+tag` removed, Gmail dots removed) or the same phone, plus this one, would exceed the limit. Unpaid checkouts count while they hold, but only ones from the buyer's own network, so a stranger who types someone's email and doesn't pay can't use up their limit. A new checkout replaces an earlier one only when the browser sends that checkout's id and secret, which nobody else has. The new checkout is judged as if the old one had let go, and the old one is cancelled only once the new one has a payment page, so a refused or failed change leaves the buyer with what they had. The changes together last at most two holds (`holdEnd()`). The hashed network key is the soft signal: one network may have at most two unpaid pop-up checkouts open at once.
+**Per-person limit.** A pre-order is refused if the slices already held by passes for this pop-up with the same email (normalised: lower case, `+tag` removed, Gmail dots removed) or the same phone, plus this one, would exceed the limit. Unpaid checkouts count while they hold, but only ones from the buyer's own network, so a stranger who types someone's email and doesn't pay can't use up their limit. A new checkout replaces an earlier one only when the browser sends that checkout's id and secret, which nobody else has. The new checkout is judged as if the old one had let go, and the old one is cancelled only once the new one has a payment page, so a refused or failed change leaves the buyer with what they had. The changes together last at most two holds (`holdEnd()`). The hashed network key is the soft signal: one network may have at most 12 unpaid pop-up checkouts open at once (`OPEN_PASSES_PER_CLIENT`). It is that high because a phone company puts many customers behind one address, and a sale brings them in the same minute. A checkout that uses a place on the priority list or an invitation isn't counted or limited: each place holds only one.
 
 ### Lifecycle
 
 Marina stores three states. The phase shown everywhere is derived:
 
-| Phase       | When                                  |
-| ----------- | ------------------------------------- |
-| `draft`     | Not published. Only the admin sees it |
-| `upcoming`  | Published, pre-orders not open yet    |
-| `early`     | Passport holders can pre-order        |
-| `open`      | Anyone can pre-order                  |
-| `sold_out`  | The pre-order pool is empty           |
-| `closed`    | Past the cut-off, before the start    |
-| `live`      | The pop-up is on. Walk-ins only       |
-| `done`      | It has ended                          |
-| `cancelled` | Marina cancelled it                   |
+| Phase       | When                                                          |
+| ----------- | ------------------------------------------------------------- |
+| `draft`     | Not published. Only the admin sees it                         |
+| `upcoming`  | Published, pre-orders not open yet                            |
+| `early`     | Passport holders can pre-order                                |
+| `open`      | Anyone can pre-order                                          |
+| `sold_out`  | The pre-order pool is empty, even before it opens to everyone |
+| `closed`    | Past the cut-off, before the start                            |
+| `live`      | The pop-up is on. Walk-ins only                               |
+| `done`      | It has ended                                                  |
+| `cancelled` | Marina cancelled it                                           |
 
 **When and where.** The date and the place at the top are links that open a sheet (`openSheet()` in `site/js/app/ui.js`). The date's has Google Calendar and `/popups/<id>/calendar.ics`, which Apple Calendar, Outlook and others open. The place's shows Google's map, which loads only when it's opened, as the privacy page says. Without scripts, the date downloads the file and the place opens Google Maps. A venue in `worker/domain/venues.js` shows its own logo; ask the venue before adding one.
 
@@ -101,7 +101,7 @@ The waitlist shown is the one at `/waitlist`, and only when its invitations are 
 
 Pre-orders open at the opening time Marina sets, or when she publishes. They close at the cut-off, or when the pool is empty. A new pop-up left without a cut-off gets 8pm the evening before (`defaultCutoff()`), so the prep list reaches her the night before rather than as she opens; she can clear it to take pre-orders until the start. While the cut-off is still that default, moving the date, earlier or later, moves it too (`cutoffFollowsDate()`); a duplicate of a pop-up with none gets the default. Publishing is refused once the cut-off has passed, because the sale would open already closed. A checkout's hold never runs past the cut-off, so nobody can pay after it.
 
-The pop-up page polls its counts and reloads when the phase changes, which happens whenever unpaid checkouts take the last slices or let them go. The slices, collection time and details the buyer has chosen are kept in `sessionStorage` for that pop-up and put back after the reload.
+The pop-up page polls its counts and reloads when the phase changes, which happens whenever unpaid checkouts take the last slices or let them go. The page and its counts are kept at the edge for three seconds (`KEPT` in `worker/popups/public.js`), so a crowd costs the database one read per data centre, not one each; the script waits as long before it reloads. An invitee's own page is never kept, and checkout always reads what's left afresh. The slices, collection time and details the buyer has chosen are kept in `sessionStorage` for that pop-up and put back after the reload.
 
 Times are stored as ISO instants with the `+08:00` offset. An event that ends after midnight is just an end instant on the next day; windows, reminders and phases all work on instants, and the event's date is the Malaysia date it starts.
 

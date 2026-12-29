@@ -94,17 +94,19 @@ Each run asks CHIP about at most 25 purchases, and stops after three failures in
 
 Every POST body is capped before any route runs. The posts below are also rate limited per client IP (per /64 for IPv6):
 
-| Path                                    | Per IP per minute | Body cap |
-| --------------------------------------- | ----------------- | -------- |
-| `POST /api/orders`                      | 8                 | 16 KB    |
-| `POST /custom`                          | 3                 | 32 KB    |
-| `POST /admin/login`, `POST /admin/auth` | 5, shared         | 4 KB     |
-| `POST /api/chip/callback`               | 300               | 256 KB   |
-| Any other POST                          | none              | 64 KB    |
+| Path                                              | Per IP per minute | Body cap    |
+| ------------------------------------------------- | ----------------- | ----------- |
+| `POST /api/orders`                                | 8                 | 16 KB       |
+| `POST /api/popup-orders`, `POST /api/popup-early` | 60, shared        | 16 KB, 4 KB |
+| `POST /waitlist`                                  | 30                | 8 KB        |
+| `POST /custom`                                    | 3                 | 32 KB       |
+| `POST /admin/login`, `POST /admin/auth`           | 5, shared         | 4 KB        |
+| `POST /api/chip/callback`                         | 300               | 256 KB      |
+| Any other POST                                    | none              | 64 KB       |
 
 Cloudflare counts these per data centre, and the counts are approximate, so a burst can get a few requests past the limit. Customers on mobile data often share an IP. If real customers report "Too many attempts", raise the limit in `cloudflare.config.ts`.
 
-One network can also hold only so much without paying: two unpaid checkouts at once, and five unpaid cakes for one day (`UNPAID_CAKES_PER_DAY` in `worker/domain/order.js`). Changing a checkout keeps the earlier one until the new one can be paid, and the changes together last at most two holds, so cakes can't be kept for free. A bigger order goes through the custom request form.
+One network can also hold only so much without paying: two unpaid cake checkouts at once, 12 unpaid pop-up checkouts (not counting places on the priority list and invitations, which hold one each), and five unpaid cakes for one day (`UNPAID_CAKES_PER_DAY` in `worker/domain/order.js`). Changing a checkout keeps the earlier one until the new one can be paid, and the changes together last at most two holds, so cakes can't be kept for free. A bigger order goes through the custom request form.
 
 **Emails.** The account can send 1,000 a day, and order emails share that. So the emails a stranger can set off by filling in a form are capped over 24 hours (`FORM_LIMITS` in `worker/notify.js`):
 
@@ -130,7 +132,9 @@ Cloudflare Turnstile checks that a person is sending four forms: checkout, a pop
 
 It is off in development. To replace the secret, rotate it for the "Baked in Chelsea forms" widget (`npx cf turnstile widgets rotate-secret --help`), then set the new one with `npx cf workers secrets update TURNSTILE_SECRET`.
 
-## www to apex
+## http to https, and www to apex
+
+The Worker sends `http://` to `https://` for every page, the admin's included, and refuses anything posted over `http://`. Files such as stylesheets and pictures don't run the Worker, so only Cloudflare's own **SSL/TLS > Edge Certificates > Always Use HTTPS** covers those.
 
 The Worker redirects `www.bakedinchelsea.com` to `bakedinchelsea.com` for the paths it serves (`/shop`, `/admin`, `/api/…` and the others in `runWorkerFirst`). That includes the home page and the other static pages. Files such as stylesheets, scripts and pictures, and `/offline`, are served by the assets layer without running the Worker, and the assets layer can't redirect by host. For a complete redirect, add a zone rule in the dashboard under **Rules** > **Redirect Rules**:
 

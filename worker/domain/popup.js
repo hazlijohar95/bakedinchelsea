@@ -71,6 +71,12 @@ export const ICONS = /** @type {const} */ (["slice", "calendar", "clock", "pin",
 export const MAPS_MAX = 1000;
 export const WINDOW_LENGTHS = /** @type {const} */ ([0, 15, 20]);
 export const STAMPS_FOR_REWARD = 5;
+/**
+ * Unpaid pop-up checkouts one network may hold at once in the general sale. A phone company puts many customers behind
+ * one address, and a sale brings them all in the same minute, so it is well above a household's. A checkout that uses a
+ * place on the priority list or an invitation isn't counted: each place holds only one.
+ */
+export const OPEN_PASSES_PER_CLIENT = 12;
 /** A pass can be handed over from this long before the start until this long after the end. */
 export const DOOR_GRACE_MS = 2 * 60 * 60_000;
 
@@ -185,9 +191,11 @@ export function phaseOf(p, inv, now) {
   if (t >= ms(cutoffAt(p))) return "closed";
   const opens = opensAt(p);
   const early = earlyFrom(p);
-  if (opens && t < ms(opens)) return early && t >= ms(early) ? "early" : "upcoming";
+  const waiting = opens && t < ms(opens);
+  if (waiting && !(early && t >= ms(early))) return "upcoming";
+  // Early access can take every slice, and then nothing is left to open to everyone.
   if (inv.flavours.every((f) => f.preorderable === 0)) return "sold_out";
-  return "open";
+  return waiting ? "early" : "open";
 }
 
 /** A pop-up with no flavours, or with every slice kept for walk-ins, takes no pre-orders. @param {PopupFields} p */

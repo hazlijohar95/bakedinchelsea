@@ -1,8 +1,8 @@
 // @ts-check
 // Pop-up passes: orders with kind 'popup'. Payment, expiry and retention treat them as orders, in orders.js.
 
-import { OPEN_CHECKOUTS_PER_CLIENT, PAID_AFTER_CANCEL } from "../domain/order.js";
-import { STAMPS_FOR_REWARD } from "../domain/popup.js";
+import { PAID_AFTER_CANCEL } from "../domain/order.js";
+import { OPEN_PASSES_PER_CLIENT, STAMPS_FOR_REWARD } from "../domain/popup.js";
 import { TALLY_OF_FLAVOUR } from "./popups.js";
 import { beganAt, holding, notReplaced, nullable, num, OPEN_CHECKOUT, openCheckout, text, withEvent } from "./rows.js";
 
@@ -62,10 +62,11 @@ const passportCounts = (p) => ({
 /**
  * Insert an unpaid pass only if, in the same statement: the pop-up is published, every flavour on it has the slices
  * left (stock minus passes minus the tally), the pre-order pool has room after the walk-in reserve, the person stays
- * within the limit across their passes, the collection window has room, their network stays within its open checkouts,
- * and the early access it uses, if any, is still there and unused. The checkouts it replaces don't count: they are
- * cancelled once it can be paid. Writes run one at a time (see worker/database.js), so two buyers can never both take
- * the last slice, nor two checkouts the same early access. Returns false when any check fails.
+ * within the limit across their passes, the collection window has room, their network stays within its open checkouts
+ * (a place on the list or an invitation needs no such limit), and the early access it uses, if any, is still there and
+ * unused. The checkouts it replaces don't count: they are cancelled once it can be paid. Writes run one at a time (see
+ * worker/database.js), so two buyers can never both take the last slice, nor two checkouts the same early access.
+ * Returns false when any check fails.
  * @param {Database} db @param {NewPass} p @param {Date} now
  */
 export async function insertPassIfRoom(db, p, now) {
@@ -86,8 +87,9 @@ export async function insertPassIfRoom(db, p, now) {
              EXISTS (SELECT 1 FROM priority_list l WHERE l.id = ?16 AND (l.popup_id IS NULL OR l.popup_id = ?13))
              AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = ?16 AND ${others})))
            AND (?18::int = 0 OR ${passport.stamps} / ${STAMPS_FOR_REWARD} > ${passport.used})
-           AND (?12::text IS NULL OR (SELECT COUNT(*) FROM orders o WHERE o.client_key = ?12 AND o.kind = 'popup'
-             AND o.status = 'pending_payment' AND ${others}) < ?19::int)
+           AND (?12::text IS NULL OR ?16::text IS NOT NULL OR (SELECT COUNT(*) FROM orders o
+             WHERE o.client_key = ?12 AND o.kind = 'popup' AND o.status = 'pending_payment' AND o.priority_id IS NULL
+               AND ${others}) < ?19::int)
            AND (SELECT COALESCE(SUM(stock), 0) FROM popup_flavours WHERE popup_id = ?13) - p.walkin_reserve
              - (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?13 AND ${others}) >= ?9
            AND (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o
@@ -123,7 +125,7 @@ export async function insertPassIfRoom(db, p, now) {
         p.priorityId ?? null,
         ids,
         p.passport ? 1 : 0,
-        OPEN_CHECKOUTS_PER_CLIENT,
+        OPEN_PASSES_PER_CLIENT,
       ),
     ...p.lines.map((l, i) =>
       db
@@ -152,7 +154,9 @@ export async function insertPassIfRoom(db, p, now) {
  */
 export async function openCheckouts(db, { emailKey, phone, clientKey, replaces }, now) {
   const { results } = await db
-    .prepare(`SELECT ${openCheckout("email_key")}, popup_id FROM orders WHERE ${OPEN_CHECKOUT} AND kind = 'popup'`)
+    .prepare(
+      `SELECT ${openCheckout("email_key")}, popup_id, priority_id FROM orders WHERE ${OPEN_CHECKOUT} AND kind = 'popup'`,
+    )
     .bind(now.toISOString(), clientKey, replaces.key, replaces.id, phone, emailKey)
     .all();
   return results.map((r) => ({
@@ -161,6 +165,8 @@ export async function openCheckouts(db, { emailKey, phone, clientKey, replaces }
     began: text(r.began),
     popupId: text(r.popup_id),
     paymentId: nullable(r.payment_id),
+    /** It uses a place on the priority list or an invitation. */
+    placed: nullable(r.priority_id) !== null,
   }));
 }
 

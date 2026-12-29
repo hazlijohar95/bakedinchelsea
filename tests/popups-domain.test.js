@@ -150,6 +150,8 @@ test("the phase follows the clock and the stock", () => {
   assert.equal(at("2027-01-09T14:00:00+08:00"), "done");
   const soldOut = inventory(p, usage({ "black-forest": [10, 0], mango: [8, 2] }));
   assert.equal(phaseOf(p, soldOut, new Date("2027-01-06T10:00:00+08:00")), "sold_out");
+  assert.equal(phaseOf(p, soldOut, new Date("2027-01-04T10:00:00+08:00")), "sold_out", "early access can take it all");
+  assert.equal(phaseOf(p, soldOut, new Date("2027-01-04T09:00:00+08:00")), "upcoming", "but not before it starts");
   assert.equal(phaseOf(popup({ status: "cancelled" }), inv, new Date("2027-01-06T10:00:00+08:00")), "cancelled");
   assert.equal(
     phaseOf(
