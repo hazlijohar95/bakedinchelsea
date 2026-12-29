@@ -32,6 +32,16 @@ An account holds passes, which work for whoever shows them, so typing an email n
 
 While points are on, the account shows the balance with what it's worth, when it runs out and how it got there, and the pop-up passport only for people with stamps. How points work is in [points.md](points.md). `/account?next=checkout` signs someone in and takes them back to checkout to use them.
 
+## Dates to remember
+
+**Dates to remember** (`/account/dates`) saves birthdays and anniversaries: a name, a day and a month, never a year (`occasions` in `postgres/0007_occasions.sql`). It is offered while the website shows the whole shop.
+
+- **One email a year for each**, 14 days before, or a week more than the notice Marina needs if that is longer. A missed run catches up until it's too late to order (`reminderDays` in `worker/domain/occasions.js`). They go between 10am and 8pm, and share the waitlist's daily email limit.
+- **None** to someone who saved the day after its reminder was due, who already has a cake booked within a week of it, or while cakes can't be ordered.
+- **Stopping needs no sign-in.** The email's link opens a page with one button, which deletes the date. Opening the link alone changes nothing, because mail apps open links too.
+- **29 February** is kept on the 28th in other years.
+- **Their own birthday** earns double points on cakes collected that month, once it has been saved for 30 days, so it can't be moved to suit an order. See [points.md](points.md).
+
 ## Custom requests
 
 A request shows from the moment it's sent, until its day has passed: waiting for a quote, quoted (as **Finish paying**), a quote that ran out, or declined. What they wrote isn't repeated, because anyone can send a request with someone else's email.
@@ -60,12 +70,14 @@ Only hashes of the cookies and codes are stored, in `account_codes` and `account
 
 ## Code
 
-| Where                                                          | What                                                                          |
-| -------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `worker/account/session.js`, `notify.js`                       | Codes, sessions and cookies, and sending the code                             |
-| `worker/account/public.js`, `pages.js`                         | `/account`, signing in and out, and receipts                                  |
-| `worker/db/accounts.js`                                        | Every query                                                                   |
-| `worker/shop/member.js`                                        | The code box and the passport, which other pages show too                     |
-| `worker/emails/account.js`, `joined()` in `emails/waitlist.js` | The code's own email, and the one a new signup gets                           |
-| `site/account.css`, `site/js/shop/account.js`, `code.js`       | The look, fresh counts, printing, and the code box sending itself             |
-| `tests/accounts.test.js`                                       | Joining to account to invitation to pass to receipt, and the sign-in's limits |
+| Where                                                               | What                                                                          |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `worker/account/session.js`, `notify.js`                            | Codes, sessions and cookies, and sending the code                             |
+| `worker/account/public.js`, `pages.js`                              | `/account`, signing in and out, and receipts                                  |
+| `worker/account/dates.js`, `reminders.js`, `worker/db/occasions.js` | Dates to remember: the pages, the yearly email and the queries                |
+| `worker/db/accounts.js`                                             | Every query                                                                   |
+| `worker/shop/member.js`                                             | The code box and the passport, which other pages show too                     |
+| `worker/emails/account.js`, `joined()` in `emails/waitlist.js`      | The code's own email, and the one a new signup gets                           |
+| `site/account.css`, `site/js/shop/account.js`, `code.js`            | The look, fresh counts, printing, and the code box sending itself             |
+| `tests/occasions.test.js`                                           | Dates to remember, and birthday points                                        |
+| `tests/accounts.test.js`                                            | Joining to account to invitation to pass to receipt, and the sign-in's limits |

@@ -132,7 +132,7 @@ function renderSlots() {
   );
 }
 
-/** The points rules and this person's balance, or null while points are off. @type {{ rules: import("./points.js").PointsRules, balance: number } | null} */
+/** The points rules and this person's balance, or null while points are off. @type {{ rules: import("./points.js").PointsRules, balance: number, birthday: import("./points.js").Birthday | null } | null} */
 const points = JSON.parse(document.getElementById("points-data")?.textContent ?? "null");
 /** Only there for someone signed in with points to use. */
 const usePoints = /** @type {HTMLInputElement | null} */ (document.getElementById("use-points"));
@@ -160,9 +160,9 @@ function renderPoints() {
     $("points-off").hidden = spent === 0;
     $("points-off-amount").textContent = `−${rm(worthSen(spent))}`;
   }
-  const order = { lines: currentBox(), paidSen: totalSen, date: state.date };
+  const order = { lines: currentBox(), paidSen: totalSen, date: state.date, birthday: points.birthday };
   const earn = pointsFor(order, points.rules);
-  const plain = pointsFor(order, { ...points.rules, doubleDays: [], doubleCakes: [] });
+  const plain = pointsFor(order, { ...points.rules, doubleDays: [], doubleCakes: [], doubleBirthday: false });
   $("points-earn").textContent = earn
     ? `You’ll earn ${pointsText(earn)}${earn > plain ? ", with double points," : ""} worth ${rm(worthSen(earn))} off a later cake.`
     : "";

@@ -3,6 +3,7 @@
 
 import { memberDetails } from "../account/session.js";
 import { getProduct, listProducts } from "../db/menu.js";
+import { birthdayOf } from "../db/occasions.js";
 import { getOrder } from "../db/orders.js";
 import { pointsForCheckout } from "../db/points.js";
 import { insertRequest } from "../db/requests.js";
@@ -129,8 +130,10 @@ export async function shopRoutes(request, env, ctx, url) {
         currentWaitlist(env.DB, now),
         memberDetails(request, env, now),
       ]);
-      const balance =
-        member && days.settings.points.on ? await pointsForCheckout(env.DB, emailKey(member.email), now) : 0;
+      const key = member && days.settings.points.on ? emailKey(member.email) : null;
+      const [balance, birthday] = key
+        ? await Promise.all([pointsForCheckout(env.DB, key, now), birthdayOf(env.DB, key)])
+        : [0, null];
       const joinable = waitlist && waitlistPhase(waitlist, now) === "open" ? waitlist : null;
       return page(
         shell({
@@ -140,6 +143,7 @@ export async function shopRoutes(request, env, ctx, url) {
             turnstileSiteKey: env.TURNSTILE_SITE_KEY,
             member,
             balance,
+            birthday,
           }),
           url,
           script: "checkout.js",

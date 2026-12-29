@@ -14,13 +14,15 @@ A point's worth is fixed in code (`POINT_SEN` in `site/js/shop/points.js`), so n
 
 ## What Marina sets
 
-| Rule                       | Default | Notes                                                                                                           |
-| -------------------------- | ------- | --------------------------------------------------------------------------------------------------------------- |
-| Points for every RM10 paid | 10      | 10 gives back 5%, and each point more or less is half a percent                                                 |
-| Months until they run out  | 12      | 0 is never. Someone who orders a cake once a year can just miss 12; 18 covers them                              |
-| Most of an order, in %     | 50      | At most 90, so there is always something to pay through CHIP                                                    |
-| Smallest order to use on   | None    |                                                                                                                 |
-| Double points              | None    | On collection days, to fill quiet ones, or on chosen cakes. Never more than double. Pop-ups earn the plain rate |
+| Rule                       | Default        | Notes                                                                                                                                                                |
+| -------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Points for every RM10 paid | 10             | 10 gives back 5%, and each point more or less is half a percent                                                                                                      |
+| Months until they run out  | 12             | 0 is never. Someone who orders a cake once a year can just miss 12; 18 covers them                                                                                   |
+| Most of an order, in %     | 50             | At most 90, so there is always something to pay through CHIP                                                                                                         |
+| Smallest order to use on   | None           |                                                                                                                                                                      |
+| Double points              | Birthday month | On collection days, to fill quiet ones, on chosen cakes, or on cakes collected in the customer's birthday month. Never more than double. Pop-ups earn the plain rate |
+
+A birthday counts once it has been saved in the account for 30 days, and only on an order placed signed in, or a custom quote: typing someone's email mustn't show when their birthday is.
 
 An order keeps the points it was promised when it was placed (`orders.points_earn`), whatever the rules say by the time it's collected. Turning points off stops new earning and using, and hides them. Balances stay, and still run out in time.
 

@@ -97,6 +97,7 @@ test("today is the Malaysia date, even late in the UTC day", () => {
   assert.equal(addDays("2026-12-31", 1), "2027-01-01");
   assert.ok(isDate("2027-02-28"));
   assert.equal(isDate("2027-02-30"), false);
+  assert.equal(isDate("2027-13-01"), false);
 });
 
 test("bookable days start after the lead time and respect weekdays, overrides and bookings", () => {

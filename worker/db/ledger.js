@@ -8,9 +8,10 @@
  *   | "quote" | "quote_reminder" | "reminder" | "digest" | "paid_after_cancel" | "ops" | "pass" | "popup_reminder"
  *   | "popup_changed" | "popup_cancelled" | "popup_thanks" | "pass_cancelled" | "popup_soldout" | "popup_cutoff" | "popup_late" | "order_changed"
  *   | "waitlist_joined" | "waitlist_invite" | "waitlist_nudge" | "waitlist_off" | "waitlist_regret"
- *   | "account_code" | "priority_start" | "priority_soon" | "priority_open" | "priority_off"} Kind
+ *   | "account_code" | "occasion" | "priority_start" | "priority_soon" | "priority_open" | "priority_off"} Kind
  * `ref` starts with the order id for messages about an order (a change notice adds "~revision"); retention relies on it.
  * Waitlist messages use the signup's id, and retention deletes them with the signup.
+ * An occasion reminder uses `<occasion id>~<its date this year>`, and goes when the occasion does.
  * A sign-in code uses the hash that names it (db/accounts.js), and goes after a day.
  * Priority-list messages use `<entry id>~<pop-up id>`, and go when the entry does.
  * Three more kinds are records rather than messages: "waitlist_failed" (see recordFailure), "signin" (db/sessions.js)
@@ -69,11 +70,11 @@ export async function claimWithin(db, d, limit, now) {
   return meta.changes === 1;
 }
 
-/** Waitlist and priority-list emails sent in the last 24 hours. @param {Database} db @param {Date} now */
+/** Waitlist, priority-list and occasion emails sent in the last 24 hours. @param {Database} db @param {Date} now */
 export async function waitlistEmailsSent(db, now) {
   const row = await db
     .prepare(
-      `SELECT COUNT(*) AS n FROM notifications WHERE (kind LIKE 'waitlist_%' OR kind LIKE 'priority_%')
+      `SELECT COUNT(*) AS n FROM notifications WHERE (kind LIKE 'waitlist_%' OR kind LIKE 'priority_%' OR kind = 'occasion')
          AND kind NOT IN ('waitlist_failed', 'priority_start') AND sent_at > ?`,
     )
     .bind(dayBefore(now))

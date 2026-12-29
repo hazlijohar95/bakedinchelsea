@@ -84,11 +84,21 @@ export async function savePoints(c, form) {
   const doubleDays = form.getAll("doubleDay").map(Number);
   const known = new Set(menu.map((p) => p.slug));
   const doubleCakes = form.getAll("doubleCake").filter((s) => typeof s === "string" && known.has(s));
+  const doubleBirthday = form.has("doubleBirthday");
   await saveSettings(
     c.env.DB,
     parseSettings({
       ...current,
-      points: { on: current.points.on, perTen, maxPercent, expiryMonths, minOrderSen, doubleDays, doubleCakes },
+      points: {
+        on: current.points.on,
+        perTen,
+        maxPercent,
+        expiryMonths,
+        minOrderSen,
+        doubleDays,
+        doubleCakes,
+        doubleBirthday,
+      },
     }),
   );
   return { to: withFlash("/admin/points", "saved") };

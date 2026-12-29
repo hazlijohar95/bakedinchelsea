@@ -237,6 +237,15 @@ function Rules({ rules, cakes }: { rules: PointsData["rules"]; cakes: PointsData
             ))}
           </div>
         </fieldset>
+        <div className="choices">
+          <label className="choice">
+            <input type="checkbox" name="doubleBirthday" defaultChecked={rules.doubleBirthday} />{" "}
+            <span>Cakes collected in a customer's birthday month</span>
+          </label>
+        </div>
+        <p className="hint">
+          Only when they've saved their birthday in their account at least 30 days before, and order signed in.
+        </p>
       </section>
       <div className="save-bar">
         <button type="submit" className="btn primary">

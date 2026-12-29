@@ -60,6 +60,7 @@ export const DEFAULT_SETTINGS = {
     minOrderSen: 0,
     doubleDays: [],
     doubleCakes: [],
+    doubleBirthday: true,
   },
 };
 
@@ -107,6 +108,7 @@ function parsePoints(raw) {
     doubleCakes: Array.isArray(r.doubleCakes)
       ? [...new Set(r.doubleCakes.filter((s) => typeof s === "string" && s !== ""))]
       : d.doubleCakes,
+    doubleBirthday: typeof r.doubleBirthday === "boolean" ? r.doubleBirthday : d.doubleBirthday,
   };
 }
 

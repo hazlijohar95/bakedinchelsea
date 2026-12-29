@@ -18,6 +18,7 @@ export const POINT_SEN = 5;
  * @property {number} minOrderSen  The smallest order points can be used on.
  * @property {number[]} doubleDays  Collection days that earn double. 0 is Sunday.
  * @property {string[]} doubleCakes  Slugs of the cakes that earn double.
+ * @property {boolean} doubleBirthday  Cakes collected in the month of the customer's birthday earn double.
  */
 
 /** @param {number} points */
@@ -29,16 +30,25 @@ export const pointsText = (points) => `${points.toLocaleString("en-MY")} point${
 /** The day of the week of "2026-12-04". @param {string} date */
 const weekday = (date) => new Date(`${date}T00:00:00Z`).getUTCDay();
 
+/** A customer's birthday month, and the first collection day it counts from. @typedef {{ month: number, from: string }} Birthday */
+
 /**
- * What an order earns once it's collected, from what is actually paid for it. A double day and a double cake don't add
- * up to more than double.
- * @param {{ lines: { slug: string, qty: number, unitPriceSen: number }[], paidSen: number, date: string }} order
+ * Whether a collection day falls in someone's birthday month. @param {string} date @param {Birthday | null | undefined} birthday
+ */
+export const isTreat = (date, birthday) =>
+  !!birthday && date >= birthday.from && Number(date.slice(5, 7)) === birthday.month;
+
+/**
+ * What an order earns once it's collected, from what is actually paid for it. Nothing adds up to more than double.
+ * @param {{ lines: { slug: string, qty: number, unitPriceSen: number }[], paidSen: number, date: string,
+ *   birthday?: Birthday | null }} order
  *   `date`: the collection day, or "" while none is chosen, or for a pop-up, which has no double days.
  * @param {PointsRules} rules
  */
-export function pointsFor({ lines, paidSen, date }, rules) {
+export function pointsFor({ lines, paidSen, date, birthday }, rules) {
   if (!rules.on) return 0;
-  const doubleDay = date !== "" && rules.doubleDays.includes(weekday(date));
+  const doubleDay =
+    date !== "" && (rules.doubleDays.includes(weekday(date)) || (rules.doubleBirthday && isTreat(date, birthday)));
   let fullSen = 0;
   let countedSen = 0;
   for (const line of lines) {

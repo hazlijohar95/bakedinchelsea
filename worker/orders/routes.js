@@ -5,6 +5,7 @@ import { pointsFor, usablePoints, worthSen } from "../../site/js/shop/points.js"
 import { accountSession } from "../account/session.js";
 import { createPurchase, isFake, isPaid, purchaseStatus } from "../chip.js";
 import { listProducts } from "../db/menu.js";
+import { birthdayOf } from "../db/occasions.js";
 import { getOrder, insertOrderIfRoom, liveHolds, orderIdForPayment, setPayment } from "../db/orders.js";
 import { pointsForCheckout, pointsOf } from "../db/points.js";
 import { capacityOn } from "../domain/calendar.js";
@@ -65,15 +66,14 @@ const POINTS_CHANGED = "Your points have changed since you opened this page. Ref
 /**
  * The points a checkout asks to use, once they've been checked: only by whoever is signed in, on an order with their
  * own email, and no more than the rules allow. The insert has the last word on whether they're still there.
- * @param {Request} request @param {Env} env
+ * @param {Env} env @param {Awaited<ReturnType<typeof accountSession>>} session
  * @param {{ asked: unknown, email: string, subtotalSen: number, rules: import("../../site/js/shop/points.js").PointsRules }} v
  * @param {Date} now @returns {Promise<{ points: number } | { error: string, status: number }>}
  */
-async function pointsAsked(request, env, { asked, email, subtotalSen, rules }, now) {
+async function pointsAsked(env, session, { asked, email, subtotalSen, rules }, now) {
   if (asked === undefined || asked === 0) return { points: 0 };
   if (typeof asked !== "number" || !Number.isSafeInteger(asked) || asked < 0)
     return { error: POINTS_CHANGED, status: 400 };
-  const session = await accountSession(request, env, now);
   if (!session) return { error: "Sign in to your account again to use your points.", status: 401 };
   if (emailKey(email) !== session.emailKey)
     return {
@@ -157,15 +157,18 @@ async function placeOrder(request, env) {
       { status: 409 },
     );
 
+  const session = await accountSession(request, env, now);
   const spend = await pointsAsked(
-    request,
     env,
+    session,
     { asked: body.points, email, subtotalSen: priced.totalSen, rules: settings.points },
     now,
   );
   if ("error" in spend) return json({ error: spend.error }, { status: spend.status });
   const discountSen = worthSen(spend.points);
   const totalSen = priced.totalSen - discountSen;
+  // Only for whoever is signed in: an order in someone else's name mustn't give away when their birthday is.
+  const birthday = session && emailKey(email) === session.emailKey ? await birthdayOf(env.DB, session.emailKey) : null;
 
   const holdUntil = holdEnd(
     now,
@@ -188,7 +191,7 @@ async function placeOrder(request, env) {
     totalSen,
     pointsSpent: spend.points,
     discountSen,
-    pointsEarn: pointsFor({ lines: priced.lines, paidSen: totalSen, date: pickupDate }, settings.points),
+    pointsEarn: pointsFor({ lines: priced.lines, paidSen: totalSen, date: pickupDate, birthday }, settings.points),
     holdUntil: holdUntil.toISOString(),
     requestId: null,
     clientKey,
