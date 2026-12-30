@@ -52,7 +52,7 @@ export function signInPage({ sentTo, email = "", error = "", note = "", query = 
   return html`<article class="acct acct--slim">
   <h1 class="h1">Your account</h1>
   ${said}
-  <p class="lede">Your place on the waitlist, your invitation, your passes and your orders, all in one place. There’s no password: we email you a code.</p>
+  <p class="lede">Your waitlist place, passes and orders. There’s no password: we email you a code.</p>
   <form class="acct__sign-in" action="/account/sign-in${query}" method="post">
     <label class="field__label" for="email">Email</label>
     <input class="input" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" required maxlength="254" value="${email}" aria-describedby="email-hint email-error" ${error ? raw('aria-invalid="true"') : ""}>

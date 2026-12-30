@@ -293,11 +293,16 @@ function OrderPage() {
             <section className="panel is-next" aria-labelledby="next-h">
               <h2 id="next-h">Next step</h2>
               <MoveForm id={id} from={standing} to={next.to} back={here} label={next.label} cls="primary big" />
-              {TELLS[next.to] ? <p className="hint">{TELLS[next.to]}</p> : null}
+              {TELLS[next.to] ? (
+                <p className="hint has-icon">
+                  <Icon name="mail" />
+                  {TELLS[next.to]}
+                </p>
+              ) : null}
               {v.noShow ? (
                 <>
                   <MoveForm id={id} from={standing} to="no_show" back={here} label="Didn't collect" cls="small" />
-                  <p className="hint">The customer isn't emailed.</p>
+                  <p className="hint">No email goes out.</p>
                 </>
               ) : null}
             </section>

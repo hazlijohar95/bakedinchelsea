@@ -11,7 +11,7 @@ import { Icon } from "../../../../components/Icon";
 import { Matching, SearchBox } from "../../../../components/list";
 import { Page, title } from "../../../../components/Page";
 import { PassStatus, PhasePill, PopupEditor, TableScroll, useEditorGuard } from "../../../../components/popups";
-import { A, Calm, Contact, headingOf } from "../../../../components/ui";
+import { A, Calm, Contact, Help, headingOf, Meter } from "../../../../components/ui";
 import {
   cancelPass,
   deletePopup,
@@ -160,53 +160,67 @@ function DayEnd({ id, day }: { id: string; day: NonNullable<View["dayEnd"]> }) {
   );
 }
 
+/** What has happened to a flavour's slices, in the few words that aren't zero. */
+function flavourSays(f: NonNullable<View["sales"]>["flavours"][number]) {
+  return [`${f.paid} of ${f.stock} paid`, f.held ? `${f.held} held` : "", f.tally ? `${f.tally} at the table` : ""]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** Each flavour as a bar that fills as it sells, with what is left at its end. */
 function Sales({ v }: { v: View }) {
   const s = v.sales;
   if (!s) return null;
+  const atTable = s.flavours.some((f) => f.tally);
   return (
     <section className="card stack">
-      <h2>Slices</h2>
+      <div className="section-bar">
+        <div className="with-help">
+          <h2>Slices</h2>
+          {s.heldSlices || atTable ? (
+            <Help id="help-slices" about="the slices">
+              {s.heldSlices
+                ? "Held slices are in checkouts still being paid. If one isn't paid in time, they go back on sale. "
+                : ""}
+              {atTable ? "At the table counts walk-ins and slices swapped for damage." : ""}
+            </Help>
+          ) : null}
+        </div>
+        {s.heldSlices || atTable ? (
+          <ul className="stock-key" aria-hidden="true">
+            <li className="is-sold">Paid</li>
+            {s.heldSlices ? <li className="is-held">Held</li> : null}
+            {atTable ? <li className="is-table">At the table</li> : null}
+          </ul>
+        ) : null}
+      </div>
       {s.flavours.length ? (
-        <TableScroll label="Slices by flavour">
-          <table className="popup-table">
-            <thead>
-              <tr>
-                <th scope="col">Flavour</th>
-                <th scope="col">Cut</th>
-                <th scope="col">Paid</th>
-                {s.heldSlices ? <th scope="col">Held</th> : null}
-                <th scope="col">Walk-in or swapped</th>
-                <th scope="col">Left</th>
-              </tr>
-            </thead>
-            <tbody>
-              {s.flavours.map((f) => (
-                <tr key={f.name}>
-                  <th scope="row">{f.name}</th>
-                  <td>{f.stock}</td>
-                  <td>{f.paid}</td>
-                  {s.heldSlices ? <td>{f.held}</td> : null}
-                  <td>{f.tally}</td>
-                  <td>
-                    <strong>{f.left}</strong>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableScroll>
+        <ul className="stock">
+          {s.flavours.map((f) => (
+            <li key={f.name}>
+              <strong>{f.name}</strong>
+              <span className={f.left > 0 ? "stock__left" : "stock__left is-out"}>
+                {f.left > 0 ? `${f.left} left` : "None left"}
+              </span>
+              <Meter
+                of={f.stock}
+                parts={[
+                  { n: f.paid, tone: "sold" },
+                  { n: f.held, tone: "held" },
+                  { n: f.tally, tone: "table" },
+                ]}
+              />
+              <span className="muted">{flavourSays(f)}</span>
+            </li>
+          ))}
+        </ul>
       ) : (
         <p className="muted">Walk-in only: no flavours listed.</p>
       )}
-      {s.heldSlices ? (
-        <p className="hint">
-          Held slices are in checkouts still being paid. If one isn't paid in time, they go back on sale.
-        </p>
-      ) : null}
       {s.kept ? (
         <p>
-          <strong>{s.kept.list}</strong> of the slices left are kept for the priority list until everyone can order.
-          Others with early access can take <strong>{s.kept.others}</strong>.
+          <strong>{s.kept.list}</strong> kept for the priority list, <strong>{s.kept.others}</strong> for others with
+          early access.
         </p>
       ) : null}
       {s.windows.length ? (
@@ -225,12 +239,21 @@ function Sales({ v }: { v: View }) {
   );
 }
 
+/** A count in a table, quiet when it is nothing. */
+const Num = ({ n }: { n: number | null | undefined }) =>
+  n ? <strong>{n}</strong> : <span className="muted">{n ?? "–"}</span>;
+
 /** Each group from joining to collecting, so she can see who early access brought in. */
 function Groups({ v }: { v: View }) {
   if (!v.groups.length) return null;
   return (
     <section className="card stack">
-      <h2>Who's coming</h2>
+      <div className="with-help">
+        <h2>Who's coming</h2>
+        <Help id="help-groups" about="these numbers">
+          Paid counts passes, by the early access they used. For the priority list, invited means emailed their link.
+        </Help>
+      </div>
       <TableScroll label="People by how they got in">
         <table className="popup-table">
           <thead>
@@ -246,23 +269,26 @@ function Groups({ v }: { v: View }) {
             {v.groups.map((g) => (
               <tr key={g.name}>
                 <th scope="row">{g.name}</th>
-                <td>{g.joined ?? "–"}</td>
-                <td>{g.invited ?? "–"}</td>
                 <td>
-                  <strong>{g.paid}</strong>
+                  <Num n={g.joined} />
                 </td>
-                <td>{g.collected}</td>
+                <td>
+                  <Num n={g.invited} />
+                </td>
+                <td>
+                  <Num n={g.paid} />
+                </td>
+                <td>
+                  <Num n={g.collected} />
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </TableScroll>
       {v.phase === "upcoming" || v.phase === "early" ? (
-        <WhoWhen from={earlyFrom(v.popup)} until={v.popup.opensAt} kept={v.sales?.kept?.list ?? 0} />
+        <WhoWhen from={earlyFrom(v.popup)} until={v.popup.opensAt} kept={v.sales?.kept?.list ?? 0} now={v.now} />
       ) : null}
-      <p className="muted">
-        Paid counts passes, by the early access they used. For the priority list, invited means emailed their link.
-      </p>
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { CUSTOMER_FILTERS, count } from "../../../../worker/admin/ui.js";
+import { CUSTOMER_FILTERS } from "../../../../worker/admin/ui.js";
 import { Icon } from "../../../components/Icon";
 import { Matching, Pager, SearchBox } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
@@ -66,16 +66,23 @@ function Customers() {
         </nav>
       )}
       {v.use ? (
-        <p>
-          {count(v.use.ever, "person has", "people have")} signed in, {v.use.lately} of them in the last {v.use.days}{" "}
-          days.{" "}
-          {v.use.codes < v.use.codesMax
-            ? `${v.use.codes} of today's ${v.use.codesMax} sign-in emails are used.`
-            : `Today's ${v.use.codesMax} sign-in emails have run out, so nobody new can sign in until tomorrow.`}
-        </p>
+        <ul className="figures">
+          <li>
+            <strong>{v.use.ever}</strong> signed in
+          </li>
+          <li>
+            <strong>{v.use.lately}</strong> in the last {v.use.days} days
+          </li>
+          <li>
+            <strong>
+              {v.use.codes} of {v.use.codesMax}
+            </strong>{" "}
+            sign-in emails used today
+          </li>
+        </ul>
       ) : null}
-      {v.customers.length ? (
-        <p className="muted list-note">{v.use ? "Last to visit first." : "Most recent first."}</p>
+      {v.use && v.use.codes >= v.use.codesMax ? (
+        <p className="notice is-warning">Today's sign-in emails have run out. Nobody new can sign in until tomorrow.</p>
       ) : null}
       {v.customers.length ? (
         <ul className="rows table customers-table">

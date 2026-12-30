@@ -87,8 +87,8 @@ export const BACK = {
 
 /** What the customer hears when an order arrives at a standing, once the time to undo it is up. @type {Partial<Record<Standing, string>>} */
 export const TELLS = {
-  ready: `The customer gets an email that it's ready, ${EMAIL_HOLD_MS / 1000} seconds later, so you can undo it first.`,
-  collected: `The customer gets a thank-you email, ${EMAIL_HOLD_MS / 1000} seconds later, so you can undo it first.`,
+  ready: `Emails the customer after ${EMAIL_HOLD_MS / 1000} seconds, so you can undo it first.`,
+  collected: `Emails a thank-you after ${EMAIL_HOLD_MS / 1000} seconds, so you can undo it first.`,
 };
 
 /** How the flash describes an order that has just arrived at a standing. @type {Partial<Record<Standing, string>>} */

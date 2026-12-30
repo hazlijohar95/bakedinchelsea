@@ -97,6 +97,29 @@ export function Help({ id, about, children }: { id: string; about: string; child
   );
 }
 
+/** A part of a bar: how many, and which colour. */
+export type Share = { n: number; tone: "sold" | "held" | "table" };
+
+/**
+ * How much of something is taken, as a bar that fills: slices sold, cakes booked, emails sent. It is a picture of
+ * numbers written beside it, so a screen reader skips it.
+ */
+export function Meter({ parts, of }: { parts: Share[]; of: number }) {
+  return (
+    <span className="meter is-soft" aria-hidden="true">
+      {parts
+        .filter((p) => p.n > 0)
+        .map((p) => (
+          <span
+            key={p.tone}
+            className={`is-${p.tone}`}
+            style={{ width: `${Math.min(100, (p.n / Math.max(of, 1)) * 100)}%` }}
+          />
+        ))}
+    </span>
+  );
+}
+
 /** "Nothing needs you right now." with its tick. */
 export function Calm({ children, check = false }: { children: React.ReactNode; check?: boolean }) {
   return (

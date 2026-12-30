@@ -156,7 +156,7 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
   const early = v.phase === "early";
   // With no slices listed yet, the opening time may be only when she published. Then the waitlist comes first.
   const opens = v.preorders || (w && Date.parse(v.opensAt ?? "") > Date.parse(w.closesAt)) ? v.opensAt : null;
-  /** @type {{ name: string, when: string, now: boolean }[]} */
+  /** `now`: the step to act on. `on`: it's happening, so it says Now. @type {{ name: string, when: string, now: boolean, on?: boolean }[]} */
   const steps = [];
   if (w && !invite)
     steps.push({
@@ -168,12 +168,14 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
             ? `Open until ${shortMoment(w.closesAt)}`
             : "Closed. Invitations go out by email",
       now: w.phase !== "closed",
+      on: w.phase === "open",
     });
   if (v.earlyFrom)
     steps.push({
       name: invite ? "You choose first" : "The priority list chooses first",
-      when: early ? `On now, until ${shortMoment(v.opensAt)}` : `From ${shortMoment(v.earlyFrom)}`,
+      when: early ? `Until ${shortMoment(v.opensAt)}` : `From ${shortMoment(v.earlyFrom)}`,
       now: early,
+      on: early,
     });
   // Their emails go once early access is on, after the priority list's, for what it leaves, so there is no time to promise.
   if (v.earlyFrom && w && !invite)
@@ -195,8 +197,13 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
       <h2 class="h2" id="slices-title">The slices</h2>
       <p><strong>${rm(v.priceSen)}</strong> a slice</p>
     </div>
-    <p class="pop-limit">${aboutSlices(v.slices)}, ${v.perPersonMax === 1 ? "one" : `up to ${v.perPersonMax}`} each. Pay online, then collect at the pop-up.</p>
-    <ul class="pop-cakes">${v.flavours.map((f) => html`<li><a class="pop-cakes__slice" ${opensSlice(f)}>${flavourPhoto(f, menu, "(min-width: 900px) 280px, (min-width: 600px) 33vw, 50vw")}<span>${f.name}</span><span class="pop-cakes__more">What’s in it</span></a>${sliceSheet(f, menu)}</li>`)}</ul>
+    <ul class="badges">
+      <li>${raw(icon("slice"))}${aboutSlices(v.slices)}</li>
+      <li>${raw(icon("person"))}${v.perPersonMax === 1 ? "One" : `Up to ${v.perPersonMax}`} each</li>
+      <li>${raw(icon("bag"))}Pay online, collect at the pop-up</li>
+    </ul>
+    <ul class="pop-cakes">${v.flavours.map((f) => html`<li><a class="pop-cakes__slice" ${opensSlice(f)}>${flavourPhoto(f, menu, "(min-width: 900px) 280px, (min-width: 600px) 33vw, 50vw")}<span class="pop-cakes__more">${raw(icon("info"))}</span><span><span class="visually-hidden">What’s in </span>${f.name}</span></a>${sliceSheet(f, menu)}</li>`)}</ul>
+    <p class="pop-in">${ANY_SLICE} Tap a slice to see what’s in it.</p>
     ${slicesOnly ? SLICES_ONLY : ""}
     </section>`
         : ""
@@ -204,7 +211,7 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
     <section class="pop-how" aria-labelledby="how-title">
     <h2 class="h2" id="how-title">How to get yours</h2>
     <ol class="pop-steps">
-      ${steps.map((s) => html`<li class="pop-step" ${s.now ? raw('aria-current="step"') : ""}><strong>${s.name}</strong><span>${s.when}</span></li>`)}
+      ${steps.map((s) => html`<li class="pop-step" ${s.now ? raw('aria-current="step"') : ""}><strong>${s.name}${s.on ? html` <span class="pop-now">Now</span>` : ""}</strong><span>${s.when}</span></li>`)}
     </ol>
     ${early ? html`<p class="pop-soon__early">On the priority list, or have five passport stamps? <a href="/popups/${v.id}?early#sale-title">Choose your ${sliceWord(v.perPersonMax)} now</a></p>` : ""}
     </section>
@@ -309,8 +316,8 @@ function preorderForm(v, { turnstileSiteKey, invite = null, menu = [] }) {
     </div>
   </div>
   <ul class="pop-terms" ${enabled ? "" : raw("hidden")}>
-    <li>${BEARER_NOTE}</li>
-    <li>${NO_SHOW_POLICY}</li>
+    <li>${raw(icon("gift"))}<span>${BEARER_NOTE}</span></li>
+    <li>${raw(icon("clock"))}<span>${NO_SHOW_POLICY}</span></li>
   </ul>
   ${enabled && botCheckWidget(turnstileSiteKey, { quiet: true, dark: true })}
   <div class="bar pay-bar" ${enabled ? "" : raw("hidden")}>

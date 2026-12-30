@@ -2,13 +2,14 @@ import { createFileRoute, Link, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { count } from "../../../../worker/admin/ui.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
+import { BEEN } from "../../../../worker/domain/waitlist.js";
 import { SHOWS, type Show } from "../../../../worker/waitlist/admin.js";
 import { inviteEmails, WhoWhen } from "../../../components/early";
 import { ActionForm, Field } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
 import { Matching, Pager, SearchBox } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
-import { A, Calm, Help, headingOf } from "../../../components/ui";
+import { A, Calm, Help, headingOf, Meter } from "../../../components/ui";
 import { Bars, Known, recordOf } from "../../../components/waitlist";
 import { actOnTicked, declineRest, getWaitlist, invite } from "../../../server/waitlist";
 
@@ -50,11 +51,20 @@ function PhaseLine({ v }: { v: Ready }) {
   if (v.phase === "before")
     return (
       <>
-        Opens {dateTime(w.opensAt)}, closes {dateTime(w.closesAt)}.
+        <span className="pill">Not open yet</span> {dateTime(w.opensAt)} to {dateTime(w.closesAt)}
       </>
     );
-  if (v.phase === "open") return <>Open now. Closes {dateTime(w.closesAt)}.</>;
-  return <>Closed {dateTime(w.closesAt)}.</>;
+  if (v.phase === "open")
+    return (
+      <>
+        <span className="pill ready">Open</span> until {dateTime(w.closesAt)}
+      </>
+    );
+  return (
+    <>
+      <span className="pill off">Closed</span> {dateTime(w.closesAt)}
+    </>
+  );
 }
 
 /** How far the invitation emails have got, until they have all gone. */
@@ -64,19 +74,26 @@ function Sending({ v }: { v: Ready }) {
   if (v.plan.emailsFrom)
     return (
       <p className="notice" role="note">
-        {count(s.invited - s.inviteSent, "invitation email")} ready to go {dateTime(v.plan.emailsFrom)}, when early
-        access opens. Until then you can take any of them back.
+        {count(s.invited - s.inviteSent, "invitation email")} ready to go {dateTime(v.plan.emailsFrom)}. You can take
+        them back until then.
       </p>
     );
+  const stuck = s.inviteFailed.length
+    ? `We couldn't reach ${s.inviteFailed.slice(0, 5).join(", ")}${s.inviteFailed.length > 5 ? ` and ${s.inviteFailed.length - 5} more` : ""} yet, and keep trying. Check the address, or send their link by WhatsApp from their page.`
+    : v.popup?.kept && !v.popup.poolLeft
+      ? "The rest wait until there is a slice for them."
+      : "";
   return (
-    <p className="notice" role="note">
-      {s.inviteSent} of {s.invited} invitation emails sent.{" "}
-      {s.inviteFailed.length
-        ? `We couldn't reach ${s.inviteFailed.slice(0, 5).join(", ")}${s.inviteFailed.length > 5 ? ` and ${s.inviteFailed.length - 5} more` : ""} yet, and keep trying. Check the address, or send their link by WhatsApp from their page.`
-        : v.popup?.kept && !v.popup.poolLeft
-          ? "The rest wait until there is a slice for them."
-          : "The rest are on their way."}
-    </p>
+    <div className="notice sending" role="note">
+      <p>
+        <strong>
+          {s.inviteSent} of {s.invited}
+        </strong>{" "}
+        invitation emails sent
+      </p>
+      <Meter of={s.invited} parts={[{ n: s.inviteSent, tone: "sold" }]} />
+      {stuck ? <p>{stuck}</p> : null}
+    </div>
   );
 }
 
@@ -139,7 +156,7 @@ function Plan({ v }: { v: Ready }) {
     <div className="panel stack">
       <h2>Invite to {headingOf(popup.title)}</h2>
       <p>
-        <strong>{count(popup.poolLeft, "slice")}</strong> left for people you invite, up to {popup.perPersonMax} each.
+        <strong>{count(popup.poolLeft, "slice")}</strong> left for them, up to {popup.perPersonMax} each
       </p>
       <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, back }} className="stack" guard={false}>
         <Field
@@ -148,16 +165,16 @@ function Plan({ v }: { v: Ready }) {
           className="narrow"
           hint={
             plan.spare
-              ? `${plan.left} left to invite, and slices enough for them all.`
+              ? `Enough slices for all ${plan.left} left to invite.`
               : plan.suggestion
-                ? `${plan.suggestion} would cover the ${count(plan.unclaimed, "slice")} not yet spoken for.`
-                : "The slices left are already covered by people invited."
+                ? `${plan.suggestion} would cover the ${count(plan.unclaimed, "slice")} not spoken for.`
+                : "People already invited cover the slices left."
           }
           help={
             <>
               Invitations go in ranking order and skip anyone set aside or already on the priority list. Inviting a few
               more is safe: slices go to whoever pays first. An invitation stops counting as spoken for a day after its
-              email, though it still works.
+              email, though it still works. To choose people yourself, tick them in the list, then tap Invite.
             </>
           }
         >
@@ -203,8 +220,7 @@ function Plan({ v }: { v: Ready }) {
           </button>
         </ActionForm>
       ) : null}
-      <p className="hint">To choose people yourself, tick them in the list, then tap Invite.</p>
-      <WhoWhen from={popup.earlyFrom} until={popup.opensAt} kept={popup.kept} />
+      <WhoWhen from={popup.earlyFrom} until={popup.opensAt} kept={popup.kept} now={v.now} />
     </div>
   );
 }
@@ -267,13 +283,13 @@ function EntryRow({ e }: { e: Row }) {
             <strong>{e.name}</strong>
             {e.pick === 1 ? <span className="pill warm">Shortlisted</span> : null}
             <Known e={e} />
+            {e.been && e.been !== BEEN.new ? <span className="pill">Had our cake</span> : null}
           </span>
           {e.why ? <span className="wl-row__why">{e.why}</span> : null}
           <span className="wl-row__meta spaced muted">
             <span>
               {e.slices === 4 ? "4 or more slices" : count(e.slices, "slice")}, {e.flavours.join(", ")}
             </span>
-            {e.been ? <span className="wide-only">Had our cake? {e.been}</span> : null}
             {recordOf(e).map((fact) => (
               <span key={fact}>{fact}</span>
             ))}

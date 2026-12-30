@@ -8,7 +8,7 @@ import { Icon } from "../../../components/Icon";
 import { Matching, SearchBox } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
 import { EntryFields } from "../../../components/priority";
-import { A, Calm } from "../../../components/ui";
+import { A, Calm, Help, Meter } from "../../../components/ui";
 import { addPriority, emailPriority, getPriorityList } from "../../../server/priority";
 
 export const Route = createFileRoute("/_shell/priority/")({
@@ -29,33 +29,35 @@ type Entry = List["entries"][number];
  * Whether the list can do anything at the next pop-up: it only matters in an early window, which needs an opening
  * time and early access hours.
  */
-function EarlyNotice({ next }: { next: Next }) {
+function EarlyNotice({ next, now }: { next: Next; now: string }) {
   if (!next)
     return (
       <p className="notice" role="note">
-        No pop-up is coming up. When you make the next one, set when pre-orders open and an early access time, and
-        everyone here can pre-order first.
+        No pop-up is coming up. Give the next one early access, and everyone here can pre-order first.
       </p>
     );
   const link = <A href={`/admin/popups/${next.id}`}>{next.title}</A>;
   if (!next.earlyFrom)
     return (
       <p className="notice is-warning" role="note">
-        {link} has no early access, so nobody on this list can order before everyone else. In the pop-up, set when
-        pre-orders open and the early access hours.
+        {link} has no early access, so this list can't order first. Set when pre-orders open and the early access hours.
       </p>
     );
   return (
-    <div className="notice stack-tight" role="note">
-      <p>The next pop-up is {link}.</p>
-      <WhoWhen from={next.earlyFrom} until={next.opensAt} kept={next.listReserve} />
+    <section className="notice stack" aria-labelledby="next-h">
+      <h2 id="next-h">{link}</h2>
+      <WhoWhen from={next.earlyFrom} until={next.opensAt} kept={next.listReserve} now={now} />
       {next.listReserve ? null : (
-        <p>
-          No slices are kept for this list, so others with early access could take them all.{" "}
-          <A href={`/admin/popups/${next.id}`}>Set how many in the pop-up</A>
+        <p className="with-help">
+          <A className="tap" href={`/admin/popups/${next.id}`}>
+            Keep some slices for this list
+          </A>
+          <Help id="help-reserve" about="keeping slices">
+            None are kept now, so others with early access could take them all.
+          </Help>
         </p>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -71,36 +73,39 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
   const people = `${emails.of} ${emails.of === 1 ? "person" : "people"}`;
   return (
     <section className="card stack" aria-labelledby="tell-h">
-      <h2 id="tell-h">Tell them</h2>
-      <p>
+      <div className="section-bar">
+        <div className="with-help">
+          <h2 id="tell-h">Tell them</h2>
+          <Help id="help-tell" about="these emails">
+            Each gets their own link, which lets them in whatever details they type.{" "}
+            {emails.open ? "" : `Whoever hasn't pre-ordered hears again when it opens to them, ${opens}. `}
+            {emails.started ? "Emails go in batches, every 10 minutes." : "Nothing is sent until you press the button."}
+          </Help>
+        </div>
         <A className="tap" href={`/admin/popups/${next.id}/emails`}>
-          See the emails, and add your own words
+          See the emails
         </A>
-      </p>
+      </div>
       {emails.of === 0 ? null : emails.started ? (
-        <p>
-          {emails.told} of {people} emailed {emails.open ? "that it's open to them" : "when their turn is"}.
-          {emails.told + failed.length < emails.of ? " The rest go in batches, every 10 minutes." : ""}
-          {emails.open ? "" : ` Whoever hasn't pre-ordered hears again when it opens to them, ${opens}.`}
-        </p>
-      ) : (
-        <>
+        <div className="sending">
           <p>
-            {emails.open
-              ? "It's open to them now. Email each of them their own link."
-              : `Email each of them their own link and when their turn is. They hear again when it opens to them, ${opens}.`}{" "}
-            The link lets them in whatever details they type. Nothing is sent until you press this.
+            <strong>
+              {emails.told} of {emails.of}
+            </strong>{" "}
+            emailed {emails.open ? "that it's open to them" : "when their turn is"}
           </p>
-          <ActionForm action={emailPriority} hidden={{ popupId: next.id }}>
-            <button
-              type="submit"
-              className="btn primary"
-              data-confirm={`Email ${people} about ${next.title}? Check its date, price and times first.`}
-            >
-              Email {people}
-            </button>
-          </ActionForm>
-        </>
+          <Meter of={emails.of} parts={[{ n: emails.told, tone: "sold" }]} />
+        </div>
+      ) : (
+        <ActionForm action={emailPriority} hidden={{ popupId: next.id }}>
+          <button
+            type="submit"
+            className="btn primary"
+            data-confirm={`Email ${people} about ${next.title}? Check its date, price and times first.`}
+          >
+            Email {people}
+          </button>
+        </ActionForm>
       )}
       {failed.length ? (
         <p className="alert" role="note">
@@ -116,10 +121,7 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
       ) : null}
       {byHand.length ? (
         <details className="fold">
-          <summary>
-            {byHand.length === 1 ? "1 person has" : `${byHand.length} people have`} no email. Send their link on
-            WhatsApp
-          </summary>
+          <summary>{byHand.length} without an email: send their link on WhatsApp</summary>
           <div className="row">
             {byHand.map((e) => (
               <a
@@ -242,7 +244,7 @@ function PriorityList() {
           <EntryFields entry={{ name: "", phone: "", email: "", note: "" }} submit="Add to the list" />
         </ActionForm>
       </section>
-      <EarlyNotice next={v.next} />
+      <EarlyNotice next={v.next} now={v.now} />
       {v.next ? <TellThem next={v.next} emails={v.emails} entries={v.entries} /> : null}
       {v.entries.length ? <Entries entries={v.entries} query={q.trim()} /> : <Calm>Nobody on the list yet.</Calm>}
     </Page>

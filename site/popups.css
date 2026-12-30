@@ -235,6 +235,18 @@
     font: inherit;
     letter-spacing: inherit;
   }
+  /* On the list already: two sentences, so one under the other. */
+  .join-bar--joined .bar__amount {
+    display: grid;
+    gap: 0;
+  }
+  .join-bar--joined .bar__amount strong {
+    color: var(--color-foreground);
+    font-weight: 600;
+  }
+  .join-bar--joined .bar__amount span::first-letter {
+    text-transform: uppercase;
+  }
 }
 
 .pop-sale {
@@ -465,13 +477,39 @@
 .pop-cakes__slice .pop-cake {
   margin-bottom: 10px;
 }
+/* The mark on a slice's photo that says there's more to read. */
+.pop-cakes__slice {
+  position: relative;
+}
 .pop-cakes__more {
-  margin-top: 2px;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--color-background);
+  color: var(--color-foreground);
+}
+.pop-cakes__more .icon {
+  width: 20px;
+  height: 20px;
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .pop-cakes .pop-cake img {
+    transition: transform var(--motion-cover);
+  }
+  .pop-cakes__slice:hover .pop-cake img {
+    transform: scale(1.03);
+  }
+}
+.pop-in {
+  margin: 0;
   color: var(--color-muted);
   font-size: var(--text-sm);
-  font-weight: 400;
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  line-height: var(--leading-sm);
 }
 /* What a slice opens: its photo in full, then what's in it. */
 .pop-slice {
@@ -539,8 +577,16 @@
 .pop-step:last-child {
   padding-bottom: 0;
 }
-.pop-step span {
+.pop-step > span {
   color: var(--color-muted);
+}
+.pop-now {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: var(--radius-full);
+  background: var(--color-blush);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
 }
 /* A dot for each step, filled for the one happening now, on a line that joins them. */
 .pop-step::before {
@@ -620,10 +666,20 @@
   display: grid;
   gap: 8px;
   margin: 0;
-  padding: 0 0 0 1.2em;
+  padding: 0;
   color: var(--color-muted);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
+  list-style: none;
+}
+.pop-terms li {
+  display: flex;
+  gap: 10px;
+}
+.pop-terms .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
 }
 .pop-details .saved {
   margin: 0 0 16px;

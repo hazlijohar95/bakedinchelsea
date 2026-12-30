@@ -10,7 +10,7 @@ import { POINTS_BOUNDS } from "../../../worker/domain/settings.js";
 import { ActionForm, Field, MoneyInput } from "../../components/forms";
 import { Icon } from "../../components/Icon";
 import { Page, title } from "../../components/Page";
-import { A, Calm } from "../../components/ui";
+import { A, Calm, Help } from "../../components/ui";
 import { getPoints, savePoints, setPointsOn } from "../../server/points";
 
 export const Route = createFileRoute("/_shell/points")({
@@ -28,11 +28,11 @@ function Switch({ rules }: { rules: PointsData["rules"] }) {
       <p className="setup-state">
         {rules.on ? (
           <>
-            <strong>Points are on.</strong> Orders earn them once collected, and customers use them at checkout.
+            <strong>Points are on.</strong> Earned once collected, used at checkout.
           </>
         ) : (
           <>
-            <strong>Points are off.</strong> Customers don't see them, and new orders don't earn any.
+            <strong>Points are off.</strong> Customers don't see or earn any.
           </>
         )}
       </p>
@@ -44,14 +44,13 @@ function Switch({ rules }: { rules: PointsData["rules"] }) {
             data-confirm={
               rules.on
                 ? "Turn points off? Customers can't see or use them until you turn them back on. Nobody's balance is removed."
-                : `Turn points on? Every order placed from now on earns ${percentBack(rules.perTen)}% back in points.`
+                : `Turn points on? Every order placed from now on earns ${percentBack(rules.perTen)}% back in points. Orders already placed don't earn any.`
             }
           >
             {rules.on ? "Turn points off" : "Turn points on"}
           </button>
         </ActionForm>
       </div>
-      {rules.on ? null : <p className="hint">Check the rules below first. Orders already placed don't earn any.</p>}
     </section>
   );
 }
@@ -66,11 +65,10 @@ function ComingBack({ v }: { v: PointsData }) {
           <strong>
             {v.repeat} of {v.customers}
           </strong>{" "}
-          customers have bought more than once
+          customers came back
         </li>
         <li>
-          <strong>{rm(v.returningSen)}</strong> from returning customers in {SALES_MONTHS} months, {share}% of{" "}
-          {rm(v.salesSen)}
+          <strong>{rm(v.returningSen)}</strong> from them in {SALES_MONTHS} months, {share}% of sales
         </li>
       </ul>
       <p>
@@ -88,8 +86,7 @@ function Balances({ v }: { v: PointsData }) {
       <h2 id="points-h">Points</h2>
       <ul className="figures">
         <li>
-          <strong>{rm(worthSen(v.owed))}</strong> waiting to be used: {pointsText(v.owed)},{" "}
-          {count(v.holders, "customer")}
+          <strong>{rm(worthSen(v.owed))}</strong> to be used, by {count(v.holders, "customer")}
         </li>
         <li>
           <strong>{rm(worthSen(v.spent))}</strong> taken off orders in {SALES_MONTHS} months
@@ -107,26 +104,23 @@ function Quiet({ people }: { people: PointsData["quiet"] }) {
     <section className="card" aria-labelledby="quiet-h">
       <h2 id="quiet-h">Haven't ordered in {QUIET_MONTHS} months</h2>
       {people.length ? (
-        <>
-          <p className="muted">Up to 20, the biggest spenders first. Open one to message them.</p>
-          <ul className="rows">
-            {people.map((p) => (
-              <li key={p.id}>
-                <A className="row-link" href={`/admin/customers/${p.id}`}>
-                  <span className="row-text">
-                    <strong>{p.name}</strong>
-                    <span>
-                      {count(p.orders, "order")}, {rm(p.spentSen)}
-                      {p.points ? `, ${pointsText(p.points)} to use` : ""}
-                    </span>
-                    <span className="muted">Last collected {dayMonthYear(p.last)}</span>
+        <ul className="rows">
+          {people.map((p) => (
+            <li key={p.id}>
+              <A className="row-link" href={`/admin/customers/${p.id}`}>
+                <span className="row-text">
+                  <strong>{p.name}</strong>
+                  <span>
+                    {count(p.orders, "order")}, {rm(p.spentSen)}
+                    {p.points ? `, ${pointsText(p.points)} to use` : ""}
                   </span>
-                  <Icon name="chevron" />
-                </A>
-              </li>
-            ))}
-          </ul>
-        </>
+                  <span className="muted">Last collected {dayMonthYear(p.last)}</span>
+                </span>
+                <Icon name="chevron" />
+              </A>
+            </li>
+          ))}
+        </ul>
       ) : (
         <Calm check>Nobody has gone quiet.</Calm>
       )}
@@ -139,11 +133,13 @@ function Rules({ rules, cakes }: { rules: PointsData["rules"]; cakes: PointsData
   return (
     <ActionForm action={savePoints} className="stack" noValidate>
       <section className="card stack">
-        <h2>The rules</h2>
-        <p className="muted">
-          A point is always worth 5 sen. A change here counts for orders placed after you save it. Orders already placed
-          keep what they were promised.
-        </p>
+        <div className="with-help">
+          <h2>The rules</h2>
+          <Help id="help-rules" about="the rules">
+            A point is always worth 5 sen. A change here counts for orders placed after you save it. Orders already
+            placed keep what they were promised.
+          </Help>
+        </div>
         <Field
           label="Points for every RM10 paid"
           name="perTen"
@@ -208,8 +204,12 @@ function Rules({ rules, cakes }: { rules: PointsData["rules"]; cakes: PointsData
         </Field>
       </section>
       <section className="card stack">
-        <h2>Double points</h2>
-        <p className="muted">To fill a quiet day or get a new cake tried. An order never earns more than double.</p>
+        <div className="with-help">
+          <h2>Double points</h2>
+          <Help id="help-double" about="double points">
+            To fill a quiet day or get a new cake tried. An order never earns more than double.
+          </Help>
+        </div>
         <fieldset className="field">
           <legend>Cakes collected on</legend>
           <div className="choices">
@@ -237,15 +237,15 @@ function Rules({ rules, cakes }: { rules: PointsData["rules"]; cakes: PointsData
             ))}
           </div>
         </fieldset>
-        <div className="choices">
+        <div className="choices with-help">
           <label className="choice">
             <input type="checkbox" name="doubleBirthday" defaultChecked={rules.doubleBirthday} />{" "}
-            <span>Cakes collected in a customer's birthday month</span>
+            <span>In a customer's birthday month</span>
           </label>
+          <Help id="help-birthday" about="birthday months">
+            Only when they've saved their birthday in their account at least 30 days before, and order signed in.
+          </Help>
         </div>
-        <p className="hint">
-          Only when they've saved their birthday in their account at least 30 days before, and order signed in.
-        </p>
       </section>
       <div className="save-bar">
         <button type="submit" className="btn primary">

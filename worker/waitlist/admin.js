@@ -144,6 +144,7 @@ export async function loadWaitlist(c, query) {
 
   return {
     section: /** @type {const} */ ("waitlist"),
+    now: c.now.toISOString(),
     waitlist: w,
     waitlists: all.map((x) => ({ id: x.id, title: x.title })),
     phase: waitlistPhase(w, c.now),

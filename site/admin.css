@@ -1490,9 +1490,6 @@ h2 + .section-link,
     margin-block: -4px;
   }
 }
-.today .today-hint {
-  margin: 0 0 12px;
-}
 
 /* ---- An order ---- */
 
@@ -1763,8 +1760,32 @@ mark {
   font-weight: 700;
 }
 .day-status {
+  display: grid;
+  gap: 4px;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+/* How full the day is: its bar, its count, and a tag for what is out of the ordinary. */
+.day-fill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.day-fill .meter {
+  flex: 0 1 96px;
+  min-width: 48px;
+}
+.day-cell.today .meter {
+  background: var(--color-background);
+}
+.day-note {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+.day-cell.today .day-note {
+  color: inherit;
 }
 /* A pop-up on that day: she is out selling, so the cake count alone would mislead. */
 .day-popup {
@@ -1875,7 +1896,11 @@ mark {
     color: var(--color-muted);
   }
   .day-status {
+    width: 100%;
     font-size: var(--text-xs);
+  }
+  .day-fill .meter {
+    flex: 1 1 48px;
   }
 }
 .plaques li {
@@ -1979,6 +2004,27 @@ form.stack {
   color: var(--color-foreground);
   font: 400 var(--text-sm) / var(--leading-sm) var(--font-sans);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .help-text {
+    opacity: 0;
+    transform: translateY(-4px);
+    transition:
+      opacity var(--motion-state),
+      transform var(--motion-state),
+      display var(--motion-state) allow-discrete,
+      overlay var(--motion-state) allow-discrete;
+  }
+  .help-text:popover-open {
+    opacity: 1;
+    transform: none;
+  }
+  @starting-style {
+    .help-text:popover-open {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+}
 @supports (position-area: bottom) {
   .help-text {
     inset: auto;
@@ -1988,6 +2034,14 @@ form.stack {
       flip-block,
       flip-inline,
       flip-block flip-inline;
+  }
+  /* A phone has no room to the side of most question marks, so there it is centred on one and kept on the screen. */
+  @media (max-width: 699px) {
+    .help-text {
+      margin: 0 16px;
+      position-area: bottom span-all;
+      position-try-fallbacks: flip-block;
+    }
   }
 }
 .hint {
@@ -2942,10 +2996,6 @@ body:has(.door) .main {
   margin: 16px 0 24px;
   font-variant-numeric: tabular-nums;
 }
-.list-note {
-  margin: 12px 0;
-  font-size: var(--text-sm);
-}
 .start-all {
   margin: 0;
 }
@@ -3088,6 +3138,11 @@ body:has(.door) .main {
   text-align: left;
   cursor: pointer;
 }
+.setup-site__choice svg {
+  width: 28px;
+  height: 28px;
+  margin-bottom: 4px;
+}
 .setup-site__choice span {
   color: var(--color-muted);
   font-size: var(--text-sm);
@@ -3175,6 +3230,10 @@ body:has(.door) .main {
 .setup-slot > .field-error {
   grid-column: 1 / -1;
 }
+.setup-slot > .pill {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
 .setup-moves {
   display: flex;
   gap: 4px;
@@ -3219,6 +3278,10 @@ body:has(.door) .main {
     bottom: 0;
     margin: 0;
     padding: 12px 0;
+  }
+  .save-bar .btn {
+    flex: none;
+    margin-left: auto;
   }
 }
 @media (max-width: 899px) {
@@ -3794,22 +3857,165 @@ html:has(.save-bar) {
   font-weight: 400;
 }
 
-/* Who can pre-order when: the time, then who. */
+/* Who can pre-order when: two steps on a line, the one happening now filled in. */
 .who-when {
   display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.who-when li {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding-left: 28px;
+}
+.who-when li::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--color-border-strong);
+  border-radius: 50%;
+}
+.who-when li[aria-current]::before {
+  border-color: var(--color-raspberry-ink);
+  background: var(--color-raspberry-ink);
+}
+.who-when li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 23px;
+  bottom: -17px;
+  left: 6px;
+  width: 2px;
+  background: var(--color-border);
+}
+.who-when__who {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  margin: 0;
 }
-.who-when dt {
-  font-weight: 600;
+.who-when__detail {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
 }
-.who-when dd {
-  margin: 0;
-}
-@media (min-width: 640px) {
-  .who-when > div {
-    display: grid;
-    grid-template-columns: 180px minmax(0, 1fr);
-    gap: 0 16px;
+@media (min-width: 700px) {
+  .who-when {
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
   }
+  .who-when li {
+    align-content: start;
+    padding: 28px 24px 0 0;
+  }
+  .who-when li::before {
+    top: 0;
+  }
+  .who-when li:not(:last-child)::after {
+    top: 6px;
+    right: 8px;
+    bottom: auto;
+    left: 22px;
+    width: auto;
+    height: 2px;
+  }
+}
+
+/* A bar that fills: slices sold, cakes booked, emails sent. The numbers are always written beside it. */
+.meter.is-soft {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--color-border);
+}
+.meter.is-soft span {
+  flex: none;
+}
+.meter .is-held {
+  background: var(--color-yolk);
+}
+.meter .is-table {
+  background: var(--color-foreground);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .meter.is-soft span {
+    transition: width var(--motion-cover);
+  }
+}
+/* Each flavour's slices: its name and what is left, over its bar. */
+.stock {
+  display: grid;
+  gap: 20px 40px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stock li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+}
+.stock :is(.meter, .muted) {
+  grid-column: 1 / -1;
+}
+.stock .muted {
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+.stock__left {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.stock__left.is-out {
+  color: var(--color-error);
+}
+@media (min-width: 700px) {
+  .stock {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.stock-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-xs);
+  list-style: none;
+}
+.stock-key li::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--color-raspberry-ink);
+}
+.stock-key .is-held::before {
+  background: var(--color-yolk);
+}
+.stock-key .is-table::before {
+  background: var(--color-foreground);
+}
+.sending {
+  display: grid;
+  gap: 8px;
+}
+.sending p {
+  margin: 0;
+}
+.hint.has-icon {
+  display: flex;
+  gap: 8px;
+}
+.hint.has-icon svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
 }

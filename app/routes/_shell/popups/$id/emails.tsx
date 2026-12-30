@@ -2,7 +2,7 @@ import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionForm, Field } from "../../../../components/forms";
 import { Page, title } from "../../../../components/Page";
-import { Calm } from "../../../../components/ui";
+import { Calm, Help } from "../../../../components/ui";
 import { getPopupEmails, saveEmailNote, sendTestEmail } from "../../../../server/popups";
 
 // The pop-up's emails to the priority list and to waitlist invitees, as they will be sent: to read, add to and test
@@ -123,19 +123,20 @@ function Emails() {
         </Link>
       </p>
       <header className="page-head">
-        <h1>Emails</h1>
+        <div className="with-help">
+          <h1>Emails</h1>
+          {v.emails.length ? (
+            <Help id="help-emails" about="these emails">
+              Each email has the customer's own link: they choose, pay online, and that reserves it. “Aisha” stands in
+              for their name. Tests go to {v.you}, and their button opens the pop-up's page as anyone sees it.
+            </Help>
+          ) : null}
+        </div>
       </header>
       {v.emails.length ? (
-        <p>
-          Nothing is sent to customers from this page. Each email has their own link: they choose, pay online, and that
-          reserves it. “Aisha” stands in for their name. Tests go to {v.you}, and their button opens the pop-up's page
-          as anyone sees it.
-        </p>
+        <p className="lede">A preview. Nothing is sent to customers from here.</p>
       ) : (
-        <Calm>
-          This pop-up has no early access, so there is nobody to tell first. Set when pre-orders open and the early
-          access hours.
-        </Calm>
+        <Calm>This pop-up has no early access, so there is nobody to tell first.</Calm>
       )}
       {AUDIENCES.map(({ audience, heading, words, sent }) => {
         const emails = v.emails.filter((e) => e.audience === audience);
