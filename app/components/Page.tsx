@@ -51,7 +51,7 @@ export function NotFoundPage() {
   );
 }
 
-/** A loader or a page that failed. Nothing about the error is shown; the Worker has logged it. */
+/** A loader or a page that failed. Nothing about the error is shown; the Worker has logged it, or app/lib/crash-watch.js reports it. */
 export function ErrorPage({ reset }: ErrorComponentProps) {
   const router = useRouter();
   return (

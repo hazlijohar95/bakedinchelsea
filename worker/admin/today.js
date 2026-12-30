@@ -1,14 +1,18 @@
 // @ts-check
-// Today, the home screen, as data: what needs Marina, who collects when, and what to bake next. The admin app draws
-// it (app/routes/_shell/index.tsx); the JSON API returns it.
+// Today, the home screen, as data: what needs Marina, who collects when, what to bake next, and the run-up to the
+// next pop-up. The admin app draws it (app/routes/_shell/index.tsx); the JSON API returns it.
 
 import { listOrders, orderCounts } from "../db/orders.js";
-import { listPopups, passCounts } from "../db/popups.js";
+import { passCounts, popupsForList } from "../db/popups.js";
 import { countNewRequests, latestRequests } from "../db/requests.js";
 import { getSettings } from "../db/settings.js";
-import { addDays, todayInMalaysia } from "../domain/dates.js";
+import { waitlistsForComingPopups } from "../db/waitlist.js";
+import { addDays, daysBetween, todayInMalaysia } from "../domain/dates.js";
+import { momentsAhead } from "../domain/launch.js";
 import { CONFIRMED } from "../domain/order.js";
 import { eventDate } from "../domain/popup.js";
+import { liveOf } from "../popups/live.js";
+import { invitesToMake } from "../waitlist/plan.js";
 import { bakingList } from "./calendar.js";
 import { failedEmails, needsYou, newsOf, REQUESTS_SHOWN, refundsOwed, uncollectedFrom } from "./inbox.js";
 
@@ -17,6 +21,7 @@ import { failedEmails, needsYou, newsOf, REQUESTS_SHOWN, refundsOwed, uncollecte
 /** @typedef {Omit<Order, "events">} ListedOrder */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {import("./inbox.js").InboxItem} InboxItem */
+/** @typedef {import("../domain/popup.js").Live} Live */
 
 /** A pop-up on today or tomorrow, with how many passes have been handed over. @typedef {{ id: string, title: string, date: string, startsAt: string, endsAt: string, collected: number, passes: number }} PopupDay */
 
@@ -49,15 +54,52 @@ export function bakeNext(orders) {
 }
 
 /**
- * Published pop-ups on today or tomorrow, with their hand-overs so far.
- * @param {Database} db @param {Date} now @param {string} today @returns {Promise<PopupDay[]>}
+ * The next pop-up after today, in the run-up to it. On its own day it is one of `popups`, with Door mode.
+ * @typedef {object} Launch
+ * @property {string} id
+ * @property {string} title
+ * @property {number} days  Until its day, in Malaysia.
+ * @property {{ n: number, label: string }[]} figures  The waitlist until slices can be ordered, then the slices.
+ * @property {import("../domain/launch.js").Moment[]} ahead  What is still to come, soonest first.
  */
-async function popupsSoon(db, now, today) {
-  const [live, counts] = await Promise.all([
-    listPopups(db, { statuses: ["published"], endedAfter: now.toISOString() }),
+
+/**
+ * The numbers that matter now. Slices held by an unpaid checkout count as on passes, as on the pop-up's own page.
+ * @param {Live} live @param {{ total: number, lastDay: number, invited: number, closesAt: string } | null} waitlist
+ * @param {Date} now @returns {Launch["figures"]}
+ */
+function launchFigures({ inv, usage, phase }, waitlist, now) {
+  const invited = waitlist?.invited ? [{ n: waitlist.invited, label: "invited" }] : [];
+  if (phase === "upcoming") {
+    if (!waitlist) return [];
+    const joining = now.getTime() < Date.parse(waitlist.closesAt);
+    return [
+      { n: waitlist.total, label: "on the waitlist" },
+      ...(joining ? [{ n: waitlist.lastDay, label: "new since yesterday" }] : []),
+      ...invited,
+    ];
+  }
+  return [
+    { n: usage.held, label: "slices on passes" },
+    phase === "closed" ? { n: inv.left, label: "left for walk-ins" } : { n: inv.poolLeft, label: "left to pre-order" },
+    ...(phase === "early" ? invited : []),
+  ];
+}
+
+/**
+ * Published pop-ups on today or tomorrow with their hand-overs so far, the run-up to the next one, and who to invite.
+ * @param {Database} db @param {Date} now @param {string} today
+ */
+async function popupsAhead(db, now, today) {
+  const [{ current }, counts, waitlists] = await Promise.all([
+    popupsForList(db, now, 0),
     passCounts(db, now),
+    waitlistsForComingPopups(db, now),
   ]);
-  return live
+  const live = current.filter(({ popup }) => popup.status === "published");
+  /** @type {PopupDay[]} */
+  const popups = live
+    .map(({ popup }) => popup)
     .filter((p) => [today, addDays(today, 1)].includes(eventDate(p)))
     .map((p) => ({
       id: p.id,
@@ -68,6 +110,20 @@ async function popupsSoon(db, now, today) {
       collected: counts.get(p.id)?.collected ?? 0,
       passes: counts.get(p.id)?.passes ?? 0,
     }));
+  const next = live.find(({ popup }) => eventDate(popup) > today);
+  if (!next) return { popups, launch: null, invite: null };
+  const state = liveOf(next.popup, next.usage, now);
+  const waitlist = waitlists.find((w) => w.popupId === next.popup.id) ?? null;
+  /** @type {Launch} */
+  const launch = {
+    id: next.popup.id,
+    title: next.popup.title,
+    days: daysBetween(today, eventDate(next.popup)),
+    figures: launchFigures(state, waitlist, now),
+    ahead: momentsAhead(next.popup, waitlist, now),
+  };
+  // Another trip, but only in the days between the waitlist closing and pre-orders opening to everyone.
+  return { popups, launch, invite: waitlist && (await invitesToMake(db, waitlist, state, now)) };
 }
 
 /**
@@ -77,27 +133,26 @@ async function popupsSoon(db, now, today) {
 export async function loadToday(db, now) {
   const today = todayInMalaysia(now);
   const paidSince = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-  const [settings, confirmed, uncollected, requests, requestCount, refunds, emails, counts, popups] = await Promise.all(
-    [
-      getSettings(db),
-      listOrders(db, { from: today, statuses: CONFIRMED }),
-      listOrders(db, { from: uncollectedFrom(today), to: addDays(today, -1), statuses: ["paid", "baking", "ready"] }),
-      latestRequests(db, "new", REQUESTS_SHOWN),
-      countNewRequests(db),
-      refundsOwed(db, now),
-      failedEmails(db, now, today),
-      orderCounts(db, today, paidSince),
-      popupsSoon(db, now, today),
-    ],
-  );
+  const [settings, confirmed, uncollected, requests, requestCount, refunds, emails, counts, ahead] = await Promise.all([
+    getSettings(db),
+    listOrders(db, { from: today, statuses: CONFIRMED }),
+    listOrders(db, { from: uncollectedFrom(today), to: addDays(today, -1), statuses: ["paid", "baking", "ready"] }),
+    latestRequests(db, "new", REQUESTS_SHOWN),
+    countNewRequests(db),
+    refundsOwed(db, now),
+    failedEmails(db, now, today),
+    orderCounts(db, today, paidSince),
+    popupsAhead(db, now, today),
+  ]);
   return {
     today,
     settings,
     requestCount,
     collecting: confirmed.filter((o) => o.pickupDate === today),
-    inbox: needsYou({ refunds, failedEmails: emails, uncollected, requests, requestCount }),
+    inbox: needsYou({ refunds, failedEmails: emails, uncollected, requests, requestCount, invite: ahead.invite }),
     news: newsOf(counts.new),
-    popups,
+    popups: ahead.popups,
+    launch: ahead.launch,
     bake: bakeNext(confirmed),
     nextDay: confirmed.find((o) => o.pickupDate > today)?.pickupDate,
   };

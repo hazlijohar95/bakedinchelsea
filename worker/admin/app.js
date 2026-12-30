@@ -24,6 +24,7 @@ import {
   sessionKnown,
   withRenewal,
 } from "./auth.js";
+import { crashRoutes } from "./crash.js";
 import { loadToday } from "./today.js";
 import { navBadges, signinEmail } from "./ui.js";
 
@@ -91,7 +92,7 @@ export const SERVER_FN_BASE = "/admin/_fn";
 /** @typedef {{ method: "GET" | "POST", path: RegExp, handle: (c: Ctx) => Promise<Response> }} Route */
 
 /** Endpoints that answer with JSON or a whole non-admin page, so they stay outside the React app. */
-const RAW = [...doorApiRoutes, ...waitlistRawRoutes];
+const RAW = [...doorApiRoutes, ...waitlistRawRoutes, ...crashRoutes];
 
 /** @param {Request} request */
 async function formOf(request) {

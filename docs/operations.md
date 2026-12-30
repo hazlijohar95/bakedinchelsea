@@ -52,6 +52,7 @@ Each event is one JSON line, such as `{"event":"order_placed","orderId":"BIC-7K2
 | `turnstile_rejected`      | A form failed the bot check and was refused.                                                                                                                                      | `path`                                                                     |
 | `turnstile_unavailable`   | Cloudflare's Turnstile check didn't answer, so a checkout went through unchecked, or a custom request or waitlist join was asked to try again.                                    | `path`                                                                     |
 | `request_failed`          | Unhandled error. The visitor saw "Something went wrong".                                                                                                                          | `path`, `error`, `where`                                                   |
+| `browser_error`           | The admin hit an error in Marina's browser (`app/lib/crash-watch.js`). Marina gets a Telegram alert, at most once an hour per section.                                            | `path`, `error`, `where`                                                   |
 | `health_failed`           | `/api/health` couldn't reach Neon.                                                                                                                                                | `error`                                                                    |
 | `payment_reconciled`      | The ten-minute payment check found an order paid at CHIP that we hadn't confirmed, usually because the callback was lost. It is confirmed next, as if the callback had arrived.   | `orderId`, `purchaseId`                                                    |
 | `chip_unreachable`        | The payment check couldn't reach CHIP. Marina gets a Telegram alert, at most once an hour.                                                                                        | `error`                                                                    |
@@ -68,13 +69,14 @@ Each event is one JSON line, such as `{"event":"order_placed","orderId":"BIC-7K2
 
 Marina gets a Telegram message, in the same chat as new orders, for problems a person has to act on:
 
-| Alert                            | Sent                                                                     | What to do                                                                             |
-| -------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| CHIP isn't answering             | At most once an hour while payment checks fail                           | Follow "CHIP is down" below.                                                           |
-| Email not sent: `BIC-…`          | Once per order, when a customer's confirmation or quote email fails      | Contact the customer. Follow "The email domain isn't onboarded" if it keeps happening. |
-| A scheduled job failed           | At most once an hour                                                     | Check the logs for `cron_failed`.                                                      |
-| Something went wrong on the site | At most once an hour per section (`/shop`, `/order`, `/admin` and so on) | Check the logs for `request_failed`.                                                   |
-| Late payment on pass `BIC-…`     | Once per pass, when a pop-up pass is paid after its hold lapsed          | If it names a flavour over stock, refund that pass in CHIP or find the slices.         |
+| Alert                              | Sent                                                                          | What to do                                                                             |
+| ---------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| CHIP isn't answering               | At most once an hour while payment checks fail                                | Follow "CHIP is down" below.                                                           |
+| Email not sent: `BIC-…`            | Once per order, when a customer's confirmation or quote email fails           | Contact the customer. Follow "The email domain isn't onboarded" if it keeps happening. |
+| A scheduled job failed             | At most once an hour                                                          | Check the logs for `cron_failed`.                                                      |
+| Something went wrong on the site   | At most once an hour per section (`/shop`, `/order`, `/admin` and so on)      | Check the logs for `request_failed`.                                                   |
+| A screen in the admin hit an error | At most once an hour per section (`/admin/orders`, `/admin/popups` and so on) | Reload the page if it looks stuck. Check the logs for `browser_error`.                 |
+| Late payment on pass `BIC-…`       | Once per pass, when a pop-up pass is paid after its hold lapsed               | If it names a flavour over stock, refund that pass in CHIP or find the slices.         |
 
 Alerts need `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Without them, alerts only reach the logs. An alert is recorded in the database before it is sent, which is how it is limited to once an hour. When the database itself is down, no alert can be sent, and only `/api/health` shows it. An external uptime monitor on `/api/health` covers that case.
 

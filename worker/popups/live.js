@@ -26,8 +26,8 @@ import {
 /** @typedef {import("../domain/popup.js").Live} Live */
 /** @typedef {import("../domain/waitlist.js").PopupWaitlist} PopupWaitlist */
 
-/** @param {Popup} popup @param {Usage} usage @param {Date} now @returns {Live} */
-function liveOf(popup, usage, now) {
+/** A pop-up already read with what it holds, as popupsForList reads them. @param {Popup} popup @param {Usage} usage @param {Date} now @returns {Live} */
+export function liveOf(popup, usage, now) {
   const inv = inventory(popup, usage);
   return { popup, usage, inv, kept: keptForList(popup, inv, usage, now), phase: phaseOf(popup, inv, now) };
 }

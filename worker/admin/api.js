@@ -148,6 +148,7 @@ async function today(c) {
     collecting: t.collecting.map(orderSummary),
     bake: t.bake,
     popups: t.popups,
+    launch: t.launch,
     nextDay: t.nextDay ?? null,
     newRequests: t.requestCount,
   });

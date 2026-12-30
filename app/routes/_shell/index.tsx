@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type { InboxItem } from "../../../worker/admin/inbox.js";
 import { dayName } from "../../../worker/admin/orders.js";
-import { type PopupDay, timeline } from "../../../worker/admin/today.js";
+import { type Launch, type PopupDay, timeline } from "../../../worker/admin/today.js";
 import { count, STATUS_LABEL } from "../../../worker/admin/ui.js";
-import { longDate } from "../../../worker/domain/dates.js";
+import { longDate, shortMoment } from "../../../worker/domain/dates.js";
 import { EMAIL_HOLD_MS } from "../../../worker/result.js";
 import { Icon } from "../../components/Icon";
 import { PickupCard, StartAll, useOrderNotice } from "../../components/order";
@@ -103,21 +103,51 @@ function Stages({ orders }: { orders: TodayData["collecting"] }) {
   );
 }
 
+/** The run-up to the next pop-up: its numbers now, and the dates still to come. */
+function RunUp({ launch }: { launch: Launch }) {
+  return (
+    <section aria-labelledby="launch">
+      <h2 className="section-head" id="launch">
+        {launch.title}
+        <A className="section-link" href={`/admin/popups/${launch.id}`}>
+          Open
+        </A>
+      </h2>
+      {launch.figures.length ? (
+        <ul className="figures">
+          {launch.figures.map((f) => (
+            <li key={f.label}>
+              <strong>{f.n}</strong> {f.label}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <dl className="facts">
+        {launch.ahead.map((m) => (
+          <div key={m.what}>
+            <dt>{m.what}</dt>
+            <dd>{shortMoment(m.at)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+/** What the banner says on a day with no cakes: when the next are, or how far off the pop-up is. */
+function quietDay({ nextDay, launch, today }: TodayData) {
+  const next = nextDay ? dayName(nextDay, today) : null;
+  if (!next && launch) return `${launch.title} is ${launch.days === 1 ? "tomorrow" : `in ${launch.days} days`}.`;
+  return `No cakes to hand over today.${next ? ` The next is ${next === "Tomorrow" ? "tomorrow" : `on ${next}`}.` : ""}`;
+}
+
 /** The top of the day: the date, how far along it is, and whether the shop is open, in the shop's yellow room. */
 function DayBanner({ v }: { v: TodayData }) {
-  const next = v.nextDay ? dayName(v.nextDay, v.today) : null;
   return (
     <header className="room">
       <OpeningSoon settings={v.settings} />
       <h1>{longDate(v.today)}</h1>
-      {v.collecting.length ? (
-        <Stages orders={v.collecting} />
-      ) : (
-        <p>
-          No cakes to hand over today.
-          {next ? ` The next is ${next === "Tomorrow" ? "tomorrow" : `on ${next}`}.` : ""}
-        </p>
-      )}
+      {v.collecting.length ? <Stages orders={v.collecting} /> : <p>{quietDay(v)}</p>}
       <img src="/assets/art/cakes/chocolate-berries.svg" alt="" />
     </header>
   );
@@ -143,10 +173,10 @@ function ToSortOut({ inbox }: { inbox: InboxItem[] }) {
   );
 }
 
-/** The days after today with something on them: what to bake, and a pop-up tomorrow. */
+/** The days after today with something on them: what to bake, and a pop-up tomorrow that has no section of its own. */
 function ComingUp({ v }: { v: TodayData }) {
   const bake = v.bake.filter((day) => day.date !== v.today).slice(0, 3);
-  const popups = v.popups.filter((p) => p.date !== v.today);
+  const popups = v.popups.filter((p) => p.date !== v.today && p.id !== v.launch?.id);
   return (
     <section className="today-next" aria-labelledby="next">
       <h2 className="section-head" id="next">
@@ -198,6 +228,8 @@ function Today() {
   const acted = v.collecting.find((o) => o.id === query.get("o"));
   const notice = useOrderNotice(acted, acted ? `/admin#o-${acted.id}` : "/admin");
   const popups = v.popups.filter((p) => p.date === v.today);
+  const busy = v.collecting.length > 0 || popups.length > 0;
+  const runUp = v.launch ? <RunUp launch={v.launch} /> : null;
   return (
     // The page lands on the order she acted on, so that carries the message and the top of the page stays quiet.
     <Page flash={notice ? null : undefined}>
@@ -215,57 +247,62 @@ function Today() {
         </a>
       ) : null}
       <div className="today">
-        <section className="today-main" aria-labelledby="collecting">
-          <h2 className="section-head" id="collecting">
-            Today
-            {v.news ? (
-              <A className="section-link" href={v.news.href}>
-                {v.news.title}
-              </A>
+        {/* The day's own work leads. On a day without any, the run-up to the pop-up does. */}
+        <div className="today-main">
+          {busy ? null : runUp}
+          <section aria-labelledby="collecting">
+            <h2 className="section-head" id="collecting">
+              Today
+              {v.news ? (
+                <A className="section-link" href={v.news.href}>
+                  {v.news.title}
+                </A>
+              ) : null}
+              {v.collecting.length ? (
+                <A className="section-link" href={`/admin/calendar/${v.today}`}>
+                  Baking list
+                </A>
+              ) : null}
+            </h2>
+            {v.collecting.some((o) => o.status !== "collected") ? (
+              <p className="hint today-hint">
+                Marking an order ready or collected emails the customer {EMAIL_HOLD_MS / 1000} seconds later, so you can
+                undo a slip.
+              </p>
             ) : null}
+            <StartAll orders={v.collecting} day="today" back="/admin" />
             {v.collecting.length ? (
-              <A className="section-link" href={`/admin/calendar/${v.today}`}>
-                Baking list
-              </A>
-            ) : null}
-          </h2>
-          {v.collecting.some((o) => o.status !== "collected") ? (
-            <p className="hint today-hint">
-              Marking an order ready or collected emails the customer {EMAIL_HOLD_MS / 1000} seconds later, so you can
-              undo a slip.
-            </p>
-          ) : null}
-          <StartAll orders={v.collecting} day="today" back="/admin" />
-          {v.collecting.length ? (
-            timeline(v.collecting, v.settings).map((slot) => (
-              <div className="slot" key={slot.label}>
-                <h3 className="slot-time">{slot.label}</h3>
+              timeline(v.collecting, v.settings).map((slot) => (
+                <div className="slot" key={slot.label}>
+                  <h3 className="slot-time">{slot.label}</h3>
+                  <div className="slot-orders">
+                    {slot.orders.map((o) => (
+                      <PickupCard
+                        key={o.id}
+                        order={o}
+                        back="/admin"
+                        settings={v.settings}
+                        today={v.today}
+                        notice={o.id === acted?.id ? notice : null}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))
+            ) : popups.length ? null : (
+              <Calm>Nothing on today.</Calm>
+            )}
+            {popups.map((p) => (
+              <div className="slot" key={p.id}>
+                <h3 className="slot-time">{clock(p.startsAt)}</h3>
                 <div className="slot-orders">
-                  {slot.orders.map((o) => (
-                    <PickupCard
-                      key={o.id}
-                      order={o}
-                      back="/admin"
-                      settings={v.settings}
-                      today={v.today}
-                      notice={o.id === acted?.id ? notice : null}
-                    />
-                  ))}
+                  <PopupRow popup={p} />
                 </div>
               </div>
-            ))
-          ) : popups.length ? null : (
-            <Calm>Nothing on today.</Calm>
-          )}
-          {popups.map((p) => (
-            <div className="slot" key={p.id}>
-              <h3 className="slot-time">{clock(p.startsAt)}</h3>
-              <div className="slot-orders">
-                <PopupRow popup={p} />
-              </div>
-            </div>
-          ))}
-        </section>
+            ))}
+          </section>
+          {busy ? runUp : null}
+        </div>
         <ToSortOut inbox={v.inbox} />
         <ComingUp v={v} />
       </div>

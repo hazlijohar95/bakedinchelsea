@@ -139,7 +139,7 @@ const hour = (now) => now.toISOString().slice(0, 13);
 /** @param {messages.OpsAlert} alert @param {Date} now */
 function opsRef(alert, now) {
   if (alert.kind === "email_failed") return `email_failed:${alert.what}:${alert.orderId}`;
-  if (alert.kind === "site_error") return `site_error:${alert.section}:${hour(now)}`;
+  if (alert.kind === "site_error" || alert.kind === "admin_crash") return `${alert.kind}:${alert.section}:${hour(now)}`;
   return `${alert.kind}:${hour(now)}`;
 }
 

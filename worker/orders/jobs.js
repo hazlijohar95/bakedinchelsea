@@ -12,14 +12,13 @@ import {
 } from "../db/orders.js";
 import { expirePoints } from "../db/points.js";
 import { getSettings } from "../db/settings.js";
-import { currentWaitlist, entriesOf, waitlistDigest } from "../db/waitlist.js";
-import { opensAt } from "../domain/popup.js";
+import { currentWaitlist, waitlistDigest } from "../db/waitlist.js";
 import { buildDigest } from "../emails/digest.js";
 import { dueNow, getsReminder, quoteReminderDue, UPCOMING } from "../emails/schedule.js";
 import { notifyDigest, notifyOps, notifyQuoteReminder, notifyReminder } from "../notify.js";
 import { livePopup } from "../popups/live.js";
 import { errorFrames, errorName, logEvent } from "../security/log.js";
-import { invitePlan, rank } from "../waitlist/plan.js";
+import { invitesToMake } from "../waitlist/plan.js";
 import { confirmPayment, tellOfMove } from "./commands.js";
 
 /** @typedef {import("../env.js").Env} Env */
@@ -99,19 +98,11 @@ export async function reconcilePayments(env, now) {
   }
 }
 
-/**
- * Who to invite this morning, for the digest: once the waitlist has closed or early access is open, while slices are
- * left that nobody has spoken for. The numbers are the waitlist page's own.
- * @param {Env} env @param {Date} now
- */
-async function invitesToMake(env, now) {
+/** Who to invite this morning, for the digest. @param {Env} env @param {Date} now */
+async function invitesThisMorning(env, now) {
   const w = await currentWaitlist(env.DB, now);
   const live = w?.popupId ? await livePopup(env.DB, w.popupId, now) : null;
-  if (!w || !live || (live.phase !== "early" && now.getTime() < Date.parse(w.closesAt))) return null;
-  const until = opensAt(live.popup);
-  const plan = invitePlan(rank(await entriesOf(env.DB, w, now)), live, now);
-  if (plan.problem || !plan.suggestion || !until) return null;
-  return { slices: plan.unclaimed, people: plan.suggestion, until };
+  return w && live ? invitesToMake(env.DB, w, live, now) : null;
 }
 
 /**
@@ -135,7 +126,7 @@ export async function runSchedules(env, now) {
       await notifyDigest(
         env,
         buildDigest(orders, settings, due.digest.dates),
-        waitlist && { ...waitlist, next: await invitesToMake(env, now) },
+        waitlist && { ...waitlist, next: await invitesThisMorning(env, now) },
       );
   }
   if (due.reminder) {
