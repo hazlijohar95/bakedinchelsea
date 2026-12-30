@@ -78,6 +78,34 @@ export async function currentWaitlist(db, now) {
   return row ? toWaitlist(row) : null;
 }
 
+/**
+ * The waitlists that invite to a published pop-up still to end, latest first, with how many joined, how many of those
+ * in the last day, and how many are invited. Found through the pop-up, so Today needs no trip to learn which one.
+ * @param {Database} db @param {Date} now
+ * @returns {Promise<(Waitlist & { total: number, lastDay: number, invited: number })[]>}
+ */
+export async function waitlistsForComingPopups(db, now) {
+  const { results } = await db
+    .prepare(
+      `SELECT w.*,
+         (SELECT COUNT(*) FROM waitlist_entries e WHERE e.waitlist_id = w.id) AS total,
+         (SELECT COUNT(*) FROM waitlist_entries e WHERE e.waitlist_id = w.id AND instant(e.created_at) > instant(?2)) AS last_day,
+         (SELECT COUNT(*) FROM priority_list i JOIN waitlist_entries e ON e.id = i.waitlist_entry_id
+          WHERE e.waitlist_id = w.id AND i.popup_id = w.popup_id) AS invited
+       FROM waitlists w JOIN popups p ON p.id = w.popup_id
+       WHERE p.status = 'published' AND instant(p.ends_at) > instant(?1)
+       ORDER BY instant(w.opens_at) DESC`,
+    )
+    .bind(now.toISOString(), new Date(now.getTime() - 24 * 60 * 60_000).toISOString())
+    .all();
+  return results.map((r) => ({
+    ...toWaitlist(r),
+    total: num(r.total),
+    lastDay: num(r.last_day),
+    invited: num(r.invited),
+  }));
+}
+
 /** @typedef {{ title: string, opensAt: string, closesAt: string, popupId: string | null, flavours: string[] }} WaitlistFields */
 
 /**

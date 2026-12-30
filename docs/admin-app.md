@@ -31,7 +31,7 @@ Server functions are served under `/admin/_fn/…`, behind the same gate. They r
 
 **Look and layout**: a screen is built from the same few parts, so a new one should need no new CSS.
 
-- `.room` is a block of the shop's colour at the top of a screen, once: yellow for Today, pink (`.is-blush`) for a pop-up. A screen that is mostly a list, such as the waitlist, has a plain `.page-head`, so the list starts near the top. `.figures` are the big numbers inside it.
+- `.room` is a block of the shop's colour at the top of a screen, once: yellow for Today, pink (`.is-blush`) for a pop-up. A screen that is mostly a list, such as the waitlist, has a plain `.page-head`, so the list starts near the top. `.figures` are the big numbers inside it, and in Today's section on the next pop-up.
 - `.split` is a main column (`.split-main`) with a narrower one beside it (`.split-side`) from 1100px. On a phone they stack in the order they are written, so put first what she needs first. Today puts the day's orders first there, under a line that counts what is in **To sort out**; an order says its cake and plaque in a line above the button that acts on them (`.order-gist`).
 - `.card` is a section under a hairline; `.panel` is a filled box in the side column. `.panel.is-next` is yellow and holds the one next step.
 - `.rows` is a list of things to open. Add `.table` and a `--lanes` rule to make each row one line on a wide screen.
@@ -80,6 +80,10 @@ A loader that finds nothing returns `null`, and its server function throws `notF
 **Customers** have no table. `worker/db/customers.js` puts a person together from every record with the same `email_key`, their account included. What they saved in their account, or Marina put right, comes first. A shared phone is pointed out, never merged. Anyone can type someone else's email into a form, so otherwise the name and phone shown come from records that were paid for, confirmed by email or written down by Marina, and another number given with the email is listed as not confirmed. A person's address is the id of any of their records, so no email or phone ends up in a link. The account on their page is in [accounts.md](accounts.md), "What Marina sees".
 
 **New routes**: while `npm run dev` runs, the route generator rewrites `app/routeTree.gen.ts` and fills an empty new route file with a placeholder. Write the file's content in one go, then check it wasn't replaced.
+
+**Today and pop-ups**: the next published pop-up has its own section on Today until its day, when it moves into the day's list with **Door mode**. The section has the waitlist's numbers until slices can be ordered, then the slices', and the dates still to come (`worker/domain/launch.js`). It leads the page on a day with nothing to hand over, and sits below the day's cakes otherwise. When the waitlist says to invite people, that is under **To sort out**, with the numbers the waitlist page and the morning digest use (`invitesToMake`).
+
+**Crashes**: an error nothing else catches in the browser goes to `POST /admin/crash` (`app/lib/crash-watch.js`), which logs `browser_error` and tells Marina on Telegram. It sends the error's name, the code locations and the page's address, never the message or the query string. Without signal, the last one is kept on the device and sent later.
 
 **Types**: TypeScript in `app/`, JSDoc in `worker/`. Import worker types with `import type`. No `any` in any spelling, no `as unknown as`, and no `@ts-ignore`.
 

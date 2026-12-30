@@ -1296,6 +1296,10 @@ form[aria-busy] :is(button, .btn) {
   display: grid;
   gap: 24px;
 }
+.today-main {
+  display: grid;
+  gap: 24px;
+}
 .today .section-head {
   margin: 0 0 12px;
 }
@@ -1326,6 +1330,7 @@ form[aria-busy] :is(button, .btn) {
     align-items: start;
   }
   .today-main {
+    align-content: start;
     grid-area: main;
     padding-top: 16px;
   }

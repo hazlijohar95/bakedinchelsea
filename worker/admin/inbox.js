@@ -4,7 +4,7 @@
 
 import { failedEmailAlerts } from "../db/ledger.js";
 import { unrefunded } from "../db/orders.js";
-import { addDays, isDate, shortDate, todayInMalaysia } from "../domain/dates.js";
+import { addDays, isDate, shortDate, shortMoment, todayInMalaysia } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { count } from "./ui.js";
 
@@ -172,6 +172,7 @@ function refundItem(o) {
  * @param {ListedOrder[]} v.uncollected  Past collections still not marked collected.
  * @param {CustomRequest[]} v.requests  The newest requests waiting for a quote; only the first few are listed.
  * @param {number} v.requestCount  How many requests are waiting in all.
+ * @param {{ people: number, slices: number, until: string } | null} [v.invite]  Who the waitlist says to invite now.
  * @returns {InboxItem[]}
  */
 export function needsYou(v) {
@@ -212,6 +213,14 @@ export function needsYou(v) {
       href: `/admin/orders/${o.id}`,
       title: `Did ${who(o)} collect?`,
       detail: `Due ${shortDate(o.pickupDate)}, not marked collected.`,
+    });
+  }
+  if (v.invite) {
+    items.push({
+      tone: "todo",
+      href: "/admin/waitlist",
+      title: `Invite ${count(v.invite.people, "person", "people")} to the pop-up`,
+      detail: `${count(v.invite.slices, "slice")} not spoken for. Everyone can order from ${shortMoment(v.invite.until)}.`,
     });
   }
   for (const r of v.requests.slice(0, REQUESTS_SHOWN)) {

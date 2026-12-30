@@ -577,7 +577,7 @@ export function morningDigestTelegram(days, siteUrl, waitlist = null) {
  * Problems Marina has to act on. Never a customer's details: the order id is enough to find them in the admin.
  * @typedef {{ kind: "chip_unreachable" }
  *   | { kind: "email_failed", orderId: string, what: WatchedEmail }
- *   | { kind: "site_error", section: string } | { kind: "cron_failed" }} OpsAlert
+ *   | { kind: "site_error", section: string } | { kind: "admin_crash", section: string } | { kind: "cron_failed" }} OpsAlert
  */
 
 /** What the customer missed, and what Marina does about it. @type {Record<WatchedEmail, string>} */
@@ -615,6 +615,12 @@ export function opsAlertTelegram(alert, siteUrl) {
     return [
       line`⚠️ <b>A scheduled job failed</b>`,
       line`Payment checks, expiring unpaid checkouts, the morning digest or collection reminders may not have run. The logs have the details.`,
+    ].join("\n");
+  if (alert.kind === "admin_crash")
+    return [
+      line`⚠️ <b>A screen in the admin hit an error</b>`,
+      line`If it looks stuck, reload the page. The logs have the details.`,
+      line`${siteUrl}${alert.section}`,
     ].join("\n");
   return [
     line`⚠️ <b>Something went wrong on the site</b>`,

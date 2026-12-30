@@ -1,12 +1,15 @@
 // @ts-check
 // Who to invite next and how many: the ranking, what stands in the way, and how many people would cover the slices
-// left. The admin's waitlist and Marina's morning digest both read this, so they never suggest different numbers.
+// left. The admin's waitlist, Today and Marina's morning digest all read this, so they never suggest different numbers.
 
+import { entriesOf } from "../db/waitlist.js";
 import { earlyFrom, leftForOthers, opensAt } from "../domain/popup.js";
 import { byRank, expectedSlices, inviteSuggestion, scoreOf } from "../domain/waitlist.js";
 
 /** @typedef {import("../db/waitlist.js").Entry} Entry */
 /** @typedef {import("../domain/popup.js").Live} Live */
+/** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
+/** @typedef {import("../database.js").Database} Database */
 
 /** How long an invitation holds a place in the plan. They can still use it after that, while slices last. */
 export const ANSWER_MS = 24 * 60 * 60_000;
@@ -110,4 +113,18 @@ export function invitePlan(ranked, live, now) {
     /** Inviting everyone left wouldn't take every slice, so there is nothing to choose between. */
     spare: slicesOf(next) < unclaimed,
   };
+}
+
+/**
+ * Who to invite now: once the waitlist has closed or early access is open, while slices are left that nobody has
+ * spoken for. Null when there is nobody to invite, or it's too soon. The signups are read only when it could matter.
+ * @param {Database} db @param {Waitlist} w  The waitlist that invites to this pop-up. @param {Live} live @param {Date} now
+ * @returns {Promise<{ slices: number, people: number, until: string } | null>}
+ */
+export async function invitesToMake(db, w, live, now) {
+  const until = opensAt(live.popup);
+  const tooSoon = live.phase !== "early" && now.getTime() < Date.parse(w.closesAt);
+  if (!until || tooSoon || inviteProblem(live, now)) return null;
+  const plan = invitePlan(rank(await entriesOf(db, w, now)), live, now);
+  return plan.suggestion ? { slices: plan.unclaimed, people: plan.suggestion, until } : null;
 }

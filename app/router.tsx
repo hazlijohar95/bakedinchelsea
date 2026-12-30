@@ -2,6 +2,7 @@ import { createRouter } from "@tanstack/react-router";
 import { getGlobalStartContext } from "@tanstack/react-start";
 import type { Section } from "../worker/admin/ui.js";
 import { ErrorPage, NotFoundPage } from "./components/Page";
+import { reportCrash, watchForCrashes } from "./lib/crash-watch.js";
 import { routeTree } from "./routeTree.gen";
 
 declare module "@tanstack/react-router" {
@@ -29,7 +30,8 @@ function stringifySearch(search: Record<string, unknown>): string {
 }
 
 export function getRouter() {
-  return createRouter({
+  if (typeof window !== "undefined") watchForCrashes();
+  const router = createRouter({
     // On the server, the nonce the Worker put in this response's CSP (worker/admin/app.js), for every inline script
     // Start writes. In the browser there is nothing to add.
     ssr: { nonce: getGlobalStartContext()?.nonce },
@@ -48,5 +50,10 @@ export function getRouter() {
     defaultPreloadStaleTime: 5_000,
     defaultErrorComponent: ErrorPage,
     defaultNotFoundComponent: NotFoundPage,
+    // A loader that failed lands here too, but the Worker has logged that one or she is offline.
+    defaultOnCatch: (error) => {
+      if (!router.state.matches.some((m) => m.status === "error")) reportCrash(error);
+    },
   });
+  return router;
 }
