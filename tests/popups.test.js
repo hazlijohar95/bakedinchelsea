@@ -12,12 +12,15 @@ import { getOrder, listOrders } from "../worker/db/orders.js";
 import { insertPassIfRoom, passesOf, redeemPass, undoRedeem } from "../worker/db/passes.js";
 import { addTally, getPopup, insertPopup, setPopupStatus, updatePopup, usageOf } from "../worker/db/popups.js";
 import { insertPriorityEntry, listPriority } from "../worker/db/priority.js";
+import { nutsIn } from "../worker/domain/catalog.js";
 import { PAID_AFTER_CANCEL } from "../worker/domain/order.js";
 import { emailKey } from "../worker/domain/popup.js";
+import { listingOf } from "../worker/domain/waitlist.js";
 import { sendEmail } from "../worker/notify.js";
 import * as orders from "../worker/orders/commands.js";
 import { confirmPayment } from "../worker/orders/commands.js";
 import { expireHolds, reconcilePayments } from "../worker/orders/jobs.js";
+import { orderApi } from "../worker/orders/routes.js";
 import { cancelPass, cancelPopup, loadPopup, savePopup, unpublishPopup } from "../worker/popups/admin.js";
 import { doorApiRoutes } from "../worker/popups/door.js";
 import { emailPriority, loadPriorityList, removePriority, savePriority } from "../worker/popups/priority.js";
@@ -675,7 +678,7 @@ test("a poster cover shows whole with its words read out, and every cover's link
   const poster = await shown("popup-02", "poster_candle");
   assert.match(poster.text, /pop-hero__art--poster/);
   assert.match(poster.text, /poster_candle\.webp 1080w[^>]+alt="Our second pop-up\."/);
-  assert.equal(poster.preview, `${ORIGIN}/assets/og.jpg`);
+  assert.equal(poster.preview, `${ORIGIN}/assets/og/poster_candle.jpg`);
   const studio = await shown("popup-03", "02_december01_studio");
   assert.doesNotMatch(studio.text, /pop-hero__art--poster/);
   assert.equal(studio.preview, `${ORIGIN}/assets/og/02_december01_studio.jpg`);
@@ -761,6 +764,78 @@ test("a pass stays out of the cake workflow in the admin", async () => {
   assert.equal(await statusOf(id), "paid");
   const listed = (await popupPage("popup-02")).passes?.shown.find((x) => x.id === id);
   assert.ok(listed?.accessKey, "the pass list opens the pass");
+});
+
+test("each slice opens what's in it, and names the nuts its allergens forget", async () => {
+  const about = (/** @type {string} */ slug, /** @type {Record<string, string>} */ words) =>
+    env.DB.prepare("UPDATE products SET name = ?, description = ?, inside = '', allergens = ? WHERE slug = ?")
+      .bind(words.name, words.description, words.allergens, slug)
+      .run();
+  await about("caramel-popcorn", {
+    name: "The Caramelo",
+    description: "Topped with candied walnuts, pecans & macadamias.\n\nadditional caramel add rm20",
+    allergens: "Egg, dairy, gluten.",
+  });
+  const flavours = [
+    { slug: "caramelo", name: "Caramelo", stock: 5 },
+    { slug: "the-vamp", name: "The Vamp", stock: 5 },
+  ];
+  await createPopup("popup-02", { perPersonMax: 1, flavours });
+  await createPopup("popup-03", { perPersonMax: 1, flavours, opensAt: myt(Date.now() + DAY) });
+  const read = async (/** @type {string} */ id) => {
+    const url = new URL(`${ORIGIN}/popups/${id}`);
+    return (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
+  };
+  const sheet = (/** @type {string} */ page, /** @type {string} */ slug) =>
+    page.match(new RegExp(`<template id="slice-about-${slug}"[\\s\\S]*?</template>`))?.[0] ?? "";
+  for (const page of [await read("popup-02"), await read("popup-03")]) {
+    assert.match(page, /<a [^>]*href="\/allergens\/" data-sheet="slice-about-caramelo"/);
+    const caramelo = sheet(page, "caramelo");
+    assert.match(caramelo, /Contains nuts: walnuts, pecans and macadamias\./);
+    assert.match(caramelo, /candied walnuts, pecans &amp; macadamias\.<\/p>/);
+    assert.match(caramelo, /Allergens:<\/strong> Egg, dairy, gluten\./);
+    assert.doesNotMatch(caramelo, /rm20/, "notes on ordering a whole cake stay off a slice");
+    const vamp = sheet(page, "the-vamp");
+    assert.match(vamp, /haven’t written this one up yet/);
+    assert.match(vamp, /Every cake contains egg, dairy and gluten/);
+    assert.doesNotMatch(vamp, /Contains nuts/);
+  }
+});
+
+test("a hidden cake gives its words to a slice, unless one on sale has the name", () => {
+  const cake = (/** @type {string} */ slug, /** @type {string} */ name, active = true) => ({
+    slug,
+    name,
+    description: slug,
+    inside: "",
+    allergens: "",
+    active,
+  });
+  const menu = [cake("old", "Black Forest", false), cake("black-forest", "Black Forest"), cake("v", "The Vamp", false)];
+  const found = (/** @type {string} */ name) => listingOf({ slug: "x", name }, menu)?.slug ?? null;
+  assert.equal(found("The Black Forest"), "black-forest");
+  assert.equal(found("Vamp"), "v");
+  assert.equal(found("Mango"), null);
+  assert.equal(nutsIn({ description: "Coconut, doughnuts and nutmeg", inside: "" }), "");
+  assert.equal(nutsIn({ description: "A walnut, more Walnuts", inside: "Almond cream" }), "walnuts and almonds");
+});
+
+test("paying leads to a pass that says it worked, and only while it's ready", async () => {
+  await createPopup("popup-02");
+  const bought = await buy();
+  const { orderId } = bought.body;
+  const order = await getOrder(env.DB, orderId);
+  const back = new URL(`${ORIGIN}/order/${orderId}/return?k=${order.accessKey}`);
+  const to = (await orderApi(new Request(back), env, ctx, back))?.headers.get("location") ?? "";
+  assert.equal(to, `/pass/${orderId}?k=${order.accessKey}&paid`);
+  const read = async (/** @type {string} */ path) => {
+    const url = new URL(path, ORIGIN);
+    return (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
+  };
+  assert.doesNotMatch(await read(to), /You’re in/, "back from CHIP without paying");
+  await pay(orderId);
+  assert.match(await read(to), /You’re in, /);
+  assert.doesNotMatch(await read(to.replace("&paid", "")), /You’re in/, "opened again from the email");
 });
 
 test("a pass is a bearer ticket on its own page, offline-ready, with a calendar file", async () => {

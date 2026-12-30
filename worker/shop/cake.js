@@ -3,7 +3,7 @@
 
 import { icon } from "../../site/js/icons.js";
 import { pointsFor, pointsText, worthSen } from "../../site/js/shop/points.js";
-import { COLLECTIONS, fromPriceSen, MESSAGE_MAX, QTY_MAX, SIZES, serves, sizesOf } from "../domain/catalog.js";
+import { COLLECTIONS, fromPriceSen, MESSAGE_MAX, nutsIn, QTY_MAX, SIZES, serves, sizesOf } from "../domain/catalog.js";
 import { rm } from "../domain/money.js";
 import { html, raw } from "../http.js";
 import { photo } from "./layout.js";
@@ -40,6 +40,7 @@ export function cakePage({ product, related, settings }) {
   const collection = COLLECTIONS[product.collection];
   const images = product.images.length ? product.images : [undefined];
   const plaque = rm(settings.plaquePriceSen);
+  const nuts = nutsIn(product);
   return html`<nav class="crumbs" aria-label="Breadcrumb">
   <ol>
     <li><a href="/shop">Cakes</a></li>
@@ -126,7 +127,7 @@ ${settings.ordersOpen ? "" : paused()}
     </form>
 
     <ul class="rows">
-      <li class="row">${raw(icon("info"))}<span><span class="visually-hidden">Allergens: </span>${product.allergens}</span></li>
+      <li class="row">${raw(icon("info"))}<span><span class="visually-hidden">Allergens: </span>${nuts ? html`<strong>Contains nuts: ${nuts}.</strong> ` : ""}${product.allergens}</span></li>
       ${earns(product, settings)}
       <li class="row">${raw(icon("calendar"))}<span>Order at least ${settings.leadDays} days ahead</span></li>
       <li class="row">${raw(icon("pin"))}<span>Collect in ${settings.pickupArea}</span></li>

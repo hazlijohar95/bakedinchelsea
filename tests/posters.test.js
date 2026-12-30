@@ -1,6 +1,6 @@
 // The posters a pop-up can use as its cover: every one listed has its files at the right size, and none is forgotten.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { photoLabel } from "../worker/admin/ui.js";
 import { isPoster, POSTERS, posterWords } from "../worker/domain/posters.js";
@@ -25,13 +25,18 @@ test("the posters listed are the poster files in site/assets/img, each in both s
   }
 });
 
+test("every poster has its share card, where its words aren't cropped", () => {
+  for (const { stem } of POSTERS) {
+    assert.equal(shareImage(stem), `/assets/og/${stem}.jpg`);
+    assert.ok(
+      existsSync(new URL(`../site/assets/og/${stem}.jpg`, import.meta.url)),
+      `run node tools/brand/og.mjs poster`,
+    );
+  }
+});
+
 test("a poster is called by what it says, and a photo isn't a poster", () => {
   assert.equal(photoLabel("poster_candle"), "Poster, “Our second pop-up.”");
   assert.equal(posterWords("01_december01"), "");
   assert.equal(isPoster("01_december01"), false);
-  assert.equal(
-    shareImage("poster_candle"),
-    undefined,
-    "a portrait crops badly in a link preview, so the site card stays",
-  );
 });

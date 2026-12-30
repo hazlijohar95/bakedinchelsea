@@ -321,6 +321,8 @@ const QUESTIONS = [
 export function waitlistPage(v) {
   const w = v.waitlist;
   const open = v.phase === "open" && !v.done && !v.member;
+  // Links to the questions end in #join. Someone on the list already has none, and would land below their button.
+  const place = raw(v.member ? 'aria-label="Your place"' : 'id="join" aria-label="Join the waitlist"');
   return html`${
     open
       ? html`<link rel="preload" href="/assets/art/pieces/${v.cake}.svg" as="fetch" type="image/svg+xml" crossorigin>
@@ -335,7 +337,7 @@ export function waitlistPage(v) {
     </div>
   </header>
 
-  <section class="wl-main" id="join" aria-label="Join the waitlist">${body(v)}</section>
+  <section class="wl-main" ${place}>${body(v)}</section>
 
   ${
     v.phase === "closed" || v.done || v.member

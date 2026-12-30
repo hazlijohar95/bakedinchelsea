@@ -21,10 +21,11 @@ async function registerWorker() {
   if (!("serviceWorker" in navigator)) return;
   // A new worker takes over as soon as it installs (see sw.js). A page that was already controlled keeps the
   // scripts it loaded, so offer a reload, but never on checkout, where it would throw away what was typed,
-  // or on the waitlist, where the note would cover the form's buttons.
+  // or on the waitlist, where the note would cover the form's buttons. The pass has a worker of its own, which takes
+  // over the first time one is opened and is no new version of anything, and a note would cover the slices at the table.
   const updating = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!updating || ["/checkout", "/waitlist"].includes(location.pathname)) return;
+    if (!updating || /^\/(?:checkout$|waitlist$|pass\/)/.test(location.pathname)) return;
     note({
       id: "app-update",
       text: "A new version of the shop is ready.",

@@ -276,8 +276,15 @@ async function coverChoices(c) {
     flavourNames: products.map((p) => p.name),
     /** Cakes on the menu now, to add with a tap. */
     onMenu: products.filter((p) => p.active).map((p) => p.name),
-    /** For the preview, which finds each flavour's drawing by the menu's names, as the page does. */
-    menu: products.filter((p) => p.active).map(({ slug, name }) => ({ slug, name })),
+    /** For the preview, which finds each flavour's drawing and words by the menu's names, as the page does. */
+    menu: products.map(({ slug, name, description, inside, allergens, active }) => ({
+      slug,
+      name,
+      description,
+      inside,
+      allergens,
+      active,
+    })),
   };
 }
 
@@ -492,6 +499,7 @@ export async function loadPopup(c, id, { q = "", show = "" } = {}) {
             usage: l.usage,
             /** Its waitlist, so the preview shows Join the waitlist and the checks know when it closes. */
             waitlist: waitlist && {
+              id: waitlist.id,
               title: waitlist.title,
               phase: waitlistPhase(waitlist, c.now),
               opensAt: waitlist.opensAt,

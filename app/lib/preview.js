@@ -73,7 +73,7 @@ const parse = (d) =>
 /**
  * The pop-up's page as it will be once published, or saved when it already is.
  * @param {PopupDraft} typed
- * @param {{ usage: Usage | null, publishedAt: string | null, now: Date, waitlist?: import("../../worker/domain/waitlist.js").PopupWaitlist | null, menu?: import("../../worker/domain/waitlist.js").Cake[] }} state
+ * @param {{ usage: Usage | null, publishedAt: string | null, now: Date, waitlist?: import("../../worker/domain/waitlist.js").PopupWaitlist | null, menu?: import("../../worker/domain/waitlist.js").Listing[] }} state
  * @returns {{ body: string, missing: string[] }}
  */
 export function popupPreview(typed, { usage, publishedAt, now, waitlist = null, menu = [] }) {

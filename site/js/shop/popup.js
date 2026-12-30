@@ -6,6 +6,7 @@
 
 import { openSheet } from "../app/ui.js";
 import { botCheck, newBotCheck } from "./bot-check.js";
+import { browserStorage } from "./box.js";
 import { detailsError, loadPaying, loadPreorder, savePaying, savePreorder, sessionStore } from "./details.js";
 import { detailsForm, goTo, pointerIntent } from "./details-form.js";
 
@@ -41,7 +42,8 @@ const whileShown = (refresh) => {
   document.addEventListener("visibilitychange", () => !document.hidden && refresh());
 };
 
-// The date and the place open a sheet: the calendars to add it to, or the map, which loads only then.
+// The date and the place open a sheet, the calendars to add it to or the map, and so does each slice, with what's in it.
+// A sheet's map and photos load only then.
 for (const link of /** @type {NodeListOf<HTMLAnchorElement>} */ (document.querySelectorAll("a[data-sheet]"))) {
   link.setAttribute("aria-haspopup", "dialog");
   link.addEventListener("click", (event) => {
@@ -51,6 +53,48 @@ for (const link of /** @type {NodeListOf<HTMLAnchorElement>} */ (document.queryS
     event.preventDefault();
     openSheet({ title: template.dataset.title ?? "", body: template.innerHTML });
   });
+}
+
+/**
+ * Who is signed in on this browser: their details, and the current waitlist when they are on it. The page is one shared
+ * copy for everyone, so it asks once it is open.
+ * @returns {Promise<{ name: string, email: string, phone: string, waitlist: string | null } | null>}
+ */
+const loadMember = async () => {
+  try {
+    const response = await fetch("/account/me", { headers: { accept: "application/json" } });
+    return response.ok ? (await response.json()).member : null;
+  } catch {
+    return null;
+  }
+};
+
+/** The waitlist joined on this device, as site/js/shop/waitlist.js keeps it, or "". */
+const joinedHere = () => {
+  try {
+    return String(JSON.parse(browserStorage()?.getItem("bic.waitlist.joined") ?? "null")?.id ?? "");
+  } catch {
+    return "";
+  }
+};
+
+// Someone on the waitlist already isn't asked to join it: the bar takes them to their place instead.
+const bar = /** @type {HTMLElement | null} */ (document.querySelector("[data-waitlist-id]"));
+if (bar) {
+  const id = bar.dataset.waitlistId;
+  const onList = () => {
+    const link = /** @type {HTMLAnchorElement} */ (bar.querySelector("a"));
+    link.href = "/account";
+    link.textContent = "My account";
+    const words = /** @type {HTMLElement} */ (bar.querySelector(".bar__amount"));
+    words.replaceChildren(
+      Object.assign(document.createElement("strong"), { textContent: "You’re on the list" }),
+      Object.assign(document.createElement("span"), { textContent: "we’ll email if you’re invited" }),
+    );
+    bar.classList.add("join-bar--joined");
+  };
+  if (joinedHere() === id) onList();
+  else loadMember().then((member) => member?.waitlist === id && onList());
 }
 
 const article = /** @type {HTMLElement | null} */ (document.querySelector(".pop"));
@@ -262,18 +306,10 @@ if (form) {
     return Boolean(typed);
   };
 
-  /**
-   * Signed in, their account's details go in. The page is one shared copy for everyone, so it asks once it is open, and
-   * leaves alone anything typed meanwhile.
-   */
+  /** Signed in, their account's details go in, except over anything typed meanwhile. */
   const fillFromAccount = async () => {
     const before = details.values();
-    /** @type {{ name: string, email: string, phone: string } | null} */
-    let member = null;
-    try {
-      const response = await fetch("/account/me", { headers: { accept: "application/json" } });
-      if (response.ok) member = (await response.json()).member;
-    } catch {}
+    const member = await loadMember();
     if (!member || JSON.stringify(details.values()) !== JSON.stringify(before)) return;
     details.restore(undefined, {
       name: member.name || before.name,

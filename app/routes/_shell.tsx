@@ -1,11 +1,11 @@
 import { createFileRoute, Outlet, useMatches, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { type Badges, NAV, NAV_GROUPS, RARE, type Section } from "../../worker/admin/ui.js";
+import { type Badges, NAV, NAV_GROUPS, navFor, type Section } from "../../worker/admin/ui.js";
 import { Icon } from "../components/Icon";
 import { SignOut } from "../components/sign-out";
 import { A, Brand, preloadSections } from "../components/ui";
 import { forgetClosedDoors } from "../lib/door-store.js";
-import { getBadges } from "../server/shell";
+import { getFrame } from "../server/shell";
 
 /** Sections whose lists change while her phone sits in a pocket: they refetch when she comes back to them. */
 const LIVE = new Set<Section>(["today", "orders", "calendar"]);
@@ -13,7 +13,7 @@ const LIVE = new Set<Section>(["today", "orders", "calendar"]);
 const AWAY_MS = 60_000;
 
 export const Route = createFileRoute("/_shell")({
-  loader: () => getBadges(),
+  loader: () => getFrame(),
   component: Shell,
 });
 
@@ -99,11 +99,13 @@ function NavBadge({ n }: { n: number }) {
 }
 
 type NavItem = (typeof NAV)[number];
+type NavProps = { nav: NavItem[]; section: Section | null; badges: Badges };
 
 /** "More" on a phone stands in for the sections behind it, so it carries their counts. */
-function NavLink({ item: n, section, badges }: { item: NavItem; section: Section | null; badges: Badges }) {
-  const current = n.id === section || (n.place === "more" && RARE.some((r) => r.id === section));
-  const waiting = n.place === "more" ? RARE.reduce((sum, r) => sum + (badges[r.id] ?? 0), 0) : (badges[n.id] ?? 0);
+function NavLink({ item: n, nav, section, badges }: NavProps & { item: NavItem }) {
+  const behind = n.place === "more" ? nav.filter((r) => r.place === "rare") : [];
+  const current = n.id === section || behind.some((r) => r.id === section);
+  const waiting = [n, ...behind].reduce((sum, r) => sum + (badges[r.id] ?? 0), 0);
   return (
     <A className={`nav-${n.place}`} href={n.href} aria-current={current ? "page" : undefined}>
       <Icon name={n.id} />
@@ -116,25 +118,30 @@ function NavLink({ item: n, section, badges }: { item: NavItem; section: Section
 }
 
 /** The bar along a phone's foot, or the sidebar in its groups. */
-function Nav({ section, badges }: { section: Section | null; badges: Badges }) {
+function Nav(props: NavProps) {
+  const { nav } = props;
   return (
     <nav className="nav" aria-label="Main">
       {NAV_GROUPS.map((group) => (
         <div className="nav-group" key={group}>
-          {NAV.filter((n) => n.group === group).map((n) => (
-            <NavLink key={n.id} item={n} section={section} badges={badges} />
-          ))}
+          {nav
+            .filter((n) => n.group === group)
+            .map((n) => (
+              <NavLink key={n.id} item={n} {...props} />
+            ))}
         </div>
       ))}
-      {NAV.filter((n) => n.place === "more").map((n) => (
-        <NavLink key={n.id} item={n} section={section} badges={badges} />
-      ))}
+      {nav
+        .filter((n) => n.place === "more")
+        .map((n) => (
+          <NavLink key={n.id} item={n} {...props} />
+        ))}
     </nav>
   );
 }
 
 function Shell() {
-  const badges = Route.useLoaderData();
+  const { badges, popupOnly } = Route.useLoaderData();
   const section = useSection();
   useRefetchOnReturn(section !== null && LIVE.has(section));
   usePreloadSections();
@@ -149,7 +156,7 @@ function Shell() {
       </a>
       <header className="side">
         <Brand onDark />
-        <Nav section={section} badges={badges} />
+        <Nav nav={navFor(popupOnly)} section={section} badges={badges} />
         <SignOut className="signout" />
       </header>
       <p className="sr-only" role="status" id="announce" />

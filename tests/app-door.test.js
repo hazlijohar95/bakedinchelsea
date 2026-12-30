@@ -2,6 +2,7 @@
 // endpoints and heading loader (worker/popups/door.js) against a real Postgres. The React frame isn't run here.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import decodeQR from "qr/decode.js";
 import { BATCH, notesFor, outgoing, resultsIn, snapshotIn, syncLine } from "../app/lib/door-queue.js";
 import {
   checkText,
@@ -16,6 +17,8 @@ import {
   view,
   walkinBar,
 } from "../app/lib/door-view.js";
+import { readPicture } from "../app/lib/qr-reader.js";
+import { encodeQr } from "../site/js/qr.js";
 import { getPopup, insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { doorApiRoutes, loadDoor } from "../worker/popups/door.js";
 import { adminHarness, form, ORIGIN } from "./support/admin.js";
@@ -26,6 +29,44 @@ const DAY = 24 * HOUR;
 
 /** @typedef {import("../app/lib/door-view.js").Snapshot} Snapshot */
 /** @typedef {import("../app/lib/door-queue.js").Queued} Queued */
+
+/**
+ * A pass's QR code as a camera sees it: turned, off centre, unevenly lit and noisy.
+ * @param {string} text @param {{ angle: number, module: number }} view
+ */
+function photographed(text, { angle, module }) {
+  const { size, dark } = encodeQr(text);
+  const [width, height] = [960, 720];
+  const data = new Uint8ClampedArray(width * height * 4);
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  let seed = 7;
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const [dx, dy] = [x - 520, y - 330];
+      const col = Math.floor((dx * cos + dy * sin) / module + size / 2);
+      const row = Math.floor((dy * cos - dx * sin) / module + size / 2);
+      const quiet = row >= -4 && col >= -4 && row < size + 4 && col < size + 4;
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      const light = (dark[row]?.[col] ? 40 : quiet ? 215 : 120) * (0.7 + (0.3 * x) / width) + (seed % 24) - 12;
+      data.set([light, light, light, 255], (y * width + x) * 4);
+    }
+  return { width, height, data };
+}
+
+test("an iPhone's reader finds the pass in a camera frame, and nothing where there is none", () => {
+  const link = "https://bakedinchelsea.com/pass/BIC-7K2M9Q?k=ABCDEFGHJKMNPQRSTUVWXYZ2";
+  for (const seen of [
+    { angle: 0, module: 7 },
+    { angle: 0.35, module: 6 },
+    { angle: 2.1, module: 9 },
+  ]) {
+    const [read] = readPicture(decodeQR, photographed(link, seen));
+    assert.equal(read, link, JSON.stringify(seen));
+    assert.equal(codeInLink(read), "BIC-7K2M9Q");
+  }
+  const blank = { width: 960, height: 720, data: new Uint8ClampedArray(960 * 720 * 4).fill(128) };
+  assert.deepEqual(readPicture(decodeQR, blank), []);
+});
 
 test("a guest list is done with once its door has closed", () => {
   const snap = snapshot();

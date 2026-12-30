@@ -63,6 +63,18 @@ export function sizesOf(product) {
     .map((id) => ({ id, priceSen: /** @type {number} */ (product.prices[id]) }));
 }
 
+const NUT = /\b(almond|brazil nut|cashew|hazelnut|macadamia|peanut|pecan|pistachio|walnut)s?\b/gi;
+
+/**
+ * The nuts a cake's own words name, in order: "walnuts, pecans and macadamias". Marina writes the description and the
+ * allergens separately, so one can name walnuts while the other forgets them. Wherever we list allergens, this goes too.
+ * @param {Pick<Product, "description" | "inside">} product
+ */
+export const nutsIn = ({ description, inside }) =>
+  new Intl.ListFormat("en-GB").format(
+    new Set(Array.from(`${description} ${inside}`.matchAll(NUT), (m) => `${m[1].toLowerCase()}s`)),
+  );
+
 /** @param {Product} product */
 export const fromPriceSen = (product) => Math.min(...sizesOf(product).map((s) => s.priceSen));
 

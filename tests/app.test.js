@@ -7,7 +7,7 @@ import { createAdminRoutes, SERVER_FN_BASE } from "../worker/admin/app.js";
 import { forgetSessions, SESSION_TTL_MS } from "../worker/admin/auth.js";
 import { needsYou } from "../worker/admin/inbox.js";
 import { bakeNext, loadToday, timeline } from "../worker/admin/today.js";
-import { navBadges, returnPath } from "../worker/admin/ui.js";
+import { loadFrame, NAV, navBadges, navFor, returnPath } from "../worker/admin/ui.js";
 import { addEvent, insertOrderIfRoom, moveOrder } from "../worker/db/orders.js";
 import { insertRequest } from "../worker/db/requests.js";
 import { addDays, shortDate, todayInMalaysia } from "../worker/domain/dates.js";
@@ -252,10 +252,10 @@ test("a page's reads start with the session check: Today's on the home page, the
   await h.call("/admin");
   const home = h.rendered.at(-1).ahead;
   assert.deepEqual(await home.today, await loadToday(h.db, new Date()));
-  assert.deepEqual(await home.badges, { requests: 0 });
+  assert.deepEqual(await home.frame, { badges: { requests: 0 }, popupOnly: false });
   await h.call("/admin/orders");
   assert.equal(h.rendered.at(-1).ahead.today, undefined);
-  assert.deepEqual(await h.rendered.at(-1).ahead.badges, { requests: 0 });
+  assert.deepEqual((await h.rendered.at(-1).ahead.frame).badges, { requests: 0 });
   await h.call(`${SERVER_FN_BASE}/abc123`);
   assert.equal(h.rendered.at(-1).ahead, undefined, "a server function reads for itself, so it is never stale");
 });
@@ -431,6 +431,24 @@ test("the nav counts the requests waiting for a quote", async () => {
     createdAt: new Date().toISOString(),
   });
   assert.deepEqual(await navBadges(db), { requests: 1 });
+});
+
+test("with just the pop-up showing, a phone's bottom bar has the pop-up's jobs and More keeps the cakes'", async () => {
+  /** @param {boolean} popupOnly @param {string} place */
+  const at = (popupOnly, place) =>
+    navFor(popupOnly)
+      .filter((n) => n.place === place)
+      .map((n) => n.id);
+  assert.deepEqual(at(false, "main"), ["today", "orders", "calendar"]);
+  assert.deepEqual(at(true, "main").sort(), ["popups", "today", "waitlist"]);
+  assert.ok(["orders", "calendar", "requests"].every((id) => at(true, "rare").includes(id)));
+  assert.deepEqual(at(true, "more"), ["more"]);
+  assert.deepEqual(
+    navFor(true).map((n) => n.id),
+    NAV.map((n) => n.id),
+    "the sidebar keeps its order",
+  );
+  assert.equal((await loadFrame(localDb(), new Date())).popupOnly, false);
 });
 
 test("today's timeline follows the day's slots, and Bake next leaves out cakes already made", () => {

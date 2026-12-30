@@ -1,5 +1,5 @@
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
-import { NAV_GROUPS, RARE } from "../../../worker/admin/ui.js";
+import { NAV_GROUPS, navFor } from "../../../worker/admin/ui.js";
 import { Icon } from "../../components/Icon";
 import { Page, title } from "../../components/Page";
 import { SignOut } from "../../components/sign-out";
@@ -16,7 +16,9 @@ export const Route = createFileRoute("/_shell/more")({
 const shell = getRouteApi("/_shell");
 
 function More() {
-  const waiting = shell.useLoaderData().requests ?? 0;
+  const { badges, popupOnly } = shell.useLoaderData();
+  const waiting = badges.requests ?? 0;
+  const rare = navFor(popupOnly).filter((n) => n.place === "rare");
   return (
     <Page>
       <header className="page-head">
@@ -28,20 +30,22 @@ function More() {
             {group}
           </h2>
           <ul className="rows">
-            {RARE.filter((n) => n.group === group).map((n) => (
-              <li key={n.id}>
-                <A className="row-link" href={n.href}>
-                  <span className="row-icon">
-                    <Icon name={n.id} />
-                  </span>
-                  <span className="row-text">
-                    <strong>{n.label}</strong>
-                  </span>
-                  {n.id === "requests" && waiting ? <span className="count is-waiting">{waiting}</span> : null}
-                  <Icon name="chevron" />
-                </A>
-              </li>
-            ))}
+            {rare
+              .filter((n) => n.group === group)
+              .map((n) => (
+                <li key={n.id}>
+                  <A className="row-link" href={n.href}>
+                    <span className="row-icon">
+                      <Icon name={n.id} />
+                    </span>
+                    <span className="row-text">
+                      <strong>{n.label}</strong>
+                    </span>
+                    {n.id === "requests" && waiting ? <span className="count is-waiting">{waiting}</span> : null}
+                    <Icon name="chevron" />
+                  </A>
+                </li>
+              ))}
           </ul>
         </section>
       ))}

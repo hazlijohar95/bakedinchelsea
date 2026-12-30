@@ -17,20 +17,20 @@ node tools/brand/og.mjs                                          # share cards
 
 Everything is written to `site/assets/brand/` unless a path says otherwise.
 
-| File                                         | Use                                                                 |
-| -------------------------------------------- | ------------------------------------------------------------------- |
-| `logo.svg`                                   | The label. The header, the offline page and share cards             |
-| `wordmark.svg`                               | The lettering alone in blackberry `#231b38`. Not on a page now      |
-| `wordmark-icing.svg`                         | The lettering alone in icing, on blackberry. Footer, pass and admin |
-| `mark.svg`                                   | The B in a disc. Avatars and anything from 48px up                  |
-| `mark-ink.svg`                               | The disc with the B cut out, for one-colour use                     |
-| `mark-small.svg`                             | A heavier cut, for 16 to 32px. The admin                            |
-| `icon-maskable.svg`                          | The B inside the 80% safe zone, for a maskable app icon             |
-| `mark-512.png`                               | The mark on white. The `logo` in the home page's structured data    |
-| `logo-email.png`                             | The label at three times 164 by 39. The email header                |
-| `site/favicon.svg`, `site/favicon.ico`       | Browser tab icon                                                    |
-| `site/assets/apple-touch-icon.png`           | 180px home-screen icon                                              |
-| `site/assets/og.jpg`, `site/assets/og/*.jpg` | Share cards for the site, the shop, and each studio cover           |
+| File                                         | Use                                                                   |
+| -------------------------------------------- | --------------------------------------------------------------------- |
+| `logo.svg`                                   | The label. The header, the offline page and share cards               |
+| `wordmark.svg`                               | The lettering alone in blackberry `#231b38`. Not on a page now        |
+| `wordmark-icing.svg`                         | The lettering alone in icing, on blackberry. Footer, pass and admin   |
+| `mark.svg`                                   | The B in a disc. Avatars and anything from 48px up                    |
+| `mark-ink.svg`                               | The disc with the B cut out, for one-colour use                       |
+| `mark-small.svg`                             | A heavier cut, for 16 to 32px. The admin                              |
+| `icon-maskable.svg`                          | The B inside the 80% safe zone, for a maskable app icon               |
+| `mark-512.png`                               | The mark on white. The `logo` in the home page's structured data      |
+| `logo-email.png`                             | The label at three times 164 by 39. The email header                  |
+| `site/favicon.svg`, `site/favicon.ico`       | Browser tab icon                                                      |
+| `site/assets/apple-touch-icon.png`           | 180px home-screen icon                                                |
+| `site/assets/og.jpg`, `site/assets/og/*.jpg` | Share cards for the site, the shop, each studio cover and each poster |
 
 ## The brand kit at /brands
 
@@ -63,3 +63,5 @@ If you move the blank card on a partner picture, update its position in `SLOTS` 
 ## Share cards
 
 A cake page uses the card of its studio cover (`worker/shop/layout.js`, `shareImage`). A cake whose first photo is not a studio cover gets the site card, so after adding a studio cover to `site/assets/img/`, run `node tools/brand/og.mjs`. `tests/pages.test.js` fails if a studio cover has no card.
+
+A pop-up led by a poster, and its waitlist, use the poster's card, which shows it whole. After adding one to `worker/domain/posters.js`, run `node tools/brand/og.mjs poster`. `tests/posters.test.js` fails if one has no card.

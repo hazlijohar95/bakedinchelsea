@@ -18,7 +18,7 @@ import { photoLabel } from "../../worker/admin/ui.js";
 import type { Status } from "../../worker/domain/order.js";
 import { ICONS, type Icon, mytParts, type Phase, type Usage } from "../../worker/domain/popup.js";
 import { POSTERS } from "../../worker/domain/posters.js";
-import type { Cake, PopupWaitlist } from "../../worker/domain/waitlist.js";
+import type { Listing, PopupWaitlist } from "../../worker/domain/waitlist.js";
 import { forget, keep, readKept } from "../lib/kept.js";
 import {
   beforePublishing,
@@ -434,7 +434,7 @@ export type EditorProps = {
   flavourNames: string[];
   onMenu: string[];
   /** The shop's cakes, for the preview's drawings. */
-  menu: Cake[];
+  menu: Listing[];
   /** The pop-up as stored; null for a new one. */
   saved: (Stored & { published: boolean; publishedAt: string | null; title: string }) | null;
   /** What passes and the table hold, for what the preview shows left. */

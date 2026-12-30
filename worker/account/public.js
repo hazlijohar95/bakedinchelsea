@@ -3,7 +3,7 @@
 // waitlist or bought something has one already, so there is no sign-up. Asking for a code answers the same for every
 // address, so nobody can find out who is a customer. docs/accounts.md explains it.
 
-import { detailsOf, recordsOfAccount, saveDetails } from "../db/accounts.js";
+import { detailsOf, recordsOfAccount, saveDetails, signupLink } from "../db/accounts.js";
 import { listProducts } from "../db/menu.js";
 import { addOccasion, occasionExists, occasionsOf, removeOccasion } from "../db/occasions.js";
 import { getOrder } from "../db/orders.js";
@@ -11,6 +11,7 @@ import { passportOf } from "../db/passes.js";
 import { pointsOf } from "../db/points.js";
 import { listPopups } from "../db/popups.js";
 import { getSettings } from "../db/settings.js";
+import { currentWaitlist } from "../db/waitlist.js";
 import { websiteNow } from "../db/website.js";
 import { isYearDay, OCCASIONS_MAX } from "../domain/occasions.js";
 import { emailKey, passport } from "../domain/popup.js";
@@ -106,13 +107,15 @@ export async function accountRoutes(request, env, _ctx, url) {
   if ([`${HOME}/sign-in`, `${HOME}/code`, `${HOME}/sign-out`, `${HOME}/sign-out-everywhere`].includes(path))
     return redirect(HOME);
 
-  // For the pop-up's order form, whose page is one shared copy for everyone (site/js/shop/popup.js).
+  // For the pop-up's order form and its way onto the waitlist: its page is one shared copy for everyone
+  // (site/js/shop/popup.js). `waitlist` is the current one, when they are on it.
   if (path === `${HOME}/me`) {
     const who = await accountSession(request, env, now);
     if (!who) return json({ member: null });
-    const { name, phone } = await detailsOf(env.DB, who.emailKey);
+    const [{ name, phone }, w] = await Promise.all([detailsOf(env.DB, who.emailKey), currentWaitlist(env.DB, now)]);
+    const waitlist = w && (await signupLink(env.DB, who.emailKey, w.id)) ? w.id : null;
     return json(
-      { member: { name, email: who.email, phone } },
+      { member: { name, email: who.email, phone, waitlist } },
       who.renewal ? { headers: { "set-cookie": who.renewal } } : {},
     );
   }

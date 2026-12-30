@@ -91,6 +91,15 @@ Marina stores three states. The phase shown everywhere is derived:
 
 **When and where.** The date and the place at the top are links that open a sheet (`openSheet()` in `site/js/app/ui.js`). The date's has Google Calendar and `/popups/<id>/calendar.ics`, which Apple Calendar, Outlook and others open. The place's shows Google's map, which loads only when it's opened, as the privacy page says. Without scripts, the date downloads the file and the place opens Google Maps. A venue in `worker/domain/venues.js` shows its own logo; ask the venue before adding one.
 
+**What's in a slice.** Each slice opens a sheet with its photo, what's in it and its allergens, before pre-orders and in the order form (`sliceSheet()` in `worker/popups/pages.js`). The words are the menu's, found by the flavour's name (`listingOf()` in `worker/domain/waitlist.js`), so Marina writes them once, in **Menu**:
+
+- Only the description's first paragraph shows, so notes on ordering a whole cake can go under it.
+- For a flavour sold only by the slice, add a cake with its name and leave it off the menu. The slice shows its words and the shop doesn't.
+- With no words, the sheet says so and tells people with an allergy to ask first. It never guesses.
+- When the description names a nut, the sheet and the cake's page say **Contains nuts** and which (`nutsIn()` in `worker/domain/catalog.js`), even if the allergens leave it out. That is a safety net. The allergens should say it too.
+
+**Link previews.** A pop-up led by a poster, and its waitlist, share that poster's card (`site/assets/og/poster_*.jpg`).
+
 **Announcing it first.** A pop-up can be published while its waitlist is still open, as information. Until pre-orders open to everyone the page has no order form. It shows a photo of each flavour's slice (`flavourPhoto()`, which finds the cake by the menu's names; one we have no photo of stays under its cover), the price and roughly how many slices there will be (`aboutSlices()`, to the nearest ten), then **How to get yours**: join the waitlist, the priority list chooses first, invited guests choose next, open to everyone, with the step happening now marked. One page and one link serve every stage, so a link shared early stays right:
 
 | Stage                     | Main button           | Who can order                                                                                                                                                                                  |
@@ -136,11 +145,15 @@ Reloading it without signal shows the browser's offline page, but the queue and 
 
 A damaged slice is replaced at the door by recording a replacement slice of another flavour against the pass. It is a tally row, checked like a walk-in.
 
-The camera needs `Permissions-Policy: camera=(self)`, changed from `camera=()` in `worker/guard.js` and `site/_headers` together. Scanning uses `BarcodeDetector`, which Chrome on Android and macOS have and iOS Safari doesn't. Where it is missing the scan button stays hidden and the code, name and phone search does the job.
+The camera needs `Permissions-Policy: camera=(self)`, changed from `camera=()` in `worker/guard.js` and `site/_headers` together. Scanning uses `BarcodeDetector`, which Chrome on Android and macOS have and iOS Safari doesn't. Where it is missing, `app/lib/qr-reader.js` reads the camera's frames itself with the `qr` package, loaded as the door opens so that scanning still works once the signal goes. The scan button hides only where there is no camera, and the code, name and phone search does the job.
+
+The camera stays on between passes unless she turns that off, which her phone remembers. A pass still in front of it isn't opened again, and the next person's waits until the open one is handed over or closed, so it can't slip in under her tap.
 
 ### The pass offline
 
 The pass page registers its own service worker, `/pass/sw.js`, scoped to `/pass/`, so it never touches the rest of the site. The page saves itself and its files into a `bic-pass-v1` cache on first open, because a worker installed during a visit doesn't control that visit. After that the worker answers from the network when it replies within four seconds and from the cache otherwise. Once the pass is collected, cancelled or past, the page deletes its copy.
+
+In hand-over hours a pass on screen asks every four seconds whether it has been handed over. When it has, it turns to **Collected** by itself and the stamp lands on their passport. Coming from the payment page (`&paid`) it first says **You're in**, once: the page drops the mark from its address.
 
 The QR code is drawn by `site/js/qr.js`, byte mode, error correction M, versions 1 to 10, with no dependency. Its Reed-Solomon output matches the worked example in ISO/IEC 18004, and Chrome's `BarcodeDetector` reads its codes at versions 1, 5, 6, 7 and 10, including UTF-8 text.
 
