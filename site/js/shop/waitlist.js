@@ -147,6 +147,9 @@ function start(flow, form) {
   const wide = window.matchMedia("(min-width: 640px) and (min-aspect-ratio: 8 / 7)");
   const store = sessionStore();
 
+  /** "Answer for them" is for someone else, so nothing this device remembers is theirs. */
+  const forAnother = new URLSearchParams(location.search).has("new");
+
   /** The question on screen, from 0. */
   let current = 0;
   /** How many of the cake's eight pieces are there at a question: a fair share each, and joining adds what is left. */
@@ -283,8 +286,7 @@ function start(flow, form) {
       }
       return reachable(Number(kept.step) || 0);
     }
-    // "Answer for them" is for someone else, whose details aren't these.
-    const before = new URLSearchParams(location.search).has("new") ? null : loadDetails(local);
+    const before = forAnother ? null : loadDetails(local);
     for (const id of /** @type {const} */ (["name", "email", "phone"])) {
       if (!box(id).value && before?.[id]) box(id).value = before[id];
     }
@@ -695,6 +697,7 @@ function start(flow, form) {
       for (const name of fieldsOf(current)) flag(name, problem(name));
       layout(ENTER);
       ($(wrong) ?? input(wrong)[0])?.focus();
+      $(`${wrong}-error`)?.scrollIntoView({ block: "nearest" });
       return;
     }
     if (NAMES[current] === "details" && slipped(() => advance())) return;
@@ -706,7 +709,11 @@ function start(flow, form) {
   const onward = (name) => {
     const wrong = problem(name);
     flag(name, wrong);
-    if (wrong) return layout(ENTER);
+    if (wrong) {
+      layout(ENTER);
+      $(`${name}-error`)?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     if (name === "email" && slipped(() => onward(name))) return;
     const next = DETAILS.slice(DETAILS.indexOf(name) + 1).find(problem) ?? wrongAt(current);
     if (next) box(next).focus();
@@ -946,7 +953,7 @@ function start(flow, form) {
   countWhy();
   // The email's "Change my answers" link is for answering again, so it opens the questions.
   const changing = input("k").length > 0;
-  const before = refused < 0 && !changing ? remembered() : null;
+  const before = refused < 0 && !changing && !forAnother ? remembered() : null;
   // Someone who joined on this device sees their thank-you and share link when they come back, not the questions.
   if (before) showJoined(before.html, true, before.fresh);
   else if (refused >= 0) openAt(refused);

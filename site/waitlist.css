@@ -508,6 +508,10 @@
   padding-bottom: 6px;
   scroll-margin-block: 32px 56px;
 }
+/* What is said about an answer clears the fade above the button too. */
+.wlq-field :is(.wlq-help, .wlq-slip) {
+  scroll-margin-bottom: 40px;
+}
 .wlq-line::placeholder {
   color: color-mix(in srgb, var(--color-foreground) 62%, transparent);
   opacity: 1;
