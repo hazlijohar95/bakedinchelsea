@@ -106,6 +106,17 @@ export async function accountRoutes(request, env, _ctx, url) {
   if ([`${HOME}/sign-in`, `${HOME}/code`, `${HOME}/sign-out`, `${HOME}/sign-out-everywhere`].includes(path))
     return redirect(HOME);
 
+  // For the pop-up's order form, whose page is one shared copy for everyone (site/js/shop/popup.js).
+  if (path === `${HOME}/me`) {
+    const who = await accountSession(request, env, now);
+    if (!who) return json({ member: null });
+    const { name, phone } = await detailsOf(env.DB, who.emailKey);
+    return json(
+      { member: { name, email: who.email, phone } },
+      who.renewal ? { headers: { "set-cookie": who.renewal } } : {},
+    );
+  }
+
   if (stop) return show(url, "Stop a reminder", stopPage(!(await occasionExists(env.DB, stop[1]))));
 
   const receipt = /^\/account\/receipt\/(BIC-[A-Z0-9]{6})$/.exec(path);

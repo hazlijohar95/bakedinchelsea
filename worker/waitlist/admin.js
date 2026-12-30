@@ -99,7 +99,7 @@ function demandOf(entries) {
   const sources = new Map();
   for (const e of entries) {
     for (const f of e.flavours) bump(flavours, f);
-    bump(been, e.been);
+    if (e.been) bump(been, e.been);
     if (e.source) bump(sources, e.source);
   }
   const share = (/** @type {number} */ n) => (entries.length ? Math.round((n / entries.length) * 100) : 0);
@@ -159,7 +159,7 @@ export async function loadWaitlist(c, query) {
       name: e.name,
       phone: e.phone,
       email: e.email,
-      been: BEEN[e.been] ?? e.been,
+      been: e.been && BEEN[e.been],
       flavours: e.flavours,
       slices: e.slices,
       why: e.why,
@@ -239,7 +239,7 @@ export async function loadWaitlistEntry(c, id) {
     of: ranked.length,
     entry: {
       ...e,
-      beenLabel: BEEN[e.been] ?? e.been,
+      beenLabel: e.been && BEEN[e.been],
       sourceLabel: e.source ? (SOURCES[/** @type {keyof typeof SOURCES} */ (e.source)] ?? e.source) : "",
       passState: passState(e),
       canInvite: invitable(e),
@@ -538,7 +538,7 @@ export function waitlistCsv(ranked) {
       e.name,
       e.email,
       e.phone,
-      BEEN[e.been] ?? e.been,
+      e.been && BEEN[e.been],
       e.flavours.join("; "),
       e.slices === 4 ? "4+" : e.slices,
       e.why,

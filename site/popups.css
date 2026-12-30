@@ -336,6 +336,50 @@
 .pop-flavour.is-out .pop-flavour__name {
   color: var(--color-subtle);
 }
+/* One slice each: the whole row chooses it. The input lies over the row, so the row is the target. */
+.pop-flavour--one {
+  position: relative;
+}
+.pop-flavour--one input {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.pop-flavour--one input:disabled {
+  cursor: not-allowed;
+}
+.pop-flavour__mark {
+  grid-area: stepper;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+  color: transparent;
+}
+.pop-flavour__mark .icon {
+  width: 18px;
+  height: 18px;
+}
+.pop-flavour--one input:checked ~ .pop-flavour__mark {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+.pop-flavour--one input:disabled ~ .pop-flavour__mark {
+  opacity: var(--opacity-disabled);
+}
+.pop-flavour--one:has(input:focus-visible) {
+  outline: 2.5px solid var(--color-ring);
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
+}
 .pop-form .slots {
   margin: 0;
 }

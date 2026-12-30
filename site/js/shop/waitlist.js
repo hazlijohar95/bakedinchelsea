@@ -7,18 +7,30 @@
 import { botCheck, newBotCheck } from "./bot-check.js";
 import { browserStorage } from "./box.js";
 import "./code.js";
-import { detailsError, isEmail, loadDetails, sessionStore, suggestEmail } from "./details.js";
+import {
+  detailsError,
+  forgetDetails,
+  isEmail,
+  loadDetails,
+  saveDetails,
+  sessionStore,
+  suggestEmail,
+} from "./details.js";
 import { COVER, cameraOn, createRoom, ENTER, hurry, play, REVEAL, STATE } from "./waitlist-room.js";
 
 const $ = (/** @type {string} */ id) => document.getElementById(id);
 const KEEP = "bic.waitlist";
 const JOINED = "bic.waitlist.joined";
+/** How long the code on the thank-you works: CODE_TTL_MS in worker/account/session.js. */
+const CODE_MS = 15 * 60_000;
+/** The fields on the last screen, in order. */
+const DETAILS = ["name", "email", "phone"];
 const local = browserStorage();
 
 /** Keep someone's thank-you on this device, to show when they come back. @param {string} id @param {string} html */
 const remember = (id, html) => {
   try {
-    local?.setItem(JOINED, JSON.stringify({ id, html }));
+    local?.setItem(JOINED, JSON.stringify({ id, html, at: Date.now() }));
   } catch {}
 };
 
@@ -135,8 +147,13 @@ function start(flow, form) {
   const wide = window.matchMedia("(min-width: 640px) and (min-aspect-ratio: 8 / 7)");
   const store = sessionStore();
 
-  /** The question on screen, from 0. It is also how many pieces the cake has. Joining adds all that are left. */
+  /** "Answer for them" is for someone else, so nothing this device remembers is theirs. */
+  const forAnother = new URLSearchParams(location.search).has("new");
+
+  /** The question on screen, from 0. */
   let current = 0;
+  /** How many of the cake's eight pieces are there at a question: a fair share each, and joining adds what is left. */
+  const pieces = (/** @type {number} */ i) => Math.round((i * 8) / steps.length);
   let open = false;
   let sending = false;
   /** When the question on screen can first be tapped, by the page's clock. */
@@ -171,12 +188,16 @@ function start(flow, form) {
   /** What each question asks for, by name. */
   const NAMES = steps.map((step) => step.dataset.name ?? "");
   /** Questions one tap answers. */
-  const oneTap = (/** @type {number} */ i) => ["been", "slices", "source"].includes(NAMES[i]);
+  const oneTap = (/** @type {number} */ i) => ["slices", "source"].includes(NAMES[i]);
 
-  /** What's wrong with an answer, or "" when it's fine. @param {number} i */
-  const problem = (i) => {
-    const name = NAMES[i];
-    if (name === "been" || name === "slices") return chosen(name).length ? "" : "Choose one.";
+  /** What a question sends: itself, or the three fields on the last screen. @param {number} i */
+  const fieldsOf = (i) => (NAMES[i] === "details" ? DETAILS : [NAMES[i]]);
+  /** The question a field is on, or -1. @param {string} name */
+  const stepOf = (name) => steps.findIndex((_, i) => fieldsOf(i).includes(name));
+
+  /** What's wrong with an answer, or "" when it's fine. @param {string} name */
+  const problem = (name) => {
+    if (name === "slices") return chosen(name).length ? "" : "Choose one.";
     if (name === "flavours") return chosen(name).length ? "" : "Choose at least one.";
     if (name === "name") return detailsError(name, text(name));
     if (name === "phone") return detailsError(name, text(name));
@@ -187,6 +208,9 @@ function start(flow, form) {
     if (/@[^.\s]+$/.test(email)) return "That address looks unfinished. It should end like .com or .my.";
     return "Check that address, for example you@example.com.";
   };
+
+  /** The first field of a question that still needs an answer, or "". @param {number} i */
+  const wrongAt = (i) => fieldsOf(i).find(problem) ?? "";
 
   /** Show or clear the message under an answer. @param {string} name @param {string} message */
   const flag = (name, message) => {
@@ -245,7 +269,7 @@ function start(flow, form) {
     } catch {}
   };
 
-  /** Put back this tab's answers, or else the details from the last order on this device. Returns the question to open at. */
+  /** Put back this tab's answers, or else the details last used on this device. Returns the question to open at. */
   const restore = () => {
     /** @type {{ id?: string, step?: number, fields?: Record<string, unknown> } | null} */
     let kept = null;
@@ -262,7 +286,7 @@ function start(flow, form) {
       }
       return reachable(Number(kept.step) || 0);
     }
-    const before = loadDetails(local);
+    const before = forAnother ? null : loadDetails(local);
     for (const id of /** @type {const} */ (["name", "email", "phone"])) {
       if (!box(id).value && before?.[id]) box(id).value = before[id];
     }
@@ -272,7 +296,7 @@ function start(flow, form) {
   /** A question can be opened once every one before it is answered. @param {number} i */
   const reachable = (i) => {
     const to = Math.max(0, Math.min(Math.trunc(i), last));
-    const stop = steps.findIndex((_, n) => n < to && problem(n));
+    const stop = steps.findIndex((_, n) => n < to && wrongAt(n));
     return stop < 0 ? to : stop;
   };
 
@@ -294,7 +318,7 @@ function start(flow, form) {
     const footTop = area.getBoundingClientRect().bottom;
     const step = steps[current];
     const words = area.getBoundingClientRect().top + step.offsetTop + step.offsetHeight - area.offsetTop;
-    const top = room.topAt(current);
+    const top = room.topAt(pieces(current));
     const tall = current ? 268 - top : 0;
     if (wide.matches) {
       const u = Math.max(0.45, Math.min(width / 1440, height / 900, 1.4));
@@ -332,7 +356,7 @@ function start(flow, form) {
     const { camera, glow, words, gap } = frame();
     room.move(camera, glow, motion);
     more();
-    const top = current ? room.topAt(current) : 262;
+    const top = current ? room.topAt(pieces(current)) : 262;
     const y = camera.y - (268 - top) * camera.k - gap;
     note.hidden = y < words + 4;
     note.style.transform = `translate(${camera.x}px, ${y}px) translateX(-50%)`;
@@ -351,20 +375,20 @@ function start(flow, form) {
     go.classList.toggle("btn--ink", !pass);
     count.textContent = `${current + 1} of ${steps.length}`;
     keys.textContent = steps[current].dataset.keys ?? "";
-    note.textContent = notes[current] ?? "";
+    note.textContent = notes[pieces(current)] ?? "";
   };
 
   /**
-   * Put the cursor where the answer goes. On a phone that opens the keyboard, so only for the details at the end, where
-   * it then stays up from one to the next.
+   * Put the cursor where the answer goes. On a phone that opens the keyboard, so only for the details at the end, and
+   * only when one is missing: filled in from last time, they need reading, not typing.
    */
   const focusAnswer = () => {
     const step = steps[current];
     const field = /** @type {HTMLElement | null} */ (
       step.querySelector(".wlq-line, input:checked") ?? step.querySelector("input:not(:disabled)")
     );
-    const types = ["name", "email", "phone"].includes(NAMES[current]);
-    const target = pointer === "touch" && !types ? step.querySelector("legend") : field;
+    const missing = NAMES[current] === "details" ? wrongAt(current) : "";
+    const target = missing ? box(missing) : pointer === "touch" ? step.querySelector("legend") : field;
     /** @type {HTMLElement | null} */ (target)?.focus({ preventScroll: true });
   };
 
@@ -406,7 +430,7 @@ function start(flow, form) {
     ready = performance.now() + enter.delay;
     area.scrollTop = 0;
     if (NAMES[to] === "why") countWhy();
-    room.build(to, back ? ENTER : { ...COVER, delay: wait + 120 });
+    room.build(pieces(to), back ? ENTER : { ...COVER, delay: wait + 120 });
     keep();
   };
 
@@ -494,9 +518,9 @@ function start(flow, form) {
       room.move(from, posterLight(from));
       play(flow, [{ opacity: 0 }, { opacity: 1 }], { ...ENTER, duration: 120 });
       layout({ ...COVER, delay: 120 });
-      room.build(current, { ...COVER, delay: 120 }, "fade");
+      room.build(pieces(current), { ...COVER, delay: 120 }, "fade");
     } else {
-      room.set(current);
+      room.set(pieces(current));
       layout();
     }
     const enter = { ...ENTER, delay: from ? 480 : 0 };
@@ -537,21 +561,28 @@ function start(flow, form) {
   /**
    * The thank-you in place of the poster, with a way back to the questions: to fix the address just typed, or, coming
    * back later, for a second person on the same phone.
-   * @param {string} markup @param {boolean} returning
+   * @param {string} markup @param {boolean} returning @param {boolean} [fresh]  Their code still works.
    */
-  const showJoined = (markup, returning) => {
+  const showJoined = (markup, returning, fresh = false) => {
     panel.innerHTML = markup;
     const change = /** @type {HTMLElement | null} */ (panel.querySelector("[data-change]"));
     if (change && !returning) {
       change.hidden = false;
-      change.addEventListener("click", () => again(NAMES.indexOf("email")));
+      change.addEventListener("click", () => {
+        again(stepOf("email"));
+        box("email").focus({ preventScroll: true });
+        box("email").select();
+      });
     }
     if (!returning) return;
-    // The code has had its 15 minutes. The account asks for a new one, or opens if they've signed in since.
+    // Looking for the code in their email can reload this page, so its box stays while it works. After that the account
+    // asks for a new one, or opens if they've signed in since.
     const code = panel.querySelector(".code-form, .wl-done__open");
-    if (code) {
+    if (code && !fresh) {
       const words = panel.querySelector(".wl-done__words p + p");
-      if (words) words.textContent = "See your place, your invitation and your pass in your account.";
+      if (words)
+        words.textContent =
+          "If you haven’t entered a code from us yet, open your account to do it. It confirms your email, which gives you a better chance of an invitation.";
       for (const done of panel.querySelectorAll(".wl-done__resend, [data-last-step]")) done.remove();
       code.replaceWith(
         Object.assign(document.createElement("a"), {
@@ -570,11 +601,12 @@ function start(flow, form) {
     });
     button.addEventListener("click", () => {
       form.reset();
+      forgetDetails(local);
       limitFlavours();
       again(0);
     });
     // One kept since before accounts, or from the emailed link, has no way in of its own.
-    if (!panel.querySelector('a[href="/account"]'))
+    if (!fresh && !panel.querySelector('a[href="/account"]'))
       other.append(
         Object.assign(document.createElement("a"), { href: "/account", textContent: "Open my account" }),
         " ",
@@ -591,11 +623,12 @@ function start(flow, form) {
     openAt(step, true);
     panel.replaceChildren();
   };
-  /** @returns {string | null} */
+  /** @returns {{ html: string, fresh: boolean } | null} */
   const remembered = () => {
     try {
       const kept = JSON.parse(local?.getItem(JOINED) ?? "null");
-      return kept?.id === form.dataset.waitlist && typeof kept.html === "string" ? kept.html : null;
+      if (kept?.id !== form.dataset.waitlist || typeof kept.html !== "string") return null;
+      return { html: kept.html, fresh: Date.now() - Number(kept.at ?? 0) < CODE_MS };
     } catch {
       return null;
     }
@@ -659,29 +692,49 @@ function start(flow, form) {
   /** The answer on screen is done: check it, then go on. @param {{ tapped?: boolean }} [options] */
   const advance = (options) => {
     if (sending) return;
-    const name = NAMES[current];
-    const wrong = problem(current);
+    const wrong = wrongAt(current);
     if (wrong) {
-      flag(name, wrong);
+      for (const name of fieldsOf(current)) flag(name, problem(name));
       layout(ENTER);
-      ($(name) ?? input(name)[0])?.focus({ preventScroll: true });
+      ($(wrong) ?? input(wrong)[0])?.focus();
+      $(`${wrong}-error`)?.scrollIntoView({ block: "nearest" });
       return;
     }
-    // The invitation goes to this address, so a likely slip is worth one question. Going on again keeps it as typed.
-    if (name === "email" && text("email") !== keptEmail) {
-      const meant = suggestEmail(text("email"));
-      if (meant) {
-        keptEmail = text("email");
-        offer(meant);
-        return;
-      }
-    }
+    if (NAMES[current] === "details" && slipped(() => advance())) return;
     if (current === last) send();
     else forward(current + 1, options);
   };
 
-  /** Ask about a likely slip in the address, or stop asking. @param {string} [meant] */
-  const offer = (meant) => {
+  /** Enter in one of the details: on to the next that needs filling in, or join. @param {string} name */
+  const onward = (name) => {
+    const wrong = problem(name);
+    flag(name, wrong);
+    if (wrong) {
+      layout(ENTER);
+      $(`${name}-error`)?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (name === "email" && slipped(() => onward(name))) return;
+    const next = DETAILS.slice(DETAILS.indexOf(name) + 1).find(problem) ?? wrongAt(current);
+    if (next) box(next).focus();
+    else advance();
+  };
+
+  /**
+   * The invitation goes to this address, so a likely slip is worth one question. Going on again keeps it as typed.
+   * @param {() => void} then  What to do once they take the suggestion. @returns {boolean} Whether it asked.
+   */
+  const slipped = (then) => {
+    const email = text("email");
+    const meant = email === keptEmail ? null : suggestEmail(email);
+    if (!meant) return false;
+    keptEmail = email;
+    offer(meant, then);
+    return true;
+  };
+
+  /** Ask about a likely slip in the address, or stop asking. @param {string} [meant] @param {() => void} [then] */
+  const offer = (meant, then) => {
     slip.hidden = !meant;
     slip.replaceChildren();
     if (!meant) return;
@@ -695,18 +748,20 @@ function start(flow, form) {
     chip.addEventListener("click", () => {
       box("email").value = meant;
       offer();
-      advance();
+      keep();
+      then?.();
     });
     slip.append(ask, chip);
     play(slip, [{ opacity: 0 }, { opacity: 1 }], STATE);
     layout(ENTER);
+    slip.scrollIntoView({ block: "nearest" });
   };
 
   const send = async () => {
     // Every answer is checked again, in order, in case one was changed by a restored tab.
-    const wrong = steps.findIndex((_, i) => problem(i));
+    const wrong = steps.findIndex((_, i) => wrongAt(i));
     if (wrong >= 0) {
-      flag(NAMES[wrong], problem(wrong));
+      flag(wrongAt(wrong), problem(wrongAt(wrong)));
       forward(wrong);
       return;
     }
@@ -730,6 +785,8 @@ function start(flow, form) {
         await response.json().catch(() => ({}))
       );
       // Already signed in, so there is no code to enter.
+      if (response.ok && (data.url || data.html))
+        saveDetails(local, { name: text("name"), email: text("email"), phone: text("phone") });
       if (response.ok && data.url) {
         forget();
         location.assign(data.url);
@@ -742,10 +799,12 @@ function start(flow, form) {
         celebrate(data.html);
         return;
       }
-      const at = NAMES.indexOf(data.field ?? "");
-      if (at >= 0 && $(`${NAMES[at]}-error`)) {
+      const field = data.field ?? "";
+      const at = stepOf(field);
+      if (at >= 0 && $(`${field}-error`)) {
         if (at !== current) forward(at);
-        flag(NAMES[at], data.error ?? "Please check this.");
+        flag(field, data.error ?? "Please check this.");
+        $(field)?.focus();
       } else fail(data.error ?? "Something went wrong. Please try again.");
     } catch {
       ready();
@@ -836,7 +895,9 @@ function start(flow, form) {
       // Shift makes a new line in the long answer, and Enter still presses a button or opens a link.
       if (target.closest("button, a") || (event.shiftKey && target === why)) return;
       event.preventDefault();
-      if (!event.repeat && !tooSoon()) advance();
+      if (event.repeat || tooSoon()) return;
+      if (DETAILS.includes(target.id)) onward(target.id);
+      else advance();
       return;
     }
     if (typing || event.repeat || event.key.length !== 1) return;
@@ -862,11 +923,16 @@ function start(flow, form) {
   const refit = () => {
     if (!open) return;
     cancelAnimationFrame(queued);
-    queued = requestAnimationFrame(() => layout(ENTER));
+    queued = requestAnimationFrame(() => {
+      layout(ENTER);
+      // The keyboard can come up over the field it is for, now that there are three on a screen.
+      const field = document.activeElement;
+      if (field?.matches(".wlq-line")) field.scrollIntoView({ block: "nearest" });
+    });
   };
   window.addEventListener("resize", refit);
   window.visualViewport?.addEventListener("resize", refit);
-  // Safari slides the page up to show a field the keyboard would cover. Nothing here is covered, so it slides back.
+  // Safari slides the page up to show a field the keyboard would cover. The questions scroll to it themselves, so it slides back.
   window.visualViewport?.addEventListener("scroll", () => {
     if (open && window.scrollY) window.scrollTo(0, 0);
   });
@@ -887,14 +953,16 @@ function start(flow, form) {
   countWhy();
   // The email's "Change my answers" link is for answering again, so it opens the questions.
   const changing = input("k").length > 0;
-  const before = refused < 0 && !changing ? remembered() : null;
+  const before = refused < 0 && !changing && !forAnother ? remembered() : null;
   // Someone who joined on this device sees their thank-you and share link when they come back, not the questions.
-  if (before) showJoined(before, true);
+  if (before) showJoined(before.html, true, before.fresh);
   else if (refused >= 0) openAt(refused);
   // A reload stays on its question; #join is a tap on the button from before this script was ready.
   else if (typeof history.state?.waitlist === "number") openAt(history.state.waitlist);
   else if (location.hash === "#join") {
     history.replaceState(null, "", location.pathname + location.search);
+    // Most come here from the pop-up's own button. On a phone, that was a tap.
+    if (window.matchMedia("(pointer: coarse)").matches) pointer = "touch";
     visit(current);
     openAt(current, true);
   }

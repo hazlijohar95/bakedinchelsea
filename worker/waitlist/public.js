@@ -20,7 +20,7 @@ import {
 } from "../db/waitlist.js";
 import { DRAWN } from "../domain/catalog.js";
 import { emailKey } from "../domain/popup.js";
-import { flavourChoices, offerOf, parseSignup, SHOW_COUNT_FROM, waitlistPhase } from "../domain/waitlist.js";
+import { flavourChoices, joinUrl, offerOf, parseSignup, SHOW_COUNT_FROM, waitlistPhase } from "../domain/waitlist.js";
 import { answersUrl, shareUrl } from "../emails/waitlist.js";
 import { clientKeyOf } from "../guard.js";
 import { edgeCached, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "../http.js";
@@ -97,14 +97,15 @@ async function stateApi(env) {
   const w = await currentWaitlist(env.DB, new Date());
   if (!w) return json({ waitlist: null });
   const count = await countEntries(env.DB, w.id);
+  const phase = waitlistPhase(w, new Date());
   return json({
     waitlist: {
       title: w.title,
-      phase: waitlistPhase(w, new Date()),
+      phase,
       opensAt: w.opensAt,
       closesAt: w.closesAt,
       count: count >= SHOW_COUNT_FROM ? count : null,
-      url: "/waitlist",
+      url: joinUrl(phase),
     },
   });
 }

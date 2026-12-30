@@ -412,6 +412,19 @@ test("the waitlist knows someone signed in who has joined, and still lets a seco
   assert.match((await b.waitlist("/waitlist")).body, /The waitlist is closed[\s\S]*href="\/account">See my place/);
 });
 
+test("the pop-up's form can ask who is signed in, and nobody else is told", async () => {
+  const out = await browser().get("/account/me");
+  assert.deepEqual([out.status, out.body], [200, { member: null }]);
+  await openWaitlist();
+  const b = browser();
+  await b.join();
+  assert.deepEqual((await b.get("/account/me")).body, { member: null }, "not from the form's answer alone");
+  await b.post("/account/code", { code: lastCode() });
+  const { member } = (await b.get("/account/me")).body;
+  assert.equal(member.email, "aisha@example.com");
+  assert.deepEqual(Object.keys(member).sort(), ["email", "name", "phone"]);
+});
+
 test("a tagged address signs in to the same account, so the code goes to the mailbox itself", async () => {
   assert.equal(mailbox(" Aisha+cake@Example.com "), "aisha@example.com");
   assert.equal(emailKey(mailbox("aisha+cake@example.com")), emailKey("aisha+cake@example.com"));

@@ -101,7 +101,8 @@ if (form) {
       return {
         label: "Choose a slice",
         error: "Choose a slice.",
-        focus: () => form.querySelector('.pop-flavour [data-step="1"]:not([aria-disabled="true"])'),
+        focus: () =>
+          form.querySelector('.pop-flavour [data-step="1"]:not([aria-disabled="true"]), .pop-flavour input:enabled'),
       };
     if (windowsGroup && !chosenWindow())
       return {
@@ -199,16 +200,21 @@ if (form) {
       const slug = row.dataset.slug ?? "";
       const q = qty.get(slug) ?? 0;
       const l = left.get(slug) ?? 0;
-      const [minus, plus] = /** @type {HTMLButtonElement[]} */ (Array.from(row.querySelectorAll("[data-step]")));
-      /** @type {HTMLElement} */ (row.querySelector("[data-qty]")).textContent = String(q);
       /** @type {HTMLElement} */ (row.querySelector("[data-left]")).textContent =
         l > 0 ? `${l} left` : kept.has(slug) ? "None left for now" : "Sold out";
       row.classList.toggle("is-chosen", q > 0);
       row.classList.toggle("is-out", l === 0);
+      const pick = /** @type {HTMLInputElement | null} */ (row.querySelector('input[name="slice"]'));
+      if (pick) {
+        pick.checked = q > 0;
+        pick.disabled = !selling || l === 0;
+        continue;
+      }
+      const [minus, plus] = /** @type {HTMLButtonElement[]} */ (Array.from(row.querySelectorAll("[data-step]")));
+      /** @type {HTMLElement} */ (row.querySelector("[data-qty]")).textContent = String(q);
       // aria-disabled, not disabled: a press to the limit, or a refresh that sells out, must not throw away the focus.
       minus.setAttribute("aria-disabled", String(!selling || q === 0));
-      // With one each, choosing another cake swaps to it, so the limit stops only the one already chosen.
-      plus.setAttribute("aria-disabled", String(!selling || q >= l || (max === 1 ? q === 1 : n >= max)));
+      plus.setAttribute("aria-disabled", String(!selling || q >= l || n >= max));
     }
     const limit = $("pop-limit");
     limit?.classList.toggle("is-reached", n >= max);
@@ -239,12 +245,12 @@ if (form) {
       ...details.values(),
     });
 
-  /** Put back what was chosen in this tab, within what's left now and the limit. */
+  /** Put back what was chosen in this tab, within what's left now and the limit. Returns whether it had their details. */
   const restore = () => {
     const draft = loadPreorder(session, popupId);
     const typed = draft && (draft.name || draft.email || draft.phone);
     details.restore(typed ? draft : (invitee ?? draft ?? undefined));
-    if (!draft) return;
+    if (!draft) return false;
     for (const line of draft.lines) {
       if (!qty.has(line.slug)) continue;
       qty.set(line.slug, Math.max(0, Math.min(line.qty, left.get(line.slug) ?? 0, max - total())));
@@ -253,8 +259,37 @@ if (form) {
       form.querySelector(`input[name="windowId"][value="${CSS.escape(draft.windowId)}"]`)
     );
     if (slot && !slot.disabled) slot.checked = true;
+    return Boolean(typed);
   };
-  if (selling) restore();
+
+  /**
+   * Signed in, their account's details go in. The page is one shared copy for everyone, so it asks once it is open, and
+   * leaves alone anything typed meanwhile.
+   */
+  const fillFromAccount = async () => {
+    const before = details.values();
+    /** @type {{ name: string, email: string, phone: string } | null} */
+    let member = null;
+    try {
+      const response = await fetch("/account/me", { headers: { accept: "application/json" } });
+      if (response.ok) member = (await response.json()).member;
+    } catch {}
+    if (!member || JSON.stringify(details.values()) !== JSON.stringify(before)) return;
+    details.restore(undefined, {
+      name: member.name || before.name,
+      email: member.email,
+      phone: member.phone || before.phone,
+    });
+    const change = Object.assign(document.createElement("a"), {
+      className: "link-btn",
+      href: "/account/details",
+      textContent: "Change my details",
+    });
+    $("saved")?.replaceChildren("Filled in from your account. ", change);
+    checkEarly();
+    render();
+  };
+  if (selling && !restore() && !invitee) fillFromAccount();
   checkEarly();
 
   form.addEventListener("click", (event) => {
@@ -262,7 +297,6 @@ if (form) {
     if (!(button instanceof HTMLButtonElement) || button.getAttribute("aria-disabled") === "true") return;
     const slug = /** @type {HTMLElement} */ (button.closest(".pop-flavour")).dataset.slug ?? "";
     const next = (qty.get(slug) ?? 0) + Number(button.dataset.step);
-    if (max === 1 && next === 1) for (const other of qty.keys()) qty.set(other, 0);
     qty.set(slug, Math.max(0, Math.min(next, left.get(slug) ?? 0, max - total() + (qty.get(slug) ?? 0))));
     error.hidden = true;
     keep();
@@ -270,11 +304,11 @@ if (form) {
     // The count and total sit in the pay bar, away from the stepper, so a screen reader hears them here.
     const n = total();
     /** @type {HTMLElement} */ ($("pop-status")).textContent =
-      max === 1 && n === 1
-        ? `${button.closest(".pop-flavour")?.querySelector(".pop-flavour__name")?.textContent} chosen, ${rm(price)}.`
-        : `${n} slice${n === 1 ? "" : "s"}, ${rm(n * price)}${n >= max ? `. That's the limit of ${max}.` : ""}`;
+      `${n} slice${n === 1 ? "" : "s"}, ${rm(n * price)}${n >= max ? `. That's the limit of ${max}.` : ""}`;
   });
-  form.addEventListener("input", () => {
+  form.addEventListener("input", (event) => {
+    const target = /** @type {HTMLInputElement} */ (event.target);
+    if (target.name === "slice") for (const slug of qty.keys()) qty.set(slug, slug === target.value ? 1 : 0);
     error.hidden = true;
     keep();
     checkEarly();

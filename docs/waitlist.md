@@ -17,24 +17,23 @@ The first one, `waitlist-01` "Pop-up №2", comes with migration `0011_waitlist.
 
 ## The page
 
-The poster says what joining gets you, and **How it works** under it gives the three steps: join, we choose, you order early. **Join the waitlist** opens the questions over the page, one to a screen. They sit in the poster's room, and each answer adds a piece to the cake on the stand:
+The poster says what joining gets you, and **How it works** under it gives the three steps: join, we choose, you order early. **Join the waitlist** opens the questions over the page, one to a screen. The same button on a pop-up's page, the home page and checkout opens them at once (`/waitlist#join`, from `joinUrl()`), with the poster behind. They sit in the poster's room, and each answer adds to the cake on the stand, which has eight pieces shared out between the questions (`pieces()`):
 
-1. Have you tried our cakes before? (at a pop-up, ordered a whole cake, both, not yet)
-2. Which cakes do you want? (up to three)
-3. How many slices would you like? (1, 2, 3, 4+, as far as the pop-up's limit; not asked when it's one each)
-4. Why would you love a slice? (optional, 280 characters)
-5. How did you hear about us? (optional)
-6. What's your name?
-7. What's your email?
-8. And your phone number? With an unticked box for emails about later pop-ups
+1. Which cakes do you want? (up to three)
+2. How many slices would you like? (1, 2, 3, 4+, as far as the pop-up's limit; not asked when it's one each)
+3. Why would you love a slice? (optional, 280 characters)
+4. How did you hear about us? (optional)
+5. Where do we send it? Name, email and phone number together, so a phone can fill in all three at once, with an unticked box for emails about later pop-ups
 
 A question asks one plain thing, and the line under it says what the answer is for: that naming slices isn't buying them, that the email is where the link goes. Keep it to one line where you can, so the answers and the cake fit a small phone.
 
-**It only asks about what they can buy.** `offerOf` in `worker/domain/waitlist.js` reads the cakes and the per-person limit from the published pop-up, so changing them there changes the questions. With one slice each, the cake question says so and the slices question goes, leaving seven; the answer is stored as 1. A cake is drawn by matching its name to the menu's, with or without "The", and one we haven't drawn shows as a covered cake (`covered.svg`). Answers given before a change stay as they were.
+It used to ask whether they had tried our cakes before. The answer never counted towards their rank, which reads their past orders and passes instead, so it went. The admin still shows it for those who gave one.
 
-The questions about our cakes, slices and how they heard move on with one tap. On a computer, letters and numbers pick an answer, Enter goes on and Escape closes. Back, the browser's own Back button and a reload keep every answer. The design is the "Waitlist" page of the design system in Paper.
+**It only asks about what they can buy.** `offerOf` in `worker/domain/waitlist.js` reads the cakes and the per-person limit from the published pop-up, so changing them there changes the questions. With one slice each, the cake question says so and the slices question goes, leaving four; the answer is stored as 1. A cake is drawn by matching its name to the menu's, with or without "The", and one we haven't drawn shows as a covered cake (`covered.svg`). Answers given before a change stay as they were.
 
-**On a phone.** The keyboard stays up from the name to the email to the phone number: the cursor moves to the next field before the last one goes, and tapping the button doesn't take it away. The room is laid out in the space the keyboard leaves. When the answers don't all fit, they fade out above the button to show there are more, and the cake sinks behind the button rather than cover them.
+The questions about slices and how they heard move on with one tap. On a computer, letters and numbers pick an answer, Enter goes on and Escape closes. Back, the browser's own Back button and a reload keep every answer. The design is the "Waitlist" page of the design system in Paper.
+
+**On a phone.** Next on the keyboard moves from the name to the email to the phone number, past any already filled in, and then joins. The keyboard opens by itself only when one of them is missing. The questions scroll to keep the field being typed in above it. The room is laid out in the space the keyboard leaves. When the answers don't all fit, they fade out above the button to show there are more, and the cake sinks behind the button rather than cover them.
 
 **Dark mode.** The page follows the phone. The same room stands in moonlight, and the cake keeps its own colours. `EVENINGS` and the cloth and table colours beside it in `worker/domain/rooms.js` set the evening rooms, for both the poster's files and the room that moves. `site/dark.css` sets everything else, with the same dark colours as the emails. The pop-up page and the pass have it too, so an invitee stays in one design from the invitation to the pass. The rest of the site is light only.
 
@@ -44,14 +43,14 @@ On a phone the poster takes only the height the browser leaves, so the button is
 
 Why it's built this way:
 
-- **Contact details last.** Small, easy questions first, then the commitment, once someone has invested a few taps. The count says how many are left, and the cake shows how far they've come.
+- **Contact details last, on one screen.** Small, easy questions first, then the commitment, once someone has invested a few taps. The count says how many are left, and the cake shows how far they've come.
 - **Questions that do two jobs.** Flavours and slices tell Marina what to bake and let the screen suggest how many to invite. "Had our cake" and "found us" show where the demand comes from. The optional "why" is what Marina reads when she picks; it's never required, so it never costs a signup.
 - **Truthful scarcity.** The page says slices are limited and that it isn't first come, first served (joining early only breaks a tie). The deadline and a countdown are real. The count of people on the list only shows from 25, because a small number reads as nobody coming.
 - **No promises the system can't keep.** Nothing says how many will be invited or that an invitation guarantees slices; the invitation email says slices go to whoever pays first.
 - **Double opt-in, by a code.** The first email has a 6-digit code, and the thank-you has the box for it. It opens their account ([accounts.md](accounts.md)) and marks the email confirmed, which adds to the score. The share link comes in that email and in the account, not on joining, so an address someone else typed shares nothing. An address that never confirms still gets an invitation: it's the same address, and some people skip the code. Emails from before accounts, and those the cron sends late, have a link that confirms instead (`/waitlist/confirm`).
 - **Referrals capped.** Each joined friend who confirms adds a little, up to three, so sharing helps but can't buy a place.
 - **The right address.** The invitation is only as good as the email, so a likely typo (gmial.com) is asked about once before going on, and the thank-you names the address with **Use a different email** beside it. Someone who has confirmed changes their answers from their account, or by joining again while signed in. Joining again without signing in changes nothing and emails the owner a code, saying so. The page answers the same either way, so it doesn't tell whether an address is on the list. It says a code has been emailed only when one has: on a busy network or day it says the email may take a while and may bring a link, and when a code went out a moment ago for another browser it says so. Changing the address makes a new signup; the first stays, unconfirmed, and the admin shows the two share a phone.
-- **Coming back.** The browser remembers that someone joined, so returning to the page shows their thank-you with **Open my account**, and **Join with other details** for a second person on the same phone. The privacy page says so. Someone signed in who has joined sees that on any device, with **Change my answers**, and **Answer for them** (`/waitlist?new`) for a second person.
+- **Coming back.** The browser remembers that someone joined, so returning to the page shows their thank-you. For the code's 15 minutes it still has the box, since looking for the email can reload the page. After that it has **Open my account**, says why to enter a code, and offers **Join with other details** for a second person on the same phone. Their name, email and phone are kept on the device too, and fill in the pop-up's order form. The privacy page says so. Someone signed in who has joined sees that on any device, with **Change my answers**, and **Answer for them** (`/waitlist?new`) for a second person.
 - **Without JavaScript** every question shows below the poster, the form posts as one page and works the same; refused answers come back with the values kept.
 - **Bots** fill a hidden box and get the same thank-you with nothing stored. Turnstile runs too, so joining needs JavaScript, and `WAITLIST_LIMITER` allows 30 joins a minute per network.
 

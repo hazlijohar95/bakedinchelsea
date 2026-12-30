@@ -22,7 +22,7 @@ An account holds passes, which work for whoever shows them, so typing an email n
 
 **My details** (`/account/details`) saves a name, a phone number and whether to email them about future pop-ups, in `account_profiles` (`postgres/0005_account_profiles.sql`). Until they save any, the details are those of their latest paid order or confirmed signup (`detailsOf`).
 
-- They fill in checkout and the custom cake form while signed in. An order keeps the details it was placed with, so changing them here changes no order.
+- They fill in checkout and the custom cake form while signed in. A pop-up's page is one shared copy for everyone, so its order form asks `/account/me` once it is open. An order keeps the details it was placed with, so changing them here changes no order.
 - The choice about emails is one choice: saving it also sets it on every waitlist signup of theirs. Marina can stop the emails for someone who asks, but only the customer can start them.
 - **Sign out everywhere** ends every device's sign-in, for a lost phone.
 

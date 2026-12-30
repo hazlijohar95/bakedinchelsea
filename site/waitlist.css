@@ -491,6 +491,27 @@
 .wlq-line:is(input) {
   field-sizing: fixed;
 }
+/* Name, email and phone together, so a phone can fill in all three at once. */
+.wlq-fields {
+  --line: 22px;
+  display: grid;
+  gap: 16px;
+  margin-top: 20px;
+}
+.wlq-field label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: var(--leading-sm);
+}
+.wlq .wlq-field .wlq-line {
+  margin-top: 2px;
+  padding-bottom: 6px;
+  scroll-margin-block: 32px 56px;
+}
+/* What is said about an answer clears the fade above the button too. */
+.wlq-field :is(.wlq-help, .wlq-slip) {
+  scroll-margin-bottom: 40px;
+}
 .wlq-line::placeholder {
   color: color-mix(in srgb, var(--color-foreground) 62%, transparent);
   opacity: 1;
@@ -693,6 +714,10 @@
     margin-top: 12px;
     padding-bottom: 6px;
   }
+  .is-tight .wlq-fields {
+    gap: 10px;
+    margin-top: 10px;
+  }
   .is-tight .wlq-help {
     margin-top: 6px;
   }
@@ -758,6 +783,11 @@
   }
   .is-live :is(.wlq-rows, .wlq-cakes, .wlq-slices, .wlq-line) {
     margin-top: calc(28 * var(--u));
+  }
+  .is-live .wlq-fields {
+    --line: max(18px, calc(24 * var(--u)));
+    gap: calc(18 * var(--u));
+    margin-top: calc(24 * var(--u));
   }
   .is-live .wlq-row > span {
     min-height: calc(56 * var(--u));

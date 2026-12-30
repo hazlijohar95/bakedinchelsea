@@ -81,7 +81,7 @@ My orders also has an "Add to home screen" button whenever installing is possibl
 
 `chrome.js` adds `is-standalone` to `<html>` when the page runs as an installed app. On phones (640px and narrower) that turns on:
 
-- A tab bar with Menu, Box (with the cake count) and Orders, above the home indicator. On shop pages, Box opens the drawer. Elsewhere it goes to checkout.
+- A tab bar with Menu, Box (with the cake count) and Orders, above the home indicator. On shop pages, Box opens the drawer. Elsewhere it goes to checkout. While the website shows just the pop-up, the tabs are Pop-up and Account.
 - No header links, since the tab bar does their job.
 - No rubber-band scrolling of the whole page.
 

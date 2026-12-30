@@ -227,10 +227,12 @@ function Demand({ v }: { v: Ready }) {
           <h3 className="wl-h3">Flavours</h3>
           <Bars items={v.demand.flavours} label="Flavours chosen" />
         </div>
-        <div>
-          <h3 className="wl-h3">Had our cake</h3>
-          <Bars items={v.demand.been} label="Had our cake before" />
-        </div>
+        {v.demand.been.length ? (
+          <div>
+            <h3 className="wl-h3">Had our cake</h3>
+            <Bars items={v.demand.been} label="Had our cake before" />
+          </div>
+        ) : null}
         <div>
           <h3 className="wl-h3">Found us</h3>
           <Bars items={v.demand.sources} label="How they found us" />
@@ -271,7 +273,7 @@ function EntryRow({ e }: { e: Row }) {
             <span>
               {e.slices === 4 ? "4 or more slices" : count(e.slices, "slice")}, {e.flavours.join(", ")}
             </span>
-            <span className="wide-only">Had our cake? {e.been}</span>
+            {e.been ? <span className="wide-only">Had our cake? {e.been}</span> : null}
             {recordOf(e).map((fact) => (
               <span key={fact}>{fact}</span>
             ))}
