@@ -579,31 +579,6 @@ textarea.input {
     }
   }
 }
-/* Short facts, each with its icon */
-.badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.badges li {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 14px 6px 10px;
-  border-radius: var(--radius-full);
-  background: var(--color-surface);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: var(--leading-sm);
-}
-.badges .icon {
-  flex: none;
-  width: 20px;
-  height: 20px;
-}
 
 /* ---------- announcement ---------- */
 .announce {
