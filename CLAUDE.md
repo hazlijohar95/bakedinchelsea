@@ -4,7 +4,7 @@ Marina Malek's cake shop: a Cloudflare Worker (`worker/`), the public site (`sit
 
 ## Shipping is Claude's job
 
-When Hazli asks for a change, take it all the way to live. Don't hand back a branch or a deploy for Hazli to finish.
+When asked for a change, take it all the way to live. Don't hand back an unfinished branch or deploy.
 
 **No pull requests. Everything goes straight to `main`.**
 
