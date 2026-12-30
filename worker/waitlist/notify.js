@@ -14,7 +14,7 @@ import {
   nudgesToSend,
   waitlistCounts,
 } from "../db/waitlist.js";
-import { earlyFrom, leftForOthers, opensAt } from "../domain/popup.js";
+import { leftForOthers, opensAt, selling } from "../domain/popup.js";
 import * as words from "../emails/waitlist.js";
 import { allowance, FORM_LIMITS, settle, waitlistEmail } from "../notify.js";
 import { liveState } from "../popups/live.js";
@@ -22,6 +22,7 @@ import { sendPriorityEmails } from "../popups/notify.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
+/** @typedef {import("../domain/popup.js").Live} Live */
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("../db/waitlist.js").Outgoing} Outgoing */
 
@@ -43,14 +44,16 @@ export const sendJoined = (env, e, w, { to, code }) =>
     FORM_LIMITS.joined,
   );
 
-/** Lookups shared across one run, so a batch of 40 reads each pop-up and waitlist once. @param {Env} env */
-function cache(env) {
+/** Lookups shared across one run, so a batch of 40 reads each pop-up and waitlist once. @param {Env} env @param {Date} now */
+function cache(env, now) {
   /** @type {Map<string, Promise<Popup | null>>} */
   const popups = new Map();
   /** @type {Map<string, Promise<Waitlist | null>>} */
   const waitlists = new Map();
-  /** @type {Map<string, Promise<boolean>>} */
-  const nothingLeft = new Map();
+  /** @type {Map<string, Promise<Popup[]>>} */
+  const current = new Map();
+  /** @type {Map<string, Promise<Live>>} */
+  const lives = new Map();
   /** @type {Map<string, Promise<string>>} */
   const notes = new Map();
   /** @type {Map<string, Promise<{ total: number, invited: number }>>} */
@@ -65,12 +68,10 @@ function cache(env) {
   };
   return {
     popup: (/** @type {string} */ id) => get(popups, id, () => getPopup(env.DB, id)),
-    /** Sold out, or down to the slices kept for the priority list, which an invitation can't take. */
-    nothingLeft: (/** @type {Popup} */ p, /** @type {Date} */ now) =>
-      get(nothingLeft, p.id, async () => {
-        const live = await liveState(env.DB, p, now);
-        return live.phase === "sold_out" || (live.kept > 0 && !leftForOthers(live));
-      }),
+    /** Published pop-ups that aren't over. */
+    current: () =>
+      get(current, "", () => listPopups(env.DB, { statuses: ["published"], endedAfter: now.toISOString() })),
+    live: (/** @type {Popup} */ p) => get(lives, p.id, () => liveState(env.DB, p, now)),
     note: (/** @type {string} */ id) => get(notes, id, async () => (await emailNotes(env.DB, id)).waitlist),
     waitlist: (/** @type {string} */ id) => get(waitlists, id, () => getWaitlist(env.DB, id)),
     counts: (/** @type {string} */ id) => get(counts, id, () => waitlistCounts(env.DB, id)),
@@ -78,24 +79,35 @@ function cache(env) {
 }
 
 /**
- * Send waiting invitations, up to `limit`. Called by the cron and straight after Marina invites, so a small wave
- * goes at once. While nothing is left for them they wait, in case an unpaid checkout lets its slices go: nobody is asked
- * to choose from nothing. Returns how many it tried.
+ * Whether an invitee could choose a slice now: early access is open, or pre-orders are, and something is left besides
+ * the slices kept for the priority list, which an invitation can't take.
+ * @param {Live} live
+ */
+const canChoose = (live) => selling(live.phase) && leftForOthers(live) > 0;
+
+/**
+ * Send waiting invitations, up to `limit`. Called by the cron and straight after Marina invites, so a small wave goes
+ * at once. An invitation waits until its link can be used: for early access to open, or for an unpaid checkout to let
+ * its slices go. Returns how many it tried.
  * @param {Env} env @param {Date} now @param {number} [limit]
  */
-export async function sendInvitations(env, now, limit) {
-  const c = cache(env);
-  const due = await invitesToSend(env.DB, now, limit ?? (await allowance(env, now)));
-  await settle(
-    "waitlist_invite",
-    due.map(async (e) => {
-      const popupId = e.popupId ?? "";
-      const [p, counts, note] = await Promise.all([c.popup(popupId), c.counts(e.waitlistId), c.note(popupId)]);
-      if (!p || (await c.nothingLeft(p, now))) return;
-      await waitlistEmail(env, "waitlist_invite", e, words.invitation(e, p, counts, env.SITE_URL, now, note));
-    }),
-  );
-  return due.length;
+export async function sendInvitations(env, now, limit, c = cache(env, now)) {
+  const most = limit ?? (await allowance(env, now));
+  let tried = 0;
+  for (const p of await c.current()) {
+    if (tried >= most) break;
+    if (!canChoose(await c.live(p))) continue;
+    const due = await invitesToSend(env.DB, p.id, now, most - tried);
+    tried += due.length;
+    await settle(
+      "waitlist_invite",
+      due.map(async (e) => {
+        const [counts, note] = await Promise.all([c.counts(e.waitlistId), c.note(p.id)]);
+        await waitlistEmail(env, "waitlist_invite", e, words.invitation(e, p, counts, env.SITE_URL, now, note));
+      }),
+    );
+  }
+  return tried;
 }
 
 /**
@@ -108,7 +120,7 @@ export async function runWaitlistSchedules(env, now) {
   if (!budget) return;
   budget -= await sendPriorityEmails(env, now, budget);
   if (budget <= 0) return;
-  const c = cache(env);
+  const c = cache(env, now);
 
   const retries = await confirmationsToRetry(env.DB, now, Math.min(10, budget));
   budget -= retries.length;
@@ -131,25 +143,20 @@ export async function runWaitlistSchedules(env, now) {
     }),
   );
 
-  if (budget > 0) budget -= await sendInvitations(env, now, budget);
+  if (budget > 0) budget -= await sendInvitations(env, now, budget, c);
 
-  if (budget > 0) {
-    // Early access in its last hours: pop-ups whose early window is open and closes within NUDGE_BEFORE_MS.
-    const popups = await listPopups(env.DB, { statuses: ["published"], endedAfter: now.toISOString() });
-    for (const p of popups) {
-      const from = earlyFrom(p);
-      const until = opensAt(p);
-      if (!from || !until || budget <= 0) continue;
-      const t = now.getTime();
-      if (t < Date.parse(from) || t >= Date.parse(until) || Date.parse(until) - t > NUDGE_BEFORE_MS) continue;
-      if (await c.nothingLeft(p, now)) continue;
-      const due = await nudgesToSend(env.DB, p.id, now, NUDGE_MIN_AGE_MS, budget);
-      budget -= due.length;
-      await settle(
-        p.id,
-        due.map((e) => waitlistEmail(env, "waitlist_nudge", e, words.lastCall(e, p, env.SITE_URL))),
-      );
-    }
+  // Early access in its last hours.
+  for (const p of await c.current()) {
+    if (budget <= 0) break;
+    const live = await c.live(p);
+    if (live.phase !== "early" || !canChoose(live)) continue;
+    if (Date.parse(opensAt(p) ?? p.startsAt) - now.getTime() > NUDGE_BEFORE_MS) continue;
+    const due = await nudgesToSend(env.DB, p.id, now, NUDGE_MIN_AGE_MS, budget);
+    budget -= due.length;
+    await settle(
+      p.id,
+      due.map((e) => waitlistEmail(env, "waitlist_nudge", e, words.lastCall(e, p, env.SITE_URL))),
+    );
   }
 
   if (budget > 0) {

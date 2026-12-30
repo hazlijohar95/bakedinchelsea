@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { count, whatsapp } from "../../worker/admin/ui.js";
 import { invite, pickEntry } from "../server/waitlist";
+import { inviteEmails } from "./early";
 import { ActionForm } from "./forms";
 import { Icon } from "./Icon";
 
@@ -26,7 +27,7 @@ export function Known({ e }: { e: Known }) {
     <span className="wl-known">
       {state === "bought" ? <span className="pill ready">Pre-ordered</span> : null}
       {state === "paying" ? <span className="pill wait">Paying now</span> : null}
-      {e.invited && !state ? <span className="pill go">{e.inviteSent ? "Invited" : "Invite sending"}</span> : null}
+      {e.invited && !state ? <span className="pill go">{e.inviteSent ? "Invited" : "Invite waiting"}</span> : null}
       {e.declined ? <span className="pill off">Told not this time</span> : null}
       {e.confirmed ? null : <span className="pill off">Email not confirmed</span>}
     </span>
@@ -110,13 +111,23 @@ export function PickButtons({
 }
 
 /** Invite one signup, from their own page. */
-export function InviteOne({ id, waitlistId, back }: { id: string; waitlistId: string; back: string }) {
+export function InviteOne({
+  id,
+  waitlistId,
+  back,
+  emailsFrom,
+}: {
+  id: string;
+  waitlistId: string;
+  back: string;
+  emailsFrom: string | null;
+}) {
   return (
     <ActionForm action={invite} hidden={{ ids: id, waitlistId, back }} className="wl-invite-one">
       <button
         type="submit"
         className="btn small primary"
-        data-confirm="Invite them now? They get an email with their own link."
+        data-confirm={`Invite them? ${inviteEmails(emailsFrom, "They get")}`}
       >
         Invite
       </button>

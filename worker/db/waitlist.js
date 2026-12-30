@@ -333,7 +333,7 @@ export async function confirmEntry(db, id, now) {
  * @property {string | null} inviteId  The priority_list row that is their invitation.
  * @property {string | null} invitePopupId  The pop-up their invitation is for.
  * @property {{ id: string, status: Status } | null} pass  Their holding pass for the waitlist's pop-up, if any.
- * @property {boolean} inviteSent
+ * @property {string | null} inviteSentAt  When its email went.
  * @property {boolean} inviteFailed  Its email has failed at least once.
  * @property {boolean} declineSent
  */
@@ -374,7 +374,7 @@ function toEntry(r) {
     inviteId: nullable(r.invite_id),
     invitePopupId: nullable(r.invite_popup_id),
     pass: r.pass_id ? { id: text(r.pass_id), status: /** @type {Status} */ (text(r.pass_status)) } : null,
-    inviteSent: num(r.invite_sent) > 0,
+    inviteSentAt: nullable(r.invite_sent_at),
     inviteFailed: num(r.invite_failed) > 0,
     declineSent: num(r.decline_sent) > 0,
   };
@@ -416,7 +416,7 @@ const ENTRY_SELECT = `SELECT e.*,
     (SELECT COUNT(*) FROM waitlist_entries r WHERE r.referred_by = e.id AND r.confirmed_at IS NOT NULL) AS referrals,
     i.id AS invite_id, i.created_at AS invited_at, i.popup_id AS invite_popup_id,
     po.id AS pass_id, po.status AS pass_status,
-    EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id) AS invite_sent,
+    (SELECT MAX(n.sent_at) FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id) AS invite_sent_at,
     EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_failed' AND n.ref = e.id
       AND starts_with(n.recipient, 'waitlist_invite~')) AS invite_failed,
     EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_regret' AND n.ref = e.id) AS decline_sent
@@ -618,28 +618,27 @@ const toOutgoing = (r) => ({
 });
 
 /**
- * Invitations whose email hasn't gone, to pop-ups whose pre-orders haven't closed, oldest first.
- * @param {Database} db @param {Date} now @param {number} limit
+ * Invitations to a pop-up whose email hasn't gone, oldest first. The caller decides whether they can be used yet.
+ * @param {Database} db @param {string} popupId @param {Date} now @param {number} limit
  */
-export async function invitesToSend(db, now, limit) {
+export async function invitesToSend(db, popupId, now, limit) {
   const { results } = await db
     .prepare(
       `SELECT e.id, e.waitlist_id, e.access_key, e.code, e.name, e.email, i.popup_id
        FROM priority_list i JOIN waitlist_entries e ON e.id = i.waitlist_entry_id
-       JOIN popups p ON p.id = i.popup_id
-       WHERE p.status = 'published' AND instant(COALESCE(p.cutoff_at, p.starts_at)) > instant(?1) AND e.email <> ''
+       WHERE i.popup_id = ?2 AND e.email <> ''
          AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id)
          AND ${sendable("waitlist_invite", "e.id")}
-       ORDER BY i.created_at, e.id LIMIT ?2`,
+       ORDER BY i.created_at, e.id LIMIT ?3`,
     )
-    .bind(now.toISOString(), limit)
+    .bind(now.toISOString(), popupId, limit)
     .all();
   return results.map(toOutgoing);
 }
 
 /**
- * Invitees to remind before their early access ends: invited at least `minAgeMs` ago and told, with no pass for the
- * pop-up yet. The caller decides whether the pop-up's window is in its last hours.
+ * Invitees to remind before their early access ends: told at least `minAgeMs` ago, with no pass for the pop-up yet.
+ * The caller decides whether the pop-up's window is in its last hours.
  * @param {Database} db @param {string} popupId @param {Date} now @param {number} minAgeMs @param {number} limit
  */
 export async function nudgesToSend(db, popupId, now, minAgeMs, limit) {
@@ -647,8 +646,9 @@ export async function nudgesToSend(db, popupId, now, minAgeMs, limit) {
     .prepare(
       `SELECT e.id, e.waitlist_id, e.access_key, e.code, e.name, e.email, i.popup_id
        FROM priority_list i JOIN waitlist_entries e ON e.id = i.waitlist_entry_id
-       WHERE i.popup_id = ?2 AND e.email <> '' AND instant(i.created_at) <= instant(?3)
-         AND EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id)
+       WHERE i.popup_id = ?2 AND e.email <> ''
+         AND EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id
+           AND instant(n.sent_at) <= instant(?3))
          AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_nudge' AND n.ref = e.id)
          AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = ?2
            AND (${holding("o")} OR o.paid_at IS NOT NULL) AND ${OWN_PASS})

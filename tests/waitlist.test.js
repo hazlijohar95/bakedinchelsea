@@ -22,7 +22,7 @@ import {
 import { morningDigest, morningDigestTelegram } from "../worker/emails/messages.js";
 import { sendEmail } from "../worker/notify.js";
 import * as orders from "../worker/orders/commands.js";
-import { reconcilePayments } from "../worker/orders/jobs.js";
+import { reconcilePayments, runSchedules } from "../worker/orders/jobs.js";
 import { publishPopup } from "../worker/popups/admin.js";
 import { loadPopupEmails, saveNote, sendTest } from "../worker/popups/emails.js";
 import { emailPriority, loadPriorityList } from "../worker/popups/priority.js";
@@ -210,6 +210,15 @@ async function get(path, headers = {}) {
 /** @param {string} email */
 const entryOf = async (email) =>
   await sql().prepare("SELECT * FROM waitlist_entries WHERE email_key = ?").bind(emailKey(email)).first();
+
+/** Runs the cron as if at `now`, and the ledger, which keeps real time, says its invitations went then. */
+async function sendInvitesAt(/** @type {Date} */ now) {
+  await runWaitlistSchedules(env, now);
+  await sql()
+    .prepare("UPDATE notifications SET sent_at = ? WHERE kind = 'waitlist_invite'")
+    .bind(now.toISOString())
+    .run();
+}
 
 /** A signed-in admin. @returns {import("../worker/admin/app.js").AdminCtx} */
 function signedIn(now = new Date()) {
@@ -1023,6 +1032,94 @@ test("the cron sends invitations in batches, reminds in the last hours, and send
   await runWaitlistSchedules(env, new Date());
   assert.equal(emails.length, 3, "and only once");
   assert.ok(emails.every((m) => !/invit/i.test(m.subject)));
+});
+
+test("invited before early access opens: the email waits until its link works, then goes, and holds up nothing else", async () => {
+  const opens = hourFrom(Date.now() + 30 * HOUR);
+  await earlyPopup("popup-02", { opensAt: myt(opens), earlyHours: 12 });
+  await openWaitlist({ popupId: "popup-02" });
+  for (let i = 0; i < 45; i++)
+    await join({ email: `p${i}@example.com`, phone: `011 2000 ${String(i).padStart(4, "0")}`, name: `Person ${i}` });
+  emails = [];
+
+  const result = await run(invite, { waitlistId: "waitlist-01", count: "40" });
+  assert.match(result.to ?? "", /m=invited_later/);
+  await runWaitlistSchedules(env, new Date());
+  assert.deepEqual(emails, [], "nobody is sent a link that doesn't work yet");
+  const from = new Date(opens - 12 * HOUR);
+  const v = await loadWaitlist(signedIn(), {});
+  assert.ok("plan" in v && v.plan);
+  assert.equal(v.plan.emailsFrom, from.toISOString());
+  const drawn = (await loadPopupEmails(signedIn(), "popup-02"))?.emails.find((e) => e.kind === "waitlist_invite");
+  assert.match(drawn?.html ?? "", /Your early access is open now/, "the preview reads as it will when it goes");
+
+  // As many invitations wait as one run sends, and "not this time" still goes.
+  await sql()
+    .prepare("UPDATE waitlists SET closes_at = ?")
+    .bind(myt(Date.now() - MIN))
+    .run();
+  await run(declineRest, { waitlistId: "waitlist-01" });
+  assert.equal(emails.length, 5);
+  assert.ok(emails.every((m) => /^Not this time/.test(m.subject)));
+
+  emails = [];
+  await runWaitlistSchedules(env, new Date(from.getTime() - MIN));
+  assert.equal(emails.length, 0);
+  await sendInvitesAt(from);
+  await sendInvitesAt(new Date(from.getTime() + 10 * MIN));
+  assert.equal(emails.length, 40, "every invitation, and no reminder on its heels");
+  assert.ok(emails.every((m) => /^You're invited/.test(m.subject) && /open now, until/.test(m.text)));
+
+  // The reminder counts from the email, not from when Marina invited them.
+  emails = [];
+  await runWaitlistSchedules(env, new Date(from.getTime() + 3 * HOUR + 11 * MIN));
+  assert.equal(emails.filter((m) => /ends/.test(m.subject)).length, 40);
+});
+
+test("an invitation not used within a day stops counting as spoken for, and the morning digest says who to invite", async () => {
+  // Early access from 8pm on a Friday to 8pm on the Sunday, with six slices.
+  const friday = Date.parse("2030-01-11T20:00:00+08:00");
+  const flavours = [{ slug: "black-forest", name: "Black Forest", stock: 6 }];
+  const start = myt(friday + 20 * DAY);
+  await earlyPopup("popup-02", {
+    startsAt: start,
+    endsAt: myt(friday + 20 * DAY + 3 * HOUR),
+    opensAt: myt(friday + 2 * DAY),
+    perPersonMax: 1,
+    flavours,
+  });
+  await openWaitlist({ popupId: "popup-02" });
+  for (let i = 0; i < 10; i++)
+    await join({ email: `p${i}@example.com`, phone: `011 2000 000${i}`, name: `Person ${i}` });
+  const digestAt = async (/** @type {number} */ t) => {
+    emails = [];
+    await runSchedules(env, new Date(t));
+    return emails.find((m) => m.to === ADMIN && /POP-UP №2 WAITLIST/.test(m.text))?.text ?? "";
+  };
+  const closes = async (/** @type {number} */ t) =>
+    void (await sql()
+      .prepare("UPDATE waitlists SET opens_at = ?, closes_at = ?")
+      .bind(myt(t - 9 * DAY), myt(t))
+      .run());
+
+  await closes(friday - 10 * HOUR);
+  const thursday = await digestAt(friday - 36 * HOUR);
+  assert.match(thursday, /10 people/);
+  assert.doesNotMatch(thursday, /Invite the next/, "still open: more people may join");
+  assert.match(
+    await digestAt(friday - 10 * HOUR + MIN),
+    /6 slices not spoken for yet\. Invite the next 6 people before everyone can order, Sunday 13 January, 8pm\./,
+  );
+
+  await run(invite, { waitlistId: "waitlist-01", count: "6" }, new Date(friday - 9 * HOUR));
+  await sendInvitesAt(new Date(friday));
+  const saturday = await digestAt(friday + 12 * HOUR);
+  assert.match(saturday, /6 invited · 0 pre-ordered/);
+  assert.doesNotMatch(saturday, /Invite the next/, "they have had one night to answer");
+  assert.match(await digestAt(friday + 36 * HOUR), /6 slices not spoken for yet\. Invite the next 4 people/);
+  const v = await loadWaitlist(signedIn(new Date(friday + 36 * HOUR)), {});
+  assert.ok("plan" in v && v.plan);
+  assert.deepEqual([v.plan.unclaimed, v.plan.suggestion], [6, 4], "the waitlist page says the same");
 });
 
 test("once early access has sold every slice, nobody is invited or reminded to choose from nothing", async () => {
