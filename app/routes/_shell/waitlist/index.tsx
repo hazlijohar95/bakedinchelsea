@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { count } from "../../../../worker/admin/ui.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import { SHOWS, type Show } from "../../../../worker/waitlist/admin.js";
-import { WhoWhen } from "../../../components/early";
+import { inviteEmails, WhoWhen } from "../../../components/early";
 import { ActionForm, Field } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
 import { Matching, Pager, SearchBox } from "../../../components/list";
@@ -61,6 +61,13 @@ function PhaseLine({ v }: { v: Ready }) {
 function Sending({ v }: { v: Ready }) {
   const s = v.stats;
   if (s.inviteSent >= s.invited) return null;
+  if (v.plan.emailsFrom)
+    return (
+      <p className="notice" role="note">
+        {count(s.invited - s.inviteSent, "invitation email")} ready to go {dateTime(v.plan.emailsFrom)}, when early
+        access opens. Until then you can take any of them back.
+      </p>
+    );
   return (
     <p className="notice" role="note">
       {s.inviteSent} of {s.invited} invitation emails sent.{" "}
@@ -149,7 +156,8 @@ function Plan({ v }: { v: Ready }) {
           help={
             <>
               Invitations go in ranking order and skip anyone set aside or already on the priority list. Inviting a few
-              more is safe: slices go to whoever pays first.
+              more is safe: slices go to whoever pays first. An invitation stops counting as spoken for a day after its
+              email, though it still works.
             </>
           }
         >
@@ -175,7 +183,7 @@ function Plan({ v }: { v: Ready }) {
           <button
             type="submit"
             className="btn primary"
-            data-confirm={`Invite the next ${size === "1" ? "person" : `${size} people`} now? Each gets an email with their own link.${next?.unsure ? ` ${next.unsure}` : ""}`}
+            data-confirm={`Invite the next ${size === "1" ? "person" : `${size} people`}? ${inviteEmails(plan.emailsFrom)}${next?.unsure ? ` ${next.unsure}` : ""}`}
           >
             Invite the next {size || "…"}
           </button>
@@ -189,7 +197,7 @@ function Plan({ v }: { v: Ready }) {
           <button
             type="submit"
             className="btn"
-            data-confirm={`Invite the ${plan.shortlisted} shortlisted now? Each gets an email with their own link.`}
+            data-confirm={`Invite the ${plan.shortlisted} shortlisted? ${inviteEmails(plan.emailsFrom)}`}
           >
             Invite the shortlist ({plan.shortlisted})
           </button>
@@ -318,7 +326,7 @@ function Entries({ v }: { v: Ready }) {
               value="invite"
               className="btn"
               disabled={!ticked}
-              data-confirm={`Invite the ${ticked} ticked? Each gets an email with their own link.`}
+              data-confirm={`Invite the ${ticked} ticked? ${inviteEmails(v.plan.emailsFrom)}`}
             >
               Invite
             </button>

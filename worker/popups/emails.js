@@ -68,8 +68,16 @@ async function emailsOf(c, p) {
             kind: "waitlist_invite",
             audience: invited,
             name: "You're invited",
-            when: "When you invite people on the Waitlist page.",
-            mail: invitation(SAMPLE, p, await waitlistCounts(c.env.DB, waitlist.id), site, c.now, notes.waitlist),
+            when: `When you invite people on the Waitlist page, from ${dateTime(from)}. Anyone you invite before then gets it then.`,
+            mail: invitation(
+              SAMPLE,
+              p,
+              await waitlistCounts(c.env.DB, waitlist.id),
+              site,
+              // As it will read when it goes, which is never before early access opens.
+              new Date(Math.max(c.now.getTime(), Date.parse(from))),
+              notes.waitlist,
+            ),
           },
           {
             kind: "waitlist_nudge",

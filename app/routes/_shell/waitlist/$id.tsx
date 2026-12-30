@@ -38,6 +38,7 @@ function WaitlistEntry() {
     ...e,
     confirmed: e.confirmedAt !== null,
     invited: e.inviteId !== null,
+    inviteSent: e.inviteSentAt !== null,
     declined: e.declinedAt !== null,
     pass: e.pass ? { id: e.pass.id, state: e.passState } : null,
   };
@@ -73,9 +74,13 @@ function WaitlistEntry() {
               <>
                 <p>
                   Invited {e.invitedAt ? dateTime(e.invitedAt) : ""}.{" "}
-                  {e.inviteSent ? "Email sent." : "The email goes out within a few minutes."}
+                  {e.inviteSentAt
+                    ? "Email sent."
+                    : v.emailsFrom
+                      ? `The email goes out ${dateTime(v.emailsFrom)}, when early access opens.`
+                      : "The email goes out within a few minutes."}
                 </p>
-                {v.invite && !e.passState ? (
+                {v.invite && !e.passState && !v.emailsFrom ? (
                   <SendInvite url={v.invite.url} message={v.invite.message} phone={e.phone} />
                 ) : null}
                 {e.passState ? null : (
@@ -83,7 +88,7 @@ function WaitlistEntry() {
                     <button
                       type="submit"
                       className="btn small danger"
-                      data-confirm={`Take back ${e.name}'s invitation? ${e.inviteSent ? "They already have the email; their link will stop letting them in early." : ""}`}
+                      data-confirm={`Take back ${e.name}'s invitation? ${e.inviteSentAt ? "They already have the email; their link will stop letting them in early." : ""}`}
                     >
                       Take back the invitation
                     </button>
@@ -104,7 +109,7 @@ function WaitlistEntry() {
                     {v.inviteProblem}
                   </p>
                 ) : (
-                  <InviteOne id={e.id} waitlistId={v.waitlist.id} back={back} />
+                  <InviteOne id={e.id} waitlistId={v.waitlist.id} back={back} emailsFrom={v.emailsFrom} />
                 )}
               </>
             ) : e.pick === -1 ? (

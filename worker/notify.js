@@ -316,7 +316,7 @@ export async function notifyReminder(env, order, settings) {
 /**
  * Marina's morning digest, by Telegram and email.
  * @param {Env} env @param {DigestDay[]} days  Today, then tomorrow.
- * @param {import("./db/waitlist.js").WaitlistDigest | null} [waitlist]
+ * @param {import("./emails/messages.js").WaitlistNews | null} [waitlist]
  */
 export async function notifyDigest(env, days, waitlist = null) {
   const today = days[0]?.date;

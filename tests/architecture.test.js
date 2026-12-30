@@ -9,7 +9,10 @@ const LAYERS = [
   ["domain", /^worker\/domain\//],
   ["shared", /^worker\/(database|env|http|result)\.js$|^worker\/security\/(log|secrets)\.js$/],
   ["db", /^worker\/db\//],
-  ["services", /^worker\/(chip|guard)\.js$|^worker\/emails\/|^worker\/account\/session\.js$/],
+  [
+    "services",
+    /^worker\/(chip|guard)\.js$|^worker\/emails\/|^worker\/account\/session\.js$|^worker\/waitlist\/plan\.js$/,
+  ],
   ["notify", /^worker\/notify\.js$|^worker\/(account|popups|waitlist)\/notify\.js$|^worker\/popups\/live\.js$/],
   ["commands", /^worker\/orders\/(availability|commands)\.js$/],
   ["jobs", /^worker\/(retention|account\/reminders|orders\/jobs|popups\/schedule)\.js$/],

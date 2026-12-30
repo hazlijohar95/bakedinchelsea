@@ -120,7 +120,7 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
       when: early ? `On now, until ${shortMoment(v.opensAt)}` : `From ${shortMoment(v.earlyFrom)}`,
       now: early,
     });
-  // Marina invites them once early access is on, for what the priority list leaves, so there is no time to promise.
+  // Their emails go once early access is on, after the priority list's, for what it leaves, so there is no time to promise.
   if (v.earlyFrom && w && !invite)
     steps.push({
       name: "Invited guests choose next",

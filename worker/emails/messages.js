@@ -424,7 +424,7 @@ const plaqueLine = (p) => `“${p.message}”${p.qty > 1 ? ` ×${p.qty}` : ""} o
 /**
  * @param {DigestDay[]} days  Today, then tomorrow.
  * @param {string} siteUrl
- * @param {import("../db/waitlist.js").WaitlistDigest | null} [waitlist]  How the waitlist is going, when there is one.
+ * @param {WaitlistNews | null} [waitlist]  How the waitlist is going, when there is one.
  * @returns {Rendered}
  */
 export function morningDigest(days, siteUrl, waitlist = null) {
@@ -462,6 +462,7 @@ export function morningDigest(days, siteUrl, waitlist = null) {
         ? [
             { kind: /** @type {const} */ ("section"), text: `${waitlist.title} waitlist` },
             { kind: /** @type {const} */ ("text"), text: waitlistLine(waitlist) },
+            ...(waitlist.next ? [{ kind: /** @type {const} */ ("text"), text: inviteLine(waitlist) }] : []),
             { kind: /** @type {const} */ ("button"), label: "Open the waitlist", href: `${siteUrl}/admin/waitlist` },
           ]
         : []),
@@ -517,9 +518,17 @@ export function newRequestTelegram(request, siteUrl) {
 }
 
 /**
- * The waitlist in a sentence, for both digests.
- * @param {import("../db/waitlist.js").WaitlistDigest} w
+ * How the waitlist is going, and who to invite for the slices nobody has spoken for, when there is anyone.
+ * @typedef {import("../db/waitlist.js").WaitlistDigest & { next?: { slices: number, people: number, until: string } | null }} WaitlistNews
  */
+
+/** What to do about the waitlist this morning, for both digests. @param {WaitlistNews} w */
+const inviteLine = ({ next }) =>
+  next
+    ? `${count(next.slices, "slice")} not spoken for yet. Invite the next ${next.people === 1 ? "person" : `${next.people} people`} before everyone can order, ${moment(next.until)}.`
+    : "";
+
+/** The waitlist in a sentence, for both digests. @param {WaitlistNews} w */
 const waitlistLine = (w) =>
   [
     `${w.total} ${w.total === 1 ? "person" : "people"}${w.lastDay ? ` (+${w.lastDay} since yesterday)` : ""}${w.open ? "" : ", now closed"}`,
@@ -532,7 +541,7 @@ const waitlistLine = (w) =>
 /**
  * @param {DigestDay[]} days  Today, then tomorrow.
  * @param {string} siteUrl
- * @param {import("../db/waitlist.js").WaitlistDigest | null} [waitlist]
+ * @param {WaitlistNews | null} [waitlist]
  */
 export function morningDigestTelegram(days, siteUrl, waitlist = null) {
   const labels = ["Today", "Tomorrow"];
@@ -552,7 +561,9 @@ export function morningDigestTelegram(days, siteUrl, waitlist = null) {
     return lines.join("\n");
   });
   const wl = waitlist
-    ? [line`<b>${waitlist.title} waitlist</b>\n${waitlistLine(waitlist)}\n${siteUrl}/admin/waitlist`]
+    ? [
+        line`<b>${waitlist.title} waitlist</b>\n${[waitlistLine(waitlist), inviteLine(waitlist)].filter(Boolean).join("\n")}\n${siteUrl}/admin/waitlist`,
+      ]
     : [];
   return [line`<b>Good morning. Here's the bake.</b>`, ...sections, ...wl, line`${siteUrl}/admin`].join("\n\n");
 }

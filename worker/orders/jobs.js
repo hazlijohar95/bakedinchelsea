@@ -12,11 +12,14 @@ import {
 } from "../db/orders.js";
 import { expirePoints } from "../db/points.js";
 import { getSettings } from "../db/settings.js";
-import { waitlistDigest } from "../db/waitlist.js";
+import { currentWaitlist, entriesOf, waitlistDigest } from "../db/waitlist.js";
+import { opensAt } from "../domain/popup.js";
 import { buildDigest } from "../emails/digest.js";
 import { dueNow, getsReminder, quoteReminderDue, UPCOMING } from "../emails/schedule.js";
 import { notifyDigest, notifyOps, notifyQuoteReminder, notifyReminder } from "../notify.js";
+import { livePopup } from "../popups/live.js";
 import { errorFrames, errorName, logEvent } from "../security/log.js";
+import { invitePlan, rank } from "../waitlist/plan.js";
 import { confirmPayment, tellOfMove } from "./commands.js";
 
 /** @typedef {import("../env.js").Env} Env */
@@ -97,6 +100,21 @@ export async function reconcilePayments(env, now) {
 }
 
 /**
+ * Who to invite this morning, for the digest: once the waitlist has closed or early access is open, while slices are
+ * left that nobody has spoken for. The numbers are the waitlist page's own.
+ * @param {Env} env @param {Date} now
+ */
+async function invitesToMake(env, now) {
+  const w = await currentWaitlist(env.DB, now);
+  const live = w?.popupId ? await livePopup(env.DB, w.popupId, now) : null;
+  if (!w || !live || (live.phase !== "early" && now.getTime() < Date.parse(w.closesAt))) return null;
+  const until = opensAt(live.popup);
+  const plan = invitePlan(rank(await entriesOf(env.DB, w, now)), live, now);
+  if (plan.problem || !plan.suggestion || !until) return null;
+  return { slices: plan.unclaimed, people: plan.suggestion, until };
+}
+
+/**
  * Cron: Marina's morning digest, customers' collection reminders and quote reminders, by Malaysia time. Safe to run as often as the cron
  * fires, overlapping or repeated: every send is recorded first.
  * @param {Env} env @param {Date} now
@@ -113,7 +131,12 @@ export async function runSchedules(env, now) {
       waitlistDigest(env.DB, now),
     ]);
     // A day with no cakes still gets the digest while a waitlist has news, so its numbers reach Marina every morning.
-    if (orders.length || waitlist) await notifyDigest(env, buildDigest(orders, settings, due.digest.dates), waitlist);
+    if (orders.length || waitlist)
+      await notifyDigest(
+        env,
+        buildDigest(orders, settings, due.digest.dates),
+        waitlist && { ...waitlist, next: await invitesToMake(env, now) },
+      );
   }
   if (due.reminder) {
     const { pickupDate } = due.reminder;

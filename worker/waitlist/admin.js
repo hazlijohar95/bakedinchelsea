@@ -23,28 +23,20 @@ import {
   waitlistOfEntry,
 } from "../db/waitlist.js";
 import { dateTime } from "../domain/dates.js";
-import { earlyFrom, leftForOthers, mytInstant, mytParts, opensAt } from "../domain/popup.js";
-import {
-  BEEN,
-  byRank,
-  expectedSlices,
-  inviteSuggestion,
-  offerOf,
-  opensBeforeWaitlistCloses,
-  SOURCES,
-  scoreOf,
-  waitlistPhase,
-} from "../domain/waitlist.js";
+import { earlyFrom, mytInstant, mytParts, opensAt } from "../domain/popup.js";
+import { BEEN, offerOf, opensBeforeWaitlistCloses, SOURCES, waitlistPhase } from "../domain/waitlist.js";
 import { inviteUrl } from "../emails/waitlist.js";
 import { field } from "../http.js";
 import { livePopup } from "../popups/live.js";
 import { runWaitlistSchedules, sendInvitations } from "./notify.js";
+import { emailsFrom, invitable, invitePlan, inviteProblem, nextUp, passState, rank } from "./plan.js";
 
 /** @typedef {import("../admin/app.js").AdminCtx} AdminCtx */
 /** @typedef {import("../admin/app.js").ActionResult} ActionResult */
 /** @typedef {import("../admin/app.js").Ctx} Ctx */
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("../db/waitlist.js").Entry} Entry */
+/** @typedef {import("./plan.js").Ranked} Ranked */
 /** @typedef {import("../popups/live.js").Live} Live */
 
 const ENTRY_ID = /^[0-9a-f-]{36}$/;
@@ -66,15 +58,6 @@ export const SHOWS = /** @type {const} */ ({
 /** @param {string} v @returns {v is Show} */
 const isShow = (v) => Object.hasOwn(SHOWS, v);
 
-/** @typedef {"bought" | "paying"} PassState */
-
-/**
- * A pass that holds slices or has been paid counts as pre-ordered; one still being paid is "paying".
- * @param {Entry} e @returns {PassState | null}
- */
-export const passState = (e) =>
-  !e.pass ? null : e.pass.status === "pending_payment" ? "paying" : e.pass.status === "cancelled" ? null : "bought";
-
 /** @param {Entry} e @param {Show} show */
 function shows(e, show) {
   const state = passState(e);
@@ -93,38 +76,6 @@ function shows(e, show) {
       return e.pick === -1 || Boolean(e.declinedAt);
   }
 }
-
-/** Whether Marina can invite this signup: not invited, not set aside, hasn't bought. @param {Entry} e */
-const invitable = (e) => !e.inviteId && e.pick !== -1 && !passState(e);
-/**
- * Whether they come up when she invites the next few. Someone told "not this time" does only when she picks them
- * herself, and so does someone on the priority list: they already have a place, and an invitation would use up a slice
- * meant for someone who hasn't.
- * @param {Entry} e
- */
-const nextUp = (e) => invitable(e) && !e.declinedAt && !e.priority;
-
-/**
- * Every signup ranked, with its score and place. One ranking feeds the list, the invite buttons and the export.
- * @param {Entry[]} entries
- */
-export function rank(entries) {
-  return entries
-    .map((e) => {
-      const score = scoreOf({
-        priority: e.priority,
-        stamps: e.stamps,
-        customer: e.customer,
-        confirmed: e.confirmedAt !== null,
-        referrals: e.referrals,
-        whyLength: e.why.length,
-      });
-      return { ...e, score: score.total, parts: score.parts, rank: 0 };
-    })
-    .sort(byRank)
-    .map((e, i) => ({ ...e, rank: i + 1 }));
-}
-/** @typedef {ReturnType<typeof rank>[number]} Ranked */
 
 /** @param {string} q @param {Entry} e */
 function matches(q, e) {
@@ -165,27 +116,6 @@ function demandOf(entries) {
 }
 
 /**
- * Whether invitations to this pop-up would mean anything now, and why not. An invitation is early access, so the
- * pop-up must be published, have an early window, and not have opened to everyone or sold out.
- * @param {Live | null} live @param {Date} now @returns {string | null}
- */
-export function inviteProblem(live, now) {
-  if (!live) return "Choose the pop-up these invitations are for, in the waitlist's settings.";
-  const p = live.popup;
-  if (p.status !== "published") return `Publish ${p.title} first, so its page is there when the invitations arrive.`;
-  const from = earlyFrom(p);
-  const until = opensAt(p);
-  if (!from || !until)
-    return `${p.title} has no early access, so an invitation couldn't get anyone in before everyone else. In the pop-up, set when pre-orders open and the early access hours.`;
-  if (now.getTime() >= Date.parse(until)) return `Pre-orders for ${p.title} are already open to everyone.`;
-  if (live.phase === "sold_out") return `${p.title} is sold out.`;
-  if (live.kept && !leftForOthers(live))
-    return `The only slices left are the ${live.kept} kept for the priority list. To invite more people, add slices or keep fewer for the list, in the pop-up.`;
-  if (["closed", "live", "done", "cancelled"].includes(live.phase)) return `${p.title} isn't taking pre-orders.`;
-  return null;
-}
-
-/**
  * The waitlist screen: the ranked signups (one page of a filter or search), what they want, and the invitation plan.
  * @param {AdminCtx} c @param {{ w?: string, show?: string, q?: string, page?: string }} query
  */
@@ -205,14 +135,7 @@ export async function loadWaitlist(c, query) {
   const pages = Math.max(1, Math.ceil(listed.length / PAGE_SIZE));
   const page = Math.min(pages, Math.max(1, Number.parseInt(query.page ?? "1", 10) || 1));
 
-  const perPersonMax = live?.popup.perPersonMax ?? 0;
-  const outstanding = ranked.filter((e) => e.inviteId && !passState(e));
-  const expectedOutstanding = outstanding.reduce((n, e) => n + expectedSlices(e.slices, perPersonMax), 0);
-  // An invitation can't take a slice kept for the priority list.
-  const poolLeft = live ? leftForOthers(live) : 0;
-  const next = ranked.filter(nextUp);
-  const shortlisted = next.filter((e) => e.pick === 1);
-  const unclaimed = Math.max(0, poolLeft - expectedOutstanding);
+  const { next, poolLeft, ...plan } = invitePlan(ranked, live, c.now);
   const now = c.now.getTime();
 
   /** @type {Record<Show, number>} */
@@ -249,7 +172,7 @@ export async function loadWaitlist(c, query) {
       confirmed: e.confirmedAt !== null,
       referrals: e.referrals,
       invited: e.inviteId !== null,
-      inviteSent: e.inviteSent,
+      inviteSent: e.inviteSentAt !== null,
       declined: e.declinedAt !== null,
       pass: e.pass ? { id: e.pass.id, state: passState(e) } : null,
       canInvite: invitable(e),
@@ -259,9 +182,9 @@ export async function loadWaitlist(c, query) {
       today: ranked.filter((e) => now - Date.parse(e.createdAt) < 24 * 60 * 60_000).length,
       confirmed: ranked.filter((e) => e.confirmedAt).length,
       invited: ranked.filter((e) => e.inviteId).length,
-      inviteSent: ranked.filter((e) => e.inviteId && e.inviteSent).length,
+      inviteSent: ranked.filter((e) => e.inviteId && e.inviteSentAt).length,
       /** Their invitation email failed. The cron tries again, less and less often. */
-      inviteFailed: ranked.filter((e) => e.inviteId && !e.inviteSent && e.inviteFailed).map((e) => e.name),
+      inviteFailed: ranked.filter((e) => e.inviteId && !e.inviteSentAt && e.inviteFailed).map((e) => e.name),
       bought: ranked.filter((e) => passState(e) === "bought").length,
       declined: ranked.filter((e) => e.declinedAt).length,
       declineSent: ranked.filter((e) => e.declinedAt && e.declineSent).length,
@@ -279,24 +202,16 @@ export async function loadWaitlist(c, query) {
           opensAt: opensAt(live.popup),
           poolLeft,
           kept: live.kept,
-          perPersonMax,
+          perPersonMax: live.popup.perPersonMax,
         }
       : null,
     plan: {
-      problem: inviteProblem(live, c.now),
-      unclaimed,
+      ...plan,
       left: next.length,
       /** Who the next few are, in the order they'd be invited, and where among them an address isn't confirmed. */
       names: next.slice(0, NAMES).map((e) => e.name),
       unconfirmed: next.flatMap((e, i) => (e.confirmedAt ? [] : [i])),
-      shortlisted: shortlisted.length,
-      suggestion: inviteSuggestion(
-        next.map((e) => e.slices),
-        unclaimed,
-        perPersonMax,
-      ),
-      /** Inviting everyone left wouldn't take every slice, so there is nothing to choose between. */
-      spare: next.reduce((n, e) => n + expectedSlices(e.slices, perPersonMax), 0) < unclaimed,
+      shortlisted: next.filter((e) => e.pick === 1).length,
     },
   };
 }
@@ -336,6 +251,8 @@ export async function loadWaitlistEntry(c, id) {
     /** Signups from the same network. Many from one can be a household, an office, or someone gaming the list. */
     sameNetwork: e.clientKey ? ranked.filter((x) => x.clientKey === e.clientKey).length : 0,
     inviteProblem: inviteProblem(live, c.now),
+    /** When an invitation is emailed, if it waits for early access to open. */
+    emailsFrom: live && emailsFrom(live),
     /** Their own invitation link, for Marina to send again by hand. Whoever has it can use the invitation. */
     invite: link
       ? {
@@ -417,7 +334,8 @@ export async function saveEntryNote(c, form) {
 
 /**
  * Invite signups: the next `count` in ranking order, or the ones ticked (`ids`), or the shortlist (`which=shortlist`).
- * Refused while invitations would mean nothing (see inviteProblem). The first emails go at once; the cron sends the rest.
+ * Refused while invitations would mean nothing (see inviteProblem). Once early access is open the first emails go at
+ * once and the cron sends the rest; before that, the cron sends them when it opens.
  * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
  */
 export async function invite(c, form) {
@@ -452,7 +370,7 @@ export async function invite(c, form) {
     };
   await inviteEntries(c.env.DB, w.id, ids, live.popup.id, c.now);
   c.waitUntil(sendInvitations(c.env, c.now));
-  return { to: withFlash(back(form, `/admin/waitlist?w=${w.id}`), "invited") };
+  return { to: withFlash(back(form, `/admin/waitlist?w=${w.id}`), emailsFrom(live) ? "invited_later" : "invited") };
 }
 
 /**

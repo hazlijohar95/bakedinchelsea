@@ -6,7 +6,7 @@
 
 import { mapsUrl } from "../../site/js/maps.js";
 import { rm } from "../domain/money.js";
-import { cutoffAt, earlyFrom, opensAt, sliceWord } from "../domain/popup.js";
+import { cutoffAt, opensAt, sliceWord } from "../domain/popup.js";
 import { moment, ownWords, renderEmail } from "./layout.js";
 import { NEXT_POPUP, whenText } from "./popups.js";
 
@@ -95,44 +95,30 @@ export const popupFacts = (p) => [
 ];
 
 /**
- * When their early access runs, as a sentence, or null when the pop-up has no early window.
- * @param {Popup} p @param {Date} now
- */
-export function earlyWindowText(p, now) {
-  const from = earlyFrom(p);
-  const until = opensAt(p);
-  if (!from || !until) return null;
-  return now.getTime() >= Date.parse(from)
-    ? `Your early access is open now, until ${moment(until)}.`
-    : `Your early access opens ${moment(from)} and runs until ${moment(until)}.`;
-}
-
-/**
+ * An invitation, sent only once its link can be used.
  * @param {Outgoing} e @param {Popup} p @param {{ total: number, invited: number }} counts
  * @param {string} siteUrl @param {Date} now @param {string} [note]  Marina's own words.
  * @returns {Rendered}
  */
 export function invitation(e, p, counts, siteUrl, now, note = "") {
-  const until = opensAt(p);
+  const until = opensAt(p) ?? p.startsAt;
   // The email can go late: a big wave leaves in batches, and she may move the opening. Then it promises no head start.
-  const early = !until || now.getTime() < Date.parse(until);
+  const early = now.getTime() < Date.parse(until);
   const window = early
-    ? earlyWindowText(p, now)
+    ? `Your early access is open now, until ${moment(until)}.`
     : `Pre-orders are open to everyone now, so choose your ${sliceWord(p.perPersonMax)} soon.`;
   return renderEmail({
     siteUrl,
     subject: `You're invited to ${p.title}`,
-    preheader: !early
-      ? `Pre-orders are open now. Choose your ${sliceWord(p.perPersonMax)}.`
-      : until
-        ? `Choose your ${sliceWord(p.perPersonMax)} before pre-orders open to everyone on ${moment(until)}.`
-        : `Choose your ${sliceWord(p.perPersonMax)} before pre-orders open to everyone.`,
+    preheader: early
+      ? `Choose your ${sliceWord(p.perPersonMax)} now, before pre-orders open to everyone on ${moment(until)}.`
+      : `Pre-orders are open now. Choose your ${sliceWord(p.perPersonMax)}.`,
     art: ART,
     heading: `You're invited, ${e.name}.`,
     lede: `We read your answers, and we'd love to see you at ${p.title}.${early ? ` You get to choose your ${sliceWord(p.perPersonMax)} before pre-orders open to everyone.` : ""}`,
     blocks: [
       ...ownWords(note),
-      ...(window ? [{ kind: /** @type {const} */ ("note"), text: window }] : []),
+      { kind: "note", text: window },
       { kind: "facts", rows: popupFacts(p) },
       { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: inviteUrl(siteUrl, e, p.id) },
       { kind: "section", text: "Good to know" },
