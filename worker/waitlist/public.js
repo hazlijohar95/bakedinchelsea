@@ -27,7 +27,7 @@ import { edgeCached, isEmail, json, normalisePhone, page, redirect, sameOrigin }
 import { FORM_LIMITS, hasRoom } from "../notify.js";
 import { logEvent } from "../security/log.js";
 import { sameSecret } from "../security/secrets.js";
-import { shell } from "../shop/layout.js";
+import { shareImage, shell } from "../shop/layout.js";
 import { sendJoined } from "./notify.js";
 import { confirmPage, joinedPanel, waitlistPage } from "./pages.js";
 
@@ -170,6 +170,7 @@ async function showPage(request, env, url, refused, done, status = 200, cake = "
       stylesheet: "waitlist.css",
       dark: true,
       noindex: Boolean(done || refused),
+      image: shareImage(popup?.status === "published" ? popup.cover : undefined),
     }),
     { status, headers: keepCake(theirs) },
   );

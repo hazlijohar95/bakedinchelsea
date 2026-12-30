@@ -1,15 +1,19 @@
 // Renders the share cards (1200 by 630) from tools/brand/og.html through the browse CLI and ImageMagick:
-// the site card, the shop card, and one card per studio cover in site/assets/img.
-//   node tools/brand/og.mjs
+// the site card, the shop card, one card per studio cover in site/assets/img, and one per pop-up poster.
+//   node tools/brand/og.mjs            all of them
+//   node tools/brand/og.mjs poster     only those whose file name has "poster" in it
+// BROWSE_BROWSER names the browser to draw in, as `browse status` lists it.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { POSTERS } from "../../worker/domain/posters.js";
 
 const root = new URL("../..", import.meta.url).pathname;
 const site = join(root, "site");
 const port = 4179;
 const browse = process.env.BROWSE ?? join(homedir(), ".local/bin/browse");
+const browser = process.env.BROWSE_BROWSER;
 const call = (...args) => execFileSync(browse, args, { encoding: "utf8" });
 
 const covers = readdirSync(join(site, "assets/img"))
@@ -19,7 +23,8 @@ const cards = [
   { query: "card=site", out: "assets/og.jpg" },
   { query: "card=shop", out: "assets/og/shop.jpg" },
   ...covers.map((cover) => ({ query: `card=cake&cover=${cover}`, out: `assets/og/${cover}.jpg` })),
-];
+  ...POSTERS.map(({ stem }) => ({ query: `card=popup&cover=${stem}`, out: `assets/og/${stem}.jpg` })),
+].filter((card) => card.out.includes(process.argv[2] ?? ""));
 
 const server = spawn(process.execPath, [join(root, "tools/serve.mjs")], {
   env: { ...process.env, PORT: String(port) },
@@ -30,7 +35,7 @@ let tab;
 try {
   await new Promise((resolve) => setTimeout(resolve, 400));
   const page = (query) => `http://127.0.0.1:${port}/tools/brand/og.html?${query}`;
-  tab = String(JSON.parse(call("navigate", page(cards[0].query))).tab);
+  tab = String(JSON.parse(call("navigate", page(cards[0].query), ...(browser ? ["--browser", browser] : []))).tab);
   call(
     "emulate",
     "--tab",

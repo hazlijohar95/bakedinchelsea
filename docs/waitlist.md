@@ -17,7 +17,7 @@ The first one, `waitlist-01` "Pop-up №2", comes with migration `0011_waitlist.
 
 ## The page
 
-The poster says what joining gets you, and **How it works** under it gives the three steps: join, we choose, you order early. **Join the waitlist** opens the questions over the page, one to a screen. The same button on a pop-up's page, the home page and checkout opens them at once (`/waitlist#join`, from `joinUrl()`), with the poster behind. They sit in the poster's room, and each answer adds to the cake on the stand, which has eight pieces shared out between the questions (`pieces()`):
+The poster says what joining gets you, and **How it works** under it gives the three steps: join, we choose, you order early. **Join the waitlist** opens the questions over the page, one to a screen. The same button on a pop-up's page, the home page and checkout opens them at once (`/waitlist#join`, from `joinUrl()`), with the poster behind. Someone who has joined, on this device or in the account signed in here, sees **You're on the list** and **My account** on the pop-up's page instead. They sit in the poster's room, and each answer adds to the cake on the stand, which has eight pieces shared out between the questions (`pieces()`):
 
 1. Which cakes do you want? (up to three)
 2. How many slices would you like? (1, 2, 3, 4+, as far as the pop-up's limit; not asked when it's one each)

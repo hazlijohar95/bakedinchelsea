@@ -2,6 +2,7 @@
 // The admin's shared words and formats: the nav, flash messages, status labels, dates, and the sign-in email.
 
 import { countNewRequests } from "../db/requests.js";
+import { websiteNow } from "../db/website.js";
 import { posterWords } from "../domain/posters.js";
 import { html } from "../http.js";
 
@@ -44,7 +45,7 @@ export function photoLabel(stem) {
 
 /**
  * Marina's jobs, in the groups the sidebar shows them in. The first three are daily and sit in the phone's bottom bar;
- * the rest are weekly or rarer, so on a phone they live behind "More".
+ * the rest are weekly or rarer, so on a phone they live behind "More". navFor says which while just the pop-up shows.
  * @type {{ id: Section, href: string, label: string, place: "main" | "rare" | "more", group: NavGroup | "" }[]}
  */
 export const NAV = [
@@ -65,13 +66,30 @@ export const NAV = [
 /** The sidebar's groups, in order. "More" is in none of them. @type {NavGroup[]} */
 export const NAV_GROUPS = ["Daily", "People", "Shop"];
 
-/** The sections a phone reaches through "More". */
-export const RARE = NAV.filter((n) => n.place === "rare");
+/** The daily jobs while the website shows just the pop-up: no cakes are being ordered, so the pop-up is the work. @type {Section[]} */
+const POPUP_DAILY = ["today", "popups", "waitlist"];
+
+/**
+ * The nav as the website stands. The sidebar stays as it is, so nothing moves on a computer; only what a phone keeps
+ * in its bottom bar changes. @param {boolean} popupOnly @returns {typeof NAV}
+ */
+export const navFor = (popupOnly) =>
+  popupOnly
+    ? NAV.map((n) => (n.place === "more" ? n : { ...n, place: POPUP_DAILY.includes(n.id) ? "main" : "rare" }))
+    : NAV;
 
 /** Counts beside nav items, such as requests waiting for a quote. @typedef {Partial<Record<Section, number>>} Badges */
 
 /** What needs her in each section, shown beside the nav. One COUNT. @param {Database} db @returns {Promise<Badges>} */
 export const navBadges = async (db) => ({ requests: await countNewRequests(db) });
+
+/** What the frame around every screen shows: the counts, and which nav. @typedef {{ badges: Badges, popupOnly: boolean }} Frame */
+
+/** @param {Database} db @param {Date} now @returns {Promise<Frame>} */
+export async function loadFrame(db, now) {
+  const [badges, { popupOnly }] = await Promise.all([navBadges(db), websiteNow(db, now)]);
+  return { badges, popupOnly };
+}
 
 /** Messages a redirect can ask for with `?m=`. A fixed set, so a link can't make the admin say anything else. */
 export const FLASH = {

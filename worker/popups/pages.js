@@ -6,12 +6,13 @@ import { icon } from "../../site/js/icons.js";
 import { mapEmbedUrl, mapsUrl } from "../../site/js/maps.js";
 import { qrSvg } from "../../site/js/qr.js";
 import { format, timeRange } from "../../site/js/schedule.js";
+import { nutsIn } from "../domain/catalog.js";
 import { clock, dayMonth, shortMoment } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { BEARER_NOTE, DOOR_GRACE_MS, NO_SHOW_POLICY, passStage, sliceWord } from "../domain/popup.js";
 import { isPoster, posterWords } from "../domain/posters.js";
 import { venueLogo } from "../domain/venues.js";
-import { drawingOf } from "../domain/waitlist.js";
+import { drawingOf, listingOf } from "../domain/waitlist.js";
 import { whenText, windowText } from "../emails/popups.js";
 import { html, raw } from "../http.js";
 import { botCheckWidget, photo } from "../shop/layout.js";
@@ -21,7 +22,7 @@ import { COVERED, scene } from "../shop/scene.js";
 /** @typedef {import("../../site/js/icons.js").IconName} IconName */
 /** @typedef {import("./live.js").PublicPopup} PublicPopup */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
-/** @typedef {import("../domain/waitlist.js").Cake} Cake */
+/** @typedef {import("../domain/waitlist.js").Listing} Listing */
 /** @typedef {import("../db/passes.js").Pass} Pass */
 /** @typedef {ReturnType<typeof import("../domain/popup.js").passport>} Passport */
 
@@ -61,7 +62,7 @@ const SLICES = "/assets/slices";
 
 /**
  * A slice of a flavour, photographed on its own colour. One we have no photo of stays under its cover.
- * @param {{ slug: string, name: string }} flavour @param {Cake[]} menu @param {string} sizes
+ * @param {{ slug: string, name: string }} flavour @param {Listing[]} menu @param {string} sizes
  */
 function flavourPhoto(flavour, menu, sizes) {
   const cake = drawingOf(flavour, menu);
@@ -70,9 +71,43 @@ function flavourPhoto(flavour, menu, sizes) {
     : html`<span class="pop-cake pop-cake--covered"><img src="${COVERED}" width="310" height="326" alt="" loading="lazy" decoding="async"></span>`;
 }
 
+const ANY_SLICE = "Every cake contains egg, dairy and gluten, and our kitchen handles nuts.";
+
+/**
+ * What a slice's link opens: its photo, what's in it and its allergens, in the menu's words. Only the description's
+ * first paragraph, because Marina keeps notes on ordering a whole cake under it. A flavour the menu says nothing about
+ * says so. site/js/shop/popup.js opens the sheet; without it the link leads to the allergens page.
+ * @param {{ slug: string, name: string }} flavour @param {Listing[]} menu
+ */
+function sliceSheet(flavour, menu) {
+  const listing = listingOf(flavour, menu);
+  const about = listing?.description.trim().split(/\n\s*\n/)[0] ?? "";
+  const nuts = listing ? nutsIn(listing) : "";
+  return html`<template id="slice-about-${flavour.slug}" data-title="${flavour.name}">
+    <div class="pop-sheet pop-slice">
+      ${flavourPhoto(flavour, menu, "(min-width: 641px) 464px, 90vw")}
+      ${about ? html`<p>${about}</p>` : ""}
+      ${listing?.inside ? html`<p>${listing.inside}</p>` : ""}
+      ${about || listing?.inside ? "" : html`<p>We haven’t written this one up yet. If you have an allergy, ask us what’s in it before you order.</p>`}
+      <div class="pop-slice__allergens">
+        ${nuts ? html`<p><strong>Contains nuts: ${nuts}.</strong></p>` : ""}
+        <p>${listing?.allergens ? html`<strong>Allergens:</strong> ${listing.allergens}` : ANY_SLICE}</p>
+      </div>
+      <p class="pop-sheet__note"><a href="/allergens/">Read about allergens in our kitchen</a>, or <a href="/contact/">ask us</a>.</p>
+    </div>
+  </template>`;
+}
+
+/** What makes a link open a slice's sheet. @param {{ slug: string }} flavour */
+const opensSlice = (flavour) => html`href="/allergens/" data-sheet="slice-about-${flavour.slug}"`;
+
+/** The way to a slice's sheet from its row in the form. @param {{ slug: string, name: string }} flavour @param {Listing[]} menu */
+const aboutSlice = (flavour, menu) =>
+  html`<a class="pop-flavour__more" ${opensSlice(flavour)}>What’s in it<span class="visually-hidden">: ${flavour.name}</span></a>${sliceSheet(flavour, menu)}`;
+
 /**
  * The slices to choose from. With one each, the whole row is the button; with more, each has a count.
- * @param {PublicPopup} v @param {boolean} enabled @param {Cake[]} menu @param {boolean} off  See offList.
+ * @param {PublicPopup} v @param {boolean} enabled @param {Listing[]} menu @param {boolean} off  See offList.
  */
 function flavourRows(v, enabled, menu, off) {
   const canTake = (/** @type {PublicPopup["flavours"][number]} */ f) => enabled && (off ? f.forOthers : f.left) > 0;
@@ -86,6 +121,7 @@ function flavourRows(v, enabled, menu, off) {
     ${flavourPhoto(f, menu, "56px")}
     <label class="pop-flavour__name" for="slice-${f.slug}">${f.name}</label>
     <span class="pop-flavour__left" id="left-${f.slug}" data-left ${kept(f)}>${leftText(f, off)}</span>
+    ${aboutSlice(f, menu)}
     <span class="pop-flavour__mark" aria-hidden="true">${raw(icon("check"))}</span>
   </li>`,
   )}
@@ -96,6 +132,7 @@ function flavourRows(v, enabled, menu, off) {
     ${flavourPhoto(f, menu, "56px")}
     <span class="pop-flavour__name">${f.name}</span>
     <span class="pop-flavour__left" data-left ${kept(f)}>${leftText(f, off)}</span>
+    ${aboutSlice(f, menu)}
     <div class="stepper stepper--sm" role="group" aria-label="${f.name} slices">
       <button class="stepper__btn" type="button" data-step="-1" aria-label="One fewer ${f.name}" aria-disabled="true">${raw(icon("minus"))}</button>
       <output class="stepper__value" data-qty>0</output>
@@ -159,7 +196,7 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
       <p><strong>${rm(v.priceSen)}</strong> a slice</p>
     </div>
     <p class="pop-limit">${aboutSlices(v.slices)}, ${v.perPersonMax === 1 ? "one" : `up to ${v.perPersonMax}`} each. Pay online, then collect at the pop-up.</p>
-    <ul class="pop-cakes">${v.flavours.map((f) => html`<li>${flavourPhoto(f, menu, "(min-width: 900px) 280px, (min-width: 600px) 33vw, 50vw")}<span>${f.name}</span></li>`)}</ul>
+    <ul class="pop-cakes">${v.flavours.map((f) => html`<li><a class="pop-cakes__slice" ${opensSlice(f)}>${flavourPhoto(f, menu, "(min-width: 900px) 280px, (min-width: 600px) 33vw, 50vw")}<span>${f.name}</span><span class="pop-cakes__more">What’s in it</span></a>${sliceSheet(f, menu)}</li>`)}</ul>
     ${slicesOnly ? SLICES_ONLY : ""}
     </section>`
         : ""
@@ -208,7 +245,7 @@ function questions(v, { cancelled, slicesOnly = false }) {
         ])),
     [
       "Are the cakes halal? What’s in them?",
-      html`Our kitchen is not halal-certified. Every cake contains egg, dairy and gluten, and our kitchen handles nuts. Read our <a href="/allergens/">allergen information</a> before you order.`,
+      html`Our kitchen is not halal-certified. Every cake contains egg, dairy and gluten, and our kitchen handles nuts. ${over || !v.flavours.length ? "" : "Tap a slice above to see what’s in it. "}Read our <a href="/allergens/">allergen information</a> before you order.`,
     ],
   ];
   return html`<section class="pop-questions" id="questions" aria-labelledby="questions-title">
@@ -317,7 +354,7 @@ function invitation(v, invite) {
  * @property {string} turnstileSiteKey
  * @property {boolean} cancelled
  * @property {Invitee | null} [invite]
- * @property {Cake[]} [menu]  The shop's cakes, whose names lead to each flavour's drawing.
+ * @property {Listing[]} [menu]  The shop's cakes, hidden ones too, whose names lead to each flavour's drawing and words.
  * @property {boolean} [slicesOnly]  The website shows just the pop-up, so the page says whole cakes aren't on sale.
  * @property {boolean} [early]  They said they have early access, so the form shows. Checkout still checks.
  */
@@ -341,7 +378,7 @@ function joinBar(v) {
   const w = v.waitlist;
   if (!w) return "";
   const open = w.phase === "open";
-  return html`<div class="bar join-bar">
+  return html`<div class="bar join-bar" ${open ? html`data-waitlist-id="${w.id}"` : ""}>
         <p class="bar__amount"><strong>Waitlist</strong><span>${open ? `open until ${dayMonth(w.closesAt)}` : `opens ${dayMonth(w.opensAt)}`}</span></p>
         <a class="btn btn--ink" href="${w.url}">${open ? "Join the waitlist" : "See the waitlist"}</a>
       </div>`;
@@ -447,9 +484,10 @@ export function popupPage(v, options) {
 // ---- The pass ----
 
 /**
- * @param {{ popup: Popup, pass: Pass, link: string, passport: Passport, now: Date }} p
+ * @param {{ popup: Popup, pass: Pass, link: string, passport: Passport, now: Date, justPaid?: boolean }} p
+ *   justPaid: they've come from paying, so the page says it worked before it shows the ticket.
  */
-export function passPage({ popup, pass, link, passport, now }) {
+export function passPage({ popup, pass, link, passport, now, justPaid = false }) {
   const stage = passStage(pass, popup, now);
   const window = windowText(popup, pass.windowId);
   const showCode = stage === "ready" || stage === "collected";
@@ -458,6 +496,14 @@ export function passPage({ popup, pass, link, passport, now }) {
     until: new Date(Date.parse(popup.endsAt) + DOOR_GRACE_MS).toISOString(),
   };
   return html`<article class="pass" data-stage="${stage}" data-pass="${pass.id}" data-awake-from="${awake.from}" data-awake-until="${awake.until}">
+  ${
+    justPaid && stage === "ready"
+      ? html`<div class="pass__in" role="note">
+    <p class="h2">You’re in, ${pass.name}.</p>
+    <p>You’ve paid, and your ${sliceWord(pass.slices)} ${pass.slices === 1 ? "is" : "are"} saved. This is your pass. We’re emailing it to you too.</p>
+  </div>`
+      : ""
+  }
   <div class="pass__card">
     <header class="pass__head">
       <img src="/assets/brand/wordmark-icing.svg" width="587" height="93" alt="Baked in Chelsea">

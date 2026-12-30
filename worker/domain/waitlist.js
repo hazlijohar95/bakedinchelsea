@@ -72,7 +72,7 @@ export const joinUrl = (phase) => (phase === "open" ? "/waitlist#join" : "/waitl
 
 /**
  * A pop-up's waitlist, as its page and the home page show it while pre-orders aren't open to everyone.
- * @typedef {{ phase: WaitlistPhase, opensAt: string, closesAt: string, url: string }} PopupWaitlist
+ * @typedef {{ id: string, phase: WaitlistPhase, opensAt: string, closesAt: string, url: string }} PopupWaitlist
  */
 
 /**
@@ -83,7 +83,7 @@ export const joinUrl = (phase) => (phase === "open" ? "/waitlist#join" : "/waitl
 export function popupWaitlist(w, popupId, now) {
   if (w?.popupId !== popupId) return null;
   const phase = waitlistPhase(w, now);
-  return { phase, opensAt: w.opensAt, closesAt: w.closesAt, url: joinUrl(phase) };
+  return { id: w.id, phase, opensAt: w.opensAt, closesAt: w.closesAt, url: joinUrl(phase) };
 }
 
 /**
@@ -109,19 +109,41 @@ const plain = (name) =>
     .replace(/^the /, "");
 
 /**
- * Which drawing shows a cake, or "" when none does. The menu's names lead to them, however Marina writes one here:
- * "The Black Forest" is the menu's "Black Forest", and "The Red Velvet" is the only cake there that starts that way.
+ * The one a name means, however Marina writes it: "The Black Forest" is the menu's "Black Forest", and "The Red Velvet"
+ * is the only cake there that starts that way. Undefined when none is, or when it could be more than one.
+ * @template {Cake} C @param {string} name @param {C[]} cakes
+ */
+function named(name, cakes) {
+  const same = cakes.find((c) => plain(c.name) === plain(name));
+  if (same) return same;
+  const longer = cakes.filter((c) => plain(c.name).startsWith(`${plain(name)} `));
+  return longer.length === 1 ? longer[0] : undefined;
+}
+
+/** A cake on the menu, or hidden from it, with what Marina wrote about it. @typedef {Pick<import("./catalog.js").Product, "slug" | "name" | "description" | "inside" | "allergens" | "active">} Listing */
+
+/**
+ * What the menu says about a flavour, or null when it says nothing. A cake on sale comes before a hidden one, which
+ * is there so that a flavour sold only by the slice, like the Vamp, can have its words too.
+ * @param {Cake} flavour @param {Listing[]} menu
+ */
+export function listingOf({ slug, name }, menu) {
+  for (const cakes of [menu.filter((c) => c.active), menu]) {
+    const found = cakes.find((c) => c.slug === slug) ?? named(name, cakes);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * Which drawing shows a cake, or "" when none does. The menu's names lead to them.
  * One that isn't on the menu, like the Vamp, goes by its drawing's own name.
  * @param {Cake} cake @param {Cake[]} menu
  */
 export function drawingOf({ slug, name }, menu) {
   if (DRAWN.includes(slug)) return slug;
   const drawn = menu.filter((c) => DRAWN.includes(c.slug));
-  const same = drawn.find((c) => plain(c.name) === plain(name));
-  if (same) return same.slug;
-  const longer = drawn.filter((c) => plain(c.name).startsWith(`${plain(name)} `));
-  if (longer.length === 1) return longer[0].slug;
-  return DRAWN.find((d) => plain(d) === plain(name)) ?? "";
+  return named(name, drawn)?.slug ?? DRAWN.find((d) => plain(d) === plain(name)) ?? "";
 }
 
 /**

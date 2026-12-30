@@ -41,37 +41,13 @@ import {
   view,
   walkinBar,
 } from "../lib/door-view.js";
+import { qrReader } from "../lib/qr-reader.js";
 import { A, headingOf } from "./ui";
 
 const LEAVE = "Taps saved on this phone haven't synced yet. Leave door mode anyway?";
 
-/** Reads the QR codes in front of the camera, as the text each one holds. */
-type QrReader = (video: HTMLVideoElement) => Promise<string[]>;
-
-/** A QR reader, or null where the browser can't read QR codes. */
-async function qrReader(): Promise<QrReader | null> {
-  const Detector: unknown = Reflect.get(window, "BarcodeDetector");
-  if (typeof Detector !== "function" || !navigator.mediaDevices) return null;
-  try {
-    const supported: unknown = Reflect.get(Detector, "getSupportedFormats");
-    const formats: unknown = typeof supported === "function" ? await supported.call(Detector) : null;
-    if (!Array.isArray(formats) || !formats.includes("qr_code")) return null;
-    const detector: unknown = Reflect.construct(Detector, [{ formats: ["qr_code"] }]);
-    if (typeof detector !== "object" || detector === null || !("detect" in detector)) return null;
-    const detect = detector.detect;
-    if (typeof detect !== "function") return null;
-    return async (video) => {
-      const found: unknown = await detect.call(detector, video);
-      if (!Array.isArray(found)) return [];
-      const list: unknown[] = found;
-      return list.flatMap((f) =>
-        typeof f === "object" && f !== null && "rawValue" in f && typeof f.rawValue === "string" ? [f.rawValue] : [],
-      );
-    };
-  } catch {
-    return null;
-  }
-}
+/** Whether the camera stays on between passes, kept on this phone. It does until she says otherwise. */
+const KEEP = "bic.door.keep";
 
 const FOCUS_KEYS = ["walkin", "unwalkin", "check", "guest", "swap"];
 const FOCUS_FLAGS = ["data-undo", "data-redeem", "data-close", "data-sync", "data-clear-issues"];
@@ -420,9 +396,16 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
 
   let camera: "off" | "starting" | "on" = "off";
   let stream: MediaStream | null = null;
-  /** The last code read, so keep-scanning doesn't reopen the pass still in front of the lens. */
+  /** The last code read and when it was last in view, so the camera doesn't reopen the pass still in front of it. */
   let lastRead = { code: "", at: 0 };
   let tickTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Whether the open pass is still to be handed over. */
+  function handing() {
+    const shown = selection;
+    if (!snap || shown?.kind !== "guest") return false;
+    return view(snap, queue).guests.find((g) => g.id === shown.id)?.status === "paid";
+  }
 
   function stopCamera() {
     camera = "off";
@@ -461,8 +444,11 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
       if (camera !== "on") return;
       try {
         const code = (await read(video)).map(codeInLink).find(Boolean);
-        if (code && camera === "on" && !(code === lastRead.code && Date.now() - lastRead.at < 4000)) {
-          lastRead = { code, at: Date.now() };
+        const now = Date.now();
+        if (code && code === lastRead.code && now - lastRead.at < 4000) lastRead.at = now;
+        // The next person's pass waits until this one is handed over or closed, so it can't slip in under her tap.
+        else if (code && camera === "on" && !handing()) {
+          lastRead = { code, at: now };
           if (!keep.checked) stopCamera();
           openPass(snap?.guests.some((g) => g.id === code) ? { kind: "guest", id: code } : { kind: "missing", code });
         }
@@ -572,7 +558,17 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
     if (queue.length > 0) event.preventDefault();
   }
 
+  function onKeep() {
+    try {
+      localStorage.setItem(KEEP, keep.checked ? "1" : "0");
+    } catch {}
+  }
+
+  try {
+    keep.checked = localStorage.getItem(KEEP) !== "0";
+  } catch {}
   root.addEventListener("click", onClick);
+  keep.addEventListener("change", onKeep);
   query.addEventListener("input", render);
   panel.addEventListener("change", onSwapChange);
   codeForm.addEventListener("submit", onSubmit);
@@ -608,6 +604,7 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
       stopCamera();
       clearInterval(poll);
       root.removeEventListener("click", onClick);
+      keep.removeEventListener("change", onKeep);
       query.removeEventListener("input", render);
       panel.removeEventListener("change", onSwapChange);
       codeForm.removeEventListener("submit", onSubmit);
@@ -648,7 +645,7 @@ const Frame = memo(function Frame({ id, title }: { id: string; title: string }) 
             Scan a pass
           </button>
           <label className="door-keep">
-            <input type="checkbox" id="door-keep" /> Keep the camera on between passes
+            <input type="checkbox" id="door-keep" defaultChecked /> Keep the camera on between passes
           </label>
         </div>
         <div className="door-camera" id="door-camera" hidden>

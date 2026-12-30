@@ -4,12 +4,13 @@
 import { icsFor } from "../../site/js/calendar.js";
 import { pointsFor } from "../../site/js/shop/points.js";
 import { createPurchase } from "../chip.js";
+import { listProducts } from "../db/menu.js";
 import { setPayment } from "../db/orders.js";
 import { getPass, insertPassIfRoom, openCheckouts, passesOf, passportOf, slicesHeldBy } from "../db/passes.js";
 import { getPopup, listPopups } from "../db/popups.js";
 import { priorityFor, priorityPlace } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
-import { currentWaitlist, entryKeys, menuCakes, paidPassOf } from "../db/waitlist.js";
+import { currentWaitlist, entryKeys, paidPassOf } from "../db/waitlist.js";
 import { shortMoment } from "../domain/dates.js";
 import {
   ALREADY_PAID,
@@ -175,7 +176,7 @@ function pageOf({ popup, view }, env, url, more) {
 async function popupShow(env, url, id, visitor) {
   const [found, menu, settings] = await Promise.all([
     shown(env.DB, id, new Date()),
-    menuCakes(env.DB),
+    listProducts(env.DB, { includeHidden: true }),
     getSettings(env.DB),
   ]);
   if (!found) return null;
@@ -188,7 +189,10 @@ async function popupShow(env, url, id, visitor) {
  * @param {Env} env @param {URL} url @param {string} id
  */
 export async function popupHome(env, url, id) {
-  const [found, menu] = await Promise.all([shown(env.DB, id, new Date()), menuCakes(env.DB)]);
+  const [found, menu] = await Promise.all([
+    shown(env.DB, id, new Date()),
+    listProducts(env.DB, { includeHidden: true }),
+  ]);
   if (!found) return null;
   const home = new URL("/", url);
   return page(pageOf(found, env, home, { menu, slicesOnly: true }), { cache: HOME_CACHE });
@@ -287,7 +291,14 @@ async function passRoute(env, url, id, ics) {
     shell({
       title: `Pass ${pass.id} · Baked in Chelsea`,
       description: `Your pass for ${popup.title}.`,
-      body: passPage({ popup, pass, link, passport: passport(card.stamps, card.used), now: new Date() }),
+      body: passPage({
+        popup,
+        pass,
+        link,
+        passport: passport(card.stamps, card.used),
+        now: new Date(),
+        justPaid: url.searchParams.has("paid"),
+      }),
       url,
       script: "pass.js",
       stylesheet: "popups.css",

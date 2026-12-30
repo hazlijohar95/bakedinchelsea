@@ -4,21 +4,21 @@ bakedinchelsea.com installs to a phone's home screen as "Chelsea". Installed, it
 
 ## Files
 
-| Path                                    | What it does                                                                                                                                       |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `site/manifest.webmanifest`             | Name, colours, icons, shortcuts (Menu, Box, My orders) and the install-sheet screenshots.                                                          |
-| `site/sw.js`                            | The service worker. `routeFor()` at the top decides what happens to every request.                                                                 |
-| `site/js/app/head.js`                   | The lines every customer page carries in its `<head>`: manifest, Apple tags, launch screens, `app.css` and `chrome.js`.                            |
-| `site/js/app/chrome.js`                 | Runs before first paint. Marks the installed app, draws its tab bar, names the cake photo for page transitions, and keeps Chrome's install prompt. |
-| `site/js/app/app.js`                    | Loads after first paint. Registers the worker, shows the update and offline notes, offers the install, and ties the order page to My orders.       |
-| `site/js/app/orders.js`                 | My orders storage. Pure functions plus a localStorage wrapper that never throws.                                                                   |
-| `site/js/app/install.js`                | When to offer the install, and on which platform. Pure.                                                                                            |
-| `site/js/app/ui.js`                     | The note dock along the bottom and the bottom sheet.                                                                                               |
-| `site/app.css`                          | Styles for all of the above, and the `@view-transition` rule.                                                                                      |
-| `site/orders.html`, `site/offline.html` | My orders (`/orders`) and the offline fallback (`/offline`). `site/404.html` is the page for an address that doesn't exist.                        |
-| `tools/pwa-icons.mjs`                   | Draws the manifest icons and iOS launch screens from the brand SVGs.                                                                               |
-| `tools/page-frame.mjs`                  | Writes `head.js`'s lines and the shop's icon links, font links, header and footer into the static pages.                                           |
-| `tools/sw-version.mjs`                  | Stamps the service worker's version.                                                                                                               |
+| Path                                    | What it does                                                                                                                                                                                     |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `site/manifest.webmanifest`             | Name, colours, icons, shortcuts (Menu, Box, My orders) and the install-sheet screenshots.                                                                                                        |
+| `site/sw.js`                            | The service worker. `routeFor()` at the top decides what happens to every request.                                                                                                               |
+| `site/js/app/head.js`                   | The lines every customer page carries in its `<head>`: manifest, Apple tags, launch screens, `app.css` and `chrome.js`.                                                                          |
+| `site/js/app/chrome.js`                 | Runs before first paint. Marks the installed app, draws its tab bar, names the cake photo for page transitions, and keeps Chrome's install prompt.                                               |
+| `site/js/app/app.js`                    | Loads after first paint. Registers the worker, shows the update note (never on checkout, the waitlist or a pass) and the offline note, offers the install, and ties the order page to My orders. |
+| `site/js/app/orders.js`                 | My orders storage. Pure functions plus a localStorage wrapper that never throws.                                                                                                                 |
+| `site/js/app/install.js`                | When to offer the install, and on which platform. Pure.                                                                                                                                          |
+| `site/js/app/ui.js`                     | The note dock along the bottom and the bottom sheet.                                                                                                                                             |
+| `site/app.css`                          | Styles for all of the above, and the `@view-transition` rule.                                                                                                                                    |
+| `site/orders.html`, `site/offline.html` | My orders (`/orders`) and the offline fallback (`/offline`). `site/404.html` is the page for an address that doesn't exist.                                                                      |
+| `tools/pwa-icons.mjs`                   | Draws the manifest icons and iOS launch screens from the brand SVGs.                                                                                                                             |
+| `tools/page-frame.mjs`                  | Writes `head.js`'s lines and the shop's icon links, font links, header and footer into the static pages.                                                                                         |
+| `tools/sw-version.mjs`                  | Stamps the service worker's version.                                                                                                                                                             |
 
 ## When you change something
 

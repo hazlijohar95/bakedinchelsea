@@ -10,6 +10,7 @@ import { settleRefund } from "../worker/db/orders.js";
 import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { insertPriorityEntry } from "../worker/db/priority.js";
 import { getSettings, saveSettings } from "../worker/db/settings.js";
+import { currentWaitlist } from "../worker/db/waitlist.js";
 import { emailKey, mailbox } from "../worker/domain/popup.js";
 import { reconcilePayments } from "../worker/orders/jobs.js";
 import { popupRoutes } from "../worker/popups/public.js";
@@ -422,7 +423,12 @@ test("the pop-up's form can ask who is signed in, and nobody else is told", asyn
   await b.post("/account/code", { code: lastCode() });
   const { member } = (await b.get("/account/me")).body;
   assert.equal(member.email, "aisha@example.com");
-  assert.deepEqual(Object.keys(member).sort(), ["email", "name", "phone"]);
+  assert.deepEqual(Object.keys(member).sort(), ["email", "name", "phone", "waitlist"]);
+  assert.equal(member.waitlist, (await currentWaitlist(env.DB, new Date()))?.id);
+  const page = (await b.waitlist("/waitlist")).body;
+  assert.doesNotMatch(page, /id="join"/, "a link to the questions doesn't scroll past their button");
+  const ben = await signedIn("ben@example.com");
+  assert.equal((await ben.get("/account/me")).body.member.waitlist, null, "signed in, but not on it");
 });
 
 test("a tagged address signs in to the same account, so the code goes to the mailbox itself", async () => {

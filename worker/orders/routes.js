@@ -53,13 +53,16 @@ export async function orderApi(request, env, _ctx, url) {
       const status = await purchaseStatus(env, order.paymentId).catch(() => "unknown");
       if (isPaid(status)) await confirmPayment(env, order.id, "payment");
     }
-    return redirect(orderPath(order));
+    return redirect(paidPath(order));
   }
   return null;
 }
 
 /** Where a customer follows an order: a pop-up pass has its own page. @param {{ id: string, accessKey: string, kind: string }} order */
 export const orderPath = (order) => `/${order.kind === "popup" ? "pass" : "order"}/${order.id}?k=${order.accessKey}`;
+
+/** Where paying leads. A pass says it worked, once; on one that isn't paid after all, the mark does nothing. @param {Parameters<typeof orderPath>[0]} order */
+const paidPath = (order) => `${orderPath(order)}${order.kind === "popup" ? "&paid" : ""}`;
 
 const POINTS_CHANGED = "Your points have changed since you opened this page. Refresh it and check the total again.";
 
@@ -279,7 +282,7 @@ export async function devPayRoutes(request, env, _ctx, url) {
   if (!order || !sameSecret(url.searchParams.get("k") ?? "", order.accessKey)) return null;
   if (request.method === "POST") {
     await confirmPayment(env, order.id, "payment");
-    return redirect(orderPath(order));
+    return redirect(paidPath(order));
   }
   return page(html`<html lang="en">
     <head>

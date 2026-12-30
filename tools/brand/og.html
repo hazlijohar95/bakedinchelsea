@@ -15,9 +15,12 @@
   }
   .copy { display: flex; flex-direction: column; justify-content: space-between; padding: 64px 56px; }
   .logo { display: block; width: 300px; height: auto; }
-  .line { margin: 0; font: 400 64px/66px var(--font-display); letter-spacing: var(--tracking-tight); }
+  .line { margin: 0; font: 400 64px/66px var(--font-display); letter-spacing: var(--tracking-tight); text-wrap: balance; }
   .url { margin: 0; font: 500 20px/26px var(--font-mono); letter-spacing: var(--tracking-wide); text-transform: uppercase; color: var(--color-accent-text); }
   .photo { width: 600px; height: 630px; object-fit: cover; display: block; }
+  /* A poster's words must not be cropped, so it keeps its 4:5. */
+  .card--poster { grid-template-columns: 1fr 504px; }
+  .card--poster .photo { width: 504px; }
 </style>
 </head>
 <body>
@@ -30,15 +33,17 @@
   <img class="photo" id="photo" alt="">
 </div>
 <script type="module">
-  // ?card=site | shop | cake&cover=<studio stem>. tools/brand/og.mjs screenshots this page once per card.
+  // ?card=site | shop | cake&cover=<studio stem> | popup&cover=<poster stem>. tools/brand/og.mjs screenshots this page once per card.
   const q = new URLSearchParams(location.search);
   const tag = "Layer cakes, baked by hand in Kuala Lumpur";
   const cards = {
     site: { photo: "03_december01_editorial", line: tag },
     shop: { photo: "11_november17_studio", line: "Order a cake, collect in Kuala Lumpur" },
     cake: { photo: q.get("cover"), line: tag },
+    popup: { photo: q.get("cover"), line: "Cake by the slice, at our pop-up" },
   };
   const card = cards[q.get("card") ?? "site"];
+  document.querySelector(".card").classList.toggle("card--poster", q.get("card") === "popup");
   document.getElementById("line").textContent = card.line;
   const photo = document.getElementById("photo");
   photo.src = `/site/assets/img/${card.photo}.webp`;

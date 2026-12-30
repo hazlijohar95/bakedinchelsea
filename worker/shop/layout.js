@@ -303,11 +303,12 @@ const BOT_CHECK_SCRIPT = '<script src="https://challenges.cloudflare.com/turnsti
 export const SHOP_SHARE_IMAGE = "/assets/og/shop.jpg";
 
 /**
- * A cake's share card. tools/brand/og.mjs renders one per studio cover; a cake led by any other photo, or by none,
- * gets the site card, because a square or portrait photo is cropped badly by the apps that show link previews.
+ * The share card of a cake or a pop-up. tools/brand/og.mjs renders one per studio cover and per poster; any other photo,
+ * or none, gets the site card, because a square or portrait photo is cropped badly by the apps that show link previews.
  * @param {string | undefined} cover
  */
-export const shareImage = (cover) => (cover?.endsWith("_studio") ? `/assets/og/${cover}.jpg` : undefined);
+export const shareImage = (cover) =>
+  cover && (isPoster(cover) || cover.endsWith("_studio")) ? `/assets/og/${cover}.jpg` : undefined;
 
 /**
  * Pixel sizes of a photo's two files. Studio shots are square, pop-up posters 4:5 and Marina's own photos 3:4.

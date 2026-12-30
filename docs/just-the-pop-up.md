@@ -20,6 +20,8 @@ Switching needs no deploy, deletes nothing and changes no cake, order or price. 
 
 The home page also says **Slices only for this one. Whole cakes are coming soon.** and doesn't offer to add the shop to the home screen. The installed app's tabs are **Pop-up** and **Account**, since a pass is in the account and never on **My orders**.
 
+In the admin on a phone, **Pop-ups** and **Waitlist** take the places of **Orders** and **Calendar** in the bottom bar, which move under **More** (`navFor()` in `worker/admin/ui.js`). The sidebar on a computer stays as it is.
+
 ## Which pop-up
 
 The next published pop-up that isn't over. With none, the latest one that was: ended, or cancelled after it was published, whose page says so (`worker/db/website.js`). With no pop-up at all, visitors get the whole shop whatever the switch says, and the card in Settings says that.

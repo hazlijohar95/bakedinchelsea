@@ -26,7 +26,7 @@ import {
 } from "./auth.js";
 import { crashRoutes } from "./crash.js";
 import { loadToday } from "./today.js";
-import { navBadges, signinEmail } from "./ui.js";
+import { loadFrame, signinEmail } from "./ui.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../env.js").Env} Env */
@@ -56,7 +56,7 @@ import { navBadges, signinEmail } from "./ui.js";
  * for one trip and not two. Only the app reads it, and the app runs only once the session is confirmed: for anyone
  * else these are dropped unread. Only reads belong here.
  * @typedef {object} Ahead
- * @property {ReturnType<typeof navBadges>} badges
+ * @property {ReturnType<typeof loadFrame>} frame
  * @property {ReturnType<typeof loadToday>} [today]  Only on Today's own address, where the admin opens.
  */
 
@@ -120,7 +120,7 @@ function sameOriginPage(request, url) {
 
 /** @param {Database} db @param {string} path @param {Date} now @returns {Ahead} */
 function readAhead(db, path, now) {
-  const ahead = { badges: navBadges(db), today: path === "/admin" ? loadToday(db, now) : undefined };
+  const ahead = { frame: loadFrame(db, now), today: path === "/admin" ? loadToday(db, now) : undefined };
   // Whoever awaits one still gets its error; this only covers the ones nobody comes to read.
   for (const read of Object.values(ahead)) read?.catch(() => {});
   return ahead;
