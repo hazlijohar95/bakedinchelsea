@@ -119,13 +119,15 @@ function WebsiteSwitch({ website: { shows, popup }, done }: { website: Website; 
     {
       value: "popup",
       name: "Just the pop-up",
-      what: popup ? `The home page is ${popup}. The cakes are put away.` : "Publish a pop-up first.",
+      icon: "popups",
+      what: popup ?? "Publish a pop-up first",
       ask: `Show just the pop-up? Visitors won't see the cakes, custom cakes or the box until you switch back. Nothing is deleted.`,
     },
     {
       value: "shop",
       name: "The whole shop",
-      what: "Cakes, custom cakes, pop-ups and the story.",
+      icon: "menu",
+      what: "Cakes and pop-ups",
       ask: "Bring the whole shop back? Visitors will see the cakes straight away.",
     },
   ] as const;
@@ -138,7 +140,6 @@ function WebsiteSwitch({ website: { shows, popup }, done }: { website: Website; 
           <span className="sr-only"> (opens in a new tab)</span>
         </a>
       </div>
-      <p className="hint">This changes straight away, without Save.</p>
       <div className="setup-site__choices">
         {choices.map((c) => {
           const on = shows === c.value;
@@ -154,6 +155,7 @@ function WebsiteSwitch({ website: { shows, popup }, done }: { website: Website; 
                   if (on) e.preventDefault();
                 }}
               >
+                <Icon name={c.icon} />
                 <strong>{c.name}</strong>
                 <span>{c.what}</span>
               </button>
@@ -190,19 +192,19 @@ function OrdersSwitch({
       <p className="setup-state">
         {!open ? (
           <>
-            <strong>Everything is paused.</strong> Nobody can pay for cakes or pop-up slices.
+            <strong>Everything is paused.</strong> Nobody can pay.
           </>
         ) : putAway ? (
           <>
-            <strong>Pop-up slices only.</strong> The cakes are put away while the website shows just the pop-up.
+            <strong>Pop-up slices only.</strong> The cakes are put away.
           </>
         ) : soon ? (
           <>
-            <strong>Cake orders open soon.</strong> Customers can fill a box but not pay. Pop-up slices sell as normal.
+            <strong>Cake orders open soon.</strong> Customers can browse, not pay. Slices sell as normal.
           </>
         ) : (
           <>
-            <strong>Taking orders.</strong> Customers can pay for cakes and pop-up slices.
+            <strong>Taking orders</strong> for cakes and pop-up slices.
           </>
         )}
       </p>
@@ -222,17 +224,16 @@ function OrdersSwitch({
           <button
             type="submit"
             className="btn"
-            data-confirm={open ? "Pause everything? Customers can't pay for anything until you resume." : undefined}
+            data-confirm={
+              open
+                ? "Pause everything? Customers can't pay for anything until you resume. Orders already paid for aren't changed."
+                : undefined
+            }
           >
             {open ? "Pause everything" : "Resume"}
           </button>
         </ActionForm>
       </div>
-      <p className="hint">
-        {open
-          ? "Pausing stops all new payments straight away. Orders already paid for aren't changed."
-          : "Resuming lets customers pay again straight away."}
-      </p>
     </section>
   );
 }
@@ -425,8 +426,9 @@ function SettingsForm({
                       </button>
                     </span>
                     {booked ? (
-                      <span className="hint" id={`h-${name}`}>
-                        {count(booked, "upcoming order")} at this time.
+                      <span className="pill" id={`h-${name}`}>
+                        {count(booked, "order")}
+                        <span className="sr-only"> upcoming at this time</span>
                       </span>
                     ) : null}
                     {error ? (

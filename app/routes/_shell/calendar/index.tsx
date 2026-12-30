@@ -4,7 +4,7 @@ import { count } from "../../../../worker/admin/ui.js";
 import { shortDate } from "../../../../worker/domain/dates.js";
 import { Icon } from "../../../components/Icon";
 import { Page, title } from "../../../components/Page";
-import { A } from "../../../components/ui";
+import { A, Meter } from "../../../components/ui";
 import { getCalendar } from "../../../server/calendar";
 
 type CalendarSearch = { weeks?: string; past?: string };
@@ -23,6 +23,47 @@ export const Route = createFileRoute("/_shell/calendar/")({
 
 /** Monday first, to match the grid on a wide screen. */
 const COLUMNS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/**
+ * How full a day is, as a bar with its count, and only what is out of the ordinary in words. The whole of it is said
+ * once, as a sentence, to a screen reader.
+ */
+function DayFill({ day }: { day: CalendarCell }) {
+  const { booked, unpaid, capacity, closedBy, note } = day;
+  const over = !closedBy && booked > capacity;
+  return (
+    <span className="day-status">
+      <span className="sr-only">{day.status}</span>
+      <span className="day-fill" aria-hidden="true">
+        {closedBy ? (
+          <span>{booked ? `Closed, ${count(booked, "cake")}` : "Closed"}</span>
+        ) : (
+          <>
+            <Meter
+              of={capacity}
+              parts={[
+                { n: booked - unpaid, tone: "sold" },
+                { n: unpaid, tone: "held" },
+              ]}
+            />
+            {booked ? (
+              <span>
+                {booked}/{capacity}
+              </span>
+            ) : null}
+          </>
+        )}
+        {over ? <span className="tag">Over</span> : null}
+        {unpaid ? <span className="tag">{unpaid} unpaid</span> : null}
+      </span>
+      {note ? (
+        <span className="day-note" aria-hidden="true">
+          {note}
+        </span>
+      ) : null}
+    </span>
+  );
+}
 
 function DayCell({ day, first }: { day: CalendarCell; first: boolean }) {
   const [dow, num, month] = shortDate(day.date).split(" ");
@@ -49,7 +90,7 @@ function DayCell({ day, first }: { day: CalendarCell; first: boolean }) {
             </>
           ) : null}
         </span>
-        <span className="day-status">{day.status}</span>
+        <DayFill day={day} />
         {day.popups.map((p) => (
           <span className="day-popup" key={p.id}>
             <Icon name="popups" />

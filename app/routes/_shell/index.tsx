@@ -8,7 +8,7 @@ import { EMAIL_HOLD_MS } from "../../../worker/result.js";
 import { Icon } from "../../components/Icon";
 import { PickupCard, StartAll, useOrderNotice } from "../../components/order";
 import { Page, title, useQuery } from "../../components/Page";
-import { A, Calm } from "../../components/ui";
+import { A, Calm, Help } from "../../components/ui";
 import { getToday } from "../../server/today";
 
 export const Route = createFileRoute("/_shell/")({
@@ -253,6 +253,12 @@ function Today() {
           <section aria-labelledby="collecting">
             <h2 className="section-head" id="collecting">
               Today
+              {v.collecting.some((o) => o.status !== "collected") ? (
+                <Help id="help-today" about="the emails customers get">
+                  Marking an order ready or collected emails the customer {EMAIL_HOLD_MS / 1000} seconds later, so you
+                  can undo a slip.
+                </Help>
+              ) : null}
               {v.news ? (
                 <A className="section-link" href={v.news.href}>
                   {v.news.title}
@@ -264,12 +270,6 @@ function Today() {
                 </A>
               ) : null}
             </h2>
-            {v.collecting.some((o) => o.status !== "collected") ? (
-              <p className="hint today-hint">
-                Marking an order ready or collected emails the customer {EMAIL_HOLD_MS / 1000} seconds later, so you can
-                undo a slip.
-              </p>
-            ) : null}
             <StartAll orders={v.collecting} day="today" back="/admin" />
             {v.collecting.length ? (
               timeline(v.collecting, v.settings).map((slot) => (

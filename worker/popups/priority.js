@@ -103,6 +103,7 @@ export async function loadPriorityList(c) {
   }));
   const byEmail = entries.filter((e) => e.email && (e.told || !e.usedBy));
   return {
+    now: c.now.toISOString(),
     entries,
     next: next
       ? {

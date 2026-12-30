@@ -139,7 +139,7 @@ async function popupsByDay(db, first, last) {
 
 /**
  * A day on the calendar, with what its cell says.
- * @typedef {CalendarDay & { weekday: number, status: string, past: boolean, today: boolean, popups: DayPopup[] }} CalendarCell
+ * @typedef {CalendarDay & { weekday: number, status: string, note: string, past: boolean, today: boolean, popups: DayPopup[] }} CalendarCell
  */
 
 /**
@@ -172,6 +172,7 @@ export async function loadCalendar(c, query) {
       ...day,
       weekday: weekday(date),
       status: statusLine(day),
+      note: day.override?.note ?? "",
       past: date < today,
       today: date === today,
       popups: popups.get(date) ?? [],

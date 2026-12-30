@@ -1616,7 +1616,7 @@ test("while its waitlist is open, a pop-up's page asks people to join, and nobod
   await openWaitlist({ popupId: "popup-02" });
   const page = await popupHtml("/popups/popup-02");
   assert.match(page, /href="\/waitlist#join">Join the waitlist</);
-  assert.match(page, /About 60 slices, up to 4 each/);
+  assert.match(page, /About 60 slices<[\s\S]*Up to 4 each</);
   assert.match(page, /aria-current="step"[^>]*><strong>Join the waitlist/);
   assert.match(page, /The priority list chooses first[\s\S]*Invited guests choose next[\s\S]*Open to everyone/);
   assert.match(page, /class="[^"]*has-bar/);
