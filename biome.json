@@ -8,6 +8,7 @@
       "!.claude",
       "!.cloudflare",
       "!dist",
+      "!docs/briefs",
       "!.impeccable",
       "!.tanstack",
       "!app/routeTree.gen.ts",
