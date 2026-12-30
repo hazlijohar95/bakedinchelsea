@@ -87,6 +87,20 @@ export function detailsForm(form, { missing, onChange }) {
     return null;
   }
 
+  /** The empty fields the pay button has already led to. @type {Set<DetailId>} */
+  const led = new Set();
+
+  /**
+   * Take the customer to the field the pay button names. An empty one is only wrong once they press again without
+   * filling it in: the first press is them following the button.
+   * @param {DetailId} id @param {string} error
+   */
+  function lead(id, error) {
+    if (field(id).value.trim() || led.has(id)) flag(id, error);
+    led.add(id);
+    goTo(field(id));
+  }
+
   /** @returns {Details} */
   const values = () => ({
     name: field("name").value.trim(),
@@ -165,5 +179,5 @@ export function detailsForm(form, { missing, onChange }) {
     field("name").focus();
   });
 
-  return { field, flag, firstProblem, values, restore, remember };
+  return { field, flag, lead, firstProblem, values, restore, remember };
 }

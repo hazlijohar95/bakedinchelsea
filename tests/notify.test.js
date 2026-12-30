@@ -263,6 +263,12 @@ test("the layout is a 560px table with an Outlook wrapper, dark-mode styles and 
   assert.ok(existsSync(new URL("../site/assets/brand/logo-email.png", import.meta.url)), "the logo file ships");
   assert.match(email.html, /<!--\[if mso\]><table role="presentation" width="560"/);
   assert.match(email.html, /prefers-color-scheme: dark/);
+  assert.match(
+    email.html,
+    /<body class="bg"[^>]*><table[^>]*><tbody><tr><td[^>]*background-color/,
+    "the cell that repeats the page's colour is where the dark style looks for it",
+  );
+  assert.ok(email.html.includes(".bg > table > tbody > tr > td {"), "and the dark style covers it");
   assert.match(email.html, /href="https:\/\/example.com\/\?x=1&amp;y=2"/);
   assert.ok(!/<div[^>]*style="[^"]*display:\s*flex/.test(email.html), "no flexbox");
   assert.doesNotMatch(email.html, /rel="preload"/, "nothing a mail app can't use");

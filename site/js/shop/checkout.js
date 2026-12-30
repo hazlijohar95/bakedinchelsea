@@ -219,7 +219,7 @@ const LABELS = { name: "Add your name", email: "Add your email", phone: "Add you
 
 /**
  * The next thing the customer has to do, in page order. `label` goes on the pay button; `error` is shown beside the
- * step or field once they press it anyway.
+ * step or field once they press it anyway, or for an empty field, once they press it twice.
  * @returns {(Next & { label: string }) | null}
  */
 function missing() {
@@ -406,10 +406,9 @@ form.addEventListener("submit", async (event) => {
   if (state.submitting || state.offline) return;
   const next = missing();
   if (next) {
-    if (next.input) details.flag(next.input, next.error);
-    else $("day-error").textContent = next.error;
-    goTo(next.focus());
-    return;
+    if (next.input) return details.lead(next.input, next.error);
+    $("day-error").textContent = next.error;
+    return goTo(next.focus());
   }
   state.submitting = true;
   $("pay-error").textContent = "";

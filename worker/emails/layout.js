@@ -105,7 +105,8 @@ const artUrl = (siteUrl, { room, cake }, size = "") =>
 export const moment = (iso) => longMoment(iso).replace(/(?::00)? ([ap]m)$/, "$1");
 
 // Apple Mail and iOS honour the dark colours. Gmail and Outlook apply their own dark mode, which the palette survives:
-// ink on white, icing on ink, and raspberry only as decoration, never behind or as body text.
+// ink on white, icing on ink, and raspberry only as decoration, never behind or as body text. `Body` repeats its style on
+// a table cell inside it and gives that cell no class, so `.bg` names the cell too.
 const STYLE = `
 :root { color-scheme: light dark; supported-color-schemes: light dark; }
 body { margin: 0; padding: 0; width: 100%; -webkit-text-size-adjust: 100%; }
@@ -115,7 +116,7 @@ body { margin: 0; padding: 0; width: 100%; -webkit-text-size-adjust: 100%; }
   .btn { display: block !important; }
 }
 @media (prefers-color-scheme: dark) {
-  .bg { background-color: #1a1622 !important; }
+  .bg, .bg > table > tbody > tr > td { background-color: #1a1622 !important; }
   .card { background-color: ${INK} !important; }
   .panel { background-color: #2f2549 !important; }
   .fg { color: ${ON_INK} !important; }

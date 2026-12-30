@@ -419,10 +419,9 @@ if (form) {
     if (submitting) return;
     const next = missing();
     if (next) {
-      if (next.input) details.flag(next.input, next.error);
-      else fail(next.error);
-      goTo(next.focus());
-      return;
+      if (next.input) return details.lead(next.input, next.error);
+      fail(next.error);
+      return goTo(next.focus());
     }
     submitting = true;
     error.hidden = true;
