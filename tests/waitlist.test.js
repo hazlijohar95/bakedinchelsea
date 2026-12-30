@@ -318,13 +318,17 @@ test("a signup keeps only offered answers, and says which field is wrong", () =>
   assert.equal(ok.value.why, "for my\n\nmum");
   assert.equal(ok.value.updates, false, "no box ticked means no marketing consent");
   assert.equal(ok.value.landing, "");
+  assert.equal(ok.value.been, "new", "a page from before the question went still sends it");
+  for (const been of [undefined, "maybe"]) {
+    const r = parse({ ...good, been });
+    assert.equal(r.ok && r.value.been, "", "no longer asked, so never refused");
+  }
 
   const wrong = (/** @type {Record<string, unknown>} */ over) => {
     const r = parse({ ...good, ...over });
     assert.ok(!r.ok);
     return r.field;
   };
-  assert.equal(wrong({ been: "maybe" }), "been");
   assert.equal(wrong({ flavours: [] }), "flavours");
   assert.equal(wrong({ flavours: ["Durian"] }), "flavours", "a flavour the page didn't offer");
 });
@@ -463,8 +467,8 @@ test("the form asks only about what its published pop-up sells: those cakes, and
   assert.deepEqual(valuesOf(one.text, "flavours"), ["The Black Forest", "The Vamp", "Surprise me"]);
   assert.deepEqual(valuesOf(one.text, "slices"), [], "one each leaves nothing to ask");
   assert.match(one.text, /It’s one slice each\./);
-  assert.match(one.text, /1 of 7/);
-  assert.match(one.text, /Seven quick questions/);
+  assert.match(one.text, /1 of 4/);
+  assert.match(one.text, /Four quick questions/);
   assert.match(one.text, /data-cake="(?:black-forest|the-vamp)"/, "nobody builds a cake the pop-up won't have");
   const joined = await join({ flavours: ["The Vamp"], slices: undefined });
   assert.equal(joined.status, 200);
@@ -478,7 +482,7 @@ test("the form asks only about what its published pop-up sells: those cakes, and
   const three = await get("/waitlist");
   assert.deepEqual(valuesOf(three.text, "slices"), ["1", "2", "3"]);
   assert.doesNotMatch(three.text, /or more/);
-  assert.match(three.text, /1 of 8/);
+  assert.match(three.text, /1 of 5/);
   await join({ email: "cara@example.com", phone: "013-345 6789", flavours: ["The Vamp"], slices: "4" });
   assert.equal((await entryOf("cara@example.com")).slices, 3, "more than the limit is kept as the limit");
 
@@ -555,6 +559,8 @@ test("joining: stored once, an email with a code, the count only once there are 
   assert.match(joined.body.html, new RegExp(`data-signup="${row.id}"`));
   assert.equal(row.phone, "+60123456789");
   assert.equal(row.been, "popup");
+  assert.equal((await join({ been: undefined })).status, 200, "the form no longer asks");
+  assert.equal((await entryOf("aisha@example.com")).been, "popup", "and joining again keeps an old answer");
   assert.deepEqual(JSON.parse(row.flavours), ["Black Forest"]);
   assert.equal(row.slices, 2);
   assert.equal(row.updates, 1);
@@ -714,9 +720,9 @@ test("a name can't carry a link into an email from our address", () => {
 
 test("a refused field comes back by name, and without JavaScript the page is drawn again with the answers kept", async () => {
   await openWaitlist();
-  const missing = await join({ been: "" });
+  const missing = await join({ name: "" });
   assert.equal(missing.status, 400);
-  assert.equal(missing.body.field, "been");
+  assert.equal(missing.body.field, "name");
 
   const plain = await join({ phone: "12", why: "Because <b>cake</b>" }, { json: false });
   assert.equal(plain.status, 400);
@@ -1609,7 +1615,7 @@ test("while its waitlist is open, a pop-up's page asks people to join, and nobod
   });
   await openWaitlist({ popupId: "popup-02" });
   const page = await popupHtml("/popups/popup-02");
-  assert.match(page, /href="\/waitlist">Join the waitlist</);
+  assert.match(page, /href="\/waitlist#join">Join the waitlist</);
   assert.match(page, /About 60 slices, up to 4 each/);
   assert.match(page, /aria-current="step"[^>]*><strong>Join the waitlist/);
   assert.match(page, /The priority list chooses first[\s\S]*Invited guests choose next[\s\S]*Open to everyone/);

@@ -45,7 +45,7 @@ const soonDialog = (waitlist) => html`<dialog class="soon" id="soon" aria-labell
     ${
       waitlist
         ? html`<p>Can’t wait for cake? Join the waitlist for slices at ${waitlist.title}.</p>
-    <a class="btn btn--ink" href="/waitlist">Join the ${waitlist.title} waitlist</a>`
+    <a class="btn btn--ink" href="/waitlist#join">Join the ${waitlist.title} waitlist</a>`
         : html`<p>Opening day goes on Instagram first.</p>
     <a class="btn btn--ink" href="${INSTAGRAM}" target="_blank" rel="noopener">Follow @bakedinchelsea<span class="visually-hidden"> (opens in a new tab)</span></a>`
     }
@@ -121,7 +121,7 @@ export function checkoutPage(
 
       <section class="step" aria-labelledby="step-details">
         <h2 class="h2" id="step-details">Your details</h2>
-        <p class="saved" id="saved" hidden>${member ? html`Filled in from your account. <a class="link-btn" href="/account/details">Change my details</a>` : html`Filled in from your last order on this device. <button class="link-btn" type="button" id="forget">Forget my details</button>`}</p>
+        <p class="saved" id="saved" hidden>${member ? html`Filled in from your account. <a class="link-btn" href="/account/details">Change my details</a>` : html`Filled in from last time on this device. <button class="link-btn" type="button" id="forget">Forget my details</button>`}</p>
         <div class="fields">
           <div class="field">
             <label class="field__label" for="name">Name</label>

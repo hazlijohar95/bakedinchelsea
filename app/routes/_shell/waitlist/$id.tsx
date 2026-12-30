@@ -136,10 +136,12 @@ function WaitlistEntry() {
               <p className="muted">No answer to why.</p>
             )}
             <dl className="facts">
-              <div>
-                <dt>Had our cake</dt>
-                <dd>{e.beenLabel}</dd>
-              </div>
+              {e.beenLabel ? (
+                <div>
+                  <dt>Had our cake</dt>
+                  <dd>{e.beenLabel}</dd>
+                </div>
+              ) : null}
               <div>
                 <dt>Would come for</dt>
                 <dd>{e.flavours.join(", ")}</dd>

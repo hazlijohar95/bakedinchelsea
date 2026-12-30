@@ -67,6 +67,9 @@ export function waitlistPhase(w, now) {
   return t < ms(w.closesAt) ? "open" : "closed";
 }
 
+/** Where a button that says "Join the waitlist" leads: straight to the questions, once there are any to answer. @param {WaitlistPhase} phase */
+export const joinUrl = (phase) => (phase === "open" ? "/waitlist#join" : "/waitlist");
+
 /**
  * A pop-up's waitlist, as its page and the home page show it while pre-orders aren't open to everyone.
  * @typedef {{ phase: WaitlistPhase, opensAt: string, closesAt: string, url: string }} PopupWaitlist
@@ -77,10 +80,11 @@ export function waitlistPhase(w, now) {
  * never sends people to the wrong list.
  * @param {Waitlist | null} w @param {string} popupId @param {Date} now @returns {PopupWaitlist | null}
  */
-export const popupWaitlist = (w, popupId, now) =>
-  w?.popupId === popupId
-    ? { phase: waitlistPhase(w, now), opensAt: w.opensAt, closesAt: w.closesAt, url: "/waitlist" }
-    : null;
+export function popupWaitlist(w, popupId, now) {
+  if (w?.popupId !== popupId) return null;
+  const phase = waitlistPhase(w, now);
+  return { phase, opensAt: w.opensAt, closesAt: w.closesAt, url: joinUrl(phase) };
+}
 
 /**
  * Whether anyone could pre-order while the waitlist is still taking names, which would leave an invitation worth
@@ -169,7 +173,7 @@ export const hasLink = (name) =>
  * @property {string} email
  * @property {string} emailKey
  * @property {string} phone  Normalised.
- * @property {Been} been
+ * @property {Been | ""} been  "" since the form stopped asking.
  * @property {string[]} flavours
  * @property {number} slices
  * @property {string} why
@@ -190,8 +194,9 @@ export const hasLink = (name) =>
 export function parseSignup(read, readAll, rules) {
   const str = (/** @type {unknown} */ v, /** @type {number} */ max) =>
     typeof v === "string" ? v.trim().slice(0, max) : typeof v === "number" ? String(v) : "";
-  const been = str(read("been"), 10);
-  if (!isBeen(been)) return { ok: false, error: "Tell us if you've tried our cakes before.", field: "been" };
+  // Still sent by a page opened before the question went.
+  const typedBeen = str(read("been"), 10);
+  const been = isBeen(typedBeen) ? typedBeen : "";
   const offered = new Set(rules.flavours);
   const flavours = [...new Set(readAll("flavours").map((f) => str(f, 80)))].filter((f) => f);
   if (flavours.some((f) => !offered.has(f)))

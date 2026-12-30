@@ -187,7 +187,8 @@ export async function joinWaitlist(db, waitlistId, s, clientKey, now, link = { i
            ?16, ?17, ?18, ?18
          FROM waitlists w
          WHERE w.id = ?2 AND instant(w.opens_at) <= instant(?18) AND instant(?18) < instant(w.closes_at)
-         ON CONFLICT (waitlist_id, email_key) DO UPDATE SET name = excluded.name, been = excluded.been,
+         ON CONFLICT (waitlist_id, email_key) DO UPDATE SET name = excluded.name,
+           been = CASE WHEN excluded.been = '' THEN waitlist_entries.been ELSE excluded.been END,
            flavours = excluded.flavours, slices = excluded.slices, why = excluded.why, source = excluded.source,
            updates = excluded.updates, updated_at = excluded.updated_at, phone = excluded.phone,
            confirmed_at = CASE WHEN waitlist_entries.id = ?19 AND waitlist_entries.access_key = ?20
@@ -310,7 +311,7 @@ export async function confirmEntry(db, id, now) {
  * @property {string} name
  * @property {string} email
  * @property {string} phone
- * @property {Been} been
+ * @property {Been | ""} been  "" when they joined after the form stopped asking.
  * @property {string[]} flavours
  * @property {number} slices
  * @property {string} why
@@ -347,7 +348,7 @@ function toEntry(r) {
     name: text(r.name),
     email: text(r.email),
     phone: text(r.phone),
-    been: /** @type {Been} */ (text(r.been)),
+    been: /** @type {Been | ""} */ (text(r.been)),
     flavours: names(r.flavours),
     slices: num(r.slices),
     why: text(r.why),

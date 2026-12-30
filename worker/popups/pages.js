@@ -70,18 +70,36 @@ function flavourPhoto(flavour, menu, sizes) {
     : html`<span class="pop-cake pop-cake--covered"><img src="${COVERED}" width="310" height="326" alt="" loading="lazy" decoding="async"></span>`;
 }
 
-/** @param {PublicPopup} v @param {boolean} enabled @param {Cake[]} menu @param {boolean} off  See offList. */
+/**
+ * The slices to choose from. With one each, the whole row is the button; with more, each has a count.
+ * @param {PublicPopup} v @param {boolean} enabled @param {Cake[]} menu @param {boolean} off  See offList.
+ */
 function flavourRows(v, enabled, menu, off) {
+  const canTake = (/** @type {PublicPopup["flavours"][number]} */ f) => enabled && (off ? f.forOthers : f.left) > 0;
+  const kept = (/** @type {PublicPopup["flavours"][number]} */ f) =>
+    off && f.left > 0 && f.forOthers === 0 ? raw("data-kept") : "";
+  if (v.perPersonMax === 1)
+    return html`<ul class="pop-flavours" id="pop-flavours">
+  ${v.flavours.map(
+    (f) => html`<li class="pop-flavour pop-flavour--one" data-slug="${f.slug}">
+    <input type="radio" name="slice" id="slice-${f.slug}" value="${f.slug}" aria-describedby="left-${f.slug}" autocomplete="off" ${canTake(f) ? "" : raw("disabled")}>
+    ${flavourPhoto(f, menu, "56px")}
+    <label class="pop-flavour__name" for="slice-${f.slug}">${f.name}</label>
+    <span class="pop-flavour__left" id="left-${f.slug}" data-left ${kept(f)}>${leftText(f, off)}</span>
+    <span class="pop-flavour__mark" aria-hidden="true">${raw(icon("check"))}</span>
+  </li>`,
+  )}
+</ul>`;
   return html`<ul class="pop-flavours" id="pop-flavours">
   ${v.flavours.map(
     (f) => html`<li class="pop-flavour" data-slug="${f.slug}">
     ${flavourPhoto(f, menu, "56px")}
     <span class="pop-flavour__name">${f.name}</span>
-    <span class="pop-flavour__left" data-left ${off && f.left > 0 && f.forOthers === 0 ? raw("data-kept") : ""}>${leftText(f, off)}</span>
+    <span class="pop-flavour__left" data-left ${kept(f)}>${leftText(f, off)}</span>
     <div class="stepper stepper--sm" role="group" aria-label="${f.name} slices">
-      <button class="stepper__btn" type="button" data-step="-1" aria-label="${v.perPersonMax === 1 ? "Remove" : "One fewer"} ${f.name}" aria-disabled="true">${raw(icon("minus"))}</button>
+      <button class="stepper__btn" type="button" data-step="-1" aria-label="One fewer ${f.name}" aria-disabled="true">${raw(icon("minus"))}</button>
       <output class="stepper__value" data-qty>0</output>
-      <button class="stepper__btn" type="button" data-step="1" aria-label="${v.perPersonMax === 1 ? "Choose" : "One more"} ${f.name}" aria-disabled="${String(!(enabled && (off ? f.forOthers : f.left) > 0))}">${raw(icon("plus"))}</button>
+      <button class="stepper__btn" type="button" data-step="1" aria-label="One more ${f.name}" aria-disabled="${String(!canTake(f))}">${raw(icon("plus"))}</button>
     </div>
   </li>`,
   )}
@@ -231,7 +249,7 @@ function preorderForm(v, { turnstileSiteKey, invite = null, menu = [] }) {
   ${flavourRows(v, enabled, menu, offList(invite))}
   ${windowPicker(v)}
   <div class="pop-details" ${enabled ? "" : raw("hidden")}>
-    <p class="saved" id="saved" hidden>Filled in from your last order on this device. <button class="link-btn" type="button" id="forget">Forget my details</button></p>
+    <p class="saved" id="saved" hidden>Filled in from last time on this device. <button class="link-btn" type="button" id="forget">Forget my details</button></p>
     <div class="fields pop-fields">
       <div class="field">
         <label class="field__label" for="name">Name on the pass</label>

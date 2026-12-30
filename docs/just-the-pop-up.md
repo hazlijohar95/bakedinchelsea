@@ -18,7 +18,7 @@ Switching needs no deploy, deletes nothing and changes no cake, order or price. 
 | `/waitlist`, `/account`, invitations, passes, order pages, quote links, `/popups/<id>` | Work as always, with the same menu and footer                                                         |
 | `POST /api/orders`, `POST /custom`                                                     | Refused with 403, for someone who still had a shop page open                                          |
 
-The home page also says **Slices only for this one. Whole cakes are coming soon.** and doesn't offer to add the shop to the home screen. The installed app's tabs are **Pop-up** and **Orders**.
+The home page also says **Slices only for this one. Whole cakes are coming soon.** and doesn't offer to add the shop to the home screen. The installed app's tabs are **Pop-up** and **Account**, since a pass is in the account and never on **My orders**.
 
 ## Which pop-up
 

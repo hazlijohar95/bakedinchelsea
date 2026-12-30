@@ -15,7 +15,7 @@
 import { icon } from "../../site/js/icons.js";
 import { dayMonth, shortMoment } from "../domain/dates.js";
 import { BUILDS, notesOf } from "../domain/rooms.js";
-import { BEEN, FLAVOURS_MAX, SHOW_COUNT_FROM, SOURCES, SURPRISE, WHY_MAX } from "../domain/waitlist.js";
+import { FLAVOURS_MAX, SHOW_COUNT_FROM, SOURCES, SURPRISE, WHY_MAX } from "../domain/waitlist.js";
 import { shareOnWhatsApp } from "../emails/waitlist.js";
 import { html, raw } from "../http.js";
 import { botCheckWidget, logo } from "../shop/layout.js";
@@ -101,9 +101,7 @@ function questions(v) {
   const values = v.refused?.values;
   const one = (/** @type {string} */ key) => answersFor(values, key)[0] ?? "";
   const many = (/** @type {string} */ key) => new Set(answersFor(values, key));
-  const been = Object.entries(BEEN);
   const sources = Object.entries(SOURCES);
-  const keys = been.map((_, i) => keyOf(i));
   const { cakes, slices, more } = v.offer;
   const choices = [
     ...cakes.map((c) => ({
@@ -113,14 +111,6 @@ function questions(v) {
     { name: SURPRISE, art: raw(icon("sparkle")) },
   ];
   return [
-    {
-      name: "been",
-      ask: ["Have you tried", "our cakes before?"],
-      keys: `Press ${keys.slice(0, -1).join(", ")} or ${keys.at(-1)}`,
-      body: html`<div class="wlq-rows">
-    ${been.map(([code, label], i) => html`<label class="wlq-answer wlq-row"><input type="radio" name="been" value="${code}" required ${checked(one("been") === code)}><span>${keyBox(keyOf(i))}${label}${TICK}</span></label>`)}
-  </div>${fieldError("been", v.refused)}`,
-    },
     {
       name: "flavours",
       ask: ["Which cakes do you want?"],
@@ -162,29 +152,28 @@ function questions(v) {
   </div>`,
     },
     {
-      name: "name",
-      ask: ["What’s your name?"],
-      hint: "It goes on your invitation.",
+      name: "details",
+      ask: ["Where do we send it?"],
+      hint: "If you’re invited, we’ll email you a link to order. Use the same details when you do.",
       keys: "or press Enter",
-      body: html`<input class="wlq-line" id="name" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="next" required maxlength="100" placeholder="Your name" value="${one("name")}" aria-labelledby="wlq-ask-name" aria-describedby="wlq-hint-name name-error">
-  ${fieldError("name", v.refused)}`,
-    },
-    {
-      name: "email",
-      ask: ["What’s your email?"],
-      hint: "If you’re invited, we’ll send your link here.",
-      keys: "or press Enter",
-      body: html`<input class="wlq-line" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required maxlength="254" placeholder="you@example.com" value="${one("email")}" aria-labelledby="wlq-ask-email" aria-describedby="wlq-hint-email email-error email-suggest">
-  ${fieldError("email", v.refused)}
-  <div class="wlq-slip" id="email-suggest" role="status" hidden></div>`,
-    },
-    {
-      name: "phone",
-      ask: ["And your phone number?"],
-      hint: "Use it to pre-order, so we know it’s you.",
-      keys: "or press Enter",
-      body: html`<input class="wlq-line" id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" enterkeyhint="go" required maxlength="30" placeholder="012 345 6789" value="${one("phone")}" aria-labelledby="wlq-ask-phone" aria-describedby="wlq-hint-phone phone-error">
-  ${fieldError("phone", v.refused)}
+      body: html`<div class="wlq-fields">
+    <div class="wlq-field">
+      <label for="name">Name</label>
+      <input class="wlq-line" id="name" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="next" required maxlength="100" value="${one("name")}" aria-describedby="name-error">
+      ${fieldError("name", v.refused)}
+    </div>
+    <div class="wlq-field">
+      <label for="email">Email</label>
+      <input class="wlq-line" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required maxlength="254" placeholder="you@example.com" value="${one("email")}" aria-describedby="email-error email-suggest">
+      ${fieldError("email", v.refused)}
+      <div class="wlq-slip" id="email-suggest" role="status" hidden></div>
+    </div>
+    <div class="wlq-field">
+      <label for="phone">Phone number</label>
+      <input class="wlq-line" id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" enterkeyhint="go" required maxlength="30" placeholder="012 345 6789" value="${one("phone")}" aria-describedby="phone-error">
+      ${fieldError("phone", v.refused)}
+    </div>
+  </div>
   <label class="check wlq-updates"><input type="checkbox" name="updates" value="1" ${checked(one("updates") === "1")}><span>Email me about future pop-ups too</span></label>
   <p class="wlq-fine">We delete your details within a year of the waitlist closing. <a href="/privacy/" target="_blank">Privacy</a></p>
   ${botCheckWidget(v.turnstileSiteKey, { quiet: true, dark: true })}
@@ -303,7 +292,7 @@ function body(v) {
 
 /** What joining leads to, in order. @param {PageView} v */
 const steps = (v) => [
-  ["Join the waitlist", `${asksSlices(v) ? "Eight" : "Seven"} quick questions. There’s nothing to pay.`],
+  ["Join the waitlist", `${asksSlices(v) ? "Five" : "Four"} quick questions. There’s nothing to pay.`],
   ["We choose who to invite", "We read every answer, then email invitations, a few at a time."],
   [
     "You order early",

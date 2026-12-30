@@ -1663,7 +1663,9 @@ test("with one slice each, the page says slice, not slices", async () => {
   const one = (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
   assert.match(one, /Choose your slice</);
   assert.match(one, /<strong>One<\/strong> slice per person/);
-  assert.match(one, /aria-label="Choose Black Forest"/);
+  assert.match(one, /<input type="radio" name="slice" id="slice-black-forest" value="black-forest"/);
+  assert.match(one, /<label class="pop-flavour__name" for="slice-black-forest">Black Forest</);
+  assert.doesNotMatch(one, /data-step/, "one tap on the slice, not a count of one");
   assert.doesNotMatch(one, /your slices/);
 });
 

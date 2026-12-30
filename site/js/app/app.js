@@ -233,8 +233,8 @@ function myOrdersPage() {
       root.innerHTML = `<div class="orders-empty">
   <img src="/assets/art/story/boxes.svg" width="260" height="200" alt="">
   <h2 class="h3" tabindex="-1">No orders on this device yet</h2>
-  <p>When you order here, it shows up on this page so you can follow it without searching your email.</p>
-  ${popupOnly ? '<a class="btn btn--ink" href="/">See the pop-up</a>' : '<a class="btn btn--ink" href="/shop">See the cakes</a>'}
+  <p>${popupOnly ? "Your pop-up pass is in your account." : "When you order here, it shows up on this page so you can follow it without searching your email."}</p>
+  ${popupOnly ? '<a class="btn btn--ink" href="/account">Open my account</a>' : '<a class="btn btn--ink" href="/shop">See the cakes</a>'}
 </div>${pass || remembers(storage) ? forget : ""}`;
       document.getElementById("forget")?.addEventListener("click", confirmForget);
       return;

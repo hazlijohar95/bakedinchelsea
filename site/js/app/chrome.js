@@ -29,12 +29,13 @@ export const useInstallEvent = () => {
 /** Whether the website shows just the pop-up, with the shop put away (worker/website.js marks the page). */
 export const popupOnly = document.documentElement.dataset.website === "popup";
 
-/** @param {string} path @returns {"popup" | "menu" | "box" | "orders" | null} */
+/** @param {string} path @returns {"popup" | "menu" | "box" | "orders" | "account" | null} */
 export function currentTab(path) {
   if (path === "/") return "popup";
   if (path === "/shop" || path.startsWith("/shop/")) return "menu";
   if (path === "/checkout") return "box";
   if (path === "/orders" || path.startsWith("/order/")) return "orders";
+  if (/^\/(?:account|pass)(?:\/|$)/.test(path)) return "account";
   return null;
 }
 
@@ -53,12 +54,13 @@ function tabBar() {
   nav.setAttribute("aria-label", "App");
   nav.innerHTML = [
     ...(popupOnly
-      ? [tab("popup", "/", icon("cake"), "Pop-up")]
+      ? // Passes are in the account and never on My orders, so that is where this website's second tab goes.
+        [tab("popup", "/", icon("cake"), "Pop-up"), tab("account", "/account", icon("person"), "Account")]
       : [
           tab("menu", "/shop", icon("cake"), "Cakes"),
           tab("box", "/checkout", icon("box"), "Box", '<span class="tabbar__count" hidden></span>'),
+          tab("orders", "/orders", icon("bag"), "Orders"),
         ]),
-    tab("orders", "/orders", icon("bag"), "Orders"),
   ].join("");
   return nav;
 }
