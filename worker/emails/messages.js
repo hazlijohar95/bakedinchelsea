@@ -366,29 +366,41 @@ export function newOrderForMarina(order, ctx, late) {
   });
 }
 
-/** A customer paid for an order that was already cancelled. @param {Order} order @param {Context} ctx @returns {Rendered} */
+/** Where Marina refunds a cancelled order: a pass on its pop-up's page. @param {Order} order @param {Context} ctx */
+const refundLink = (order, ctx) =>
+  `${ctx.siteUrl}/admin/${order.popupId ? `popups/${order.popupId}#refunds` : `orders/${order.id}`}`;
+
+/**
+ * A customer paid for an order that was already cancelled, or for a pass that was cancelled or whose pop-up is over.
+ * @param {Order} order @param {Context} ctx @returns {Rendered}
+ */
 export function paidAfterCancelForMarina(order, ctx) {
+  const pass = order.kind === "popup";
   return renderEmail({
     siteUrl: ctx.siteUrl,
-    subject: `Payment received for cancelled order ${order.id} · ${rm(order.totalSen)}`,
-    preheader: "The customer paid after the order was cancelled. Refund them or reinstate the cake.",
-    heading: `${order.name} paid for a cancelled order`,
+    subject: `Payment received for cancelled ${pass ? "pass" : "order"} ${order.id} · ${rm(order.totalSen)}`,
+    preheader: pass
+      ? "The customer paid too late for the pass. Refund them."
+      : "The customer paid after the order was cancelled. Refund them or reinstate the cake.",
+    heading: `${order.name} paid for a cancelled ${pass ? "pass" : "order"}`,
     blocks: [
       {
         kind: "note",
-        text: "This order was cancelled, but the payment went through. Refund it in the CHIP portal, or contact the customer to bake it after all.",
+        text: pass
+          ? "The payment came too late for this pass, so it's cancelled. Refund it in the admin."
+          : "This order was cancelled, but the payment went through. Refund it in the admin, or contact the customer to bake it after all.",
       },
       {
         kind: "facts",
         rows: [
-          when(ctx.settings, order),
+          pass ? { label: "Pop-up on", value: longDate(order.pickupDate) } : when(ctx.settings, order),
           { label: "Order", value: order.id },
           { label: "Email", value: order.email, href: mailto(order.email) },
           { label: "Phone", value: order.phone, href: phoneLink(order.phone) },
         ],
       },
       items(order, { prices: true }),
-      { kind: "button", label: "Open in admin", href: `${ctx.siteUrl}/admin/orders/${order.id}` },
+      { kind: "button", label: "Open in admin", href: refundLink(order, ctx) },
     ],
   });
 }
@@ -502,8 +514,10 @@ export function paidAfterCancelTelegram(order, ctx) {
   return [
     line`⚠️ <b>Paid after cancellation: ${order.id}</b> · ${rm(order.totalSen)}`,
     line`${order.name} · ${order.phone}`,
-    line`Refund in the CHIP portal, or contact them to bake it after all.`,
-    line`${ctx.siteUrl}/admin/orders/${order.id}`,
+    order.kind === "popup"
+      ? line`The payment came too late for this pass, so it's cancelled. Refund it here:`
+      : line`Refund it here, or contact them to bake it after all:`,
+    line`${refundLink(order, ctx)}`,
   ].join("\n");
 }
 
@@ -538,12 +552,37 @@ const waitlistLine = (w) =>
     .filter(Boolean)
     .join(" · ");
 
+/** The most characters Telegram takes in one message. */
+const TELEGRAM_MAX = 4096;
+/** A customer's note in a digest too long for Telegram, in characters. */
+const SHORT_NOTE = 80;
+
+/** @param {string} note */
+const shortNote = (note) => {
+  // By character rather than code unit, so an emoji is never cut in half.
+  const chars = [...note];
+  return chars.length > SHORT_NOTE ? `${chars.slice(0, SHORT_NOTE).join("").trimEnd()}…` : note;
+};
+
 /**
+ * The digest for Telegram, which refuses a message that is too long. A busy day's notes are shortened to fit, and past
+ * that it stops at the end of a line, where no tag is open. The email always has everything.
  * @param {DigestDay[]} days  Today, then tomorrow.
  * @param {string} siteUrl
  * @param {WaitlistNews | null} [waitlist]
  */
 export function morningDigestTelegram(days, siteUrl, waitlist = null) {
+  const full = digestText(days, siteUrl, waitlist);
+  if (full.length <= TELEGRAM_MAX) return full;
+  const noted = days.map((d) => ({ ...d, notes: d.notes.map((n) => ({ ...n, note: shortNote(n.note) })) }));
+  const short = digestText(noted, siteUrl, waitlist);
+  if (short.length <= TELEGRAM_MAX) return short;
+  const end = `\n\n<i>Today's email has the rest.</i>\n${siteUrl}/admin`;
+  return `${short.slice(0, short.lastIndexOf("\n", TELEGRAM_MAX - end.length)).trimEnd()}${end}`;
+}
+
+/** @param {DigestDay[]} days @param {string} siteUrl @param {WaitlistNews | null} waitlist */
+function digestText(days, siteUrl, waitlist) {
   const labels = ["Today", "Tomorrow"];
   const sections = days.map((day, i) => {
     const lines = [line`<b>${dayTitle(day, labels[i] ?? longDate(day.date))}</b>`];

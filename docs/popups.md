@@ -207,7 +207,7 @@ All go through the existing send-once ledger:
 | Your turn is now, with their own link                    | Priority list    | Early access opens, by cron                                        | `priority_open`, `entry~pop-up`      |
 | Cancellation, to those told who hadn't paid              | Priority list    | Marina cancels, by cron                                            | `priority_off`, `entry~pop-up`       |
 | Pass confirmation, with the pass link and an `.ics` link | Customer         | Payment confirmed                                                  | `pass`, order id                     |
-| Reminder with the window                                 | Customer         | Day before, 10am to 9pm, by cron                                   | `popup_reminder`, order id           |
+| Reminder with the window                                 | Customer         | Day before, 10am to 9pm, by cron                                   | `popup_reminder`, order id and day   |
 | Change notice                                            | Customer         | Marina changes the time or place of a published pop-up with passes | `popup_changed`, `order id~revision` |
 | Cancellation, with refund wording                        | Customer         | Marina cancels                                                     | `popup_cancelled`, order id          |
 | Pass cancelled, with refund wording                      | Customer         | Marina cancels one pass                                            | `pass_cancelled`, order id           |

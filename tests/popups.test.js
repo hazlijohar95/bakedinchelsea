@@ -7,6 +7,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { icsFor } from "../site/js/calendar.js";
 import { schedule } from "../site/js/schedule.js";
 import { localDb } from "../tools/local-db.mjs";
+import { failedEmails } from "../worker/admin/inbox.js";
 import { loadOrder } from "../worker/admin/orders.js";
 import { getOrder, listOrders, moveOrder } from "../worker/db/orders.js";
 import { insertPassIfRoom, passesOf, redeemPass, undoRedeem } from "../worker/db/passes.js";
@@ -715,6 +716,44 @@ test("a payment landing after the hold lapsed but before the sweep still alerts 
   assert.match(telegrams.find((t) => t.includes(slow.body.orderId)) ?? "", /Mango &amp; Cream by 1/);
 });
 
+test("a flavour already oversold isn't blamed on a later pass without it", async () => {
+  await createPopup("popup-02", {
+    flavours: [
+      { slug: "mango", name: "Mango & Cream", stock: 1 },
+      { slug: "black-forest", name: "Black Forest", stock: 6 },
+    ],
+  });
+  const slow = await buy({ lines: [{ slug: "mango", qty: 1 }] });
+  await env.DB.prepare("UPDATE orders SET hold_until = ? WHERE id = ?")
+    .bind(new Date(Date.now() - MIN).toISOString(), slow.body.orderId)
+    .run();
+  await buyAndPay({ email: "b@example.com", phone: "0122222222", lines: [{ slug: "mango", qty: 1 }] });
+  telegrams = [];
+  await confirmPayment(env, slow.body.orderId, "chip");
+  assert.match(telegrams[0], /Not enough slices for pass/);
+  assert.doesNotMatch(telegrams[0], /expired|CHIP/, "it isn't called late when it was still waiting for payment");
+  telegrams = [];
+  await buyAndPay({ email: "c@example.com", phone: "0133333333", lines: [{ slug: "black-forest", qty: 1 }] });
+  assert.deepEqual(telegrams, []);
+});
+
+test("Marina is told to refund a pass paid too late on its pop-up's page, not to bake it", async () => {
+  await createPopup("popup-02");
+  const id = (await buy()).body.orderId;
+  await run(cancelPopup, { id: "popup-02" });
+  emails = [];
+  telegrams = [];
+  await pay(id);
+  const mail = emails.find((e) => e.to === ADMIN);
+  assert.ok(mail);
+  assert.equal(mail.subject, `Payment received for cancelled pass ${id} · RM30`);
+  for (const words of [mail.text, telegrams[0]]) {
+    assert.match(words, /too late for this pass/);
+    assert.ok(words.includes(`${ORIGIN}/admin/popups/popup-02#refunds`));
+    assert.doesNotMatch(words, /bake it|CHIP|, any/);
+  }
+});
+
 test("a late payment for a pop-up that is cancelled or over is refunded, not confirmed", async () => {
   await createPopup("popup-02");
   const lapsed = (await buy()).body.orderId;
@@ -1398,6 +1437,42 @@ test("cancelling refunds everyone who paid, stops unpaid checkouts, and lists th
   assert.equal(emails.filter((e) => e.to === "b@example.com").length, 1, "the late payer hears about the refund too");
 });
 
+test("a pop-up's cancellation or change email that fails alerts Marina once, and leaves Today when it goes", async () => {
+  await createPopup("popup-02");
+  const id = await buyAndPay();
+  const send = env.EMAIL.send;
+  const down = async () => {
+    throw new Error("send failed");
+  };
+  const failed = async () => (await failedEmails(env.DB, new Date(), "2020-01-01", id)).map((f) => f.what);
+  const alerts = () => telegrams.filter((t) => t.includes(`Email not sent: ${id}`)).length;
+
+  await env.DB.prepare("UPDATE popups SET changed_at = ?, revision = 1 WHERE id = 'popup-02'")
+    .bind(new Date(Date.now() + MIN).toISOString())
+    .run();
+  telegrams = [];
+  env.EMAIL.send = down;
+  await runPopupSchedules(env, new Date(Date.now() + 20 * MIN));
+  await runPopupSchedules(env, new Date(Date.now() + 30 * MIN));
+  assert.equal(alerts(), 1);
+  assert.deepEqual(await failed(), ["changed"]);
+  env.EMAIL.send = send;
+  await runPopupSchedules(env, new Date(Date.now() + 40 * MIN));
+  assert.deepEqual(await failed(), []);
+
+  telegrams = [];
+  env.EMAIL.send = down;
+  await run(cancelPopup, { id: "popup-02" });
+  await runPopupSchedules(env, new Date());
+  assert.equal(alerts(), 1);
+  assert.deepEqual(await failed(), ["cancelled"]);
+  env.EMAIL.send = send;
+  emails = [];
+  await runPopupSchedules(env, new Date());
+  assert.equal(emails.length, 1);
+  assert.deepEqual(await failed(), []);
+});
+
 test("a pass can't be cancelled once the pop-up has ended, and a failed cancellation email is sent again", async () => {
   await createPopup("popup-02");
   const aisha = await buyAndPay({});
@@ -1458,6 +1533,14 @@ test("Marina's prep list goes once at the cut-off, and reminders go the day befo
   // Near midnight in Malaysia, popup-02's start rounds onto the same day, so its holder may get a reminder too.
   const toB = emails.filter((e) => e.to === "b@example.com");
   assert.equal(toB.length, 1, "one reminder, however often the schedule runs");
+
+  await env.DB.prepare("UPDATE popups SET starts_at = ?, ends_at = ? WHERE id = 'popup-03'")
+    .bind(myt(dayAfter + 7 * DAY), myt(dayAfter + 7 * DAY + 2 * HOUR))
+    .run();
+  emails = [];
+  await runPopupSchedules(env, new Date(midnight + 8 * DAY + 12 * HOUR));
+  await runPopupSchedules(env, new Date(midnight + 8 * DAY + 12 * HOUR + 10 * MIN));
+  assert.equal(emails.filter((e) => e.to === "b@example.com").length, 1, "and another when it's put off a week");
 });
 
 test("the day after, whoever collected gets one thank-you, and an older pop-up gets none", async () => {

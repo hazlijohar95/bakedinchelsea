@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { beforeEach, test } from "node:test";
 import { localDb } from "../tools/local-db.mjs";
+import { claim } from "../worker/db/ledger.js";
 import { getOrder, insertOrderIfRoom, moveOrder, setPayment } from "../worker/db/orders.js";
 import { getSettings, saveSettings } from "../worker/db/settings.js";
 import { DRAWN } from "../worker/domain/catalog.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { buildDigest } from "../worker/emails/digest.js";
 import { renderEmail } from "../worker/emails/layout.js";
-import { notifyPaid, notifyRequest } from "../worker/notify.js";
+import { morningDigest, morningDigestTelegram } from "../worker/emails/messages.js";
+import { notifyPaid, notifyPaidAfterCancel, notifyRequest } from "../worker/notify.js";
 import { runSchedules } from "../worker/orders/jobs.js";
 import { moveNow } from "./support/act.js";
 
@@ -124,6 +126,46 @@ test("reminders skip unpaid, cancelled and other days' orders, and ones paid aft
     sent.map((m) => m.to),
     ["due@example.com"],
   );
+});
+
+/** Marina moves an order to another day. @param {string} id @param {string} date */
+const moveDay = (id, date) => d1.prepare("UPDATE orders SET pickup_date = ? WHERE id = ?").bind(date, id).run();
+
+test("an order moved to a later day after its reminder is reminded again, once, for the new day", async () => {
+  const id = await paidOrder({ pickupDate: "2026-12-12" });
+  await runSchedules(env, new Date("2026-12-11T02:00:00Z"));
+  await moveDay(id, "2026-12-19");
+  await runSchedules(env, new Date("2026-12-18T02:00:00Z"));
+  await runSchedules(env, new Date("2026-12-18T02:10:00Z"));
+  const reminders = to("aisha@example.com");
+  assert.equal(reminders.length, 2);
+  assert.match(reminders[1].text, /Collect: Tomorrow, Saturday 19 December/);
+});
+
+test("a reminder recorded under the order's id alone isn't sent again for its day, but doesn't stop a later day's", async () => {
+  const id = await paidOrder({ pickupDate: "2026-12-12" });
+  const old = /** @type {const} */ ({ kind: "reminder", ref: id, recipient: "aisha@example.com" });
+  // 10:10am on the 11th in Malaysia.
+  await claim(d1, old, new Date("2026-12-11T02:10:00Z"));
+  await runSchedules(env, new Date("2026-12-11T05:00:00Z"));
+  assert.equal(sent.length, 0);
+  await moveDay(id, "2026-12-19");
+  await runSchedules(env, new Date("2026-12-18T02:00:00Z"));
+  assert.equal(to("aisha@example.com").length, 1);
+});
+
+test("Marina is told to refund a cancelled order in the admin, or bake it", async () => {
+  const id = await paidOrder({ status: "cancelled" });
+  const order = await getOrder(d1, id);
+  assert.ok(order);
+  await notifyPaidAfterCancel(env, order, await getSettings(d1));
+  const [mail] = to("marina@example.com");
+  for (const words of [mail.text, telegrams()[0]]) {
+    assert.match(words, /Refund it .*bake it after all/);
+    assert.ok(words.includes(`https://bakedinchelsea.com/admin/orders/${id}`));
+    assert.doesNotMatch(words, /CHIP/);
+  }
+  assert.match(mail.text, /Collect: Saturday 12 December, 11am–1pm/);
 });
 
 test("the 7am digest covers today and tomorrow in Malaysia time, not in UTC", async () => {
@@ -376,6 +418,47 @@ test("the digest groups cakes by product and size, lists plaques for piping, and
   assert.equal(today.cakes, 7);
   assert.equal(today.orders, 4);
   assert.equal(tomorrow.orders, 0);
+});
+
+test("a collection time Marina removed keeps the label it was booked with in the digest", async () => {
+  const id = await paidOrder({ pickupSlot: "18-20", message: "Hi Mum" });
+  const order = await getOrder(d1, id);
+  assert.ok(order);
+  const [day] = buildDigest([{ ...order, pickupSlotLabel: "6–8pm" }], DEFAULT_SETTINGS, ["2026-12-12"]);
+  assert.deepEqual(day.slots.at(-1), { label: "6–8pm", orders: 1, cakes: 1 });
+  assert.equal(day.plaques[0].slot, "6–8pm");
+});
+
+test("a busy day's digest fits in one Telegram message, with every tag closed, and the email keeps every note", async () => {
+  const id = await paidOrder();
+  const order = await getOrder(d1, id);
+  assert.ok(order);
+  /** @param {number} n @param {string} note */
+  const digest = (n, note) =>
+    buildDigest(
+      Array.from({ length: n }, (_, i) => ({ ...order, id: `BIC-${1000 + i}`, note })),
+      DEFAULT_SETTINGS,
+      ["2026-12-12", "2026-12-13"],
+    );
+  const site = "https://bakedinchelsea.com";
+  assert.ok(
+    morningDigestTelegram(digest(2, "No nuts please"), site).includes("BIC-1001, Aisha Rahman: No nuts please"),
+  );
+
+  const long = `${"🎂".repeat(79)}<&>${"x".repeat(400)}`;
+  const shortened = morningDigestTelegram(digest(8, long), site);
+  assert.ok(shortened.length <= 4096);
+  assert.ok(shortened.includes(`BIC-1007, Aisha Rahman: ${"🎂".repeat(79)}&lt;…`), "every order is still there");
+  assert.ok(shortened.includes("Tomorrow, "), "and so is tomorrow");
+  assert.ok(morningDigest(digest(8, long), site).text.includes(long), "the email has the whole note");
+
+  for (const n of [30, 31, 32, 33, 500]) {
+    const cut = morningDigestTelegram(digest(n, long), site);
+    assert.ok(cut.length <= 4096, `${n} orders`);
+    assert.equal(cut.match(/<[bi]>/g)?.length, cut.match(/<\/[bi]>/g)?.length, "every tag is closed");
+    assert.doesNotMatch(cut, /&(?!(amp|lt|gt|quot|#39);)/, "no entity is cut");
+    assert.ok(cut.endsWith(`<i>Today's email has the rest.</i>\n${site}/admin`));
+  }
 });
 
 test("the confirmation promises a reminder only when one will be sent", async () => {

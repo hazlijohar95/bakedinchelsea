@@ -11,6 +11,7 @@ import {
   REFUND_ON_CHANGE,
   REFUND_TIMING,
   STAMPS_FOR_REWARD,
+  slicesText,
   sliceWord,
   windowsOf,
 } from "../domain/popup.js";
@@ -194,6 +195,9 @@ export function passCancelled(p, pass, siteUrl) {
 
 // ---- Telegram to Marina. The html tag escapes every value. ----
 
+/** "1 pass", "3 passes". @param {number} n */
+const passesText = (n) => `${n} ${n === 1 ? "pass" : "passes"}`;
+
 /** @param {Live} live */
 const flavourLines = (live) =>
   live.inv.flavours.map((f) => html`${f.name}: ${f.held} on passes, ${f.left} left for walk-ins`);
@@ -202,7 +206,7 @@ const flavourLines = (live) =>
 export function soldOutTelegram(live, siteUrl) {
   return [
     html`🍰 <b>${live.popup.title} is sold out</b>`,
-    html`${live.usage.held} slices on ${live.usage.passes} passes. ${live.popup.walkinReserve} kept back for walk-ins.`,
+    html`${slicesText(live.usage.held)} on ${passesText(live.usage.passes)}. ${live.popup.walkinReserve} kept back for walk-ins.`,
     html`${siteUrl}/admin/popups/${live.popup.id}`,
   ].join("\n");
 }
@@ -217,7 +221,7 @@ export function cutoffTelegram(live, siteUrl) {
   return [
     html`<b>Pre-orders closed for ${p.title}</b>`,
     html`${whenText(p)} · ${p.venue}`,
-    html`${live.usage.passes} passes, ${live.usage.held} slices to hand over.`,
+    html`${passesText(live.usage.passes)}, ${slicesText(live.usage.held)} to hand over.`,
     ...flavourLines(live),
     ...(windows.length ? [html`<i>Passes per window</i>`, ...windows] : []),
     html`Door mode: ${siteUrl}/admin/popups/${p.id}/door`,
@@ -225,15 +229,18 @@ export function cutoffTelegram(live, siteUrl) {
 }
 
 /**
- * A payment that landed after its hold lapsed. The pass is honoured; `short` lists flavours now promised beyond stock.
- * @param {Popup} p @param {Pass} pass @param {{ name: string, by: number }[]} short @param {string} siteUrl
+ * A payment that landed after its hold expired, or that oversold a flavour. The pass is honoured; `short` lists the
+ * flavours on it now promised beyond stock.
+ * @param {Popup} p @param {Pass} pass @param {{ late: boolean, short: { name: string, by: number }[] }} why @param {string} siteUrl
  */
-export function latePassTelegram(p, pass, short, siteUrl) {
+export function latePassTelegram(p, pass, { late, short }, siteUrl) {
   return [
-    html`⚠️ <b>Late payment on pass ${pass.id}</b> · ${p.title}`,
-    html`It was paid after its checkout hold expired. The pass is valid.`,
+    html`⚠️ <b>${late ? "Late payment on" : "Not enough slices for"} pass ${pass.id}</b> · ${p.title}`,
+    late
+      ? html`It was paid after its checkout hold expired. The pass is valid.`
+      : html`It's paid, and the pass is valid.`,
     short.length
-      ? html`<b>Now over stock:</b> ${short.map((s) => `${s.name} by ${s.by}`).join(", ")}. Refund it in CHIP, or find the slices.`
+      ? html`<b>Now over stock:</b> ${short.map((s) => `${s.name} by ${s.by}`).join(", ")}. Find the slices, or cancel the pass and refund it.`
       : html`There was still stock for it, so nothing is oversold.`,
     html`${siteUrl}/admin/popups/${p.id}`,
   ].join("\n");

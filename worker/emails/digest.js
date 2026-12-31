@@ -1,6 +1,8 @@
 // @ts-check
 // Marina's morning digest as data: what to bake, what to pipe, and who is coming when.
 
+import { slotText } from "../domain/settings.js";
+
 /** @typedef {Omit<import("../db/orders.js").Order, "events">} Order */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 
@@ -38,7 +40,7 @@ export function buildDigest(orders, settings, dates) {
     /** @type {Plaque[]} */
     const plaques = [];
     for (const order of day) {
-      const slot = slots.get(order.pickupSlot) ?? { label: order.pickupSlot, orders: 0, cakes: 0 };
+      const slot = slots.get(order.pickupSlot) ?? { label: slotText(settings, order), orders: 0, cakes: 0 };
       slot.orders += 1;
       slot.cakes += order.cakes;
       slots.set(order.pickupSlot, slot);

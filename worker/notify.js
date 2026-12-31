@@ -3,7 +3,17 @@
 // it is recorded in the sent ledger before sending, and released if the send fails so a later run can retry.
 // A failed notification is logged, never fatal to the order.
 
-import { claim, claimWithin, emailsSent, recordFailure, release, waitlistEmailsSent, wasSent } from "./db/ledger.js";
+import {
+  claim,
+  claimWithin,
+  emailsSent,
+  recordFailure,
+  release,
+  sentAt,
+  waitlistEmailsSent,
+  wasSent,
+} from "./db/ledger.js";
+import { addDays, todayInMalaysia } from "./domain/dates.js";
 import * as messages from "./emails/messages.js";
 import { adminEmails } from "./env.js";
 import { errorName, logEvent } from "./security/log.js";
@@ -157,6 +167,28 @@ export async function notifyOps(env, problem, now) {
   }
 }
 
+/** The record of a failed email, which Today lists until it is cleared. @param {messages.WatchedEmail} what @param {string} orderId @param {Date} now */
+const failureOf = (what, orderId, now) => ({
+  kind: /** @type {const} */ ("ops"),
+  ref: opsRef({ kind: "email_failed", orderId, what }, now),
+  recipient: "telegram",
+});
+
+/**
+ * An email about a pop-up pass, watched like an order's below: if it fails, Marina is alerted once. The cron tries most of
+ * them again, so when one goes, its failure comes off Today.
+ * @param {Env} env @param {messages.WatchedEmail} what @param {Kind} kind @param {string} ref
+ * @param {{ id: string, email: string }} pass @param {Rendered} rendered
+ */
+export async function passEmail(env, what, kind, ref, pass, rendered) {
+  const now = new Date();
+  const sent = await email(env, kind, ref, pass.email, rendered).catch(async (error) => {
+    await notifyOps(env, { kind: "email_failed", orderId: pass.id, what }, now);
+    throw error;
+  });
+  if (sent) await release(env.DB, failureOf(what, pass.id, now));
+}
+
 /** @param {Env} env @param {Settings} settings @returns {messages.Context} */
 const context = (env, settings) => ({ siteUrl: env.SITE_URL, settings });
 
@@ -262,12 +294,7 @@ export async function notifyChanged(env, order, settings, now) {
  * @returns {Promise<"sent" | "failed" | "not_failed">}
  */
 export async function resendEmail(env, order, settings, what, now) {
-  const failure = {
-    kind: /** @type {const} */ ("ops"),
-    ref: opsRef({ kind: "email_failed", orderId: order.id, what }, now),
-    recipient: "telegram",
-  };
-  if (!(await release(env.DB, failure))) return "not_failed";
+  if (!(await release(env.DB, failureOf(what, order.id, now)))) return "not_failed";
   try {
     await watched(env, what, order, context(env, settings), `${order.id}~resent-${now.toISOString()}`);
     return "sent";
@@ -306,10 +333,22 @@ export async function notifyQuoteReminder(env, order, settings) {
   ]);
 }
 
+/**
+ * A day-before reminder, once for each day it is about, so an order or pop-up moved to a later day is reminded again.
+ * Reminders were recorded under the order's id alone until January 2027: one of those sent the day before `date` was this one.
+ * @param {Env} env @param {"reminder" | "popup_reminder"} kind @param {{ id: string, email: string }} to
+ * @param {string} date  The day to collect. @param {Rendered} rendered
+ */
+export async function remind(env, kind, to, date, rendered) {
+  const before = await sentAt(env.DB, kind, to.id);
+  if (before && addDays(todayInMalaysia(new Date(before)), 1) === date) return false;
+  return email(env, kind, `${to.id}~${date}`, to.email, rendered);
+}
+
 /** The day before collection. @param {Env} env @param {Order} order @param {Settings} settings */
 export async function notifyReminder(env, order, settings) {
   await settle(order.id, [
-    email(env, "reminder", order.id, order.email, messages.collectionReminder(order, context(env, settings))),
+    remind(env, "reminder", order, order.pickupDate, messages.collectionReminder(order, context(env, settings))),
   ]);
 }
 

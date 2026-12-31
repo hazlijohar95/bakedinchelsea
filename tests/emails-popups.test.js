@@ -1,7 +1,15 @@
 // Every pop-up email carries the shop's logo and home link, served from the site's own origin.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { passConfirmed, passReminder, popupCancelled, popupChanged } from "../worker/emails/popups.js";
+import {
+  cutoffTelegram,
+  passConfirmed,
+  passReminder,
+  popupCancelled,
+  popupChanged,
+  soldOutTelegram,
+} from "../worker/emails/popups.js";
+import { liveOf } from "../worker/popups/live.js";
 
 const SITE = "https://bakedinchelsea.com";
 
@@ -68,4 +76,24 @@ test("every pop-up email links its logo to the site, never to an undefined origi
     assert.doesNotMatch(mail.html, /undefined/, name);
     assert.match(mail.html, new RegExp(`<a href="${SITE}"`), name);
   }
+});
+
+test("Marina's sold-out and prep messages count one slice on one pass", () => {
+  /** @param {number} n */
+  const live = (n) =>
+    liveOf(
+      popup,
+      {
+        flavours: new Map([["black-forest", { held: n, tally: 0 }]]),
+        windows: new Map(),
+        held: n,
+        listHeld: 0,
+        passes: n,
+        tally: 0,
+      },
+      new Date("2027-01-08T09:00:00+08:00"),
+    );
+  assert.match(soldOutTelegram(live(1), SITE), /1 slice on 1 pass\./);
+  assert.match(cutoffTelegram(live(1), SITE), /1 pass, 1 slice to hand over\./);
+  assert.match(cutoffTelegram(live(2), SITE), /2 passes, 2 slices to hand over\./);
 });

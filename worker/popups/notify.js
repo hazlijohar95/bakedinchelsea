@@ -13,7 +13,7 @@ import { earlyFrom, eventDate, opensAt } from "../domain/popup.js";
 import * as words from "../emails/popups.js";
 import { turnOff, yourTurnNow, yourTurnSoon } from "../emails/priority.js";
 import { getsReminder } from "../emails/schedule.js";
-import { alert, allowance, email, notifyOps, notifyPaidAfterCancel, settle, waitlistEmail } from "../notify.js";
+import { alert, allowance, email, notifyPaidAfterCancel, passEmail, remind, settle, waitlistEmail } from "../notify.js";
 import { liveState } from "./live.js";
 
 /** @typedef {import("../env.js").Env} Env */
@@ -43,24 +43,22 @@ export async function passPaid(env, order, late) {
   // Paid in time, but told only now, by the cron: a pass is no use once the pop-up is over.
   if (now.getTime() >= endsAt) return;
   const live = await liveState(env.DB, popup, now);
+  // Only what is on this pass: a flavour an earlier payment oversold isn't this one's doing.
   const short = popup.flavours
+    .filter((f) => pass.lines.some((l) => l.slug === f.slug))
     .map((f) => {
       const use = live.usage.flavours.get(f.slug) ?? { held: 0, tally: 0 };
       return { name: f.name, by: use.held + use.tally - f.stock };
     })
     .filter((s) => s.by > 0);
-  const confirmation = email(env, "pass", pass.id, pass.email, words.passConfirmed(popup, pass, env.SITE_URL)).catch(
-    async (error) => {
-      await notifyOps(env, { kind: "email_failed", orderId: pass.id, what: "confirmation" }, now);
-      throw error;
-    },
-  );
+  const mail = words.passConfirmed(popup, pass, env.SITE_URL);
+  const confirmation = passEmail(env, "confirmation", "pass", pass.id, pass, mail);
   const passes = await passesOf(env.DB, popup.id, now);
   const waiting = passes.some((p) => p.status === "pending_payment");
   await settle(pass.id, [
     confirmation,
     ...(late || short.length
-      ? [alert(env, "popup_late", pass.id, words.latePassTelegram(popup, pass, short, env.SITE_URL))]
+      ? [alert(env, "popup_late", pass.id, words.latePassTelegram(popup, pass, { late, short }, env.SITE_URL))]
       : []),
     ...(live.phase === "sold_out" && !waiting
       ? [alert(env, "popup_soldout", popup.id, words.soldOutTelegram(live, env.SITE_URL))]
@@ -89,7 +87,14 @@ export async function sendChangeNotices(env, popup, now) {
   await settle(
     popup.id,
     passes.map((p) =>
-      email(env, "popup_changed", `${p.id}~${popup.revision}`, p.email, words.popupChanged(popup, p, env.SITE_URL)),
+      passEmail(
+        env,
+        "changed",
+        "popup_changed",
+        `${p.id}~${popup.revision}`,
+        p,
+        words.popupChanged(popup, p, env.SITE_URL),
+      ),
     ),
   );
 }
@@ -106,7 +111,9 @@ export async function sendCancellations(env, popup, now) {
   );
   await settle(
     popup.id,
-    passes.map((p) => email(env, "popup_cancelled", p.id, p.email, words.popupCancelled(popup, p, env.SITE_URL))),
+    passes.map((p) =>
+      passEmail(env, "cancelled", "popup_cancelled", p.id, p, words.popupCancelled(popup, p, env.SITE_URL)),
+    ),
   );
 }
 
@@ -123,7 +130,9 @@ export async function sendPassCancelled(env, popup, now, orderId) {
   );
   await settle(
     popup.id,
-    passes.map((p) => email(env, "pass_cancelled", p.id, p.email, words.passCancelled(popup, p, env.SITE_URL))),
+    passes.map((p) =>
+      passEmail(env, "cancelled", "pass_cancelled", p.id, p, words.passCancelled(popup, p, env.SITE_URL)),
+    ),
   );
 }
 
@@ -134,7 +143,7 @@ export async function sendReminders(env, popup, now) {
   );
   await settle(
     popup.id,
-    passes.map((p) => email(env, "popup_reminder", p.id, p.email, words.passReminder(popup, p, env.SITE_URL))),
+    passes.map((p) => remind(env, "popup_reminder", p, eventDate(popup), words.passReminder(popup, p, env.SITE_URL))),
   );
 }
 

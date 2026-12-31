@@ -9,7 +9,8 @@
  *   | "popup_changed" | "popup_cancelled" | "popup_thanks" | "pass_cancelled" | "popup_soldout" | "popup_cutoff" | "popup_late" | "order_changed"
  *   | "waitlist_joined" | "waitlist_invite" | "waitlist_nudge" | "waitlist_off" | "waitlist_regret"
  *   | "account_code" | "occasion" | "priority_start" | "priority_soon" | "priority_open" | "priority_off"} Kind
- * `ref` starts with the order id for messages about an order (a change notice adds "~revision"); retention relies on it.
+ * `ref` starts with the order id for messages about an order (a change notice adds "~revision", a reminder "~<the day it
+ * is for>"); retention relies on it.
  * Waitlist messages use the signup's id, and retention deletes them with the signup.
  * An occasion reminder uses `<occasion id>~<its date this year>`, and goes when the occasion does.
  * A sign-in code uses the hash that names it (db/accounts.js), and goes after a day.
@@ -35,6 +36,15 @@ export async function wasSent(db, kind, ref) {
     .bind(kind, ref)
     .first();
   return row !== null;
+}
+
+/** When a message about something last went, or null. @param {Database} db @param {Kind} kind @param {string} ref @returns {Promise<string | null>} */
+export async function sentAt(db, kind, ref) {
+  const row = await db
+    .prepare("SELECT MAX(sent_at) AS at FROM notifications WHERE kind = ? AND ref = ?")
+    .bind(kind, ref)
+    .first();
+  return typeof row?.at === "string" ? row.at : null;
 }
 
 /** The start of the last 24 hours, over which the email limits are counted. @param {Date} now */
