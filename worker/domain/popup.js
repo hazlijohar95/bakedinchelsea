@@ -92,7 +92,6 @@ export const BEARER_NOTE =
   "This pass works like a ticket. Whoever shows it collects the slices, so to send a friend, forward them the link.";
 export const REFUND_TIMING = "The money usually reaches you within 7 to 14 days, depending on your bank.";
 export const REFUND_ON_CHANGE = "If the new details don't work for you, reply to this email and we'll refund you.";
-const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?(Z|[+-]\d{2}:\d{2})$/;
 
 /** @param {string} value @returns {value is Icon} */
 export const isIcon = (value) => /** @type {readonly string[]} */ (ICONS).includes(value);
@@ -482,9 +481,6 @@ export function parsePopupForm(read, readAll) {
     },
   };
 }
-
-/** @param {string} value */
-export const isIso = (value) => ISO.test(value) && !Number.isNaN(Date.parse(value));
 
 // ---- A buyer's pre-order ----
 

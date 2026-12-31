@@ -469,15 +469,6 @@ export async function entriesOf(db, w, now) {
   return results.map(toEntry);
 }
 
-/** One signup, or null. @param {Database} db @param {Waitlist} w @param {string} id @param {Date} now */
-export async function getEntry(db, w, id, now) {
-  const row = await db
-    .prepare(`${ENTRY_SELECT} WHERE e.waitlist_id = ?3 AND e.id = ?4`)
-    .bind(now.toISOString(), w.popupId, w.id, id)
-    .first();
-  return row ? toEntry(row) : null;
-}
-
 /** Names of the signups who joined by this one's link. @param {Database} db @param {string} id */
 export async function referredBy(db, id) {
   const { results } = await db

@@ -5,6 +5,6 @@ import { createSession, sessionCookie } from "../worker/admin/auth.js";
 import { database } from "../worker/database.js";
 import { DEV_URL } from "./local-db.mjs";
 
-const email = process.argv[2] ?? "admin@example.com";
+const email = process.argv[2] ?? "marina@example.com";
 const id = await createSession(database(DEV_URL), email, new Date());
 console.log(`${sessionCookie({ DEV: "1" }).name}=${id}`);

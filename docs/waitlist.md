@@ -2,7 +2,7 @@
 
 People join the waitlist for the next drop at `/waitlist`. After it closes (or while it's open), Marina picks who to invite, and each person she invites gets an email with their own link to pre-order early at that pop-up. Anyone who isn't invited can still buy once pre-orders open to everyone, if slices are left.
 
-The first one, `waitlist-01` "Pop-up №2", comes with migration `0011_waitlist.sql`: it opens 25 December 2026 at 00:00 and closes 7 January 2027 at 23:59, Malaysia time. Change both in **Waitlist → Settings**.
+The first one, `waitlist-01` "Pop-up №2", opens 25 December 2026 at 00:00 and closes 7 January 2027 at 23:59, Malaysia time. Change both in **Waitlist → Settings**.
 
 ## What Marina does
 

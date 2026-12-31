@@ -32,6 +32,7 @@ async function seed(db) {
   const bySlug = new Map(products.map((p) => [p.slug, p]));
   await saveSettings(db, {
     ...DEFAULT_SETTINGS,
+    cakeOrders: "open",
     pickupArea: "Bangsar, Kuala Lumpur",
     pickupAddress: "12 Jalan Telawi 3, Bangsar Baru, 59100 Kuala Lumpur",
   });

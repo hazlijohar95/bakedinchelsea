@@ -26,6 +26,7 @@ await db
   .bind(
     JSON.stringify({
       ordersOpen: process.env.PAUSED !== "1",
+      cakeOrders: "open",
       pickupAddress: "12 Jalan Telawi 3, Bangsar Baru, 59100 Kuala Lumpur",
       pickupArea: "Bangsar, Kuala Lumpur",
     }),
