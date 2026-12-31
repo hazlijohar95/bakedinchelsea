@@ -2,19 +2,17 @@
 // Commands that change an order: payment arriving, and everything Marina does from the admin or its JSON API.
 
 import { pointsFor } from "../../site/js/shop/points.js";
-import { ChipError, cancelPurchase, createPurchase, isFake, isPaid, purchaseStatus, refundPurchase } from "../chip.js";
+import { ChipError, isFake, isPaid, purchaseStatus, refundPurchase } from "../chip.js";
 import { birthdayOf } from "../db/occasions.js";
 import {
   addEvent,
   changeOrder,
   clearRefunded,
-  closePaymentCheck,
   getOrder,
   insertOrderIfRoom,
   moveOrder,
   setAdminNote,
   setNoShow,
-  setPayment,
   settleRefund,
 } from "../db/orders.js";
 import { claimRequest, discardUnsentOrder, getRequest, setRequestStatus } from "../db/requests.js";
@@ -51,36 +49,12 @@ import {
 import { passPaid } from "../popups/notify.js";
 import { EMAIL_HOLD_MS, fail } from "../result.js";
 import { errorName, logEvent } from "../security/log.js";
+import { cancelUnpaid, openPayment } from "./checkout.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/order.js").Standing} Standing */
 /** @typedef {import("../result.js").Act} Act */
 /** @template {object} [T={}] @typedef {import("../result.js").Result<T>} Result */
-
-/**
- * Cancel an unpaid order and its CHIP purchase, so the purchase can't be paid afterwards.
- * @param {Env} env @param {{ id: string, paymentId: string | null }} order @param {string} actor @param {Date} now
- */
-export async function cancelUnpaid(env, order, actor, now) {
-  const cancelled = await moveOrder(env.DB, order.id, ["pending_payment"], "cancelled", actor, now);
-  if (cancelled && order.paymentId && (await cancelPurchase(env, order.paymentId)))
-    await closePaymentCheck(env.DB, order.id, now);
-  return cancelled;
-}
-
-/**
- * Cancel the customer's earlier checkouts, now that the one replacing them can be paid. Until then they keep their
- * cakes or slices, so a new checkout that fails costs the customer nothing. Returns false when one of them was paid in
- * the meantime: that order stands, and the new checkout must not.
- * @param {Env} env @param {{ id: string, paymentId: string | null }[]} earlier @param {Date} now
- */
-export async function replaceCheckouts(env, earlier, now) {
-  for (const checkout of earlier) {
-    if (await cancelUnpaid(env, checkout, "customer", now)) continue;
-    if ((await getOrder(env.DB, checkout.id))?.paidAt) return false;
-  }
-  return true;
-}
 
 /**
  * Mark an order paid and tell everyone, once. Safe to call from the callback, the return redirect and a retry.
@@ -436,18 +410,8 @@ export async function quote(env, { requestId, ...quote }, { actor, now }) {
     await discardUnsentOrder(env.DB, order.id);
     return fail("conflict", "This request has already been quoted or declined.");
   }
-  try {
-    const purchase = await createPurchase(env, {
-      orderId: order.id,
-      accessKey: order.accessKey,
-      customer: { name: order.name, email: order.email, phone },
-      products: [{ name: description, priceSen: quote.totalSen, qty: 1 }],
-      due: holdUntil,
-    });
-    await setPayment(env.DB, order.id, purchase.id, purchase.checkoutUrl);
-  } catch (error) {
-    console.error(error);
-    await moveOrder(env.DB, order.id, ["pending_payment"], "cancelled", "system", now);
+  const payment = await openPayment(env, order, [{ name: description, priceSen: quote.totalSen, qty: 1 }]);
+  if (!payment.ok) {
     await setRequestStatus(env.DB, request.id, request.status);
     return fail("upstream", "CHIP didn't accept the payment link. Try again in a minute.");
   }

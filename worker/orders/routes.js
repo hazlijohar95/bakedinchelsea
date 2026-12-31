@@ -3,16 +3,15 @@
 
 import { pointsFor, usablePoints, worthSen } from "../../site/js/shop/points.js";
 import { accountSession } from "../account/session.js";
-import { createPurchase, isFake, isPaid, purchaseStatus } from "../chip.js";
+import { isFake, isPaid, purchaseStatus } from "../chip.js";
 import { listProducts } from "../db/menu.js";
 import { birthdayOf } from "../db/occasions.js";
-import { getOrder, insertOrderIfRoom, liveHolds, orderIdForPayment, setPayment } from "../db/orders.js";
+import { getOrder, insertOrderIfRoom, liveHolds, orderIdForPayment } from "../db/orders.js";
 import { pointsForCheckout, pointsOf } from "../db/points.js";
 import { capacityOn } from "../domain/calendar.js";
 import { isDate } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import {
-  ALREADY_PAID,
   acceptsPayment,
   HELD_TOO_LONG,
   holdEnd,
@@ -27,10 +26,11 @@ import {
 import { emailKey } from "../domain/popup.js";
 import { slotText } from "../domain/settings.js";
 import { clientKeyOf } from "../guard.js";
-import { html, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "../http.js";
+import { html, json, jsonBody, page, redirect, sameOrigin, str } from "../http.js";
 import { sameSecret } from "../security/secrets.js";
 import { availability, checkoutDays } from "./availability.js";
-import { cancelUnpaid, confirmPayment, replaceCheckouts } from "./commands.js";
+import { buyerOf, checkBuyer, openPayment } from "./checkout.js";
+import { confirmPayment } from "./commands.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/order.js").Standing} Standing */
@@ -91,20 +91,11 @@ async function pointsAsked(env, session, { asked, email, subtotalSen, rules }, n
 
 /** @param {Request} request @param {Env} env */
 async function placeOrder(request, env) {
-  /** @type {Record<string, unknown>} */
-  let body;
-  try {
-    const parsed = await request.json();
-    body = parsed !== null && typeof parsed === "object" ? /** @type {Record<string, unknown>} */ (parsed) : {};
-  } catch {
-    return json({ error: "Something went wrong. Please refresh and try again." }, { status: 400 });
-  }
+  const body = await jsonBody(request);
+  if (!body) return json({ error: "Something went wrong. Please refresh and try again." }, { status: 400 });
   const now = new Date();
-  const str = (/** @type {unknown} */ v, /** @type {number} */ max) =>
-    typeof v === "string" ? v.trim().slice(0, max) : "";
-  const name = str(body.name, 100);
-  const email = str(body.email, 254).toLowerCase();
-  const phone = normalisePhone(str(body.phone, 30));
+  const buyer = buyerOf(body);
+  const { email, phone } = buyer;
   const note = str(body.note, 500);
   const pickupDate = str(body.pickupDate, 10);
   const pickupSlot = str(body.pickupSlot, 20);
@@ -125,9 +116,8 @@ async function placeOrder(request, env) {
   const priced = priceCart(body.lines, new Map(menu.map((p) => [p.slug, p])), settings);
   if (!priced.ok) return json({ error: priced.error }, { status: 400 });
 
-  if (!name) return json({ error: "Please add your name." }, { status: 400 });
-  if (!isEmail(email)) return json({ error: "Please check your email address." }, { status: 400 });
-  if (!phone) return json({ error: "Please check your phone number, for example 012 345 6789." }, { status: 400 });
+  const checked = checkBuyer(buyer);
+  if (!checked.ok) return json({ error: checked.error }, { status: 400 });
   if (!settings.slots.some((s) => s.id === pickupSlot))
     return json({ error: "Please choose a collection time." }, { status: 400 });
 
@@ -183,9 +173,7 @@ async function placeOrder(request, env) {
     id: newOrderId(),
     accessKey: newAccessKey(),
     kind: /** @type {const} */ ("menu"),
-    name,
-    email,
-    phone,
+    ...checked.customer,
     note,
     pickupDate,
     pickupSlot,
@@ -210,41 +198,23 @@ async function placeOrder(request, env) {
     return json({ error: "That day has just filled up. Please choose another." }, { status: 409 });
   }
 
-  /** The new order as `cancelUnpaid` takes it. @type {{ id: string, paymentId: string | null }} */
-  const placed = { id: order.id, paymentId: null };
-  try {
-    const purchase = await createPurchase(env, {
-      orderId: order.id,
-      accessKey: order.accessKey,
-      customer: { name, email, phone },
-      // With points used, CHIP is given one line at the price left to pay, so its total can't differ from ours.
-      products: discountSen
-        ? [
-            {
-              name: `${priced.lines.map((l) => `${l.qty} × ${l.name}`).join(", ")}, after ${rm(discountSen)} off with points`,
-              priceSen: totalSen,
-              qty: 1,
-            },
-          ]
-        : priced.lines.map((l) => ({
-            name: `${l.name} ${l.sizeLabel}${l.message ? " + plaque" : ""}`,
-            priceSen: l.unitPriceSen,
-            qty: l.qty,
-          })),
-      due: holdUntil,
-    });
-    placed.paymentId = purchase.id;
-    await setPayment(env.DB, order.id, purchase.id, purchase.checkoutUrl);
-    if (!(await replaceCheckouts(env, mine, new Date()))) {
-      await cancelUnpaid(env, placed, "system", new Date());
-      return json({ error: ALREADY_PAID }, { status: 409 });
-    }
-    return json({ url: purchase.checkoutUrl, orderId: order.id, orderUrl: `/order/${order.id}?k=${order.accessKey}` });
-  } catch (error) {
-    console.error(error);
-    await cancelUnpaid(env, placed, "system", new Date());
-    return json({ error: "We couldn't start the payment. Please try again in a minute." }, { status: 502 });
-  }
+  // With points used, CHIP is given one line at the price left to pay, so its total can't differ from ours.
+  const products = discountSen
+    ? [
+        {
+          name: `${priced.lines.map((l) => `${l.qty} × ${l.name}`).join(", ")}, after ${rm(discountSen)} off with points`,
+          priceSen: totalSen,
+          qty: 1,
+        },
+      ]
+    : priced.lines.map((l) => ({
+        name: `${l.name} ${l.sizeLabel}${l.message ? " + plaque" : ""}`,
+        priceSen: l.unitPriceSen,
+        qty: l.qty,
+      }));
+  const payment = await openPayment(env, order, products, mine);
+  if (!payment.ok) return json({ error: payment.error }, { status: payment.code === "conflict" ? 409 : 502 });
+  return json({ url: payment.url, orderId: order.id, orderUrl: `/order/${order.id}?k=${order.accessKey}` });
 }
 
 /**

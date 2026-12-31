@@ -230,10 +230,35 @@ test("a second checkout that is refused leaves the first one holding its day", a
   assert.equal(await status(), "pending_payment", "more cakes than the day has");
 
   env.CHIP_SECRET_KEY = "key";
-  t.mock.method(console, "error", () => {});
   t.mock.method(globalThis, "fetch", async () => new Response("down", { status: 503 }));
   assert.equal((await order()).status, 502);
-  assert.equal(await status(), "pending_payment", "CHIP not answering");
+  assert.equal(await status(), "pending_payment", "CHIP refusing it");
+  const failed = logs.filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
+  assert.deepEqual(
+    failed.map(({ event, status, error }) => ({ event, status, error })),
+    [{ event: "payment_not_opened", status: 503, error: "ChipError" }],
+  );
+});
+
+test("a checkout CHIP never answers gives up, and lets go of its cakes", async (t) => {
+  const freeOn = async (/** @type {string} */ date) =>
+    (await (await call("/api/days")).json()).days.find((/** @type {{ date: string }} */ d) => d.date === date)
+      .remaining;
+  const date = await firstOpenDay();
+  const free = await freeOn(date);
+  env.CHIP_SECRET_KEY = "key";
+  t.mock.method(AbortSignal, "timeout", () => AbortSignal.abort(new DOMException("too slow", "TimeoutError")));
+  t.mock.method(globalThis, "fetch", async (/** @type {string} */ _url, /** @type {RequestInit} */ init) => {
+    init.signal?.throwIfAborted();
+    throw new Error("this would have waited for ever");
+  });
+  const response = await order({ pickupDate: date });
+  assert.equal(response.status, 502);
+  assert.match((await response.json()).error, /couldn't start the payment/);
+  const { orderId, error } = JSON.parse(logs.find((l) => l.includes("payment_not_opened")) ?? "{}");
+  assert.equal(error, "TimeoutError");
+  assert.equal((await getOrder(d1, orderId))?.status, "cancelled");
+  assert.equal(await freeOn(date), free);
 });
 
 test("one connection can't hold more than two open checkouts", async () => {

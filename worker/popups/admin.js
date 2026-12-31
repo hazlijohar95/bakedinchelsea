@@ -48,7 +48,8 @@ import {
 import { opensBeforeWaitlistCloses, waitlistPhase } from "../domain/waitlist.js";
 import { whenText, windowText } from "../emails/popups.js";
 import { field } from "../http.js";
-import { cancelUnpaid, refundPayment } from "../orders/commands.js";
+import { cancelUnpaid } from "../orders/checkout.js";
+import { refundPayment } from "../orders/commands.js";
 import { livePopup } from "./live.js";
 import { sendCancellations, sendPassCancelled } from "./notify.js";
 

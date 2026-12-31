@@ -61,6 +61,7 @@ Each event is one JSON line, such as `{"event":"order_placed","orderId":"BIC-7K2
 | `ops_alert_failed`        | An alert to Marina couldn't be recorded or sent, often because the database is what's down.                                                                                       | `ref` (which alert), `error`                                               |
 | `payment_check_failed`    | The payment check couldn't check or confirm one order: CHIP doesn't know the purchase (404), or confirming it threw. The other orders were still checked.                         | `orderId`, `purchaseId`, `status` or `error`, `where`                      |
 | `payment_notice_failed`   | The cron couldn't send the news of one paid order that nobody had been told about. The next run tries again.                                                                      | `orderId`, `error`, `where`                                                |
+| `payment_not_opened`      | CHIP refused to open a payment, or didn't answer within 20 seconds. The checkout or quote was cancelled, so it holds nothing.                                                     | `orderId`, `error`, `status`                                               |
 | `personal_data_removed`   | The retention job removed personal data. Logged only when it removed something.                                                                                                   | `orders`, `requests`, `priority`, `waitlist`, `details`, `points` (counts) |
 | `points_expired`          | Points nobody used in time ran out.                                                                                                                                               | `people`                                                                   |
 | `waitlist_trap`           | A waitlist join filled the hidden box bots fill, so it got the thank-you and nothing was stored. Many in a row from real people would mean autofill is filling it.                | `path`                                                                     |
@@ -234,7 +235,7 @@ Symptoms:
 
 - Marina gets a "CHIP isn't answering" alert.
 - Checkout shows "We couldn't start the payment".
-- `payment_callback_failed` and `chip_unreachable` events appear in the logs.
+- `payment_not_opened`, `payment_callback_failed` and `chip_unreachable` events appear in the logs.
 
 What to do:
 

@@ -11,7 +11,7 @@ import { adjustPoints, expirePoints, pointsForCheckout, pointsOf } from "../work
 import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { getSettings, saveSettings } from "../worker/db/settings.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
-import { cancelUnpaid } from "../worker/orders/commands.js";
+import { cancelUnpaid } from "../worker/orders/checkout.js";
 import { orderApi } from "../worker/orders/routes.js";
 import { popupRoutes } from "../worker/popups/public.js";
 import { removePersonalData } from "../worker/retention.js";

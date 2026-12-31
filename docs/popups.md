@@ -32,7 +32,7 @@ A pass is an `orders` row with `kind = 'popup'` and a `popup_id`. Its slices are
 
 This reuses, unchanged:
 
-- `createPurchase` with `due_strict`, so an unpaid checkout can't be paid after its hold.
+- `openPayment` (`worker/orders/checkout.js`), which opens the CHIP payment with `due_strict`, so an unpaid checkout can't be paid after its hold.
 - The CHIP callback, which finds the order by `payment_id` and re-fetches the status.
 - The return redirect, the ten-minute lost-callback reconcile and hold expiry.
 - Paid-after-cancellation alerts.

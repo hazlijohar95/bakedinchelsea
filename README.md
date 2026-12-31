@@ -130,7 +130,7 @@ The admin is at <http://localhost:4173/admin>. Sign in with an address listed in
 | Data     | `db/`                                                                                           | Every query, one module per group of tables. Nothing else runs SQL.                              |
 | Services | `chip.js`, `guard.js`, `emails/`, `account/session.js`                                          | Payments, the request gate, customers' sign-in, and the words of every email and alert.          |
 | Notify   | `notify.js`, `popups/notify.js`, `popups/live.js`, `waitlist/notify.js`, `account/notify.js`    | Sending email and Telegram once, a pop-up's live stock, and the waitlist's emails.               |
-| Commands | `orders/commands.js`, `orders/availability.js`                                                  | Everything that changes an order, and which days are bookable.                                   |
+| Commands | `orders/commands.js`, `orders/checkout.js`, `orders/availability.js`                            | Everything that changes an order, what every checkout shares, and which days are bookable.       |
 | Jobs     | `orders/jobs.js`, `popups/schedule.js`, `retention.js`                                          | What the cron runs: payment checks, reminders, pop-up notices, retention.                        |
 | Routes   | `shop/`, `popups/`, `waitlist/`, `account/`, `admin/`, `orders/routes.js`, `security/health.js` | Pages, endpoints and the admin's loaders and actions.                                            |
 

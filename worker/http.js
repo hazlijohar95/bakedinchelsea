@@ -219,6 +219,19 @@ export function field(form, key, max = 500) {
   return typeof v === "string" ? v.trim().slice(0, max) : "";
 }
 
+/** One value of a JSON body, as `field` reads one of a form's. @param {unknown} v @param {number} max */
+export const str = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+/** A JSON body as an object: empty when it's anything else, null when it isn't JSON. @param {Request} request @returns {Promise<Record<string, unknown> | null>} */
+export async function jsonBody(request) {
+  try {
+    const parsed = await request.json();
+    return parsed !== null && typeof parsed === "object" ? /** @type {Record<string, unknown>} */ (parsed) : {};
+  } catch {
+    return null;
+  }
+}
+
 // `?`, `&` and `%` mean something in a mailto: link, and real addresses don't use them.
 const EMAIL = /^[^\s@?&%]+@[^\s@?&%]+\.[^\s@?&%]+$/;
 /** @param {string} value */

@@ -3,24 +3,14 @@
 
 import { icsFor } from "../../site/js/calendar.js";
 import { pointsFor } from "../../site/js/shop/points.js";
-import { createPurchase } from "../chip.js";
 import { listProducts } from "../db/menu.js";
-import { setPayment } from "../db/orders.js";
 import { getPass, insertPassIfRoom, openCheckouts, passesOf, passportOf, slicesHeldBy } from "../db/passes.js";
 import { getPopup, listPopups } from "../db/popups.js";
 import { priorityFor, priorityPlace } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
 import { currentWaitlist, entryKeys, paidPassOf } from "../db/waitlist.js";
 import { shortMoment } from "../domain/dates.js";
-import {
-  ALREADY_PAID,
-  HELD_TOO_LONG,
-  holdEnd,
-  MIN_HOLD_MS,
-  newAccessKey,
-  newOrderId,
-  replacedCheckout,
-} from "../domain/order.js";
+import { HELD_TOO_LONG, holdEnd, MIN_HOLD_MS, newAccessKey, newOrderId, replacedCheckout } from "../domain/order.js";
 import {
   cutoffAt,
   emailKey,
@@ -35,8 +25,8 @@ import {
 } from "../domain/popup.js";
 import { popupWaitlist } from "../domain/waitlist.js";
 import { clientKeyOf } from "../guard.js";
-import { edgeCached, isEmail, json, normalisePhone, page, sameOrigin } from "../http.js";
-import { cancelUnpaid, replaceCheckouts } from "../orders/commands.js";
+import { edgeCached, isEmail, json, jsonBody, page, sameOrigin, str } from "../http.js";
+import { buyerOf, checkBuyer, openPayment } from "../orders/checkout.js";
 import { sameSecret } from "../security/secrets.js";
 import { shareImage, shell } from "../shop/layout.js";
 import { livePopup, liveState, liveWithout, publicView } from "./live.js";
@@ -335,29 +325,15 @@ async function earlyAccessOf(d1, popupId, { emailKey, phone, invite }, now, exce
   return passport(card.stamps, card.used).rewards > 0 ? { priorityId: null, onList: false, passport: true } : null;
 }
 
-/** A JSON body as an object: empty when it's anything else. @param {Request} request @returns {Promise<Record<string, unknown> | null>} */
-async function bodyOf(request) {
-  try {
-    const parsed = await request.json();
-    return parsed !== null && typeof parsed === "object" ? /** @type {Record<string, unknown>} */ (parsed) : {};
-  } catch {
-    return null;
-  }
-}
-
-/** @param {unknown} v @param {number} max */
-const str = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-
 /**
  * Whether a buyer may pre-order in a pop-up's early window, asked as soon as their email and phone are typed so
  * someone without early access learns it before choosing slices, not at Pay. Checkout checks again, the same way.
  * @param {Request} request @param {Env} env
  */
 async function earlyCheck(request, env) {
-  const body = (await bodyOf(request)) ?? {};
+  const body = (await jsonBody(request)) ?? {};
   const now = new Date();
-  const email = str(body.email, 254).toLowerCase();
-  const phone = normalisePhone(str(body.phone, 30));
+  const { email, phone } = buyerOf(body);
   if (!isEmail(email) || !phone) return refuse("Not found", 404);
   const key = emailKey(email);
   const who = {
@@ -375,13 +351,12 @@ async function earlyCheck(request, env) {
 
 /** @param {Request} request @param {Env} env */
 async function placePreorder(request, env) {
-  const body = await bodyOf(request);
+  const body = await jsonBody(request);
   if (!body) return refuse("Something went wrong. Please refresh and try again.");
   const now = new Date();
   const popupId = str(body.popupId, 40);
-  const name = str(body.name, 100);
-  const email = str(body.email, 254).toLowerCase();
-  const phone = normalisePhone(str(body.phone, 30));
+  const buyer = buyerOf(body);
+  const { email } = buyer;
   const key = emailKey(email);
   const clientKey = await clientKeyOf(request, env);
   // Everything checkout reads, asked for at once rather than one query after another, so it waits for the database
@@ -389,16 +364,20 @@ async function placePreorder(request, env) {
   const [current, settings, open, passes] = await Promise.all([
     livePopup(env.DB, popupId, now),
     getSettings(env.DB),
-    openCheckouts(env.DB, { emailKey: key, phone, clientKey, replaces: replacedCheckout(body.replaces) }, now),
+    openCheckouts(
+      env.DB,
+      { emailKey: key, phone: buyer.phone, clientKey, replaces: replacedCheckout(body.replaces) },
+      now,
+    ),
     passesOf(env.DB, popupId, now),
   ]);
   if (!current || current.popup.status === "draft") return refuse("That pop-up isn't taking pre-orders.", 404);
   const { popup } = current;
   if (!settings.ordersOpen) return refuse("Pre-orders are paused for a moment. Please try again soon.");
 
-  if (!name) return refuse("Please add your name.");
-  if (!isEmail(email)) return refuse("Please check your email address.");
-  if (!phone) return refuse("Please check your phone number, for example 012 345 6789.");
+  const checked = checkBuyer(buyer);
+  if (!checked.ok) return refuse(checked.error);
+  const { phone } = checked.customer;
 
   const parsed = parsePreorder(body.lines, body.windowId, popup);
   if (!parsed.ok) return refuse(parsed.error);
@@ -458,10 +437,8 @@ async function placePreorder(request, env) {
     id: newOrderId(),
     accessKey: newAccessKey(),
     popupId: popup.id,
-    name,
-    email,
+    ...checked.customer,
     emailKey: key,
-    phone,
     pickupDate: eventDate(popup),
     windowId: preorder.windowId,
     lines: preorder.lines,
@@ -500,32 +477,14 @@ async function placePreorder(request, env) {
     );
   }
 
-  /** The new pass as `cancelUnpaid` takes it. @type {{ id: string, paymentId: string | null }} */
-  const placed = { id: pass.id, paymentId: null };
-  try {
-    const purchase = await createPurchase(env, {
-      orderId: pass.id,
-      accessKey: pass.accessKey,
-      customer: { name, email, phone },
-      products: preorder.lines.map((l) => ({
-        name: `${l.name} slice, ${popup.title}`,
-        priceSen: popup.priceSen,
-        qty: l.qty,
-      })),
-      due: holdUntil,
-    });
-    placed.paymentId = purchase.id;
-    await setPayment(env.DB, pass.id, purchase.id, purchase.checkoutUrl);
-    if (!(await replaceCheckouts(env, mine, new Date()))) {
-      await cancelUnpaid(env, placed, "system", new Date());
-      return refuse(ALREADY_PAID, 409);
-    }
-    return json({ url: purchase.checkoutUrl, orderId: pass.id, orderKey: pass.accessKey });
-  } catch (error) {
-    console.error(error);
-    await cancelUnpaid(env, placed, "system", new Date());
-    return refuse("We couldn't start the payment. Please try again in a minute.", 502);
-  }
+  const products = preorder.lines.map((l) => ({
+    name: `${l.name} slice, ${popup.title}`,
+    priceSen: popup.priceSen,
+    qty: l.qty,
+  }));
+  const payment = await openPayment(env, pass, products, mine);
+  if (!payment.ok) return refuse(payment.error, payment.code === "conflict" ? 409 : 502);
+  return json({ url: payment.url, orderId: pass.id, orderKey: pass.accessKey });
 }
 
 /** @param {Popup} popup @param {import("../domain/popup.js").Phase} phase */
