@@ -7,6 +7,7 @@ import {
   type SettingsError,
   type SlotRow,
   settingsDraftFromForm,
+  settingsVersion,
   WEEK,
 } from "../../../worker/admin/settings.js";
 import { count } from "../../../worker/admin/ui.js";
@@ -280,9 +281,9 @@ function SettingsForm({
   const submit: Action = async (opts) => {
     setFailure(null);
     const result = await saveSettings(opts);
-    setUnsaved(false);
     setQuiet(!("to" in result));
     if ("to" in result) {
+      setUnsaved(false);
       // A save that leaves the settings as they were keeps this form, so its times start again from them here.
       redraw(d);
       setErrors([]);
@@ -304,7 +305,6 @@ function SettingsForm({
     if (!next) return;
     redraw(next);
     setErrors([]);
-    setUnsaved(true);
     setQuiet(true);
     form.dispatchEvent(new Event("input", { bubbles: true }));
     const last = next.slots.length - 1;
@@ -335,10 +335,12 @@ function SettingsForm({
       {errors.length ? <ErrorSummary errors={errors} /> : null}
       <ActionForm
         action={submit}
+        hidden={{ base: settingsVersion(d) }}
         className="stack"
         alert={false}
+        onEdit={() => setUnsaved(true)}
         onError={(e) => {
-          if (!isSettingsError(e)) setFailure(e);
+          if (!isSettingsError(e) || !e.errors.length) setFailure(e);
         }}
       >
         <section className="card stack">
@@ -552,7 +554,7 @@ function Settings() {
         </p>
       ))}
       {/* Drawn afresh from what was saved, so new times carry the codes the save gave them. */}
-      <SettingsForm key={JSON.stringify(v.draft)} draft={v.draft} upcoming={v.upcoming} setQuiet={setQuiet} />
+      <SettingsForm key={settingsVersion(v.draft)} draft={v.draft} upcoming={v.upcoming} setQuiet={setQuiet} />
       <SignOut all className="after" button="btn small" />
     </Page>
   );

@@ -11,6 +11,7 @@ import {
   settingsDraft,
   settingsDraftFromForm,
   settingsFromDraft,
+  settingsVersion,
 } from "../worker/admin/settings.js";
 import { insertOrderIfRoom, listOrders } from "../worker/db/orders.js";
 import { getSettings } from "../worker/db/settings.js";
@@ -411,4 +412,23 @@ test("orders still list when the stored settings are unreadable", async () => {
     (await listOrders(h.db, { from: date, to: date })).map((o) => o.id),
     ["BIC-BBB234", "BIC-AAA234"],
   );
+});
+
+test("a save over newer settings is refused, and one sent again after a lost answer isn't", async () => {
+  const h = adminHarness();
+  const base = settingsVersion((await loadSettings(h.ctx())).draft);
+  const mine = settingsForm(await getSettings(h.db), { base, leadDays: "4", slotLabel: ["9am to 11am"], slotId: [""] });
+  assert.equal(to(await save(h, mine)), "/admin/settings?m=saved");
+  assert.equal(to(await save(h, mine)), "/admin/settings?m=saved", "the same save again");
+
+  const old = await save(h, { ...mine, leadDays: "6" });
+  assert.ok("error" in old);
+  assert.match(old.error, /changed since you opened this page/);
+  assert.equal((await getSettings(h.db)).leadDays, 4, "nothing was saved");
+
+  // The switches at the top aren't in the form, so using one doesn't make an open form old.
+  const now = settingsVersion((await loadSettings(h.ctx())).draft);
+  await setOrdersOpen(h.ctx(), form({ open: "0" }));
+  assert.equal(to(await save(h, { ...mine, base: now, leadDays: "6" })), "/admin/settings?m=saved");
+  assert.equal((await getSettings(h.db)).leadDays, 6);
 });

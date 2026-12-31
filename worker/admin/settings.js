@@ -320,14 +320,26 @@ export async function loadSettings(c) {
   };
 }
 
+const STALE =
+  "Settings have changed since you opened this page, so nothing was saved. Reload it to see them as they are now, then make your change again.";
+
+/** The long form as stored, to tell a save over it from one over an older page. @param {SettingsDraft} d */
+export const settingsVersion = (d) => JSON.stringify(d);
+
 /**
- * Save the long form. Taking orders isn't in it, so a save leaves that as it is.
+ * Save the long form. Taking orders isn't in it, so a save leaves that as it is. The form's `base` is the version she
+ * was editing, and a save over a newer one is refused, unless that one says the same: her own save, sent again because
+ * its answer was lost.
  * @param {AdminCtx} c @param {FormData} form @returns {Promise<{ to: string } | SettingsError>}
  */
 export async function saveSettingsForm(c, form) {
   const current = await getSettings(c.env.DB);
   const parsed = settingsFromDraft(settingsDraftFromForm(form), current);
   if (!parsed.ok) return { ...parsed.errors[0], errors: parsed.errors };
+  const base = form.get("base");
+  const now = settingsVersion(settingsDraft(current));
+  if (base && base !== now && settingsVersion(settingsDraft(parsed.settings)) !== now)
+    return { error: STALE, errors: [] };
   await saveSettings(c.env.DB, parsed.settings);
   return { to: withFlash("/admin/settings", "saved") };
 }
