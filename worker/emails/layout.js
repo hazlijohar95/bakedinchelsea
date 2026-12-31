@@ -44,8 +44,9 @@ import { longMoment } from "../domain/dates.js";
  *   | { kind: "code", code: string }
  *   | { kind: "list", items: string[], label?: string }} Block
  * @typedef {{ siteUrl: string, subject: string, preheader: string, art?: Art, heading: string, lede?: string,
- *   blocks: Block[] }} Email  `siteUrl` is the origin the pictures and fonts are served from.
- * @typedef {{ subject: string, html: string, text: string }} Rendered
+ *   blocks: Block[], fromName?: string }} Email  `siteUrl` is the origin the pictures and fonts are served from.
+ * @typedef {{ subject: string, html: string, text: string, fromName?: string }} Rendered  `fromName` is who the inbox
+ *   says it's from, when that isn't just the shop.
  */
 
 // The site's tokens by value, because email clients have no custom properties.
@@ -63,6 +64,10 @@ const SANS = "DM Sans, Helvetica Neue, Helvetica, Arial, sans-serif";
 const SERIF = "Instrument Serif, Georgia, Times New Roman, serif";
 const MONO = "DM Mono, SFMono-Regular, Menlo, Consolas, monospace";
 export const INSTAGRAM = "https://www.instagram.com/bakedinchelsea";
+/** Who an email that asks for an answer is from: people write back to a person sooner than to a shop. */
+export const FROM_MARINA = "Marina at Baked in Chelsea";
+/** What the thank-yous ask. The answers come back as replies, to REPLY_TO. */
+export const ONE_QUESTION = "One question: what should we change for next time?";
 
 // Apple Mail and iOS load these; Gmail and Outlook fall back to the next name in each stack. React Email's Font also
 // sets its family on every element, so DM Sans, the body's, comes last.
@@ -480,6 +485,7 @@ export function renderEmail(email) {
     subject,
     html: `<!doctype html>${page.replace("</head>", () => `${MSO_HEAD}</head>`)}`,
     text: renderText(email),
+    fromName: email.fromName,
   };
 }
 

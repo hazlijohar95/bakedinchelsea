@@ -39,7 +39,9 @@ beforeEach(async () => {
     ADMIN_EMAILS: "marina@example.com",
     REPLY_TO: "",
     EMAIL: {
-      async send(/** @type {{ to: string, subject: string, html: string, text: string }} */ mail) {
+      async send(
+        /** @type {{ to: string, from: { name: string }, subject: string, html: string, text: string }} */ mail,
+      ) {
         if (failNext > 0) {
           failNext -= 1;
           throw new Error("send failed");
@@ -221,7 +223,10 @@ test("the thank-you goes once when an order is collected, even if Marina moves i
     to("aisha@example.com").map((m) => m.subject),
     [`Your cake is ready to collect (${id})`, "How was the cake?"],
   );
-  assert.ok(to("aisha@example.com")[1].html.includes("https://www.instagram.com/bakedinchelsea"));
+  const [ready, thanks] = to("aisha@example.com");
+  assert.ok(thanks.html.includes("https://www.instagram.com/bakedinchelsea"));
+  assert.match(thanks.text, /what should we change for next time\? Just reply to this email/);
+  assert.deepEqual([ready.from.name, thanks.from.name], ["Baked in Chelsea", "Marina at Baked in Chelsea"]);
 });
 
 test("a customer's line breaks can't add lines to a Telegram alert", async () => {

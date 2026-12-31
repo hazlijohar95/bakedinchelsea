@@ -16,7 +16,7 @@ import {
   windowsOf,
 } from "../domain/popup.js";
 import { html } from "../http.js";
-import { INSTAGRAM, renderEmail } from "./layout.js";
+import { FROM_MARINA, INSTAGRAM, ONE_QUESTION, renderEmail } from "./layout.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("../db/passes.js").Pass} Pass */
@@ -117,12 +117,14 @@ export function passReminder(p, pass, siteUrl) {
 export function passThanks(p, pass, siteUrl) {
   return renderEmail({
     siteUrl,
+    fromName: FROM_MARINA,
     subject: pass.slices === 1 ? "How was the slice?" : "How were the slices?",
-    preheader: `Thanks for coming to ${p.title}. Your passport has a new stamp.`,
+    preheader: `Thanks for coming to ${p.title}. ${ONE_QUESTION}`,
     art: art(pass),
     heading: `Thanks for coming, ${pass.name}.`,
     lede: `We hope your ${sliceWord(pass.slices)} made it home. No judgement if ${pass.slices === 1 ? "it" : "they"} didn't.`,
     blocks: [
+      { kind: "note", text: `${ONE_QUESTION} Just reply to this email.` },
       {
         kind: "text",
         text: `Your pop-up passport has a new stamp. Collect ${STAMPS_FOR_REWARD} and the next pop-up opens to you before everyone else.`,

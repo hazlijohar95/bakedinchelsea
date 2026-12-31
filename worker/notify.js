@@ -26,7 +26,7 @@ import { errorName, logEvent } from "./security/log.js";
 /** @typedef {import("./db/ledger.js").Kind} Kind */
 /** @typedef {import("./emails/layout.js").Rendered} Rendered */
 /** @typedef {import("./emails/digest.js").DigestDay} DigestDay */
-/** @typedef {{ to: string, subject: string, html: string, text: string }} Mail */
+/** @typedef {{ to: string } & Rendered} Mail */
 
 /** @param {Env} env @param {Mail} mail */
 export async function sendEmail(env, mail) {
@@ -35,7 +35,7 @@ export async function sendEmail(env, mail) {
     return;
   }
   await env.EMAIL.send({
-    from: { email: env.MAIL_FROM, name: "Baked in Chelsea" },
+    from: { email: env.MAIL_FROM, name: mail.fromName ?? "Baked in Chelsea" },
     to: mail.to,
     subject: mail.subject,
     replyTo: env.REPLY_TO || undefined,

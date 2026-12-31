@@ -1711,6 +1711,7 @@ test("the day after, whoever collected gets one thank-you, and an older pop-up g
     emails.map((e) => [e.to, e.subject]),
     [["aisha@example.com", "How was the slice?"]],
   );
+  assert.match(emails[0].text, /what should we change for next time\? Just reply to this email/);
 });
 
 // ---- Retention ----

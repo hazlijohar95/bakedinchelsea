@@ -9,7 +9,7 @@ import { REFUND_TIMING } from "../domain/popup.js";
 import { slotText } from "../domain/settings.js";
 import { html, mailto, normalisePhone } from "../http.js";
 import { cakeName } from "./digest.js";
-import { INSTAGRAM, moment, oneLine, renderEmail } from "./layout.js";
+import { FROM_MARINA, INSTAGRAM, moment, ONE_QUESTION, oneLine, renderEmail } from "./layout.js";
 import { getsReminder } from "./schedule.js";
 
 /** @typedef {Omit<import("../db/orders.js").Order, "events">} Order */
@@ -224,12 +224,14 @@ export function collectionReminder(order, ctx) {
 export function thankYou(order, siteUrl) {
   return renderEmail({
     siteUrl,
+    fromName: FROM_MARINA,
     subject: "How was the cake?",
-    preheader: "If you got a photo before the knife came out, we'd love to see it.",
+    preheader: ONE_QUESTION,
     art: art(order),
     heading: `Thanks for ordering, ${order.name}.`,
     lede: "We hope there were no leftovers.",
     blocks: [
+      { kind: "note", text: `${ONE_QUESTION} Just reply to this email.` },
       ...(order.pointsEarn
         ? /** @type {Block[]} */ ([
             {
