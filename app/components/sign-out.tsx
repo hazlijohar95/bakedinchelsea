@@ -4,9 +4,15 @@ import { forgetGuestLists } from "../lib/door-store.js";
 /** How long signing out waits for this phone's saved guest lists to go. */
 const FORGET_MS = 1000;
 
-/** Leaves nothing of the guests on the phone, then signs out. Before the page's scripts load, the form posts by itself. */
-async function forgetThenPost(event: FormEvent<HTMLFormElement>) {
+const EVERYWHERE = "Sign out on every device, this one too? Each needs a new sign-in link after.";
+
+/**
+ * Leaves nothing of the guests on the phone, then signs out. Before the page's scripts load, the form posts by itself.
+ * Signing out everywhere asks first: one tap would end every phone's session.
+ */
+async function forgetThenPost(event: FormEvent<HTMLFormElement>, all: boolean) {
   event.preventDefault();
+  if (all && !window.confirm(EVERYWHERE)) return;
   const form = event.currentTarget;
   const waited = new Promise((resolve) => setTimeout(resolve, FORGET_MS));
   await Promise.race([forgetGuestLists().catch(() => {}), waited]);
@@ -16,7 +22,7 @@ async function forgetThenPost(event: FormEvent<HTMLFormElement>) {
 /** The sign-out button, for this device or, with `all`, every one she is signed in on. */
 export function SignOut({ all = false, className, button }: { all?: boolean; className: string; button?: string }) {
   return (
-    <form className={className} method="post" action="/admin/logout" onSubmit={forgetThenPost}>
+    <form className={className} method="post" action="/admin/logout" onSubmit={(event) => forgetThenPost(event, all)}>
       {all ? <input type="hidden" name="all" value="1" /> : null}
       <button type="submit" className={button}>
         {all ? "Sign out on every device" : "Sign out"}

@@ -147,7 +147,8 @@ export function ProductForm({ draft, title, action, settings, slug, removable, c
   const base = useRef(isNew ? "" : versionOf(draft));
   /** Versions sent whose answer hasn't come: the cake may already be one of them. */
   const unanswered = useRef<string[]>([]);
-  const key = `cake-form:${slug ?? "new"}`;
+  // A copy has a place of its own, so opening Duplicate leaves a half-typed new cake where it is.
+  const key = `cake-form:${slug ?? (copiedFrom ? `new:${copiedFrom}` : "new")}`;
   const formNow = () => {
     const form = place.current?.querySelector("form");
     return form ? new FormData(form) : null;
@@ -207,8 +208,7 @@ export function ProductForm({ draft, title, action, settings, slug, removable, c
   useEffect(() => {
     const kept = readKept(key, keptCake);
     if (!kept) return;
-    // Duplicate starts from its own copy.
-    if (copiedFrom || versionOf(kept.draft) === versionOf(draft)) return forget(key);
+    if (versionOf(kept.draft) === versionOf(draft)) return forget(key);
     const current = kept.base === base.current;
     setStart({ draft: kept.draft, version: 1, restored: current ? "current" : "behind" });
     setTyped(kept.draft);

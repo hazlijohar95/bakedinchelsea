@@ -8,7 +8,12 @@ import { forgetClosedDoors } from "../lib/door-store.js";
 import { getFrame } from "../server/shell";
 
 /** Sections whose lists change while her phone sits in a pocket: they refetch when she comes back to them. */
-const LIVE = new Set<Section>(["today", "orders", "calendar"]);
+const LIVE = new Set<Section>(["today", "orders", "calendar", "popups", "waitlist"]);
+/**
+ * What a refetch would disturb: a form on its way or being typed in, people ticked on the waitlist, and door mode,
+ * which syncs by itself and must never be swapped for an error page.
+ */
+const LEAVE_BE = "form[aria-busy], .field input:focus, .field textarea:focus, input[name=ids]:checked, .door";
 /** How long she must have been away before a live page refetches. */
 const AWAY_MS = 60_000;
 
@@ -36,7 +41,7 @@ function useSection(): Section | null {
   });
 }
 
-/** A live page refetches when she comes back after a minute away, unless she has a form half filled in. */
+/** A live page refetches when she comes back after a minute away, unless she is in the middle of something. */
 function useRefetchOnReturn(live: boolean) {
   const router = useRouter();
   useEffect(() => {
@@ -48,9 +53,8 @@ function useRefetchOnReturn(live: boolean) {
         return;
       }
       const away = hiddenAt && Date.now() - hiddenAt >= AWAY_MS;
-      const typing = document.querySelector("form[aria-busy], .field input:focus, .field textarea:focus");
       // Offline, a refetch would fail and swap the screen she has for an error page.
-      if (away && !typing && navigator.onLine) void router.invalidate();
+      if (away && !document.querySelector(LEAVE_BE) && navigator.onLine) void router.invalidate();
     };
     document.addEventListener("visibilitychange", onChange);
     return () => document.removeEventListener("visibilitychange", onChange);
