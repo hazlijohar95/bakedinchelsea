@@ -6,7 +6,7 @@
  * @typedef {"order_placed" | "payment_confirmed" | "payment_callback_failed" | "hold_expired" | "email_failed"
  *   | "rate_limited" | "rate_limit_unavailable" | "turnstile_rejected" | "turnstile_unavailable" | "request_failed"
  *   | "health_failed" | "payment_reconciled" | "chip_unreachable" | "chip_cancel_failed" | "chip_refund_failed" | "cron_failed"
- *   | "ops_alert_failed" | "payment_check_failed" | "personal_data_removed" | "waitlist_trap" | "website_unknown"
+ *   | "ops_alert_failed" | "payment_check_failed" | "payment_notice_failed" | "personal_data_removed" | "waitlist_trap" | "website_unknown"
  *   | "points_expired" | "code_limit_reached" | "browser_error"} EventName
  *
  * @typedef {object} EventFields

@@ -542,6 +542,10 @@ test("an email held when its Worker stopped goes with the next cron run, once", 
   await sendHeldEmails(h.env, inMinutes(10));
   await sendHeldEmails(h.env, inMinutes(20));
   assert.equal(h.customerMail(failing).length, 0, "one that failed waits for Marina to send it again");
+  await resend(h.ctx(), form({ id: failing, what: "ready" }));
+  assert.equal(h.customerMail(failing).length, 1);
+  await sendHeldEmails(h.env, inMinutes(30));
+  assert.equal(h.customerMail(failing).length, 1, "and once she has, the cron doesn't send another");
 });
 
 test("an order already baking can still be cancelled, after a confirmation, and its refund is owed", async () => {
@@ -709,7 +713,7 @@ test("a refund CHIP refuses stays owed, and nobody is told it is on its way", as
   chip.status = 400;
   const result = await h.act(refundOrder, { id, amount: "129" });
   assert.ok("error" in result);
-  assert.match(result.error, /CHIP refused the refund \(status 400\)/);
+  assert.match(result.error, /CHIP refused the refund for BIC-\w+ \(status 400\)/);
   const v = await h.page(id);
   assert.ok(v.refund);
   assert.ok(!v.order.events.some((e) => e.status === "refunded"), "no refund left in its history");

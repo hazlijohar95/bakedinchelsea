@@ -72,6 +72,7 @@ beforeEach(() => {
       if (refundReply === "down") throw new TypeError("fetch failed");
       if (refundReply !== 200) return Response.json({ __all__: { message: "no", code: "x" } }, { status: refundReply });
       refunds.push({ purchase: decodeURIComponent(refund[1]), amount: JSON.parse(String(init.body)).amount });
+      chip.set(decodeURIComponent(refund[1]), "refunded");
       return Response.json({ type: "payment", payment: { payment_type: "refund" } });
     }
     const cancel = url.match(/\/purchases\/([^/]+)\/cancel\/$/);
@@ -79,6 +80,8 @@ beforeEach(() => {
       chip.set(decodeURIComponent(cancel[1]), "cancelled");
       return Response.json({});
     }
+    const get = url.match(/\/purchases\/([^/]+)\/$/);
+    if (get) return Response.json({ status: chip.get(decodeURIComponent(get[1])) ?? "paid" });
     throw new Error(`unexpected fetch ${url}`);
   };
   // Real emails and a real (faked) CHIP, so the actions' messages and refunds can be checked.
@@ -937,12 +940,12 @@ test("a refund goes through CHIP once, and one CHIP refuses or doesn't answer st
   assert.deepEqual(refunds, [{ purchase: await purchaseOf(aisha), amount: 3000 }], "the whole amount, stated");
   const order = await getOrder(h.db, aisha);
   assert.ok(order?.refundedAt);
-  assert.ok(order.events.some((e) => e.status === "refunded" && e.actor === `${ADMIN} through CHIP`));
+  assert.ok(order.events.some((e) => e.status === "refunded" && e.actor === `${ADMIN}, RM30 through CHIP`));
   await refund(aisha);
   assert.equal(refunds.length, 1, "a second click sends nothing");
 
   refundReply = 400;
-  assert.match(refusal(await refund(bea)).error, /CHIP refused the refund/);
+  assert.match(refusal(await refund(bea)).error, new RegExp(`CHIP refused the refund for ${bea} `));
   assert.equal((await getOrder(h.db, bea))?.refundedAt, null, "still owed");
 
   refundReply = "down";
@@ -952,6 +955,15 @@ test("a refund goes through CHIP once, and one CHIP refuses or doesn't answer st
   assert.ok(!stillOwed?.events.some((e) => e.status === "refunded"), "no refund left in its history");
 
   refundReply = 200;
+  const purchase = String(await purchaseOf(bea));
+  for (const status of ["refunded", "pending_refund"]) {
+    chip.set(purchase, status);
+    assert.match(refusal(await refund(bea)).error, /already has a refund/, "the answer that was lost said yes");
+  }
+  assert.equal(refunds.length, 1, "so nothing more is sent");
+  assert.equal((await getOrder(h.db, bea))?.refundedAt, null, "hers to mark as refunded");
+
+  chip.set(purchase, "paid");
   landed(await refund(bea));
   assert.equal(refunds.length, 2);
   assert.ok((await getOrder(h.db, bea))?.refundedAt);

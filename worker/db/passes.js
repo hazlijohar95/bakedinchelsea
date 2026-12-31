@@ -298,8 +298,8 @@ export async function passesOf(db, popupId, now) {
 }
 
 /**
- * Record that a cancelled pass of this pop-up is refunded, once, with who did it in its history. A refund sent through
- * CHIP marks it first, so a second click finds it taken and can't send the money twice. A pass gets everything back.
+ * Record that Marina refunded a cancelled pass of this pop-up in CHIP's portal, once, with who did it in its history. A
+ * pass gets everything back.
  * @param {Database} db @param {string} popupId @param {string} orderId @param {string} actor @param {Date} now
  */
 export async function setPassRefunded(db, popupId, orderId, actor, now) {

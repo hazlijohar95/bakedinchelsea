@@ -648,6 +648,8 @@ test("admin files are kept for a year and asked for by their content hash", () =
     if (!documentRoute.includes(`"${path}`)) continue;
     assert.match(documentRoute, new RegExp(`${path.replaceAll(".", "\\.")}\\?v=[0-9a-f]{10}"`), path);
   }
+  const nested = immutablePaths("/assets/*\n  Cache-Control: immutable");
+  assert.ok(!nested.includes("/assets/fonts"), "a folder inside one of these is not a file to stamp");
   // The shop's pages load the logo unversioned, so it may not be immutable.
   assert.ok(!immutablePaths().some((p) => p.startsWith("/assets/brand/")));
   assert.equal(lines[lines.indexOf("/assets/brand/*") + 1], "  Cache-Control: public, max-age=86400");

@@ -60,6 +60,7 @@ Each event is one JSON line, such as `{"event":"order_placed","orderId":"BIC-7K2
 | `cron_failed`             | A scheduled job threw. Marina gets a Telegram alert, at most once an hour.                                                                                                        | `job`, `error`, `where`                                                    |
 | `ops_alert_failed`        | An alert to Marina couldn't be recorded or sent, often because the database is what's down.                                                                                       | `ref` (which alert), `error`                                               |
 | `payment_check_failed`    | The payment check couldn't check or confirm one order: CHIP doesn't know the purchase (404), or confirming it threw. The other orders were still checked.                         | `orderId`, `purchaseId`, `status` or `error`, `where`                      |
+| `payment_notice_failed`   | The cron couldn't send the news of one paid order that nobody had been told about. The next run tries again.                                                                      | `orderId`, `error`, `where`                                                |
 | `personal_data_removed`   | The retention job removed personal data. Logged only when it removed something.                                                                                                   | `orders`, `requests`, `priority`, `waitlist`, `details`, `points` (counts) |
 | `points_expired`          | Points nobody used in time ran out.                                                                                                                                               | `people`                                                                   |
 | `waitlist_trap`           | A waitlist join filled the hidden box bots fill, so it got the thank-you and nothing was stored. Many in a row from real people would mean autofill is filling it.                | `path`                                                                     |
@@ -89,6 +90,8 @@ Every ten minutes, the cron asks CHIP about orders from the last 24 hours that h
 - CHIP doesn't know the purchase (404): it is skipped and logged as `payment_check_failed`.
 
 Orders that were ever paid are never checked again, so cancelling a paid order can't look like a new payment.
+
+If the Worker stops, or loses the database, just after marking an order paid, nobody has been told, and neither a repeated callback nor this check says anything about an order that is already paid. So each run also looks for orders and passes paid in the last 24 hours whose customer was never emailed, and sends the confirmation and Marina's alerts (`sendMissedConfirmations` in `worker/orders/jobs.js`). One whose email was tried and failed is left for Marina to send again.
 
 Payments are checked before unpaid checkouts expire in the same run, and hold expiry runs even if the check fails. A paid order found in a run is confirmed rather than expired. If CHIP was down, a paid order whose hold lapsed meanwhile is expired first, then confirmed once CHIP answers, and its alert warns about capacity.
 
@@ -215,7 +218,7 @@ The history reaches back days, and the privacy notice keeps paid orders for seve
 
 1. Get the order id from the customer (it starts `BIC-`). Otherwise, find their payment in the CHIP dashboard: its reference is the order id.
 2. Open the order in `/admin`.
-3. **Status is To bake (paid).** The payment worked and the email didn't send. Marina should already have an "Email not sent" alert. Look for `email_failed` with that order id. If the email domain isn't onboarded, follow the runbook below. Then reply to the customer yourself with their order details.
+3. **Status is To bake (paid).** The payment worked and the email didn't send. Marina should already have an "Email not sent" alert. With no alert, the Worker stopped before it could send, and the next ten-minute run sends it. Otherwise, look for `email_failed` with that order id. If the email domain isn't onboarded, follow the runbook below. Then reply to the customer yourself with their order details.
 4. **Status is Waiting for payment or Not paid in time, but CHIP shows it paid.** Our callback failed. The payment check confirms it within ten minutes, so wait for the next run. If the admin still doesn't show it as To bake after that, look for `payment_callback_failed` or `chip_unreachable`, then replay the callback by hand:
 
    ```bash

@@ -32,13 +32,16 @@ export async function passPaid(env, order, late) {
   if (!found || !popup) return;
   const { pass } = found;
   const now = new Date();
-  if (popup.status === "cancelled" || now.getTime() >= Date.parse(popup.endsAt)) {
+  const endsAt = Date.parse(popup.endsAt);
+  if (popup.status === "cancelled" || (pass.paidAt ? Date.parse(pass.paidAt) : now.getTime()) >= endsAt) {
     // An expired checkout paid too late to collect: refund it rather than confirm a pass nobody can use.
     await moveOrder(env.DB, pass.id, ["paid"], "cancelled", PAID_AFTER_CANCEL, now);
     await notifyPaidAfterCancel(env, order, await getSettings(env.DB));
     await sendCancellations(env, popup, now);
     return;
   }
+  // Paid in time, but told only now, by the cron: a pass is no use once the pop-up is over.
+  if (now.getTime() >= endsAt) return;
   const live = await liveState(env.DB, popup, now);
   const short = popup.flavours
     .map((f) => {

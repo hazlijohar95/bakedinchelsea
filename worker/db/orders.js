@@ -539,8 +539,36 @@ export async function changeOrder(db, id, change, actor, now) {
  */
 
 /**
+ * No email about an order has gone or is going now, and none failed: a failed one is Marina's to send again, and the one
+ * she sends is recorded under its own ref (`resendEmail` in notify.js).
+ * @param {string} id  The SQL for the order's id. @param {string} kinds  For the ledger kinds the email goes under.
+ * @param {string} what  For its name in the failed-email alert.
+ */
+const untold = (id, kinds, what) => `NOT EXISTS (SELECT 1 FROM notifications n
+    WHERE n.kind IN (${kinds}) AND (n.ref = ${id} OR starts_with(n.ref, ${id} || '~resent-')))
+  AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'ops' AND n.ref = 'email_failed:' || ${what} || ':' || ${id})`;
+
+/**
+ * Cake orders and passes paid in a window whose customer was never told, because the Worker stopped or lost the database
+ * just after marking them paid.
+ * @param {Database} db @param {{ from: Date, to: Date }} window @returns {Promise<string[]>}
+ */
+export async function untoldPayments(db, { from, to }) {
+  const { results } = await db
+    .prepare(
+      `SELECT o.id FROM orders o
+       WHERE o.status IN ('paid', 'baking') AND o.email <> '' AND o.paid_at >= ?1 AND o.paid_at <= ?2
+         AND ${untold("o.id", "'confirmed', 'pass'", "'confirmation'")}
+       ORDER BY o.paid_at LIMIT 100`,
+    )
+    .bind(from.toISOString(), to.toISOString())
+    .all();
+  return results.map((r) => String(r.id));
+}
+
+/**
  * Orders made ready or collected in a window whose email never went: it is held for a few seconds after the move, and
- * a Worker stopped in that time takes it along. One that was tried and failed is Marina's to send again.
+ * a Worker stopped in that time takes it along.
  * @param {Database} db @param {{ from: Date, to: Date }} window @returns {Promise<string[]>}
  */
 export async function unsentMoveEmails(db, { from, to }) {
@@ -551,8 +579,7 @@ export async function unsentMoveEmails(db, { from, to }) {
            (SELECT MAX(e.at) FROM order_events e WHERE e.order_id = orders.id AND e.status = orders.status) AS moved_at
          FROM orders WHERE kind <> 'popup' AND status IN ('ready', 'collected') AND email <> '' AND updated_at >= ?1) AS o
        WHERE o.moved_at >= ?1 AND o.moved_at <= ?2
-         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = o.kind AND n.ref = o.id)
-         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'ops' AND n.ref = 'email_failed:' || o.kind || ':' || o.id)
+         AND ${untold("o.id", "o.kind", "o.kind")}
        ORDER BY o.moved_at LIMIT 100`,
     )
     .bind(from.toISOString(), to.toISOString())

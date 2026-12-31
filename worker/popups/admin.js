@@ -5,9 +5,8 @@
 import { CAKES } from "../../site/content.js";
 import { timeRange } from "../../site/js/schedule.js";
 import { withFlash } from "../admin/ui.js";
-import { ChipError, refundPurchase } from "../chip.js";
 import { listProducts } from "../db/menu.js";
-import { clearRefunded, moveOrder } from "../db/orders.js";
+import { moveOrder } from "../db/orders.js";
 import { getPass, passesOf, setPassRefunded } from "../db/passes.js";
 import {
   deleteDraft,
@@ -49,8 +48,7 @@ import {
 import { opensBeforeWaitlistCloses, waitlistPhase } from "../domain/waitlist.js";
 import { whenText, windowText } from "../emails/popups.js";
 import { field } from "../http.js";
-import { cancelUnpaid } from "../orders/commands.js";
-import { errorName, logEvent } from "../security/log.js";
+import { cancelUnpaid, refundPayment } from "../orders/commands.js";
 import { livePopup } from "./live.js";
 import { sendCancellations, sendPassCancelled } from "./notify.js";
 
@@ -809,8 +807,7 @@ export async function cancelPass(c, form) {
 }
 
 /**
- * Send a cancelled pass's refund through CHIP. The pass is marked refunded first, so a second click can't send the
- * money twice; if CHIP refuses or doesn't answer, the mark comes off and the refund stays owed.
+ * Send all of a cancelled pass's money back through CHIP. Its holder heard a refund was coming when it was cancelled.
  * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
  */
 export async function refundPass(c, form) {
@@ -819,25 +816,17 @@ export async function refundPass(c, form) {
   const pass = await namedPass(c, popup, form);
   if (!pass?.paymentId || !(pass.paidAt || pass.paidAfterCancel))
     return { error: "That pass has no payment to refund." };
-  if (!(await setPassRefunded(c.env.DB, popup.id, pass.id, `${c.admin} through CHIP`, c.now)))
-    return { to: `/admin/popups/${popup.id}#refunds` };
-  try {
-    const { pending } = await refundPurchase(c.env, pass.paymentId, pass.totalSen);
-    return { to: withFlash(`/admin/popups/${popup.id}`, pending ? "refund_pending" : "refund_sent", "refunds") };
-  } catch (error) {
-    await clearRefunded(c.env.DB, pass.id, c.now);
-    logEvent("chip_refund_failed", {
-      orderId: pass.id,
-      status: error instanceof ChipError ? error.status : undefined,
-      error: errorName(error),
-    });
-    return {
-      error:
-        error instanceof ChipError && error.status < 500
-          ? `CHIP refused the refund for ${pass.id} (status ${error.status}). Check purchase ${pass.paymentId} in the CHIP portal: it may already be refunded.`
-          : `CHIP didn't answer, so the refund for ${pass.id} may or may not have gone through. Check purchase ${pass.paymentId} in the CHIP portal before trying again.`,
-    };
-  }
+  const refunds = { to: `/admin/popups/${popup.id}#refunds` };
+  if (pass.status !== "cancelled" || pass.refundedAt) return refunds;
+  const sent = await refundPayment(
+    c.env,
+    { id: pass.id, paymentId: pass.paymentId, amountSen: pass.totalSen },
+    { actor: c.admin, now: c.now },
+  );
+  if (sent.ok)
+    return { to: withFlash(`/admin/popups/${popup.id}`, sent.pending ? "refund_pending" : "refund_sent", "refunds") };
+  // Refunded from another tab a moment ago: the list shows it done.
+  return sent.code === "conflict" ? refunds : { error: sent.error };
 }
 
 /**

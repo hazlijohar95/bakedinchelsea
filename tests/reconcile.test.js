@@ -6,9 +6,10 @@ import { saveSettings } from "../worker/db/settings.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import worker from "../worker/index.js";
 import { notifyOps } from "../worker/notify.js";
-import { expireHolds, reconcilePayments } from "../worker/orders/jobs.js";
+import { resend } from "../worker/orders/commands.js";
+import { expireHolds, reconcilePayments, sendMissedConfirmations } from "../worker/orders/jobs.js";
 import { handleChipCallback, orderApi } from "../worker/orders/routes.js";
-import { moveNow } from "./support/act.js";
+import { moveNow, testAct } from "./support/act.js";
 
 const ORIGIN = "https://bakedinchelsea.com";
 const realFetch = globalThis.fetch;
@@ -231,6 +232,80 @@ test("a failed confirmation email tells Marina to contact the customer, once, wi
   const failed = events().filter((e) => e.event === "email_failed");
   assert.ok(failed.length > 0 && failed.every((e) => e.ref === orderId && e.error === "Error"));
   for (const line of logs) assert.ok(!line.includes("aisha@"), "no customer email in the logs");
+});
+
+/** The database, lost as soon as an order is marked paid, as when a Worker stops there. */
+function lostOncePaid() {
+  let lost = false;
+  const db = env.DB;
+  const guard = (statement, marksPaid) => ({
+    ...statement,
+    bind: (...values) => guard(statement.bind(...values), marksPaid || values[0] === "paid"),
+    ...Object.fromEntries(
+      ["first", "all", "run"].map((how) => [
+        how,
+        async (...args) => {
+          if (lost) throw new Error("database gone");
+          const result = await statement[how](...args);
+          if (marksPaid) lost = true;
+          return result;
+        },
+      ]),
+    ),
+  });
+  return {
+    prepare: (sql) => guard(db.prepare(sql), false),
+    batch: async (statements) => {
+      if (lost) throw new Error("database gone");
+      return db.batch(statements);
+    },
+  };
+}
+const inMinutes = (n) => new Date(Date.now() + n * 60_000);
+const toAisha = () => emails.filter((e) => e.to === "aisha@example.com");
+
+test("a payment nobody was told about, because its Worker stopped, is told by the next cron run, once", async () => {
+  const { orderId, paymentId } = await placeOrder();
+  await d1Expire(orderId);
+  chip.set(paymentId, "paid");
+  const url = new URL(`${ORIGIN}/api/chip/callback`);
+  const callback = (given) =>
+    handleChipCallback(new Request(url, { method: "POST", body: JSON.stringify({ id: paymentId }) }), given, ctx, url);
+  await assert.rejects(callback({ ...env, DB: lostOncePaid() }), /database gone/);
+  assert.equal(await status(orderId), "paid");
+  assert.equal((await callback(env))?.status, 200, "CHIP tries again, and the order is already paid");
+  await sendMissedConfirmations(env, new Date());
+  assert.deepEqual([emails, telegrams], [[], []], "a payment this minute may still be on its way to them");
+
+  await sendMissedConfirmations(env, inMinutes(10));
+  assert.equal(toAisha().length, 1);
+  const news = telegrams.filter((t) => t.includes(orderId));
+  assert.equal(news.length, 1, "and Marina hears of the order");
+  assert.match(news[0], /late|expired|lapsed/i, "with the warning that it was paid after its hold");
+  const sent = emails.length;
+  await sendMissedConfirmations(env, inMinutes(20));
+  assert.equal(emails.length, sent);
+});
+
+test("a payment everyone heard about isn't told again, nor one whose email failed", async () => {
+  const told = await placeOrder();
+  chip.set(told.paymentId, "paid");
+  await reconcilePayments(env, new Date());
+  assert.equal(toAisha().length, 1);
+  await sendMissedConfirmations(env, inMinutes(10));
+  assert.equal(toAisha().length, 1);
+
+  const failed = await placeOrder("bea@example.com");
+  chip.set(failed.paymentId, "paid");
+  emailFails = true;
+  await reconcilePayments(env, new Date());
+  emailFails = false;
+  const toBea = () => emails.filter((e) => e.to === "bea@example.com").length;
+  await sendMissedConfirmations(env, inMinutes(10));
+  assert.equal(toBea(), 0, "it waits for Marina to send it again");
+  assert.ok((await resend(env, { orderId: failed.orderId, what: "confirmation" }, testAct())).ok);
+  await sendMissedConfirmations(env, inMinutes(20));
+  assert.equal(toBea(), 1, "and once she has, the cron doesn't send another");
 });
 
 test("expired holds are logged", async () => {

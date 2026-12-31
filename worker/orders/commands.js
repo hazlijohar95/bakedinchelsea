@@ -105,9 +105,21 @@ export async function confirmPayment(env, orderId, actor) {
   const changed = await moveOrder(env.DB, orderId, ["pending_payment", "expired"], "paid", actor, new Date());
   if (!changed) return;
   logEvent("payment_confirmed", { orderId, late: before.status === "expired" });
+  await tellOfPayment(env, orderId);
+}
+
+/**
+ * Tell everyone an order or pass was paid. Each message goes once, so the cron calls this again for one whose Worker
+ * stopped, or lost the database, between marking it paid and telling anyone.
+ * @param {Env} env @param {string} orderId
+ */
+export async function tellOfPayment(env, orderId) {
   const [order, settings] = await Promise.all([getOrder(env.DB, orderId), getSettings(env.DB)]);
-  if (order?.kind === "popup") await passPaid(env, order, before.status === "expired");
-  else if (order) await notifyPaid(env, order, settings, before.status === "expired");
+  if (!order) return;
+  const paid = order.events.findIndex((e) => e.status === "paid");
+  const late = order.events[paid - 1]?.status === "expired";
+  if (order.kind === "popup") await passPaid(env, order, late);
+  else await notifyPaid(env, order, settings, late);
 }
 
 // ---- Marina's commands ----
@@ -258,11 +270,46 @@ const owes = (order) =>
   );
 
 /**
- * Refund a cancelled order through CHIP, all of it or part, and tell the customer it's on its way. The order is marked
- * refunded first, so a second tap can't send the money twice; if CHIP refuses or doesn't answer, the mark comes off and
- * the refund stays owed. CHIP would take a second part refund, so one it has already begun or made is never followed by
- * another: its status says so even when its answer to the first was lost. The amount is kept in the history, beside who
- * sent it.
+ * Send a cancelled order's or pass's money back through CHIP, all of it or part. It is marked refunded first, so a
+ * second tap can't send the money twice; if CHIP refuses or doesn't answer, the mark comes off and the refund stays
+ * owed. CHIP would take a second part refund, so one it has already begun or made is never followed by another: its
+ * status says so even when its answer to the first was lost. The amount is kept in the history, beside who sent it.
+ * The caller checks that the money is owed, and tells the customer.
+ * @param {Env} env @param {{ id: string, paymentId: string, amountSen: number }} owed
+ * @param {Pick<Act, "actor" | "now">} act
+ * @returns {Promise<Result<{ pending: boolean }>>}  `conflict` when it was already refunded.
+ */
+export async function refundPayment(env, { id, paymentId, amountSen }, { actor, now }) {
+  const status = isFake(env) ? "paid" : await purchaseStatus(env, paymentId).catch(() => null);
+  if (status === null)
+    return fail("upstream", `CHIP didn't answer, so nothing was refunded for ${id}. Try again in a minute.`);
+  if (status === "refunded" || status === "pending_refund")
+    return fail(
+      "upstream",
+      `CHIP says payment ${paymentId} already has a refund, so nothing more was sent. Check the amount in the CHIP portal, then mark ${id} as refunded here.`,
+    );
+  if (!isPaid(status))
+    return fail("upstream", `CHIP says payment ${paymentId} is “${status}”, so there is nothing to refund.`);
+  if (!(await settleRefund(env.DB, id, `${actor}, ${rm(amountSen)} through CHIP`, now, { sen: amountSen })))
+    return fail("conflict", "This order was already refunded.");
+  try {
+    const { pending } = await refundPurchase(env, paymentId, amountSen);
+    return { ok: true, pending };
+  } catch (error) {
+    await clearRefunded(env.DB, id, now);
+    const answer = error instanceof ChipError ? error.status : undefined;
+    logEvent("chip_refund_failed", { orderId: id, status: answer, error: errorName(error) });
+    return fail(
+      "upstream",
+      answer !== undefined && answer < 500
+        ? `CHIP refused the refund for ${id} (status ${answer}). Check payment ${paymentId} in the CHIP portal: it may already be refunded, or allow only a full refund.`
+        : `CHIP didn't answer, so the refund for ${id} may or may not have gone through. Check payment ${paymentId} in the CHIP portal before trying again.`,
+    );
+  }
+}
+
+/**
+ * Refund a cancelled cake order, all of it or part, and tell the customer it's on its way.
  * @param {Env} env @param {{ orderId: string, amountSen: number }} input @param {Act} act
  * @returns {Promise<Result<{ pending: boolean }>>}
  */
@@ -273,32 +320,9 @@ export async function refund(env, { orderId, amountSen }, { actor, now, later })
   if (!order.paymentId) return fail("conflict", "This order has no CHIP payment to refund.");
   if (!Number.isSafeInteger(amountSen) || amountSen < 1 || amountSen > order.totalSen)
     return fail("invalid", `Enter an amount up to ${rm(order.totalSen)}, what they paid.`, "amountSen");
-  const status = isFake(env) ? "paid" : await purchaseStatus(env, order.paymentId).catch(() => null);
-  if (status === null) return fail("upstream", "CHIP didn't answer, so nothing was refunded. Try again in a minute.");
-  if (status === "refunded" || status === "pending_refund")
-    return fail(
-      "upstream",
-      `CHIP says payment ${order.paymentId} already has a refund, so nothing more was sent. Check the amount in the CHIP portal, then press “Already refunded in CHIP”.`,
-    );
-  if (!isPaid(status))
-    return fail("upstream", `CHIP says payment ${order.paymentId} is “${status}”, so there is nothing to refund.`);
-  if (!(await settleRefund(env.DB, orderId, `${actor}, ${rm(amountSen)} through CHIP`, now, { sen: amountSen })))
-    return fail("conflict", "This order was already refunded.");
-  try {
-    const { pending } = await refundPurchase(env, order.paymentId, amountSen);
-    later(getSettings(env.DB).then((settings) => notifyRefunded(env, order, settings)));
-    return { ok: true, pending };
-  } catch (error) {
-    await clearRefunded(env.DB, orderId, now);
-    const answer = error instanceof ChipError ? error.status : undefined;
-    logEvent("chip_refund_failed", { orderId, status: answer, error: errorName(error) });
-    return fail(
-      "upstream",
-      answer !== undefined && answer < 500
-        ? `CHIP refused the refund (status ${answer}). Check payment ${order.paymentId} in the CHIP portal: it may already be refunded, or allow only a full refund.`
-        : `CHIP didn't answer, so the refund may or may not have gone through. Check payment ${order.paymentId} in the CHIP portal before trying again.`,
-    );
-  }
+  const sent = await refundPayment(env, { id: orderId, paymentId: order.paymentId, amountSen }, { actor, now });
+  if (sent.ok) later(getSettings(env.DB).then((settings) => notifyRefunded(env, order, settings)));
+  return sent;
 }
 
 /**

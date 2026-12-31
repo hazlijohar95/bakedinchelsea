@@ -9,6 +9,7 @@ import {
   listOrders,
   unconfirmedPayments,
   unsentMoveEmails,
+  untoldPayments,
 } from "../db/orders.js";
 import { expirePoints } from "../db/points.js";
 import { getSettings } from "../db/settings.js";
@@ -19,7 +20,7 @@ import { notifyDigest, notifyOps, notifyQuoteReminder, notifyReminder } from "..
 import { livePopup } from "../popups/live.js";
 import { errorFrames, errorName, logEvent } from "../security/log.js";
 import { invitesToMake } from "../waitlist/plan.js";
-import { confirmPayment, tellOfMove } from "./commands.js";
+import { confirmPayment, tellOfMove, tellOfPayment } from "./commands.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/order.js").Standing} Standing */
@@ -48,6 +49,22 @@ export async function sendHeldEmails(env, now) {
   for (const id of await unsentMoveEmails(env.DB, { from, to: new Date(now.getTime() - UNSENT.toMs) })) {
     const status = (await getOrder(env.DB, id))?.status;
     if (status === "ready" || status === "collected") await tellOfMove(env, id, status);
+  }
+}
+
+/**
+ * Cron: the confirmation, and Marina's alerts, for a payment whose Worker stopped after marking the order paid. The
+ * callback sees it paid and says nothing, and so does the payment check. One order's failure doesn't stop the others.
+ * @param {Env} env @param {Date} now
+ */
+export async function sendMissedConfirmations(env, now) {
+  const window = { from: new Date(now.getTime() - UNSENT.fromMs), to: new Date(now.getTime() - UNSENT.toMs) };
+  for (const id of await untoldPayments(env.DB, window)) {
+    try {
+      await tellOfPayment(env, id);
+    } catch (error) {
+      logEvent("payment_notice_failed", { orderId: id, error: errorName(error), where: errorFrames(error) });
+    }
   }
 }
 

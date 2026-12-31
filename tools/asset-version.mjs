@@ -24,7 +24,9 @@ export function immutablePaths(headers = readFileSync(new URL("_headers", site),
       else {
         const dir = rule.slice(0, -1);
         const folder = new URL(`.${dir}`, site);
-        if (existsSync(folder)) for (const name of readdirSync(folder).sort()) paths.push(`${dir}${name}`);
+        if (!existsSync(folder)) continue;
+        const files = readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isFile());
+        for (const name of files.map((entry) => entry.name).sort()) paths.push(`${dir}${name}`);
       }
     }
   }

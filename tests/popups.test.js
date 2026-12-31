@@ -8,7 +8,7 @@ import { icsFor } from "../site/js/calendar.js";
 import { schedule } from "../site/js/schedule.js";
 import { localDb } from "../tools/local-db.mjs";
 import { loadOrder } from "../worker/admin/orders.js";
-import { getOrder, listOrders } from "../worker/db/orders.js";
+import { getOrder, listOrders, moveOrder } from "../worker/db/orders.js";
 import { insertPassIfRoom, passesOf, redeemPass, undoRedeem } from "../worker/db/passes.js";
 import { addTally, getPopup, insertPopup, setPopupStatus, updatePopup, usageOf } from "../worker/db/popups.js";
 import { insertPriorityEntry, listPriority } from "../worker/db/priority.js";
@@ -19,7 +19,7 @@ import { listingOf } from "../worker/domain/waitlist.js";
 import { sendEmail } from "../worker/notify.js";
 import * as orders from "../worker/orders/commands.js";
 import { confirmPayment } from "../worker/orders/commands.js";
-import { expireHolds, reconcilePayments } from "../worker/orders/jobs.js";
+import { expireHolds, reconcilePayments, sendMissedConfirmations } from "../worker/orders/jobs.js";
 import { orderApi } from "../worker/orders/routes.js";
 import { cancelPass, cancelPopup, loadPopup, savePopup, unpublishPopup } from "../worker/popups/admin.js";
 import { doorApiRoutes } from "../worker/popups/door.js";
@@ -754,6 +754,33 @@ test("a late payment for a pop-up that is cancelled or over is refunded, not con
   assert.equal(await statusOf(over), "cancelled");
   assert.ok(!emails.some((e) => e.to === "b@example.com"), "no pass for a pop-up that's over");
   assert.ok(telegrams.some((t) => t.includes(over)));
+});
+
+test("a pass nobody was sent goes with the next cron run, but not once the pop-up is over", async () => {
+  await createPopup("popup-02");
+  // Marked paid, and then the Worker stopped.
+  const paidUntold = async (/** @type {Parameters<typeof buy>[0]} */ who) => {
+    const id = (await buy(who)).body.orderId;
+    assert.ok(await moveOrder(env.DB, id, ["pending_payment"], "paid", "payment", new Date()));
+    return id;
+  };
+  const first = await paidUntold({});
+  const passes = (/** @type {string} */ to) => emails.filter((e) => e.to === to).length;
+  await sendMissedConfirmations(env, new Date(Date.now() + 10 * MIN));
+  await sendMissedConfirmations(env, new Date(Date.now() + 20 * MIN));
+  assert.equal(passes("aisha@example.com"), 1);
+  assert.equal(await statusOf(first), "paid");
+
+  const second = await paidUntold({ email: "b@example.com", phone: "0122222222" });
+  await env.DB.prepare("UPDATE orders SET paid_at = ? WHERE id = ?")
+    .bind(new Date(Date.now() - 2 * HOUR).toISOString(), second)
+    .run();
+  await env.DB.prepare("UPDATE popups SET starts_at = ?, ends_at = ? WHERE id = 'popup-02'")
+    .bind(myt(Date.now() - 3 * HOUR), myt(Date.now() - HOUR))
+    .run();
+  await sendMissedConfirmations(env, new Date());
+  assert.equal(passes("b@example.com"), 0);
+  assert.equal(await statusOf(second), "paid", "paid in time, so it isn't taken for a late payment and refunded");
 });
 
 test("a pass stays out of the cake workflow in the admin", async () => {
