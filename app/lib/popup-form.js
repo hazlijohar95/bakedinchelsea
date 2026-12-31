@@ -192,6 +192,7 @@ export const sameDraft = (a, b) => JSON.stringify(keptDraft(a)) === JSON.stringi
  * @property {string} earlyHours
  * @property {string} windowMinutes
  * @property {string} windowCapacity
+ * @property {string} perPersonMax
  * @property {string} price
  * @property {string} walkinReserve
  * @property {string} listReserve
@@ -238,6 +239,7 @@ export const valuesFrom = (read, readAll, { isNew, published, saved }) => ({
   earlyHours: read("earlyHours"),
   windowMinutes: read("windowMinutes"),
   windowCapacity: read("windowCapacity"),
+  perPersonMax: read("perPersonMax"),
   price: read("price"),
   walkinReserve: read("walkinReserve"),
   listReserve: read("listReserve"),
@@ -372,6 +374,12 @@ export function summarise(v, now) {
   const windowMinutes = whole(v.windowMinutes);
   const windows = times && windowMinutes ? windowsOf({ ...times, windowMinutes }).length : 0;
   const capacity = whole(v.windowCapacity);
+  // Even if everyone buys as many as they may, the times can't take every slice for pre-order.
+  const most = windows * capacity * whole(v.perPersonMax);
+  const short =
+    most > 0 && most < preorder
+      ? ` At ${v.perPersonMax.trim()} each, that's ${count(most, "slice")} at most, and you have ${preorder} for pre-orders. Let more passes into each time.`
+      : "";
 
   return {
     address: slug ? `bakedinchelsea.com/popups/${slug}` : null,
@@ -394,7 +402,7 @@ export function summarise(v, now) {
         ? `Off for now. Set when pre-orders open, and early access starts ${earlyHours} ${earlyHours === 1 ? "hour" : "hours"} before that.`
         : null,
     windows: windows
-      ? `${count(windows, "window")} of ${windowMinutes} minutes${capacity ? `, up to ${count(windows * capacity, "pass", "passes")}` : ""}.`
+      ? `${count(windows, "window")} of ${windowMinutes} minutes${capacity ? `, up to ${count(windows * capacity, "pass", "passes")}` : ""}.${short}`
       : null,
   };
 }

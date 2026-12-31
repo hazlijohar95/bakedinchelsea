@@ -184,12 +184,9 @@ export function loadPaying(storage, sale) {
   return raw.sale === sale && str(raw.id) && str(raw.key) ? { id: str(raw.id), key: str(raw.key) } : null;
 }
 
-/** @param {Storage | undefined} storage @param {string} sale @param {{ id: string, key: string, hold?: Hold }} checkout */
-export const savePaying = (storage, sale, { id, key, hold }) =>
-  write(storage, PAYING_KEY, JSON.stringify({ sale, id, key, hold }));
-
-/** Forget the unpaid checkout, once it's paid. @param {Storage | undefined} storage */
-export const forgetPaying = (storage) => write(storage, PAYING_KEY, null);
+/** @param {Storage | undefined} storage @param {string} sale @param {{ id: string, key: string, hold?: Hold } | null} checkout  null clears it. */
+export const savePaying = (storage, sale, checkout) =>
+  write(storage, PAYING_KEY, checkout ? JSON.stringify({ sale, ...checkout }) : null);
 
 /**
  * The day and cakes this tab's unpaid checkout still holds, which are the buyer's own to choose again.

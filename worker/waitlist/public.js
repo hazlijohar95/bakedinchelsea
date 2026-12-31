@@ -9,6 +9,7 @@ import { accountSession, codeCookie, codeWaiting, dropCode, issueCode } from "..
 import { signupLink } from "../db/accounts.js";
 import { getPopup } from "../db/popups.js";
 import {
+  answersOf,
   confirmEntry,
   countEntries,
   currentWaitlist,
@@ -143,6 +144,11 @@ async function showPage(request, env, url, refused, done, status = 200, cake = "
   const session =
     done || refused || carry.w || url.searchParams.has("new") ? null : await accountSession(request, env, now);
   const signup = session && (await signupLink(env.DB, session.emailKey, w.id));
+  // Their own link opens the form with what they answered before, so changing one answer doesn't lose the others.
+  const before =
+    phase === "open" && !done && !refused && carry.w && carry.k
+      ? await answersOf(env.DB, w.id, { id: carry.w, key: carry.k })
+      : null;
   const theirs = cakeFor(offer, cake, cakeCookie(request));
   const view = {
     cake: theirs,
@@ -154,6 +160,7 @@ async function showPage(request, env, url, refused, done, status = 200, cake = "
     turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? "",
     carry,
     refused,
+    answers: before && { ...before, slices: String(before.slices), updates: before.updates ? "1" : "" },
     done,
     member:
       session && signup
@@ -169,7 +176,7 @@ async function showPage(request, env, url, refused, done, status = 200, cake = "
       script: "waitlist.js",
       stylesheet: "waitlist.css",
       dark: true,
-      noindex: Boolean(done || refused),
+      noindex: Boolean(done || refused || before),
       image: shareImage(popup?.status === "published" ? popup.cover : undefined),
     }),
     { status, headers: keepCake(theirs) },

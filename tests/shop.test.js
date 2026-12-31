@@ -23,7 +23,6 @@ import { daysFor, monthGrid, monthsOf } from "../site/js/shop/calendar.js";
 import {
   detailsError,
   forgetDetails,
-  forgetPaying,
   forgetTyped,
   loadDetails,
   loadDraft,
@@ -316,7 +315,7 @@ test("an unpaid checkout's own cakes stay free for whoever holds them, until the
 
   savePaying(storage, "popup-02", { id: "BIC-BBBBBB", key: "k" });
   assert.equal(loadHold(storage, "popup-02", now), null, "a pop-up's checkout says nothing of a day");
-  forgetPaying(storage);
+  savePaying(storage, "cakes", null);
   assert.equal(loadPaying(storage, "popup-02"), null);
   assert.equal(loadHold(hostile, "cakes", now), null);
 });
@@ -357,6 +356,15 @@ test("a pop-up pre-order is kept for its own pop-up only, and a bad one starts a
   savePreorder(hostile, draft);
   savePreorder(storage, null);
   assert.equal(storage.getItem("bic.preorder"), null);
+});
+
+test("a checkout waiting to be paid is kept for its own sale, and forgotten once it isn't waiting", () => {
+  const storage = memoryStorage();
+  savePaying(storage, "popup-02", { id: "BIC-ABC234", key: "secret" });
+  assert.deepEqual(loadPaying(storage, "popup-02"), { id: "BIC-ABC234", key: "secret" });
+  assert.equal(loadPaying(storage, "cakes"), null);
+  savePaying(storage, "popup-02", null);
+  assert.equal(loadPaying(storage, "popup-02"), null);
 });
 
 test("the calendar starts weeks on Monday and marks days the box won't fit", () => {

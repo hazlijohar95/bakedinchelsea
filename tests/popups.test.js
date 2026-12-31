@@ -210,6 +210,14 @@ async function buyAndPay(o) {
   return bought.body.orderId;
 }
 
+/** A page or an answer from the pop-up's routes, as text. @param {string} path @param {HeadersInit} [headers] */
+async function visit(path, headers) {
+  const url = new URL(path, ORIGIN);
+  const response = await popupRoutes(new Request(url, { headers }), env, ctx, url);
+  assert.ok(response, path);
+  return { status: response.status, text: await response.text() };
+}
+
 /** @param {string} orderId */
 async function pay(orderId) {
   const order = await getOrder(env.DB, orderId);
@@ -616,6 +624,93 @@ test("a buyer holding the last slices can still change their checkout", async ()
   const change = await buy({ lines: [{ slug: "mango", qty: 1 }] });
   assert.equal(change.status, 200, change.body.error);
   assert.equal(await statusOf(first.body.orderId), "cancelled");
+});
+
+test("back from the payment page, the tab can ask where its checkout stands and what it holds", async () => {
+  await createPopup("popup-02", { windowMinutes: 20, windowCapacity: 2 });
+  const { orderId, orderKey } = (await buy({ lines: [{ slug: "mango", qty: 2 }], windowId: "20" })).body;
+  const json = { accept: "application/json" };
+  const ask = async (/** @type {string} */ key) => {
+    const answer = await visit(`/pass/${orderId}?k=${key}`, json);
+    return { status: answer.status, body: JSON.parse(answer.text) };
+  };
+  const waiting = (await ask(orderKey)).body;
+  assert.match(waiting.until, /\d/);
+  assert.deepEqual(waiting, {
+    stage: "pay",
+    until: waiting.until,
+    lines: [{ slug: "mango", qty: 2 }],
+    windowId: "20",
+  });
+  assert.equal((await ask("wrong")).status, 404, "only with the checkout's own secret");
+  assert.match(
+    (await visit("/popups/popup-02")).text,
+    /id="pop-paying"[^>]*hidden>/,
+    "with a place to say it's waiting",
+  );
+  assert.match((await visit(`/pass/${orderId}?k=${orderKey}`)).text, /Pay now/, "and its page to pay on");
+  await pay(orderId);
+  assert.equal((await ask(orderKey)).body.stage, "ready");
+});
+
+test("when every collection time is full, the page says so, though slices are left", async () => {
+  await createPopup("popup-02", { windowMinutes: 20, windowCapacity: 1 });
+  const note = /id="pop-full" (hidden)?>All the collection times are full\. Walk-ins are welcome/;
+  assert.equal(note.exec((await visit("/popups/popup-02")).text)?.[1], "hidden");
+  await env.DB.prepare("UPDATE popups SET ends_at = ?")
+    .bind(myt(hourFrom(Date.now() + 3 * DAY) + 20 * MIN))
+    .run();
+  assert.equal((await buy({ windowId: "0" })).status, 200);
+  const full = (await visit("/popups/popup-02")).text;
+  const said = note.exec(full);
+  assert.ok(said && said[1] === undefined, "in view");
+  assert.match(full, /5 left/);
+});
+
+test("once pre-orders have closed, each flavour's count is what's at the table, and only a pop-up that is on says now", async () => {
+  await createPopup("popup-02", { perPersonMax: 6, walkinReserve: 6 });
+  await buyAndPay({ lines: [{ slug: "black-forest", qty: 6 }] });
+  const soldOut = (await visit("/popups/popup-02")).text;
+  assert.match(soldOut, /Pre-orders are sold out/);
+  assert.doesNotMatch(soldOut, /at the table right now|\d left/, "the slices aren't there yet");
+
+  const counts = async () =>
+    [...(await visit("/popups/popup-02")).text.matchAll(/data-left >([^<]+)</g)].map((m) => m[1]);
+  await env.DB.prepare("UPDATE popups SET cutoff_at = ?")
+    .bind(myt(Date.now() - 2 * MIN))
+    .run();
+  assert.deepEqual(await counts(), ["Sold out", "6 left"]);
+  await env.DB.prepare("UPDATE popups SET starts_at = ?")
+    .bind(myt(Date.now() - 2 * MIN))
+    .run();
+  assert.deepEqual(await counts(), ["Sold out", "6 left"]);
+  assert.match((await visit("/popups/popup-02")).text, /<span data-at-table>6<\/span> slices at the table right now/);
+});
+
+test("a personal link's greeting fits the moment: before pre-orders, during them, and gone after", async () => {
+  const ben = await insertPriorityEntry(
+    env.DB,
+    { name: "Ben", phone: "", email: "ben@example.com", note: "" },
+    new Date(),
+  );
+  await createPopup("popup-02", { opensAt: myt(Date.now() + 2 * DAY), earlyHours: 24 });
+  const page = async () => (await visit(`/popups/popup-02?p=${ben}`)).text;
+  const before = await page();
+  assert.match(
+    before,
+    /Your early access opens <strong>[^<]+<\/strong>, before everyone else\. Open this link again then/,
+  );
+  assert.doesNotMatch(before, /filled in your details/, "there is no form yet");
+
+  await env.DB.prepare("UPDATE popups SET early_hours = 72").run();
+  assert.match(await page(), /Your early access is open[\s\S]*filled in your details/);
+
+  await env.DB.prepare("UPDATE popups SET opens_at = ?, cutoff_at = ?")
+    .bind(myt(Date.now() - HOUR), myt(Date.now() - 2 * MIN))
+    .run();
+  const closed = await page();
+  assert.match(closed, /Pre-orders are closed/);
+  assert.doesNotMatch(closed, /priority list, Ben|aren't open right now/);
 });
 
 test("a collection window takes only its capacity", async () => {

@@ -9,19 +9,12 @@ import { botCheck, newBotCheck } from "./bot-check.js";
 import { browserStorage } from "./box.js";
 import { detailsError, loadPaying, loadPreorder, savePaying, savePreorder, sessionStore } from "./details.js";
 import { detailsForm, goTo, pointerIntent } from "./details-form.js";
+import { countsFor } from "./popup-counts.js";
 
 const $ = (/** @type {string} */ id) => document.getElementById(id);
 const form = /** @type {HTMLFormElement | null} */ ($("pop-form"));
 
-/**
- * @typedef {object} Live  GET /api/popups/:id, the parts this page reads.
- * @property {string} phase
- * @property {boolean} selling
- * @property {{ slug: string, left: number, forOthers: number, atTable: number }[]} flavours
- * @property {{ id: string, left: number }[]} windows
- * @property {number} atTable
- * @property {{ phase: string } | null} waitlist
- */
+/** @typedef {import("./popup-counts.js").Live} Live */
 
 const REFRESH_MS = 20_000;
 /** The page and its counts are shared copies up to this old (KEPT in worker/popups/public.js), so wait for a new one. */
@@ -131,6 +124,7 @@ if (form) {
   const rm = (/** @type {number} */ sen) => `RM${(sen / 100).toFixed(sen % 100 ? 2 : 0)}`;
   const total = () => [...qty.values()].reduce((a, b) => a + b, 0);
   const windowsGroup = $("pop-windows");
+  const timesFull = $("pop-full");
   const chosenWindow = () =>
     /** @type {HTMLInputElement | null} */ (form.querySelector('input[name="windowId"]:checked'))?.value ?? "";
 
@@ -141,6 +135,8 @@ if (form) {
    * @returns {(import("./details-form.js").Next & { label: string }) | null}
    */
   const missing = () => {
+    if (timesFull && !timesFull.hidden)
+      return { label: "Collection times are full", error: timesFull.textContent ?? "", focus: () => null };
     if (total() === 0)
       return {
         label: "Choose a slice",
@@ -289,12 +285,11 @@ if (form) {
       ...details.values(),
     });
 
-  /** Put back what was chosen in this tab, within what's left now and the limit. Returns whether it had their details. */
-  const restore = () => {
+  /** Put back the slices and time chosen in this tab, within what's left now and the limit. */
+  const restoreChoice = () => {
     const draft = loadPreorder(session, popupId);
-    const typed = draft && (draft.name || draft.email || draft.phone);
-    details.restore(typed ? draft : (invitee ?? draft ?? undefined));
-    if (!draft) return false;
+    if (!draft) return;
+    for (const slug of qty.keys()) qty.set(slug, 0);
     for (const line of draft.lines) {
       if (!qty.has(line.slug)) continue;
       qty.set(line.slug, Math.max(0, Math.min(line.qty, left.get(line.slug) ?? 0, max - total())));
@@ -303,7 +298,56 @@ if (form) {
       form.querySelector(`input[name="windowId"][value="${CSS.escape(draft.windowId)}"]`)
     );
     if (slot && !slot.disabled) slot.checked = true;
+  };
+
+  /** Put back what was chosen and typed in this tab. Returns whether it had their details. */
+  const restore = () => {
+    const draft = loadPreorder(session, popupId);
+    const typed = draft && (draft.name || draft.email || draft.phone);
+    details.restore(typed ? draft : (invitee ?? draft ?? undefined));
+    restoreChoice();
     return Boolean(typed);
+  };
+
+  /**
+   * This tab's own checkout for this pop-up, while it waits to be paid: they pressed Back on the payment page.
+   * @typedef {import("./popup-counts.js").Held & { stage: string, until: string, link: string }} Mine
+   * @type {Mine | null}
+   */
+  let mine = null;
+  /** Ask where it stands now. One that no longer waits is forgotten, with its choice of slices once it's paid for. @returns {Promise<Mine | null>} */
+  const loadMine = async () => {
+    const paying = loadPaying(session, popupId);
+    if (!paying) return null;
+    const link = `/pass/${paying.id}?k=${encodeURIComponent(paying.key)}`;
+    try {
+      const response = await fetch(link, { headers: { accept: "application/json" } });
+      if (!response.ok && response.status !== 404) return mine;
+      const found = response.ok ? /** @type {Omit<Mine, "link">} */ (await response.json()) : null;
+      if (found?.stage === "pay") return { ...found, link };
+      savePaying(session, popupId, null);
+      if (found && ["ready", "collected"].includes(found.stage)) {
+        savePreorder(session, null);
+        for (const slug of qty.keys()) qty.set(slug, 0);
+      }
+      return null;
+    } catch {
+      return mine;
+    }
+  };
+  /** Say it's waiting, with the way back to paying for it. */
+  const showMine = () => {
+    const box = $("pop-paying");
+    const words = box?.querySelector("p");
+    if (!box || !words) return;
+    if (mine) {
+      const one = mine.lines.reduce((n, l) => n + l.qty, 0) === 1;
+      const text = `Your ${one ? "slice is" : "slices are"} held until ${mine.until}. ${selling ? "Finish paying, or change your order below and pay for that instead." : "Finish paying to get your pass."}`;
+      // Screen readers read this out when it changes, so not at every refresh.
+      if (words.textContent !== text) words.textContent = text;
+      /** @type {HTMLAnchorElement} */ (box.querySelector("a")).href = mine.link;
+    }
+    box.hidden = !mine;
   };
 
   /** Signed in, their account's details go in, except over anything typed meanwhile. */
@@ -361,15 +405,18 @@ if (form) {
       goTo(next.focus());
   });
 
-  /** @param {Live} live */
-  const apply = (live) => {
+  /** @param {Live} live @param {Mine | null} checkout  Their own, as loadMine found it. */
+  const apply = (live, checkout) => {
+    const back = checkout !== null && mine === null;
     selling = live.selling;
+    mine = checkout;
+    showMine();
+    const counts = countsFor(live, { offList, mine });
     kept.clear();
-    for (const f of live.flavours) {
-      const theirs = offList ? f.forOthers : f.left;
-      if (f.left > 0 && theirs === 0) kept.add(f.slug);
-      left.set(f.slug, theirs);
-      if ((qty.get(f.slug) ?? 0) > theirs) qty.set(f.slug, theirs);
+    for (const f of counts.flavours) {
+      if (f.kept) kept.add(f.slug);
+      left.set(f.slug, f.left);
+      if ((qty.get(f.slug) ?? 0) > f.left) qty.set(f.slug, f.left);
     }
     if (kept.size && [...left.values()].every((n) => n === 0) && live.phase === "early" && !saidKept) {
       saidKept = true;
@@ -377,7 +424,7 @@ if (form) {
         `The slices left are kept for the priority list. Any they don't take open to everyone ${form.dataset.opens}.`,
       );
     }
-    for (const w of live.windows) {
+    for (const w of counts.windows) {
       const input = /** @type {HTMLInputElement | null} */ (
         form.querySelector(`input[name="windowId"][value="${w.id}"]`)
       );
@@ -387,6 +434,9 @@ if (form) {
       }
       if (label) label.textContent = w.left === 0 ? "Full" : `${w.left} left`;
     }
+    if (timesFull) timesFull.hidden = !counts.timesFull;
+    // The page was drawn with their own slices and time gone, so what they had chosen didn't all go back.
+    if (back && selling) restoreChoice();
     const table = $("pop-table");
     const count = table?.querySelector("[data-at-table]");
     if (table && count) {
@@ -403,10 +453,11 @@ if (form) {
 
   const refresh = async () => {
     if (submitting) return;
-    const live = await loadLive(popupId);
-    if (live) apply(live);
+    const [live, checkout] = await Promise.all([loadLive(popupId), loadMine()]);
+    if (live && !submitting) apply(live, checkout);
   };
   whileShown(refresh);
+  if (loadPaying(session, popupId)) refresh();
 
   /** The error sits beside Pay, which on a phone is pinned in view. @param {string} message */
   const fail = (message) => {
@@ -444,7 +495,7 @@ if (form) {
       );
       if (response.ok && data.url) {
         details.remember();
-        savePreorder(session, null);
+        // Their choice stays in this tab until it's paid for: Back from the payment page returns here.
         if (data.orderId && data.orderKey) savePaying(session, popupId, { id: data.orderId, key: data.orderKey });
         location.href = data.url;
         return;
@@ -459,12 +510,15 @@ if (form) {
       fail("We couldn't reach the shop. Check your connection and try again.");
     }
     render();
+    // The button was disabled while the order was sent, which drops focus; give it back beside the error.
+    pay.focus();
   });
 
   // Back from the payment page, a page restored from the back/forward cache must not stay on "Taking you to payment".
   window.addEventListener("pageshow", (event) => {
     if (!event.persisted) return;
     submitting = false;
+    newBotCheck();
     render();
     refresh();
   });

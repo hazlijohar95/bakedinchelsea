@@ -440,6 +440,9 @@
 .pop-form .pick input:checked + span::before {
   content: none;
 }
+.pop-form .slots .notice {
+  margin-top: 16px;
+}
 .pop-slot__left {
   font-size: var(--text-caption);
   font-weight: 400;

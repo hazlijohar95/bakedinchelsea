@@ -147,6 +147,9 @@ function start(flow, form) {
   const wide = window.matchMedia("(min-width: 640px) and (min-aspect-ratio: 8 / 7)");
   const store = sessionStore();
 
+  /** Whose answers this tab keeps: a new signup's, or those of the one being changed, so neither fills in the other. */
+  const draftId = [form.dataset.waitlist, new FormData(form).get("w")].filter(Boolean).join(" ");
+
   /** "Answer for them" is for someone else, so nothing this device remembers is theirs. */
   const forAnother = new URLSearchParams(location.search).has("new");
 
@@ -260,7 +263,7 @@ function start(flow, form) {
 
   const keep = () => {
     try {
-      store?.setItem(KEEP, JSON.stringify({ id: form.dataset.waitlist, step: current, fields: fields() }));
+      store?.setItem(KEEP, JSON.stringify({ id: draftId, step: current, fields: fields() }));
     } catch {}
   };
   const forget = () => {
@@ -276,7 +279,7 @@ function start(flow, form) {
     try {
       kept = JSON.parse(store?.getItem(KEEP) ?? "null");
     } catch {}
-    if (kept && kept.id === form.dataset.waitlist) {
+    if (kept && kept.id === draftId) {
       for (const [key, value] of Object.entries(kept.fields ?? {})) {
         const values = Array.isArray(value) ? value.map(String) : [String(value)];
         for (const el of input(key)) {
@@ -796,6 +799,8 @@ function start(flow, form) {
       if (response.ok && data.ok && data.html) {
         forget();
         remember(form.dataset.waitlist ?? "", data.html);
+        // They can send the form again from here, with a different email or for someone else.
+        newBotCheck();
         celebrate(data.html);
         return;
       }

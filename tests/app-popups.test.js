@@ -1011,6 +1011,7 @@ const values = (over = {}) => ({
   earlyHours: "0",
   windowMinutes: "0",
   windowCapacity: "10",
+  perPersonMax: "4",
   price: "30",
   walkinReserve: "4",
   listReserve: "0",
@@ -1134,6 +1135,16 @@ test("summary: early access says it's off without an opening time, and windows a
     "4 windows of 20 minutes, up to 40 passes.",
   );
   assert.equal(summarise(values(), NOW).windows, null);
+  const few = { windowMinutes: "20", windowCapacity: "1", perPersonMax: "1" };
+  assert.equal(
+    summarise(values(few), NOW).windows,
+    "9 windows of 20 minutes, up to 9 passes. At 1 each, that's 9 slices at most, and you have 16 for pre-orders. Let more passes into each time.",
+  );
+  assert.equal(
+    summarise(values({ ...few, perPersonMax: "2" }), NOW).windows,
+    "9 windows of 20 minutes, up to 9 passes.",
+    "18 slices is enough for 16",
+  );
 });
 
 test("rows: Add shows the next row waiting, and says when there's no more room", () => {

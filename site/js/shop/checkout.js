@@ -7,7 +7,7 @@ import { icon } from "../icons.js";
 import { botCheck, newBotCheck } from "./bot-check.js";
 import { boxTotals, browserStorage, markPlaced, placedOrder, rm, toCartLines } from "./box.js";
 import { addMonths, daysFor, longDate, monthGrid, monthLabel, monthsOf } from "./calendar.js";
-import { forgetPaying, loadDraft, loadHold, loadPaying, saveDraft, savePaying, sessionStore } from "./details.js";
+import { loadDraft, loadHold, loadPaying, saveDraft, savePaying, sessionStore } from "./details.js";
 import { detailsForm, goTo, pointerIntent } from "./details-form.js";
 import { pointsFor, pointsText, usablePoints, worthSen } from "./points.js";
 import { currentBox, openBox, repriceBox } from "./shell.js";
@@ -342,7 +342,7 @@ function keepDraft() {
 function forgetIfPaid() {
   if (!loadDraft(session).placed || placedOrder(storage)) return;
   saveDraft(session, null);
-  if (loadPaying(session, "cakes")) forgetPaying(session);
+  if (loadPaying(session, "cakes")) savePaying(session, "cakes", null);
   state.placed = "";
 }
 

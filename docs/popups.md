@@ -114,6 +114,10 @@ Pre-orders open at the opening time Marina sets, or when she publishes. They clo
 
 The pop-up page polls its counts and reloads when the phase changes, which happens whenever unpaid checkouts take the last slices or let them go. The page and its counts are kept at the edge for three seconds (`KEPT` in `worker/popups/public.js`), so a crowd costs the database one read per data centre, not one each; the script waits as long before it reloads. An invitee's own page is never kept, and checkout always reads what's left afresh. With a limit of one each, tapping a slice's row chooses it; with more, each slice has a count. Details come from what was typed in this tab, then the invitation, then the account they're signed in to, then this device. The slices, collection time and details the buyer has chosen are kept in `sessionStorage` for that pop-up and put back after the reload.
 
+**Back from the payment page.** The choice stays in the tab until it's paid for. While the checkout waits, the page says how long the slices are held, with **Finish paying**, and counts the tab's own slices and time as still theirs to choose (`countsFor()` in `site/js/shop/popup-counts.js`), because a new checkout replaces it. The tab asks for its checkout with `GET /pass/<id>?k=<key>` and `accept: application/json`. If it took the last slices, the page says pre-orders are sold out and keeps **Finish paying**.
+
+**What the counts are of.** While pre-orders are open, each flavour shows what can still be pre-ordered. After the cut-off, and on the day, it shows what is left at the table, walk-ins' slices included. "At the table right now" shows only while the pop-up is on.
+
 Times are stored as ISO instants with the `+08:00` offset. An event that ends after midnight is just an end instant on the next day; windows, reminders and phases all work on instants, and the event's date is the Malaysia date it starts.
 
 ### Making one
@@ -123,6 +127,8 @@ A draft saves itself as Marina types, with the page's preview beside the form (d
 ### Collection windows
 
 Optional, per pop-up: 15 or 20 minutes, each with the same capacity in passes. A pass stores its window as minutes after the start (`pickup_slot = '30'`), so moving the pop-up moves every window with it. Shortening the pop-up so a window with passes disappears is refused.
+
+The windows can fill before the slices run out. The page then says all the collection times are full. The phase stays `open`, because slices are left and she can let more passes into each window. The editor warns when the windows can't take every pre-order slice, even with everyone buying as many as they may.
 
 ### Passes and door mode
 
@@ -171,7 +177,7 @@ One stamp per pop-up collected, keyed by normalised email and phone together, sh
 - A free slice breaks the order model: a free line is a zero-price line, and a one-slice order would be a zero-total CHIP purchase. Both are refused today, for good reasons.
 - It can't be farmed for value. A second email starts a second passport at zero.
 
-Early access needs the email and phone that collected the stamps, so knowing someone's email isn't enough. Each reward is used by one pass bought during the early window, so stamps one to five earn one early pass and stamps six to ten the next. An unpaid early checkout still holding its slices uses the reward too, or one reward could open checkouts at two pop-ups and pay for both. In the early window the pop-up page asks `POST /api/popup-early` as soon as an email and phone are typed, so someone without early access learns it then, not at Pay. It answers yes or no for the two together and shares the checkout's rate limit.
+Early access needs the email and phone that collected the stamps, so knowing someone's email isn't enough. If their account's details have a different phone, the account says which number to order with. Each reward is used by one pass bought during the early window, so stamps one to five earn one early pass and stamps six to ten the next. An unpaid early checkout still holding its slices uses the reward too, or one reward could open checkouts at two pop-ups and pay for both. In the early window the pop-up page asks `POST /api/popup-early` as soon as an email and phone are typed, so someone without early access learns it then, not at Pay. It answers yes or no for the two together and shares the checkout's rate limit.
 
 ### The priority list
 
@@ -179,7 +185,7 @@ People who sign up at a pop-up table to be served first next time go on the prio
 
 **Everyone on the list may pre-order once in the next pop-up's early window**, the same window passport holders get. A pop-up without an opening time or with early access hours at 0 has no early window, so the list page warns when the next pop-up has none.
 
-- **Everyone has their own link**, `/popups/<id>?p=<entry id>`, in the emails below and on their page in the admin. It greets them, fills in their details and uses their place whatever details they type, so a misread phone number can't lock them out. The entry's id is random and is the link's secret, so it never goes anywhere public. Once they've paid, the link opens their pass. Once a pass for another pop-up has used the place, or the entry is removed, it's an ordinary page.
+- **Everyone has their own link**, `/popups/<id>?p=<entry id>`, in the emails below and on their page in the admin. Before early access it greets them and says when to come back. Then it fills in their details and uses their place whatever details they type, so a misread phone number can't lock them out. The entry's id is random and is the link's secret, so it never goes anywhere public. Once they've paid, the link opens their pass. Once a pass for another pop-up has used the place, or the entry is removed, it's an ordinary page.
 - **Without the link, matching uses every detail on the entry.** With a phone and an email written down, the buyer has to give both; with one, that one. Either alone is easily known, and would let someone else take the place. The list is copied from handwriting, so Marina leaves out a detail she can't read, and the form says so. The phone is normalised like a buyer's, the email matched by `emailKey()`.
 - **One early pre-order per entry.** The pass stores the entry it used in `orders.priority_id`, set inside the guarded insert, which also refuses the pass if another holding pass already uses that entry. So two checkouts can't share one place. An unpaid checkout holds the place while it holds slices; going back to change it releases and retakes it, as with the passport. A pass that lapses or is cancelled gives the place back.
 - **The list and the passport don't spend each other.** In the early window the list is tried first; the passport's count of early passes leaves out passes with a `priority_id`. Someone on the list with five stamps gets two early pre-orders, at two pop-ups.

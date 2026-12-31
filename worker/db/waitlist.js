@@ -276,6 +276,32 @@ export async function joinWaitlist(db, waitlistId, s, clientKey, now, link = { i
   };
 }
 
+/**
+ * What someone answered, for the form that changes it, or null. It takes the proof that changing them does
+ * (joinWaitlist): the signup's id and secret, from an email we sent or their account.
+ * @param {Database} db @param {string} waitlistId @param {{ id: string, key: string }} link
+ */
+export async function answersOf(db, waitlistId, link) {
+  const row = await db
+    .prepare(
+      `SELECT name, email, phone, flavours, slices, why, source, updates FROM waitlist_entries
+       WHERE waitlist_id = ?1 AND id = ?2 AND access_key = ?3`,
+    )
+    .bind(waitlistId, link.id, link.key)
+    .first();
+  if (!row) return null;
+  return {
+    name: text(row.name),
+    email: text(row.email),
+    phone: text(row.phone),
+    flavours: names(row.flavours),
+    slices: num(row.slices),
+    why: text(row.why),
+    source: text(row.source),
+    updates: num(row.updates) === 1,
+  };
+}
+
 /** A signup by id, with what its links need. @param {Database} db @param {string} id */
 export async function entryKeys(db, id) {
   const row = await db

@@ -52,6 +52,7 @@ import { COVERED, cakeArt, room, roomStyle, scene } from "../shop/scene.js";
  * @property {string} turnstileSiteKey
  * @property {Record<string, string>} carry  The share code and utm values the visitor arrived with.
  * @property {Refused | null} refused
+ * @property {Refused["values"] | null} answers  What they answered before, when their own link opened the page to change it.
  * @property {Done | null} done  Joined: the thank-you takes the form's place.
  * @property {{ email: string, change: string } | null} member  Signed in and on the list already. `change`: their link to
  *   answer again.
@@ -98,7 +99,7 @@ const asksSlices = (v) => v.offer.slices.length > 1;
 
 /** The questions, in order. @param {PageView} v */
 function questions(v) {
-  const values = v.refused?.values;
+  const values = v.refused?.values ?? v.answers ?? undefined;
   const one = (/** @type {string} */ key) => answersFor(values, key)[0] ?? "";
   const many = (/** @type {string} */ key) => new Set(answersFor(values, key));
   const sources = Object.entries(SOURCES);

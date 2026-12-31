@@ -19,6 +19,7 @@ import {
   opensAt,
   parsePreorder,
   passport,
+  passStage,
   preorderProblem,
   sliceWord,
   windowsOf,
@@ -91,7 +92,10 @@ export async function popupRoutes(request, env, ctx, url) {
     return kept.status === 404 ? null : kept;
   }
   const pass = path.match(/^\/pass\/(BIC-[A-Z0-9]{6})(\/calendar\.ics)?$/);
-  if (pass && get) return passRoute(env, url, pass[1], Boolean(pass[2]));
+  if (pass && get) {
+    const script = request.headers.get("accept")?.includes("application/json") ?? false;
+    return script && !pass[2] ? passState(env, url, pass[1]) : passRoute(env, url, pass[1], Boolean(pass[2]));
+  }
   return null;
 }
 
@@ -260,10 +264,34 @@ async function listApi(env) {
   return json({ popups: views }, { headers: { "cache-control": "public, max-age=30" } });
 }
 
+/** A pass, for whoever has its link. @param {Env} env @param {URL} url @param {string} id */
+async function passByLink(env, url, id) {
+  const found = await getPass(env.DB, id);
+  return found && sameSecret(url.searchParams.get("k") ?? "", found.pass.accessKey) ? found : null;
+}
+
+/**
+ * Where a checkout stands and what it holds, for the pop-up's page when its buyer comes back to it
+ * (site/js/shop/popup.js).
+ * @param {Env} env @param {URL} url @param {string} id
+ */
+async function passState(env, url, id) {
+  const found = await passByLink(env, url, id);
+  const popup = found && (await getPopup(env.DB, found.popupId));
+  if (!popup) return json({ error: "Not found" }, { status: 404 });
+  const { pass } = found;
+  return json({
+    stage: passStage(pass, popup, new Date()),
+    until: pass.holdUntil && shortMoment(pass.holdUntil),
+    lines: pass.lines.map(({ slug, qty }) => ({ slug, qty })),
+    windowId: pass.windowId,
+  });
+}
+
 /** @param {Env} env @param {URL} url @param {string} id @param {boolean} ics */
 async function passRoute(env, url, id, ics) {
-  const found = await getPass(env.DB, id);
-  if (!found || !sameSecret(url.searchParams.get("k") ?? "", found.pass.accessKey)) return null;
+  const found = await passByLink(env, url, id);
+  if (!found) return null;
   // The passport stamps only show on the page, not in the calendar file.
   const [popup, card] = await Promise.all([
     getPopup(env.DB, found.popupId),

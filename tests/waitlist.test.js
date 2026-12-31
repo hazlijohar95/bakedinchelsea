@@ -205,7 +205,12 @@ async function get(path, headers = {}) {
   const url = new URL(`${ORIGIN}${path}`);
   const response = await waitlistRoutes(new Request(url, { headers }), env, ctx, url);
   assert.ok(response, path);
-  return { status: response.status, text: await response.text(), cookie: response.headers.get("set-cookie") ?? "" };
+  return {
+    status: response.status,
+    text: await response.text(),
+    cookie: response.headers.get("set-cookie") ?? "",
+    cache: response.headers.get("cache-control"),
+  };
 }
 
 /** @param {string} email */
@@ -647,6 +652,44 @@ test("the account's link lets the owner of an address change what a stranger sig
   assert.equal((await entryOf("aisha@example.com")).name, "Aisha", "once confirmed, only the link changes it");
 });
 
+test("the link to change answers opens the form with them, for the signup's own secret only", async () => {
+  await openWaitlist();
+  await join({ flavours: ["Mango & Cream", "Pistachio"], slices: "3", why: "For <b>Mum</b>", source: "friend" });
+  const row = await entryOf("aisha@example.com");
+  const filled = (/** @type {string} */ text) => ({
+    ticked: [...text.matchAll(/<input type="(?:checkbox|radio)" name="([a-z]+)" value="([^"]+)"[^>]*\bchecked>/g)].map(
+      (m) => `${m[1]} ${m[2]}`,
+    ),
+    why: /<textarea[^>]*>([^<]*)</.exec(text)?.[1],
+    typed: ["name", "email", "phone"].map((id) => new RegExp(`id="${id}" name[^>]* value="([^"]*)"`).exec(text)?.[1]),
+  });
+  const blank = { ticked: [], why: "", typed: ["", "", ""] };
+  const own = await get(`/waitlist?w=${row.id}&k=${row.access_key}`);
+  assert.deepEqual(filled(own.text), {
+    ticked: ["flavours Mango &amp; Cream", "flavours Pistachio", "slices 3", "source friend", "updates 1"],
+    why: "For &lt;b&gt;Mum&lt;/b&gt;",
+    typed: ["Aisha Rahman", "aisha@example.com", "+60123456789"],
+  });
+  assert.equal(own.cache, "no-store");
+  assert.match(own.text, /noindex/);
+
+  for (const link of ["", `?w=${row.id}`, `?w=${row.id}&k=wrong`, `?k=${row.access_key}`, "?w=%00&k=%00"])
+    assert.deepEqual(filled((await get(`/waitlist${link}`)).text), blank, link);
+
+  // Without JavaScript, a refused change comes back as it was sent, not as it was before.
+  const refused = await join(
+    { flavours: ["Pistachio"], why: "", phone: "1", w: row.id, k: row.access_key },
+    { json: false },
+  );
+  assert.equal(refused.status, 400);
+  assert.deepEqual(filled(refused.body).typed, ["Aisha Rahman", "aisha@example.com", "1"]);
+  assert.equal(filled(refused.body).why, "");
+  assert.deepEqual(filled(refused.body).ticked.slice(0, 1), ["flavours Pistachio"]);
+
+  await openWaitlist({ closesIn: -MIN });
+  assert.doesNotMatch((await get(`/waitlist?w=${row.id}&k=${row.access_key}`)).text, /aisha@example\.com/);
+});
+
 test("confirmation emails: a few at once per network, the rest by the cron, and never past the day's limit", async () => {
   await openWaitlist();
   for (let i = 0; i < 34; i++)
@@ -971,7 +1014,7 @@ test("an invitee buys in early access with their link; nobody else can, and the 
   const paidHtml = (await reopened?.text()) ?? "";
   assert.match(paidHtml, /You’ve pre-ordered, Cara/);
   assert.match(paidHtml, new RegExp(`/pass/${bought.body.orderId}\\?k=`));
-  assert.doesNotMatch(paidHtml, /data-invitee=/);
+  assert.doesNotMatch(paidHtml, /id="pop-form"|has-bar|Tap a slice above/);
 
   // Nadia hasn't bought: her page carries her own invitation link, ready to copy or send on WhatsApp.
   const nadiaPage = await loadWaitlistEntry(signedIn(), (await entryOf("nadia@example.com")).id);
