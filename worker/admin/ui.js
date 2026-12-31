@@ -115,6 +115,7 @@ export const FLASH = {
   priority_emailed: "Their emails go out over the next few minutes, a batch at a time.",
   email_note_saved: "Saved. Your words are in the emails below, and in every one still to go.",
   email_note_removed: "Your words are out of the emails still to go.",
+  news_started: "On their way. The emails start going out within ten minutes.",
   email_test_sent: "Test sent to you, and nobody else.",
   invited: "Invited. Their emails go out over the next few minutes, a batch at a time.",
   invited_later: "Invited. Their emails go out when early access opens, so their links work straight away.",

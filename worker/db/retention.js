@@ -132,6 +132,16 @@ export async function redactDue(db, cut, batch, now) {
            WHERE p.seen_at < ?1 AND ${NOTHING_ELSE("p.email_key")} ORDER BY p.email_key LIMIT ?3)`,
       )
       .bind(cut.details, at, batch),
+    // The link to stop emails about pop-ups, once what they agreed on is gone, and then the emails that carried it.
+    db.prepare(
+      `DELETE FROM news_links l WHERE NOT EXISTS (SELECT 1 FROM account_profiles p WHERE p.email_key = l.email_key)
+         AND NOT EXISTS (SELECT 1 FROM waitlist_entries e WHERE e.email_key = l.email_key)`,
+    ),
+    db.prepare(
+      `DELETE FROM notifications n WHERE (n.kind IN ('popup_news', 'popup_news_off')
+           OR (n.kind = 'waitlist_failed' AND starts_with(n.recipient, 'popup_news')))
+         AND NOT EXISTS (SELECT 1 FROM news_links l WHERE l.id = split_part(n.ref, '~', 1))`,
+    ),
     db.prepare("DELETE FROM removed_birthdays WHERE instant(removed_at) < instant(?) - interval '366 days'").bind(at),
     // The reminders sent about a day that is gone.
     db.prepare(

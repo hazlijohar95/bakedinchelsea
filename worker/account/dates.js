@@ -102,3 +102,15 @@ export const stopPage = (gone) => html`<article class="acct acct--slim">
   <form method="post"><button class="btn btn--ink" type="submit">Stop reminding me</button></form>`
   }
 </article>`;
+
+/** From the link in an email about a pop-up. @param {boolean} off  They have stopped, now or before. */
+export const stopNewsPage = (off) => html`<article class="acct acct--slim">
+  <h1 class="h1">${off ? "We won’t email you about pop-ups" : "Stop emails about pop-ups?"}</h1>
+  ${
+    off
+      ? html`<p class="lede">You’ll still get emails about anything you order. You can turn these back on under My details in your account.</p>
+  <p><a class="btn" href="/account/details">My details</a></p>`
+      : html`<p class="lede">You’ll still get emails about anything you order.</p>
+  <form method="post"><button class="btn btn--ink" type="submit">Stop these emails</button></form>`
+  }
+</article>`;

@@ -5,6 +5,7 @@
 
 import { confirmSignup, detailsOf, hasRecords, recordsOfAccount, saveDetails, signupLink } from "../db/accounts.js";
 import { listProducts } from "../db/menu.js";
+import { getsNews, stopNews } from "../db/news.js";
 import { addOccasion, occasionExists, occasionsOf, removeOccasion } from "../db/occasions.js";
 import { getOrder } from "../db/orders.js";
 import { passportOf } from "../db/passes.js";
@@ -20,7 +21,7 @@ import { field, isEmail, json, normalisePhone, page, redirect, sameOrigin } from
 import { liveState, publicView } from "../popups/live.js";
 import { logEvent } from "../security/log.js";
 import { shell } from "../shop/layout.js";
-import { datesPage, stopPage } from "./dates.js";
+import { datesPage, stopNewsPage, stopPage } from "./dates.js";
 import { codeEmail, codeRoom, deliverCode } from "./notify.js";
 import { accountPage, detailsPage, noReceipt, receiptPage, signInPage } from "./pages.js";
 import {
@@ -97,11 +98,17 @@ export async function accountRoutes(request, env, ctx, url) {
   const now = new Date();
   // From a reminder's email, so it works without signing in. Opening it changes nothing: mail apps open links too.
   const stop = /^\/account\/dates\/stop\/([\w-]{20,60})$/.exec(path);
+  // The same, from an email about a pop-up. Mail apps post here too, for their own unsubscribe button (RFC 8058).
+  const news = /^\/account\/news\/stop\/([\w-]{1,60})$/.exec(path);
   if (request.method === "POST") {
     if (!sameOrigin(request)) return json({ error: "Please sign in from bakedinchelsea.com." }, { status: 403 });
     if (stop) {
       await removeOccasion(env.DB, stop[1], now);
       return show(url, "Reminder stopped", stopPage(true));
+    }
+    if (news) {
+      await stopNews(env.DB, news[1]);
+      return show(url, "Emails stopped", stopNewsPage(true));
     }
     if (path === DATES) return addDate(request, env, url, now);
     if (path === `${DATES}/remove`) return removeDate(request, env, now);
@@ -131,6 +138,7 @@ export async function accountRoutes(request, env, ctx, url) {
   }
 
   if (stop) return show(url, "Stop a reminder", stopPage(!(await occasionExists(env.DB, stop[1]))));
+  if (news) return show(url, "Stop pop-up emails", stopNewsPage(!(await getsNews(env.DB, news[1]))));
 
   const receipt = /^\/account\/receipt\/(BIC-[A-Z0-9]{6})$/.exec(path);
   const details = path === `${HOME}/details`;

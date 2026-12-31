@@ -17,6 +17,7 @@ import {
   sendMissedConfirmations,
 } from "./orders/jobs.js";
 import { devPayRoutes, handleChipCallback, orderApi } from "./orders/routes.js";
+import { sendPopupNews } from "./popups/news.js";
 import { popupRoutes } from "./popups/public.js";
 import { runPopupSchedules } from "./popups/schedule.js";
 import { enforceRetention } from "./retention.js";
@@ -106,6 +107,7 @@ export default {
         sendMissedConfirmations(env, now).catch(report("missed confirmations")),
         runSchedules(env, now).catch(report("digest and reminders")),
         runPopupSchedules(env, now).catch(report("pop-ups")),
+        sendPopupNews(env, now).catch(report("pop-up news")),
         runWaitlistSchedules(env, now).catch(report("waitlist")),
         sendOccasionReminders(env, now).catch(report("occasions")),
         runOutPoints(env, now).catch(report("points")),

@@ -14,6 +14,9 @@
  * @property {string} SITE_URL  "https://bakedinchelsea.com", no trailing slash. Links in emails and CHIP redirects use it.
  * @property {string} MAIL_FROM  Sender on bakedinchelsea.com, onboarded for Cloudflare Email Sending.
  * @property {string} REPLY_TO  Secret. Where customer replies go; bakedinchelsea.com receives no mail.
+ * @property {string} NEWS_FROM  Who emails about later pop-ups are from, sent by Resend. Not MAIL_FROM, so someone who
+ *   blocks these still gets their passes and receipts.
+ * @property {string} RESEND_API_KEY  Secret. Can only send, from bakedinchelsea.com.
  * @property {string} ADMIN_EMAILS  Secret. Comma-separated. Only these can sign in to /admin, and they get order emails.
  * @property {string} CHIP_BRAND_ID  Secret.
  * @property {string} CHIP_SECRET_KEY  Secret.

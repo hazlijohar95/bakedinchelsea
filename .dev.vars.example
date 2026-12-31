@@ -1,6 +1,7 @@
 DATABASE_URL=postgres://local:local@localhost:4175/dev
 ADMIN_EMAILS=hazli@example.com,marina@example.com
 REPLY_TO=hello@bakedinchelsea.com
+RESEND_API_KEY=
 CHIP_BRAND_ID=
 CHIP_SECRET_KEY=
 TELEGRAM_BOT_TOKEN=

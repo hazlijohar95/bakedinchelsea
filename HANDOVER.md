@@ -44,8 +44,8 @@ Each step names who does it.
       ```
 
       This creates the `bakedinchelsea` Worker in her account and attaches both domains.
-   5. Set each secret with `npx cf workers secrets update`: `DATABASE_URL`, `ADMIN_EMAILS`, `REPLY_TO`, `CHIP_BRAND_ID`, `CHIP_SECRET_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `TURNSTILE_SECRET`.
-   6. Onboard `bakedinchelsea.com` for Email Sending in her account ([docs/operations.md](docs/operations.md), "The email domain isn't onboarded"). Until then no email goes out, sign-in links included.
+   5. Set each secret with `npx cf workers secrets update`: `DATABASE_URL`, `ADMIN_EMAILS`, `REPLY_TO`, `RESEND_API_KEY`, `CHIP_BRAND_ID`, `CHIP_SECRET_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `TURNSTILE_SECRET`.
+   6. Onboard `bakedinchelsea.com` for Email Sending in her account ([docs/operations.md](docs/operations.md), "The email domain isn't onboarded"). Until then no email goes out, sign-in links included. The emails about later pop-ups go through Resend, where the domain is in Cynco's account: remove it there, add it to an account of hers, and make a new `RESEND_API_KEY`.
    7. Set `DATABASE_CLOSED` back to `false`, commit and deploy again.
 6. **Hazli:** check that <https://bakedinchelsea.com> and <https://www.bakedinchelsea.com> load, `/api/health` says the database is `ok`, a sign-in link to the admin arrives, and a small real order can be paid, reaches Marina by email and Telegram, and can be refunded. Then delete the old `bakedinchelsea` Worker from his own account, which also stops its timed jobs.
 7. **Marina:** create a GitHub account, or use an existing one. **Hazli** transfers the repository to it under **Settings → General → Transfer ownership**, and Marina adds Hazli as a collaborator. The repository is public, so passwords and keys never go in it: they are Worker secrets, set with `npx cf workers secrets update`.
@@ -72,4 +72,4 @@ Access lives in several places, so do all of these, in this order:
 3. **The admin:** take their address off the `ADMIN_EMAILS` secret with `npx cf workers secrets update ADMIN_EMAILS`. That stops their sign-in links and sessions. If Marina used their computer, she also presses **Sign out on every device** in Settings.
 4. **Neon:** remove them from the project that holds the database.
 5. **CHIP and Telegram:** remove them from the CHIP account and from the chat the alerts go to.
-6. **Keys they have seen:** make new ones and store them with `npx cf workers secrets update`: `DATABASE_URL` (reset the password in Neon), `CHIP_SECRET_KEY`, `TELEGRAM_BOT_TOKEN` (`/revoke` in BotFather) and `TURNSTILE_SECRET`.
+6. **Keys they have seen:** make new ones and store them with `npx cf workers secrets update`: `DATABASE_URL` (reset the password in Neon), `RESEND_API_KEY`, `CHIP_SECRET_KEY`, `TELEGRAM_BOT_TOKEN` (`/revoke` in BotFather) and `TURNSTILE_SECRET`.

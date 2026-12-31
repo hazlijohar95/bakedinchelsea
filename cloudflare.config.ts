@@ -5,6 +5,8 @@ import * as entrypoint from "./worker/index.js" with { type: "cf-worker" };
 const ACCOUNT_ID = "9c006d850453ab5c068f5688d138521b";
 
 const SENDER = "orders@bakedinchelsea.com";
+// For emails about later pop-ups, which Resend sends (worker/resend.js).
+const NEWS_SENDER = "hello@bakedinchelsea.com";
 
 // false means the site is open to the public. true closes it for testing in production: every page then asks for a
 // password first. This repository is public, so the password is never written here: deploy with it in the environment,
@@ -94,6 +96,8 @@ export default defineConfig(({ mode }) => {
         EMAIL: bindings.sendEmail({ allowedSenderAddresses: [SENDER] }),
         SITE_URL: bindings.text(development ? "http://localhost:4173" : "https://bakedinchelsea.com"),
         MAIL_FROM: bindings.text(SENDER),
+        NEWS_FROM: bindings.text(NEWS_SENDER),
+        RESEND_API_KEY: bindings.secret(),
         DEV: bindings.text(development ? "1" : "0"),
         PREVIEW_LOCK: bindings.text(development ? "" : previewLock()),
         DATABASE_CLOSED: bindings.text(DATABASE_CLOSED && !development ? "1" : ""),

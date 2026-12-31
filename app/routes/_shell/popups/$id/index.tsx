@@ -101,7 +101,7 @@ function Actions({ v, onError, guard, onEdit }: { v: View; onError: OnError; gua
           Prep list
         </Link>
       ) : null}
-      {p.status !== "cancelled" && p.earlyHours > 0 ? (
+      {p.status !== "cancelled" ? (
         <Link className="btn quiet" to="/popups/$id/emails" params={{ id: p.id }}>
           Emails
         </Link>

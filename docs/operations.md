@@ -160,14 +160,15 @@ The Worker redirects `www.bakedinchelsea.com` to `bakedinchelsea.com` for the pa
 
 Once a day, during the cron runs at 3am Malaysia time, `worker/retention.js` removes personal data according to the periods on the privacy page (`/privacy/#keep`). The periods are in `RETENTION` at the top of that file, so change the page and the file together. Each is still `[Marina to confirm]`.
 
-| Record                                                | Removed                                                                                                             |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Expired or cancelled checkout, no money taken         | 80 days after the checkout opened                                                                                   |
-| Custom request                                        | About 11 months and 20 days after it arrived, unless an order made from it is live or took money                    |
-| Order that took money                                 | On 1 January, seven full years after the year of payment or collection, whichever is later                          |
-| Details and dates saved in an account, points history | About 11 months and 20 days after they last changed, once nothing else of theirs is left and no device is signed in |
-| When someone first and last signed in                 | The same, after their last visit                                                                                    |
-| The month of a birthday someone removed               | A year after they removed it                                                                                        |
+| Record                                                                 | Removed                                                                                                             |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Expired or cancelled checkout, no money taken                          | 80 days after the checkout opened                                                                                   |
+| Custom request                                                         | About 11 months and 20 days after it arrived, unless an order made from it is live or took money                    |
+| Order that took money                                                  | On 1 January, seven full years after the year of payment or collection, whichever is later                          |
+| Details and dates saved in an account, points history                  | About 11 months and 20 days after they last changed, once nothing else of theirs is left and no device is signed in |
+| When someone first and last signed in                                  | The same, after their last visit                                                                                    |
+| The link that stops emails about pop-ups, and the record of those sent | Once their account details and waitlist signups are gone                                                            |
+| The month of a birthday someone removed                                | A year after they removed it                                                                                        |
 
 The page promises the first two "within" 90 days and 12 months, so the job starts 10 days early (`marginDays`). That absorbs failed nights and the batch cap. A quote that lapsed unpaid doesn't hold its request back: the order keeps its own copy until its own 80 days.
 
@@ -259,6 +260,8 @@ Cloudflare Email Sending sends only from a domain that has been onboarded:
 2. Wait for DNS, usually 5 to 15 minutes.
 3. Make a test order in development and check the email arrives.
 4. Reply by hand to the customers who missed emails. The admin lists their orders.
+
+The emails about later pop-ups are the exception: Resend sends them. "A scheduled job failed" with `job` "pop-up news" in the logs means it refused or didn't answer: check the domain, the key and the month's quota at resend.com. To replace the key, make one there with **Sending access** for `bakedinchelsea.com` only, and store it with `npx cf workers secrets update RESEND_API_KEY`.
 
 The sender address is `orders@bakedinchelsea.com`. It's set in `cloudflare.config.ts` and must match the `EMAIL` binding's allowed sender.
 

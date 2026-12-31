@@ -2,11 +2,12 @@ import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionForm, Field } from "../../../../components/forms";
 import { Page, title } from "../../../../components/Page";
-import { Calm, Help } from "../../../../components/ui";
-import { getPopupEmails, saveEmailNote, sendTestEmail } from "../../../../server/popups";
+import { Help } from "../../../../components/ui";
+import { getPopupEmails, saveEmailNote, sendPopupNews, sendTestEmail } from "../../../../server/popups";
 
-// The pop-up's emails to the priority list and to waitlist invitees, as they will be sent: to read, add to and test
-// before anything goes. They are sent from the Priority list and Waitlist pages.
+// The pop-up's emails to the priority list, to waitlist invitees and to everyone who asked to hear about later pop-ups,
+// as they will be sent: to read, add to and test before anything goes. The first two are sent from the Priority list and
+// Waitlist pages, the last from here.
 
 export const Route = createFileRoute("/_shell/popups/$id/emails")({
   staticData: { section: "popups" },
@@ -28,13 +29,22 @@ const AUDIENCES = [
     audience: "list",
     heading: "To the priority list",
     words: "Your own words to the priority list",
+    help: "They go near the top of both emails.",
     sent: { to: "/priority", label: "Priority list" },
   },
   {
     audience: "waitlist",
     heading: "To people invited from the waitlist",
     words: "Your own words to people you invite",
+    help: "They go near the top of the invitation, not the last call.",
     sent: { to: "/waitlist", label: "Waitlist" },
+  },
+  {
+    audience: "news",
+    heading: "To everyone who asked to hear about pop-ups",
+    words: "Your own words to everyone who asked",
+    help: "They go near the top. Say what's new this time: a flavour, the place, why you're doing it.",
+    sent: null,
   },
 ] as const;
 
@@ -101,6 +111,55 @@ function EmailCard({ email, v, open, onToggle }: { email: Email; v: View; open: 
   );
 }
 
+const people = (n: number) => (n === 1 ? "1 person" : `${n} people`);
+
+/** The email to everyone who asked: the button that sends it, then how far it has got. */
+function SendNews({ v }: { v: View }) {
+  const { started, sent, waiting, failed, blocked } = v.news;
+  return (
+    <div className="card stack">
+      {started ? (
+        <p>
+          Sent to <strong>{people(sent)}</strong>
+          {waiting && !blocked ? `, and ${waiting} still to go. They leave in batches, every ten minutes.` : "."}
+          {failed ? ` ${people(failed)} couldn't be reached so far. Those are tried again.` : ""}
+        </p>
+      ) : null}
+      {blocked ? (
+        <p>
+          {blocked.why}
+          {blocked.settings ? (
+            <>
+              {" "}
+              <Link className="tap" to="/settings">
+                Your business details, in Settings
+              </Link>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+      {started || blocked ? null : (
+        <>
+          <p>
+            Goes to <strong>{people(waiting)}</strong> who ticked “Email me about future pop-ups”. Anyone with a pass,
+            on this pop-up's waitlist or with early access is left out, since they already know. Each email has a link
+            to stop them.
+          </p>
+          <ActionForm action={sendPopupNews} hidden={{ id: v.popup.id }}>
+            <button
+              type="submit"
+              className="btn primary"
+              data-confirm={`Email ${people(waiting)} about ${v.popup.title}? It can't be taken back.`}
+            >
+              Email {people(waiting)}
+            </button>
+          </ActionForm>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Emails() {
   const v = Route.useLoaderData();
   const [opened, setOpened] = useState<string[]>([]);
@@ -125,35 +184,22 @@ function Emails() {
       <header className="page-head">
         <div className="with-help">
           <h1>Emails</h1>
-          {v.emails.length ? (
-            <Help id="help-emails" about="these emails">
-              Each email has the customer's own link: they choose, pay online, and that reserves it. “Aisha” stands in
-              for their name. Tests go to {v.you}, and their button opens the pop-up's page as anyone sees it.
-            </Help>
-          ) : null}
+          <Help id="help-emails" about="these emails">
+            “Aisha” stands in for the customer's name. Emails to the priority list and to people you invite have the
+            customer's own link, which lets them order early. Tests go to {v.you}, and their button opens the pop-up's
+            page as anyone sees it.
+          </Help>
         </div>
       </header>
-      {v.emails.length ? (
-        <p className="lede">A preview. Nothing is sent to customers from here.</p>
-      ) : (
-        <Calm>This pop-up has no early access, so there is nobody to tell first.</Calm>
-      )}
-      {AUDIENCES.map(({ audience, heading, words, sent }) => {
+      <p className="lede">Read each one, and send yourself a test, before it goes.</p>
+      {AUDIENCES.map(({ audience, heading, words, help, sent }) => {
         const emails = v.emails.filter((e) => e.audience === audience);
         if (!emails.length) return null;
         return (
           <div className="stack email-group" key={audience}>
             <h2>{heading}</h2>
             <ActionForm action={saveEmailNote} hidden={{ id: v.popup.id, audience }} className="card stack">
-              <Field
-                label={words}
-                name={`note_${audience}`}
-                help={
-                  audience === "list"
-                    ? "They go near the top of both emails."
-                    : "They go near the top of the invitation, not the last call."
-                }
-              >
+              <Field label={words} name={`note_${audience}`} help={help}>
                 {(c) => (
                   <textarea
                     {...c}
@@ -173,12 +219,16 @@ function Emails() {
             {emails.map((email) => (
               <EmailCard key={email.kind} email={email} v={v} open={opened.includes(email.kind)} onToggle={toggle} />
             ))}
-            <p>
-              Ready?{" "}
-              <Link className="tap" to={sent.to}>
-                Send them from {sent.label}
-              </Link>
-            </p>
+            {sent ? (
+              <p>
+                Ready?{" "}
+                <Link className="tap" to={sent.to}>
+                  Send them from {sent.label}
+                </Link>
+              </p>
+            ) : (
+              <SendNews v={v} />
+            )}
           </div>
         );
       })}

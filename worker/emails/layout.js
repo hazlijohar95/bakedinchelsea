@@ -44,7 +44,9 @@ import { longMoment } from "../domain/dates.js";
  *   | { kind: "code", code: string }
  *   | { kind: "list", items: string[], label?: string }} Block
  * @typedef {{ siteUrl: string, subject: string, preheader: string, art?: Art, heading: string, lede?: string,
- *   blocks: Block[], fromName?: string }} Email  `siteUrl` is the origin the pictures and fonts are served from.
+ *   blocks: Block[], fromName?: string, list?: List }} Email  `siteUrl` is the origin the pictures and fonts are served from.
+ * @typedef {{ why: string, stopUrl: string, business: string }} List  For an email that isn't about something they did:
+ *   why they get it, their link to stop it, and the registered name and address, a line each.
  * @typedef {{ subject: string, html: string, text: string, fromName?: string }} Rendered  `fromName` is who the inbox
  *   says it's from, when that isn't just the shop.
  */
@@ -338,8 +340,11 @@ function BlockView({ siteUrl, block }) {
   }
 }
 
+/** @param {List} list */
+const businessLines = (list) => list.business.split("\n").map(oneLine).filter(Boolean);
+
 /** The logo, the card and the footer. @param {Email} email */
-const Card = ({ siteUrl, art, heading, lede, blocks }) =>
+const Card = ({ siteUrl, art, heading, lede, blocks, list }) =>
   h(
     Container,
     { style: { width: "100%", maxWidth: "560px" } },
@@ -427,6 +432,13 @@ const Card = ({ siteUrl, art, heading, lede, blocks }) =>
         link("@bakedinchelsea", INSTAGRAM),
         h("br"),
         "Questions? Reply to this email.",
+        list && [
+          h("br", { key: "gap" }),
+          h("br", { key: "why" }),
+          `${list.why} `,
+          h(Fragment, { key: "stop" }, link("Stop these emails", list.stopUrl)),
+          businessLines(list).map((line, i) => h(Fragment, { key: i }, h("br"), line)),
+        ],
       ),
     ),
   );
@@ -539,5 +551,8 @@ function renderText(email) {
     ...(email.lede ? [email.lede] : []),
     ...email.blocks.map(blockText),
     `Baked in Chelsea · Kuala Lumpur · @bakedinchelsea\n${INSTAGRAM}\nQuestions? Reply to this email.`,
+    ...(email.list
+      ? [[email.list.why, `Stop these emails: ${email.list.stopUrl}`, ...businessLines(email.list)].join("\n")]
+      : []),
   ].join("\n\n");
 }
