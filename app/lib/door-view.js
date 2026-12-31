@@ -296,19 +296,24 @@ function standingPill(status) {
   return `<span class="pill ${tone}">${esc(word)}</span>`;
 }
 
+/** Passes the search shows at once: what fits above the keyboard. */
+const RESULTS = 8;
+
 /** The search results under the box. @param {string} query @param {View} v */
 export function resultsList(query, v) {
   const typed = query.trim().length;
   if (!typed) return "";
   if (typed === 1) return `<li class="muted">Type one more letter or number.</li>`;
-  const hits = findGuests(query, v.guests).slice(0, 8);
+  const hits = findGuests(query, v.guests);
+  const more = hits.length - RESULTS;
   return hits.length
     ? hits
+        .slice(0, RESULTS)
         .map(
           (g) =>
             `<li><button type="button" data-guest="${esc(g.id)}"><b>${esc(g.name)}</b> <span class="muted spaced"><span>${esc(g.id)}</span> <span>${slices(g.slices)}</span></span> ${standingPill(g.status)}</button></li>`,
         )
-        .join("")
+        .join("") + (more > 0 ? `<li class="muted">${more} more. Type more of the name or code.</li>` : "")
     : `<li class="muted">No pass matches. Check the spelling, or try the last four digits of their phone.</li>`;
 }
 

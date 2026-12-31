@@ -18,6 +18,7 @@ import {
   walkinBar,
 } from "../app/lib/door-view.js";
 import { readPicture } from "../app/lib/qr-reader.js";
+import { screenAwake } from "../app/lib/screen-awake.js";
 import { encodeQr } from "../site/js/qr.js";
 import { getPopup, insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { doorApiRoutes, loadDoor } from "../worker/popups/door.js";
@@ -290,6 +291,73 @@ test("door: search results say how each pass stands, and one letter asks for ano
   assert.equal(resultsList("", v), "");
   assert.match(resultsList("a", v), /Type one more/);
   assert.match(resultsList("BIC", v), /<span class="pill ready">Paid<\/span>/);
+  assert.doesNotMatch(resultsList("BIC", v), /more\./);
+});
+
+test("door: a search with more passes than it shows says how many are left", () => {
+  const v = view(snapshot(), []);
+  const guests = Array.from({ length: 11 }, (_, i) => ({ ...v.guests[0], id: `BIC-NUR${i}`, name: `Nur ${i}` }));
+  const list = resultsList("nur", { ...v, guests });
+  assert.equal(list.match(/data-guest=/g)?.length, 8);
+  assert.match(list, /<li class="muted">3 more\. Type more/);
+  assert.doesNotMatch(resultsList("nur", { ...v, guests: guests.slice(0, 8) }), /more\./);
+});
+
+// ---- The screen ----
+
+/** A browser's wake lock, whose locks can be let go of as a hidden page's are. */
+function wakeLocks() {
+  /** @type {(EventTarget & { released: boolean, release: () => Promise<void> })[]} */
+  const locks = [];
+  let refuse = false;
+  const request = async () => {
+    if (refuse) throw new DOMException("Low battery", "NotAllowedError");
+    const lock = Object.assign(new EventTarget(), {
+      released: false,
+      release: async () => {
+        lock.released = true;
+        lock.dispatchEvent(new Event("release"));
+      },
+    });
+    locks.push(lock);
+    return lock;
+  };
+  return {
+    request,
+    locks,
+    refuse: (/** @type {boolean} */ on) => {
+      refuse = on;
+    },
+  };
+}
+
+test("door: the screen stays on with one lock, asked for again once the browser lets go", async () => {
+  const phone = wakeLocks();
+  const awake = screenAwake(phone);
+  await Promise.all([awake(true), awake(true)]);
+  await awake(true);
+  assert.equal(phone.locks.length, 1);
+  await phone.locks[0].release();
+  await awake(true);
+  assert.equal(phone.locks.length, 2, "back from being hidden");
+  await awake(false);
+  assert.equal(phone.locks[1].released, true);
+  await Promise.all([awake(true), awake(false)]);
+  assert.ok(
+    phone.locks.every((lock) => lock.released),
+    "left while the browser was answering",
+  );
+});
+
+test("door: a phone that refuses to keep the screen on, or can't, carries on quietly", async () => {
+  const phone = wakeLocks();
+  const awake = screenAwake(phone);
+  phone.refuse(true);
+  await awake(true);
+  phone.refuse(false);
+  await awake(true);
+  assert.equal(phone.locks.length, 1, "asked again later");
+  await screenAwake(undefined)(true);
 });
 
 // ---- The queue ----

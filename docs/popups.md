@@ -141,13 +141,15 @@ A walk-in can be taken back from the walk-in bar for two minutes, and from the t
 
 Door mode has no service worker: the page is opened online at the start of the day and kept open, and it says so. The guest list has names and phones on it, so it leaves the phone when she signs out, when a sync finds her signed out, and once the door has closed. Taps not yet sent stay until they sync.
 
-Reloading it without signal shows the browser's offline page, but the queue and guest list are still in IndexedDB and come back as soon as it loads again.
+Reloading it without signal shows the browser's offline page, or the admin's own note where the shop's service worker is installed (docs/pwa.md), but the queue and guest list are still in IndexedDB and come back as soon as it loads again.
 
 A damaged slice is replaced at the door by recording a replacement slice of another flavour against the pass. It is a tally row, checked like a walk-in.
 
 The camera needs `Permissions-Policy: camera=(self)`, changed from `camera=()` in `worker/guard.js` and `site/_headers` together. Scanning uses `BarcodeDetector`, which Chrome on Android and macOS have and iOS Safari doesn't. Where it is missing, `app/lib/qr-reader.js` reads the camera's frames itself with the `qr` package, loaded as the door opens so that scanning still works once the signal goes. The scan button hides only where there is no camera, and the code, name and phone search does the job.
 
-The camera stays on between passes unless she turns that off, which her phone remembers. A pass still in front of it isn't opened again, and the next person's waits until the open one is handed over or closed, so it can't slip in under her tap.
+The camera stays on between passes unless she turns that off, which her phone remembers. A pass still in front of it isn't opened again, and the next person's waits until the open one is handed over or closed, so it can't slip in under her tap. Locking the phone or switching apps stops it; if it was staying on, it starts again when she comes back.
+
+The screen stays on while passes can be handed over (`app/lib/screen-awake.js`), where the browser allows it.
 
 ### The pass offline
 

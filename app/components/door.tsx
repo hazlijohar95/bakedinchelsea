@@ -28,6 +28,7 @@ import {
   codeInLink,
   doorHours,
   doorIsDone,
+  findGuests,
   guestPanel,
   type Item,
   issuesList,
@@ -42,6 +43,7 @@ import {
   walkinBar,
 } from "../lib/door-view.js";
 import { qrReader } from "../lib/qr-reader.js";
+import { screenAwake } from "../lib/screen-awake.js";
 import { A, headingOf } from "./ui";
 
 const LEAVE = "Taps saved on this phone haven't synced yet. Leave door mode anyway?";
@@ -258,7 +260,7 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
     setHtml(walkinsEl, walkinBar(v, snap.popup, Date.now(), device.walkins));
     setHtml(tallyEl, tally(v, device.walkins));
     if (setHtml(results, resultsList(query.value, v))) {
-      const hits = results.querySelectorAll("[data-guest]").length;
+      const hits = findGuests(query.value, v.guests).length;
       found.textContent =
         query.value.trim().length < 2
           ? ""
@@ -399,6 +401,10 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
   /** The last code read and when it was last in view, so the camera doesn't reopen the pass still in front of it. */
   let lastRead = { code: "", at: 0 };
   let tickTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Goes up each time the camera starts, so a start or a read left over from before it stopped does nothing. */
+  let turn = 0;
+  /** The camera was on, and stays on between passes, when the page was hidden: it starts again when she's back. */
+  let resume = false;
 
   /** Whether the open pass is still to be handed over. */
   function handing() {
@@ -415,15 +421,17 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
     cameraEl.hidden = true;
   }
 
-  async function startCamera() {
+  /** quiet: starting again by itself, so the page doesn't move and a refusal isn't a warning. */
+  async function startCamera({ quiet = false } = {}) {
     if (camera !== "off") return;
     camera = "starting";
+    const mine = ++turn;
     const read = await qrReader();
     try {
       if (!read) throw new Error("no QR reader");
       const opened = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
       // Closed, or the page hidden or left, while the permission prompt was up.
-      if (camera !== "starting" || gone) {
+      if (camera !== "starting" || mine !== turn || gone) {
         for (const track of opened.getTracks()) track.stop();
         return;
       }
@@ -431,32 +439,43 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
       video.srcObject = stream;
       cameraEl.hidden = false;
       await video.play();
+      // Stopped while it was starting: its tracks have gone already.
+      if (camera !== "starting" || mine !== turn) return;
     } catch {
-      if (gone) return;
+      if (gone || mine !== turn) return;
       stopCamera();
+      if (quiet) return;
       warn(CAMERA_FAILED);
       render();
       return;
     }
     camera = "on";
-    cameraEl.scrollIntoView({ block: "start", behavior: scrollMode });
+    if (!quiet) cameraEl.scrollIntoView({ block: "start", behavior: scrollMode });
+    const reading = () => camera === "on" && mine === turn;
     const tick = async () => {
-      if (camera !== "on") return;
+      if (!reading()) return;
       try {
         const code = (await read(video)).map(codeInLink).find(Boolean);
         const now = Date.now();
         if (code && code === lastRead.code && now - lastRead.at < 4000) lastRead.at = now;
         // The next person's pass waits until this one is handed over or closed, so it can't slip in under her tap.
-        else if (code && camera === "on" && !handing()) {
+        else if (code && reading() && !handing()) {
           lastRead = { code, at: now };
           if (!keep.checked) stopCamera();
           openPass(snap?.guests.some((g) => g.id === code) ? { kind: "guest", id: code } : { kind: "missing", code });
         }
       } catch {}
-      if (camera === "on") tickTimer = setTimeout(tick, 150);
+      if (reading()) tickTimer = setTimeout(tick, 150);
     };
     tick();
   }
+
+  // ---- The screen ----
+
+  const awake = screenAwake(navigator.wakeLock);
+  /** Keep the screen on while passes can be handed over. Opened the night before to look, it sleeps as usual. */
+  const stayAwake = () =>
+    void awake(!gone && !document.hidden && snap !== null && doorHours(snap.popup, Date.now()).open);
 
   // ---- Opening a pass ----
 
@@ -551,8 +570,15 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
 
   const onOnline = () => void sync();
   function onVisibility() {
-    if (document.hidden) stopCamera();
-    else sync();
+    if (document.hidden) {
+      resume = camera !== "off" && keep.checked;
+      stopCamera();
+    } else {
+      sync();
+      if (resume) startCamera({ quiet: true });
+      resume = false;
+    }
+    stayAwake();
   }
   function onBeforeUnload(event: BeforeUnloadEvent) {
     if (queue.length > 0) event.preventDefault();
@@ -578,6 +604,7 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
   window.addEventListener("beforeunload", onBeforeUnload);
   const poll = setInterval(() => {
     if (!document.hidden) sync();
+    stayAwake();
   }, 20_000);
 
   (async () => {
@@ -595,6 +622,7 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
     if (gone) return;
     render();
     await sync();
+    stayAwake();
   })();
 
   return {
@@ -602,6 +630,7 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
     stop() {
       gone = true;
       stopCamera();
+      stayAwake();
       clearInterval(poll);
       root.removeEventListener("click", onClick);
       keep.removeEventListener("change", onKeep);
