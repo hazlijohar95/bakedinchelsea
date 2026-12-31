@@ -13,6 +13,7 @@ import {
   valuesOfDraft,
   withRows,
 } from "../app/lib/popup-form.js";
+import { loadOrders } from "../worker/admin/orders.js";
 import { loadToday } from "../worker/admin/today.js";
 import { getOrder } from "../worker/db/orders.js";
 import { insertPassIfRoom } from "../worker/db/passes.js";
@@ -685,6 +686,24 @@ test("duplicate: a new draft with the same details and stock, weeks later on the
   assert.ok(Date.parse(copy.startsAt) > Date.now(), "in the future");
   assert.equal(Date.parse(copy.endsAt) - Date.parse(copy.startsAt), 3 * HOUR);
   assert.equal((await h.db.prepare("SELECT COUNT(*) AS n FROM orders WHERE popup_id = ?").bind(id).first()).n, 0);
+});
+
+test("the orders search finds a pass by its number, and leads to it in its pop-up", async () => {
+  await createPopup("popup-02");
+  const id = await pass("popup-02", { name: "Pass Holder" });
+  const search = (/** @type {string} */ q) => loadOrders(h.ctx(), { q });
+  const found = await search(id.slice(4).toLowerCase());
+  assert.deepEqual(found.orders, []);
+  assert.deepEqual(found.pass, {
+    id,
+    name: "Pass Holder",
+    standing: "paid",
+    popup: (await popupOf("popup-02")).title,
+    href: `/admin/popups/popup-02?q=${id}#passes`,
+  });
+  await h.db.prepare("UPDATE orders SET status = 'expired' WHERE id = ?").bind(id).run();
+  assert.equal((await search(id)).pass?.href, "/admin/popups/popup-02", "never paid for, so not in its list");
+  assert.equal((await search("BIC-ZZZZZZ")).pass, null);
 });
 
 test("prep list: slices to set aside per flavour, and each window's passes", async () => {

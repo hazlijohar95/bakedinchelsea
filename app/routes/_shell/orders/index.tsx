@@ -3,10 +3,11 @@ import type { ListedOrder, OrdersView, Show } from "../../../../worker/admin/ord
 import { EMPTY, SHOWS } from "../../../../worker/admin/orders.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import type { Standing } from "../../../../worker/domain/order.js";
+import { Icon } from "../../../components/Icon";
 import { Matching, Pager, SearchBox } from "../../../components/list";
 import { OrderRows, OrdersByDay } from "../../../components/order";
 import { Page, title } from "../../../components/Page";
-import { A, Calm } from "../../../components/ui";
+import { A, Calm, Pill } from "../../../components/ui";
 import { getOrders } from "../../../server/orders";
 
 type Search = { show?: string; q?: string; page?: string };
@@ -28,11 +29,41 @@ export const Route = createFileRoute("/_shell/orders/")({
 
 const SHOW_IDS = Object.keys(SHOWS) as Show[];
 
+/** A pop-up pass found by its number, which opens in its pop-up. */
+function PassRow({ pass }: { pass: NonNullable<OrdersView["pass"]> }) {
+  return (
+    <ul className="rows table orders-table">
+      <li>
+        <A className="row-link" href={pass.href}>
+          <span className="cell-name">{pass.name}</span>
+          <span className="row-meta">
+            <span className="cell-when">{pass.id}</span>
+            <span>Pass for {pass.popup}</span>
+          </span>
+          {pass.standing === "paid" ? null : (
+            <span className="cell-status">
+              <Pill status={pass.standing} />
+            </span>
+          )}
+          <Icon name="chevron" />
+        </A>
+      </li>
+    </ul>
+  );
+}
+
 function SearchResults({ v }: { v: OrdersView }) {
   return (
     <>
-      <Matching query={v.query} found={v.orders.length > 0} />
+      <Matching query={v.query} found={v.orders.length > 0 || v.pass !== null} />
+      {v.pass ? <PassRow pass={v.pass} /> : null}
       {v.orders.length ? <OrderRows orders={v.orders} settings={v.settings} dated /> : null}
+      {v.older ? (
+        <p className="muted search-note">
+          Only the {v.orders.length} with the latest collection days are here. Type more of the name or phone to find an
+          older one.
+        </p>
+      ) : null}
       {v.byNumber ? null : (
         <p className="muted search-note">
           Older orders past the privacy period have no name, email or phone to search by. Search by order number

@@ -221,6 +221,15 @@ test("search finds orders by number, phone as typed, name or email, across every
   assert.equal((await loadOrders(h.ctx(), { q: id })).byNumber, true);
 });
 
+test("a search with more than it shows says so", async () => {
+  const h = harness();
+  for (let i = 0; i < 51; i++) await h.place({ status: "collected", day: -1 - i, name: `Nur ${i}` });
+  const some = await loadOrders(h.ctx(), { q: "nur" });
+  assert.deepEqual([some.orders.length, some.older], [50, true]);
+  const all = await loadOrders(h.ctx(), { q: "nur 4" });
+  assert.deepEqual([all.orders.length, all.older], [11, false]);
+});
+
 test("Upcoming lists every booked order, without paging", async () => {
   const h = harness();
   await saveSettings(h.db, { ...DEFAULT_SETTINGS, pickupWeekdays: [0, 1, 2, 3, 4, 5, 6] });

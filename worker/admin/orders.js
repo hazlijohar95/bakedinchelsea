@@ -5,6 +5,7 @@
 
 import { bookedByDay, dayOverrides } from "../db/calendar.js";
 import { getOrder, listOrders, orderCounts, searchOrders } from "../db/orders.js";
+import { getPopup } from "../db/popups.js";
 import { getSettings } from "../db/settings.js";
 import { capacityOn } from "../domain/calendar.js";
 import { addDays, isDate, longDate, shortDate, todayInMalaysia } from "../domain/dates.js";
@@ -162,8 +163,31 @@ const orderIdOf = (form) => {
  * @property {string} query  What she searched for; empty when not searching.
  * @property {boolean} byNumber  The search looks like an order number, which survives the retention job.
  * @property {number} page  1 for the newest page of a history list.
- * @property {boolean} older  There is another page after this one.
+ * @property {boolean} older  There are more after these: another page, or more than a search shows.
+ * @property {FoundPass | null} pass  The pop-up pass with the number she searched for. Passes aren't in these lists.
  */
+
+/** @typedef {{ id: string, name: string, standing: Standing, popup: string, href: string }} FoundPass */
+
+/**
+ * The pop-up pass with this number, and where it is in the admin: found in its pop-up's passes, or for one that isn't
+ * listed there, such as one never paid for, just its pop-up.
+ * @param {AdminCtx} c @param {string} id @returns {Promise<FoundPass | null>}
+ */
+async function findPass(c, id) {
+  const order = await getOrder(c.env.DB, id);
+  if (order?.kind !== "popup" || !order.popupId) return null;
+  const popup = await getPopup(c.env.DB, order.popupId);
+  if (!popup) return null;
+  const listed = order.status === "paid" || order.status === "collected";
+  return {
+    id,
+    name: nameOf(order),
+    standing: standingOf(order),
+    popup: popup.title,
+    href: `/admin/popups/${popup.id}${listed ? `?q=${id}#passes` : ""}`,
+  };
+}
 
 /**
  * The Orders screen: one list, or what a search finds. The arguments are the query string as written.
@@ -186,22 +210,25 @@ export async function loadOrders(c, params) {
     past: () => listOrders(db, { to: addDays(today, -1), order: "desc", ...history }),
     cancelled: () => listOrders(db, { statuses: ["cancelled", "expired"], order: "changed", ...history }),
   };
-  const paged = !query && (show === "past" || show === "cancelled");
-  const [settings, counts, found] = await Promise.all([
+  const number = /^(?:BIC-?)?([A-Z0-9]{6})$/i.exec(query)?.[1].toUpperCase();
+  const shown = query ? SEARCH_LIMIT : show === "past" || show === "cancelled" ? PAGE : null;
+  const [settings, counts, found, pass] = await Promise.all([
     getSettings(db),
     orderCounts(db, today, paidSince),
-    query ? searchOrders(db, query, SEARCH_LIMIT) : lists[show](),
+    query ? searchOrders(db, query, SEARCH_LIMIT + 1) : lists[show](),
+    number ? findPass(c, `BIC-${number}`) : null,
   ]);
   return {
     show,
     today,
     settings,
-    orders: paged ? found.slice(0, PAGE) : found,
+    orders: shown ? found.slice(0, shown) : found,
     counts,
     query,
-    byNumber: /^(?:BIC-?)?[A-Z0-9]{6}$/i.test(query),
+    byNumber: number !== undefined,
     page,
-    older: paged && found.length > PAGE,
+    older: shown !== null && found.length > shown,
+    pass,
   };
 }
 
