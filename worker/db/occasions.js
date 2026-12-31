@@ -37,7 +37,8 @@ export async function occasionsOf(db, emailKey) {
 }
 
 /**
- * Save a day. Returns false when they have as many as they can, or their own birthday already.
+ * Save a day. The same day sent twice, by a second tap on Save, is saved once. Returns false when they have as many as
+ * they can, or their own birthday on another day already.
  * @param {Database} db @param {Omit<Occasion, "id"> & { email: string, emailKey: string }} o @param {Date} now
  */
 export async function addOccasion(db, o, now) {
@@ -46,11 +47,15 @@ export async function addOccasion(db, o, now) {
       `INSERT INTO occasions (id, email_key, email, label, month, day, own, created_at)
        SELECT ?1, ?2, ?3, ?4, ?5::int, ?6::int, ?7::int, ?8
        WHERE (SELECT COUNT(*) FROM occasions WHERE email_key = ?2) < ?9::int
+         AND NOT EXISTS (SELECT 1 FROM occasions
+           WHERE email_key = ?2 AND label = ?4 AND month = ?5::int AND day = ?6::int AND own = ?7::int)
        ON CONFLICT DO NOTHING`,
     )
     .bind(newSecret(), o.emailKey, o.email, o.label, o.month, o.day, o.own ? 1 : 0, now.toISOString(), OCCASIONS_MAX)
     .run();
-  return meta.changes === 1;
+  if (meta.changes === 1) return true;
+  const saved = await occasionsOf(db, o.emailKey);
+  return saved.some((s) => s.label === o.label && s.month === o.month && s.day === o.day && s.own === o.own);
 }
 
 /** Whether a reminder's link still has a day to remove. @param {Database} db @param {string} id */

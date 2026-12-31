@@ -41,6 +41,7 @@ While points are on, the account shows the balance with what it's worth, when it
 - **One email a year for each**, 14 days before, or a week more than the notice Marina needs if that is longer. A missed run catches up until it's too late to order (`reminderDays` in `worker/domain/occasions.js`). They go between 10am and 8pm, and share the waitlist's daily email limit.
 - **None** to someone who saved the day after its reminder was due, who already has a cake booked within a week of it, or while cakes can't be ordered.
 - **Stopping needs no sign-in.** The email's link opens a page with one button, which deletes the date. Opening the link alone changes nothing, because mail apps open links too.
+- **The same date saved twice**, by a double tap, is kept once.
 - **29 February** is kept on the 28th in other years.
 - **Their own birthday** earns double points on cakes collected that month, once it has been saved for 30 days, so it can't be moved to suit an order. See [points.md](points.md).
 

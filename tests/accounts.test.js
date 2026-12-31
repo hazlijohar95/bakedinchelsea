@@ -156,7 +156,7 @@ const openWaitlist = (popupId = /** @type {string | null} */ (null), closesIn = 
     .run();
 
 /** A published pop-up, in early access unless `opensIn` says it has opened to everyone. */
-async function popup({ opensIn = DAY, listReserve = 0 } = {}) {
+async function popup({ opensIn = DAY, listReserve = 0, id = "popup-02" } = {}) {
   const start = Math.ceil(Date.now() / HOUR) * HOUR + 3 * DAY;
   const now = new Date(Date.now() - MIN);
   const fields = {
@@ -180,8 +180,8 @@ async function popup({ opensIn = DAY, listReserve = 0 } = {}) {
     windowCapacity: 0,
     flavours: [{ slug: "black-forest", name: "Black Forest", stock: 6 }],
   };
-  assert.ok(await insertPopup(env.DB, "popup-02", fields, now));
-  assert.ok(await setPopupStatus(env.DB, "popup-02", ["draft"], "published", now));
+  assert.ok(await insertPopup(env.DB, id, fields, now));
+  assert.ok(await setPopupStatus(env.DB, id, ["draft"], "published", now));
 }
 
 const invite = async () => {
@@ -520,6 +520,80 @@ test("invited: the account has the counts and the invitation's own link; then th
   assert.match(refunded, /Refunded/);
   assert.doesNotMatch(refunded, /Open my pass/);
   assert.match((await b.get(`/account/receipt/${order.id}`)).body, /Refunded[\s\S]*−RM60/);
+});
+
+test("an invitation stays unsaid until early access opens, so it can be taken back", async () => {
+  await popup({ opensIn: 4 * DAY });
+  await openWaitlist("popup-02", -HOUR);
+  await sql()
+    .prepare("UPDATE popups SET starts_at = ?, ends_at = ?")
+    .bind(myt(Date.now() + 6 * DAY), myt(Date.now() + 6 * DAY + 3 * HOUR))
+    .run();
+  await openWaitlist("popup-02");
+  await browser().join();
+  await sql().prepare("DELETE FROM account_codes").run();
+  const b = await signedIn();
+  await invite();
+  const before = (await b.get("/account")).body;
+  assert.match(before, /You’re on the waitlist/);
+  assert.doesNotMatch(before, /You’re invited/);
+  await sql().prepare("UPDATE popups SET early_hours = 120").run();
+  assert.match((await b.get("/account")).body, /You’re invited[\s\S]*Your early access is open/);
+});
+
+test("once pre-orders have opened, someone not invited sees the pop-up, not that answers are being read", async () => {
+  await popup({ opensIn: 5 * HOUR });
+  await openWaitlist("popup-02");
+  await browser().join();
+  await openWaitlist("popup-02", -HOUR);
+  await sql().prepare("DELETE FROM account_codes").run();
+  const b = await signedIn();
+  assert.match((await b.get("/account")).body, /The waitlist has closed, and we’re reading every answer/);
+  const at = async (/** @type {Record<string, number>} */ times) => {
+    for (const [column, t] of Object.entries(times))
+      await sql()
+        .prepare(`UPDATE popups SET ${column} = ?`)
+        .bind(myt(Date.now() + t))
+        .run();
+    return (await b.get("/account")).body;
+  };
+  const closed = await at({ opens_at: -2 * HOUR, cutoff_at: -HOUR });
+  assert.match(closed, /Walk-ins welcome<[\s\S]*The secret pop-up[\s\S]*Pre-orders are closed[\s\S]*See the pop-up/);
+  const live = await at({ starts_at: -HOUR });
+  assert.match(live, /On now<[\s\S]*Walk-ins are welcome/);
+  for (const page of [closed, live]) assert.doesNotMatch(page, /reading every answer|You’re on the waitlist/);
+  assert.match(
+    (await (await signedIn("ben@example.com")).get("/account")).body,
+    /Nothing here yet/,
+    "only for its waitlist",
+  );
+});
+
+test("five stamps under an older number: the account says which one to order with", async () => {
+  const at = new Date(Date.now() - 30 * DAY).toISOString();
+  for (let i = 1; i <= 5; i++) {
+    await popup({ id: `past-${i}` });
+    await sql()
+      .prepare(
+        `INSERT INTO orders (id, access_key, kind, status, name, email, phone, note, pickup_date, pickup_slot, cakes,
+           total_sen, created_at, updated_at, paid_at, popup_id)
+         SELECT ?1, 'KEY', 'popup', 'collected', 'Aisha', 'aisha@example.com', '+60123456789', '', '2026-01-01', 'any', 1,
+           3000, ?2, ?2, ?2, ?3`,
+      )
+      .bind(`BIC-AAAAA${i}`, at, `past-${i}`)
+      .run();
+  }
+  await sql().prepare("UPDATE popups SET ends_at = ?, opens_at = NULL").bind(at).run();
+  await popup();
+  const b = await signedIn();
+  const same = (await b.get("/account")).body;
+  assert.match(same, /Five stamps/);
+  assert.doesNotMatch(same, /Your stamps are under/);
+  await b.form("/account/details", { name: "Aisha", phone: "019 999 9999" });
+  assert.match(
+    (await b.get("/account")).body,
+    /Five stamps[\s\S]*Your stamps are under <strong>\+60123456789<\/strong>/,
+  );
 });
 
 test("a place on the priority list and pre-orders open to everyone each lead to the right page", async () => {

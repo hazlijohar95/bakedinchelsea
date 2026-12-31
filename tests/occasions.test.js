@@ -194,6 +194,7 @@ test("someone signed in saves days and removes them, and nobody else can", async
   for (let day = 1; day <= 8; day++)
     assert.equal((await add({ label: `Day ${day}`, day: `${day}`, month: "1" })).status, 303);
   assert.match((await add({ label: "Eleventh", day: "9", month: "1" })).body, /up to 10 dates/);
+  assert.equal((await add({ label: "Day 8", day: "8", month: "1" })).status, 303, "already saved, so not one too many");
 
   const [first] = (await occasionsOf(h.db, WHO)).filter((o) => o.month === 3);
   const eve = await signedIn("eve@example.com");
@@ -202,6 +203,28 @@ test("someone signed in saves days and removes them, and nobody else can", async
   assert.equal((await occasionsOf(h.db, WHO)).length, 10);
   await visit("/account/dates/remove", { cookie, form: { id: first.id } });
   assert.equal((await occasionsOf(h.db, WHO)).length, 9);
+});
+
+test("a day sent twice, by a double tap, is saved once and says it's saved", async () => {
+  const cookie = await signedIn();
+  const mum = { label: "Mum’s birthday", day: "12", month: "3" };
+  const own = { own: "1", label: "", day: "5", month: "6" };
+  for (const form of [mum, own]) {
+    const taps = await Promise.all([1, 2].map(() => visit("/account/dates", { cookie, form })));
+    assert.deepEqual(
+      taps.map((t) => t.location),
+      ["/account/dates?saved", "/account/dates?saved"],
+    );
+  }
+  await visit("/account/dates", { cookie, form: { ...mum, day: "13" } });
+  assert.deepEqual(
+    (await occasionsOf(h.db, WHO)).map((o) => [o.label, o.day]),
+    [
+      ["Mum’s birthday", 12],
+      ["Mum’s birthday", 13],
+      ["My birthday", 5],
+    ],
+  );
 });
 
 test("the link in a reminder stops it without signing in, but only once its button is pressed", async () => {

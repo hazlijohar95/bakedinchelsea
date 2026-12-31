@@ -327,6 +327,7 @@ async function account(env, who, now) {
     points,
     occasions,
     passport: passport(stamps.stamps, stamps.used),
+    stampsPhone: phone && phone !== details.phone ? phone : null,
     siteUrl: env.SITE_URL,
     now,
   });

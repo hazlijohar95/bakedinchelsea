@@ -76,8 +76,9 @@ const leftFor = (f, onList) => (onList ? f.left : f.forOthers);
  * @param {{ email: string, name: string, records: AccountRecords, popups: PublicPopup[], settings: Settings,
  *   menu: Product[] | null, points: import("../db/points.js").PointsAccount,
  *   occasions: import("../db/occasions.js").Occasion[],
- *   passport: import("../shop/member.js").Passport, siteUrl: string, now: Date }} v
- *   `menu`: the cakes on sale, or null while the website shows just the pop-up.
+ *   passport: import("../shop/member.js").Passport, stampsPhone: string | null, siteUrl: string, now: Date }} v
+ *   `menu`: the cakes on sale, or null while the website shows just the pop-up. `stampsPhone`: the number their stamps
+ *   are under, when it isn't the one their details would fill in.
  */
 export function accountPage({
   email,
@@ -89,6 +90,7 @@ export function accountPage({
   points,
   occasions,
   passport,
+  stampsPhone,
   siteUrl,
   now,
 }) {
@@ -104,12 +106,15 @@ export function accountPage({
   const offers = [];
   /** Pop-ups with a card or a pass, whose waitlist has nothing left to say. */
   const settled = new Set(bought);
+  const joined = new Set(signups.map((s) => s.waitlist.popupId));
   for (const v of popups) {
     if (bought.has(v.id)) continue;
     const way = wayIn(v, records, passport);
-    if (!way && v.phase !== "open") continue;
+    // Once pre-orders have opened to everyone, or gone, no more invitations go out, so the pop-up's own card takes over.
+    const invitesOver = v.phase !== "upcoming" && v.phase !== "early";
+    if (!way && v.phase !== "open" && !(invitesOver && joined.has(v.id))) continue;
     settled.add(v.id);
-    (way ? theirs : offers).push(popupCard(v, way));
+    (way ? theirs : offers).push(popupCard(v, way, stampsPhone));
   }
   const waiting = signups.filter(({ waitlist: w }) => {
     if (w.popupOver || (w.popupId && settled.has(w.popupId))) return false;
@@ -193,26 +198,27 @@ function pointsCard(p, rules) {
 
 /**
  * How this person may order before everyone else, and the page that lets them: their invitation, their place on the
- * priority list, or a full passport. In the order checkout uses them.
- * @typedef {{ label: string, link: string, onList: boolean, once: string }} WayIn
+ * priority list, or a full passport. In the order checkout uses them. An invitation stays unsaid until early access
+ * opens, as its email does: until then Marina can take it back and they never hear of it.
+ * @typedef {{ label: string, link: string, onList: boolean, once: string, stamps?: boolean }} WayIn  `stamps`: by the passport.
  * @param {PublicPopup} v @param {AccountRecords} records @param {import("../shop/member.js").Passport} passport
  * @returns {WayIn | null}
  */
 function wayIn(v, { signups, placeId }, passport) {
-  const signup = signups.find((s) => s.invitedTo === v.id);
+  const signup = v.phase === "upcoming" ? null : signups.find((s) => s.invitedTo === v.id);
   if (signup) return { label: "You’re invited", link: inviteUrl("", signup, v.id), onList: false, once: "invitation" };
   if (!v.earlyFrom) return null;
   if (placeId) return { label: "On the priority list", link: placeUrl("", placeId, v.id), onList: true, once: "place" };
   if (passport.rewards > 0)
-    return { label: "Five stamps", link: `${v.url}?early`, onList: false, once: "early access" };
+    return { label: "Five stamps", link: `${v.url}?early`, onList: false, once: "early access", stamps: true };
   return null;
 }
 
 /**
  * A pop-up they can order from, now or soon, with what is left. The counts stay fresh while the page is open.
- * @param {PublicPopup} v @param {WayIn | null} way
+ * @param {PublicPopup} v @param {WayIn | null} way @param {string | null} stampsPhone  See accountPage.
  */
-function popupCard(v, way) {
+function popupCard(v, way, stampsPhone) {
   const onList = way?.onList ?? false;
   const choosing = v.phase === "early" || v.phase === "open";
   // Once it's open to everyone, nothing is kept for the list any more.
@@ -229,10 +235,11 @@ function popupCard(v, way) {
             ? "Pre-orders are sold out. Walk-ins are welcome while slices last."
             : "Pre-orders are closed. Walk-ins are welcome while slices last.";
   return html`<section class="acct-card acct-card--blush" data-popup="${v.id}" data-phase="${v.phase}" ${onList ? raw("data-on-list") : ""}>
-  <p class="label">${way?.label ?? "Open now"}</p>
+  <p class="label">${way?.label ?? (v.phase === "open" ? "Open now" : v.phase === "live" ? "On now" : "Walk-ins welcome")}</p>
   <h2 class="h2">${v.title}</h2>
   <p>${whenText({ startsAt: v.start, endsAt: v.end })}<br>${v.venue}, ${v.area}</p>
   <p>${when}</p>
+  ${way?.stamps && stampsPhone && (v.phase === "upcoming" || v.phase === "early") ? html`<p>Your stamps are under <strong>${stampsPhone}</strong>, so order with that number to use your early access.</p>` : ""}
   ${
     choosing
       ? html`<ul class="acct-left" aria-label="Slices left">${v.flavours.map((f) => html`<li><span>${f.name}</span><span data-slug="${f.slug}">${leftFor(f, onList) ? `${leftFor(f, onList)} left` : "None left"}</span></li>`)}</ul>`
