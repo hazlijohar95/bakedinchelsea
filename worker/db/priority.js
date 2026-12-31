@@ -71,10 +71,10 @@ export async function getPriorityEntry(db, id, now) {
 /**
  * The first entry that is this person's, counts at this pop-up, and whose early access no pass holds. A waitlist
  * invitation is theirs when they opened its link: `signupId` is the signup it proved. So is a hand-written place:
- * `placeId` is the one their link named. Without a link, every detail written on a place has to match; one of them is
- * easily known. An invitation counts only at its own pop-up and is used before a hand-written place, which would
+ * `placeId` is the one their link named, and one with the email they are signed in with, `accountKey`, is theirs too.
+ * Details they only typed prove nothing: a friend, or anyone at the table, may know them. An invitation counts only at its own pop-up and is used before a hand-written place, which would
  * otherwise carry on to the pop-up after. `except` leaves out the checkouts a new one is about to replace.
- * @param {Database} db @param {{ emailKey: string, phone: string, signupId: string | null, placeId: string | null }} who
+ * @param {Database} db @param {{ accountKey: string | null, signupId: string | null, placeId: string | null }} who
  * @param {string} popupId @param {Date} now
  * @param {string[]} [except]
  * @returns {Promise<{ id: string, onList: boolean } | null>}  `onList`: a hand-written place, not an invitation.
@@ -83,14 +83,13 @@ export async function priorityFor(db, who, popupId, now, except = []) {
   const row = await db
     .prepare(
       `SELECT e.id, e.waitlist_entry_id FROM priority_list e
-       WHERE (e.waitlist_entry_id = ?6 OR (e.waitlist_entry_id IS NULL AND (e.id = ?7
-           OR ((e.phone <> '' OR e.email_key <> '') AND e.phone IN ('', ?2) AND e.email_key IN ('', ?3)))))
-         AND (e.popup_id IS NULL OR e.popup_id = ?5)
+       WHERE (e.waitlist_entry_id = ?5 OR (e.waitlist_entry_id IS NULL AND (e.id = ?6 OR (e.email_key <> '' AND e.email_key = ?2))))
+         AND (e.popup_id IS NULL OR e.popup_id = ?4)
          AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = e.id AND ${holding("o")}
-           AND o.id NOT IN (SELECT jsonb_array_elements_text(?4::jsonb)))
-       ORDER BY e.popup_id IS NULL, e.id IS DISTINCT FROM ?7::text, e.position LIMIT 1`,
+           AND o.id NOT IN (SELECT jsonb_array_elements_text(?3::jsonb)))
+       ORDER BY e.popup_id IS NULL, e.id IS DISTINCT FROM ?6::text, e.position LIMIT 1`,
     )
-    .bind(now.toISOString(), who.phone, who.emailKey, JSON.stringify(except), popupId, who.signupId, who.placeId)
+    .bind(now.toISOString(), who.accountKey, JSON.stringify(except), popupId, who.signupId, who.placeId)
     .first();
   return row ? { id: text(row.id), onList: row.waitlist_entry_id === null } : null;
 }
@@ -132,13 +131,33 @@ export async function insertPriorityEntry(db, f, now, id = crypto.randomUUID()) 
   return id;
 }
 
-/** @param {Database} db @param {string} id @param {PriorityFields} f */
-export async function updatePriorityEntry(db, id, f) {
-  const { meta } = await db
-    .prepare("UPDATE priority_list SET name = ?2, phone = ?3, email = ?4, email_key = ?5, note = ?6 WHERE id = ?1")
-    .bind(id, ...entryValues(f))
-    .run();
-  return meta.changes === 1;
+/**
+ * Correct an entry. Its id is the secret in its personal link, so when the address or number that link went to changes,
+ * the entry gets a new id and the old link stops working: whoever had it may not be the person on the list. The pass
+ * that used the place, and the record of its emails, move with it.
+ * @param {Database} db @param {Pick<PriorityEntry, "id" | "email" | "phone">} was @param {PriorityFields} f
+ */
+export async function updatePriorityEntry(db, was, f) {
+  const sameReader = was.email ? was.email === f.email : was.phone === f.phone;
+  const id = sameReader ? was.id : crypto.randomUUID();
+  await db.batch([
+    db
+      .prepare(
+        "UPDATE priority_list SET id = ?7, name = ?2, phone = ?3, email = ?4, email_key = ?5, note = ?6 WHERE id = ?1",
+      )
+      .bind(was.id, ...entryValues(f), id),
+    ...(sameReader
+      ? []
+      : [
+          db.prepare("UPDATE orders SET priority_id = ? WHERE priority_id = ?").bind(id, was.id),
+          db
+            .prepare(
+              `UPDATE notifications SET ref = ?2 || substr(ref, length(?1::text) + 1)
+               WHERE ${LIST_EMAIL} AND split_part(ref, '~', 1) = ?1`,
+            )
+            .bind(was.id, id),
+        ]),
+  ]);
 }
 
 /**

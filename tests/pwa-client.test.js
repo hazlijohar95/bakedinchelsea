@@ -146,8 +146,9 @@ test("forgetting the device leaves nothing of the customer, and a broken storage
   const [local, session] = [memoryStorage(), memoryStorage()];
   assert.equal(remembers(local), false);
   saveOrder(local, order("BIC-AAAAAA", todayInKL()));
-  for (const key of ["bic.details", "bic.box", "bic.placed", "bic.waitlist.joined"]) local.setItem(key, "{}");
-  for (const key of ["bic.checkout", "bic.preorder", "bic.paying", "bic.waitlist"]) session.setItem(key, "{}");
+  for (const key of ["bic.details", "bic.box", "bic.placed", "bic.paying", "bic.waitlist.joined"])
+    local.setItem(key, "{}");
+  for (const key of ["bic.checkout", "bic.preorder", "bic.waitlist"]) session.setItem(key, "{}");
   local.setItem("bic.install", "{}");
   const saved = new Set(["bic-pass-v1", "bic-img"]);
   const caches = {

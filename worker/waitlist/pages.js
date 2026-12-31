@@ -33,7 +33,8 @@ import { COVERED, cakeArt, room, roomStyle, scene } from "../shop/scene.js";
 
 /**
  * Someone who has joined, for their thank-you. `email` is the address they typed, so a slip shows; `confirmed` is the
- * page their confirmation link opens. `signup` ties the thank-you to one signup, so a confirmation link opened later on
+ * page their confirmation link opens. `signup` (markOf in public.js) ties the thank-you to one signup, so a
+ * confirmation link opened later on
  * the same device updates it only if it is the same person's. `change` is a link to answer again. `code` is what became
  * of their code: it went now; the day is busy, so it may take a while and bring a link instead; or one went a short
  * while ago, for another browser.
@@ -242,7 +243,7 @@ export function joinedPanel(done, w, cake) {
     <p><strong>${thanks}${done.confirmed ? "" : html`<span data-last-step> One last step.</span>`}</strong></p>
     ${
       done.confirmed
-        ? html`<p>That’s everything for now. If you’re invited, we’ll email you a link to order before pre-orders open to everyone.${done.change ? html` <a href="${done.change}">Change my answers</a>` : ""}</p>`
+        ? html`<p>That’s everything for now. If you’re invited, we’ll email you a link to order before pre-orders open to everyone.${done.change ? html` <a href="${done.change}" data-own-link>Change my answers</a>` : ""}</p>`
         : codeStep(done)
     }
     ${done.confirmed ? html`<p><a href="/account">Open my account</a></p>` : ""}

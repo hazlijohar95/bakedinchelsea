@@ -6,7 +6,7 @@ Everyone who joins a waitlist or buys something has an account at `/account`. Th
 
 1. They answer the waitlist's questions. Their place is saved then, whatever happens next.
 2. The thank-you asks for the 6-digit code in the email they've just been sent.
-3. The code opens their account, signed in. It also confirms their email, which counts in the waitlist's ranking.
+3. The code opens their account, signed in. It also confirms the signup made in that browser, which counts in the waitlist's ranking. A signup made elsewhere with their email may be a stranger's, so the account shows the name and phone on it and asks **Was this you?**
 
 Skipping the code loses nothing: they're on the list, and can sign in at `/account` any time with the same email. Buying never needs signing in. Invitation, pass and order links work on their own, as before.
 
@@ -43,7 +43,7 @@ While points are on, the account shows the balance with what it's worth, when it
 - **Stopping needs no sign-in.** The email's link opens a page with one button, which deletes the date. Opening the link alone changes nothing, because mail apps open links too.
 - **The same date saved twice**, by a double tap, is kept once.
 - **29 February** is kept on the 28th in other years.
-- **Their own birthday** earns double points on cakes collected that month, once it has been saved for 30 days, so it can't be moved to suit an order. See [points.md](points.md).
+- **Their own birthday** earns double points on cakes collected that month, once it has been saved for 30 days, so it can't be moved to suit an order. Removing it and saving another month starts a year's wait (`removed_birthdays`); saving the same month again changes nothing. See [points.md](points.md).
 
 ## Custom requests
 
@@ -56,12 +56,12 @@ A request shows from the moment it's sent, until its day has passed: waiting for
 - **A code, not a link.** Many people join from Instagram's own browser. A link in an email would open, and sign in, another one.
 - **Only in the browser that asked.** It keeps a secret in a cookie, and the code is checked together with it. Nobody else can guess at a code, or use up its tries.
 - **15 minutes, five tries, once.** Then a new one is needed. Trying a code counts the try in the same statement, so guesses sent together don't get more.
-- **A minute between codes** to one address, and 30 minutes after the fifth in a day. Someone could make a stranger wait by asking for codes to their address; their emailed links still work. Asking too soon in the browser that has the last code brings its box back; anywhere else the page says how long to wait (`codeWait`).
+- **A minute between codes** to one address from one network, and 30 minutes after the fifth in a day. The waits are each network's own, so a stranger asking for codes to someone's address doesn't make its owner wait. An address gets 12 a day from all networks together, and a network that has had one stops when 8 have gone, so the last few are there for the owner. Asking too soon in the browser that has the last code brings its box back; anywhere else the page says how long to wait (`codeWait`).
 - **A code that has run out isn't asked for.** After five tries or 15 minutes the page offers a new one, with the email filled in.
-- **Back to where they were going.** Opening a receipt, **My details** or **Dates to remember** signed out asks for a code, then opens that page. `?next=` carries it, and takes only those pages and `checkout`, so a link can't send anyone elsewhere.
-- **300 codes a day** in all, 12 to one address ([operations.md](operations.md), "Limits"). When they run out the page says to try tomorrow, and `code_limit_reached` is logged.
+- **Back to where they were going.** Opening a receipt, **My details** or **Dates to remember** signed out asks for a code, then opens that page. `?next=` carries it, and takes only those pages, `checkout` and a pop-up (`popups/<id>`, for early access), so a link can't send anyone elsewhere.
+- **300 codes a day** in all ([operations.md](operations.md), "Limits"). A network that has asked for 30 can use only the first half of them. The last 60 go only to addresses with something to sign in to; anyone else sees the same page and gets no email (`codeRoom`). When they run out the page says to try tomorrow, and `code_limit_reached` is logged.
 - **To the mailbox itself.** `emailKey` ignores a "+tag", so the code goes to the address without it.
-- **180 days** on a device from its last visit, which is written down once a day at most. **Sign out** is on the account, and **Forget this device** under My orders signs out too.
+- **180 days** on a device from its last visit, which is written down once a day at most. **Sign out** is on the account and clears what the site kept on the device, and **Forget this device** under My orders signs out too.
 - **The same answer for every address**, known or not, so the page doesn't tell who is a customer. Only once signed in does an account with nothing in it say so, name the email and suggest trying another.
 
 The admin's sign-in is separate: another cookie, other tables, and only the addresses in `ADMIN_EMAILS`.

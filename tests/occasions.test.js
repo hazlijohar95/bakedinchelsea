@@ -4,7 +4,7 @@ import { beforeEach, test } from "node:test";
 import { pointsFor } from "../site/js/shop/points.js";
 import { accountRoutes } from "../worker/account/public.js";
 import { sendOccasionReminders } from "../worker/account/reminders.js";
-import { addOccasion, birthdayOf, occasionsOf } from "../worker/db/occasions.js";
+import { addOccasion, birthdayOf, occasionsOf, removeOccasion } from "../worker/db/occasions.js";
 import { getOrder, insertOrderIfRoom } from "../worker/db/orders.js";
 import { getSettings, saveSettings } from "../worker/db/settings.js";
 import { addDays, todayInMalaysia } from "../worker/domain/dates.js";
@@ -259,6 +259,29 @@ test("a cake collected in the birthday month earns double, once the birthday has
   assert.equal(earn("2027-02-20", { doubleBirthday: false }), 300);
   assert.equal(earn("2027-02-20", { doubleCakes: ["mango"], doubleDays: [6] }), 600, "never more than double");
   assert.equal(await birthdayOf(h.db, "b@example.com"), null);
+});
+
+test("removing a birthday and saving another month doesn't move the double points for a year", async () => {
+  const own = (/** @type {number} */ month, /** @type {string} */ on) =>
+    save({ own: true, label: "My birthday", month, day: 1 }, on);
+  const remove = async (/** @type {string} */ on) => {
+    const [one] = await occasionsOf(h.db, WHO);
+    await removeOccasion(h.db, one.id, morning(on));
+  };
+  await own(2, "2027-01-01");
+  assert.deepEqual(await birthdayOf(h.db, WHO), { month: 2, from: "2027-01-31" });
+  await remove("2027-03-01");
+  assert.equal(await birthdayOf(h.db, WHO), null);
+  await own(6, "2027-03-02");
+  assert.deepEqual(await birthdayOf(h.db, WHO), { month: 6, from: "2028-02-29" });
+  await remove("2027-03-03");
+  await own(2, "2027-03-04");
+  assert.deepEqual(await birthdayOf(h.db, WHO), { month: 2, from: "2027-01-31" }, "the same month loses nothing");
+  await remove("2028-04-01");
+  await removePersonalData(h.db, morning("2028-04-02"));
+  assert.equal(await h.db.prepare("SELECT COUNT(*) AS n FROM removed_birthdays").first("n"), 1);
+  await removePersonalData(h.db, morning("2029-04-10"));
+  assert.equal(await h.db.prepare("SELECT COUNT(*) AS n FROM removed_birthdays").first("n"), 0, "kept for a year");
 });
 
 test("checkout gives the birthday's double points only to whoever is signed in as that person", async () => {

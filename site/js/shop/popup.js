@@ -53,13 +53,20 @@ for (const link of /** @type {NodeListOf<HTMLAnchorElement>} */ (document.queryS
  * copy for everyone, so it asks once it is open.
  * @returns {Promise<{ name: string, email: string, phone: string, waitlist: string | null } | null>}
  */
-const loadMember = async () => {
+const askMember = async () => {
   try {
     const response = await fetch("/account/me", { headers: { accept: "application/json" } });
     return response.ok ? (await response.json()).member : null;
   } catch {
     return null;
   }
+};
+/** @type {ReturnType<typeof askMember> | undefined} */
+let asked;
+/** Asked once a page. */
+const loadMember = () => {
+  asked ??= askMember();
+  return asked;
 };
 
 /** The waitlist joined on this device, as site/js/shop/waitlist.js keeps it, or "". */
@@ -184,7 +191,7 @@ if (form) {
     }
   })();
   /** What shows the shop who is buying: their invitation, and their own earlier checkout for this pop-up. */
-  const proof = () => ({ invite: invitee?.link ?? null, replaces: loadPaying(session, popupId) });
+  const proof = () => ({ invite: invitee?.link ?? null, replaces: loadPaying(local, popupId) });
 
   /**
    * In the early window, whether the email and phone typed have early access, asked as soon as both look right, so
@@ -275,6 +282,7 @@ if (form) {
     },
   });
   const session = sessionStore();
+  const local = browserStorage();
 
   /** Keep the choice for this tab, so a reload for a new phase doesn't lose it. */
   const keep = () =>
@@ -310,14 +318,15 @@ if (form) {
   };
 
   /**
-   * This tab's own checkout for this pop-up, while it waits to be paid: they pressed Back on the payment page.
+   * This browser's own checkout for this pop-up, while it waits to be paid: they pressed Back on the payment page, or
+   * closed it and came back.
    * @typedef {import("./popup-counts.js").Held & { stage: string, until: string, link: string }} Mine
    * @type {Mine | null}
    */
   let mine = null;
   /** Ask where it stands now. One that no longer waits is forgotten, with its choice of slices once it's paid for. @returns {Promise<Mine | null>} */
   const loadMine = async () => {
-    const paying = loadPaying(session, popupId);
+    const paying = loadPaying(local, popupId);
     if (!paying) return null;
     const link = `/pass/${paying.id}?k=${encodeURIComponent(paying.key)}`;
     try {
@@ -325,7 +334,7 @@ if (form) {
       if (!response.ok && response.status !== 404) return mine;
       const found = response.ok ? /** @type {Omit<Mine, "link">} */ (await response.json()) : null;
       if (found?.stage === "pay") return { ...found, link };
-      savePaying(session, popupId, null);
+      savePaying(local, popupId, null);
       if (found && ["ready", "collected"].includes(found.stage)) {
         savePreorder(session, null);
         for (const slug of qty.keys()) qty.set(slug, 0);
@@ -370,6 +379,7 @@ if (form) {
     render();
   };
   if (selling && !restore() && !invitee) fillFromAccount();
+  else if (selling) loadMember();
   checkEarly();
 
   form.addEventListener("click", (event) => {
@@ -457,7 +467,7 @@ if (form) {
     if (live && !submitting) apply(live, checkout);
   };
   whileShown(refresh);
-  if (loadPaying(session, popupId)) refresh();
+  if (loadPaying(local, popupId)) refresh();
 
   /** The error sits beside Pay, which on a phone is pinned in view. @param {string} message */
   const fail = (message) => {
@@ -494,9 +504,10 @@ if (form) {
         await response.json().catch(() => ({}))
       );
       if (response.ok && data.url) {
-        details.remember();
+        // Signed in, their account fills the form in, so nothing of theirs stays on what may be a shared phone.
+        if (!(await loadMember())) details.remember();
         // Their choice stays in this tab until it's paid for: Back from the payment page returns here.
-        if (data.orderId && data.orderKey) savePaying(session, popupId, { id: data.orderId, key: data.orderKey });
+        if (data.orderId && data.orderKey) savePaying(local, popupId, { id: data.orderId, key: data.orderKey });
         location.href = data.url;
         return;
       }

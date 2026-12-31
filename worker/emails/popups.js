@@ -229,6 +229,19 @@ export function cutoffTelegram(live, siteUrl) {
 }
 
 /**
+ * Passes that share an email or a phone, but not both, and together go over the per-person limit. It may be a family on
+ * one number, so she decides: checkout can't say anything without telling a stranger who has a pass.
+ * @param {Popup} p @param {Pass} pass @param {Pass[]} others @param {string} siteUrl
+ */
+export function alikePassTelegram(p, pass, others, siteUrl) {
+  return [
+    html`<b>Same email or phone on more than one pass</b> · ${p.title}`,
+    html`${[pass, ...others].map((x) => x.id).join(", ")} go over ${p.perPersonMax} per person together. If it's one person, you can cancel and refund a pass.`,
+    html`${siteUrl}/admin/popups/${p.id}`,
+  ].join("\n");
+}
+
+/**
  * A payment that landed after its hold expired, or that oversold a flavour. The pass is honoured; `short` lists the
  * flavours on it now promised beyond stock.
  * @param {Popup} p @param {Pass} pass @param {{ late: boolean, short: { name: string, by: number }[] }} why @param {string} siteUrl

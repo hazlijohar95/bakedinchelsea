@@ -6,7 +6,7 @@
 /**
  * @typedef {"confirmed" | "new_order" | "ready" | "cancelled" | "refunded" | "thank_you" | "request_received" | "new_request"
  *   | "quote" | "quote_reminder" | "reminder" | "digest" | "paid_after_cancel" | "ops" | "pass" | "popup_reminder"
- *   | "popup_changed" | "popup_cancelled" | "popup_thanks" | "pass_cancelled" | "popup_soldout" | "popup_cutoff" | "popup_late" | "order_changed"
+ *   | "popup_changed" | "popup_cancelled" | "popup_thanks" | "pass_cancelled" | "popup_soldout" | "popup_cutoff" | "popup_late" | "popup_alike" | "order_changed"
  *   | "waitlist_joined" | "waitlist_invite" | "waitlist_nudge" | "waitlist_off" | "waitlist_regret"
  *   | "account_code" | "occasion" | "priority_start" | "priority_soon" | "priority_open" | "priority_off"} Kind
  * `ref` starts with the order id for messages about an order (a change notice adds "~revision", a reminder "~<the day it
@@ -52,8 +52,9 @@ const dayBefore = (now) => new Date(now.getTime() - 24 * 60 * 60_000).toISOStrin
 
 /**
  * Record a delivery like `claim`, but only while its limits for the last 24 hours have room: `total` emails of these
- * `kinds` to anyone, and `each` to one address. The account may send 1,000 emails a day, order emails included, so
- * what a stranger can set off with a form must never use them up. Returns false when it must not be sent.
+ * `kinds` to anyone, and `each` to one mailbox, however its address was written: "+tags" and Gmail's dots don't make
+ * another. The account may send 1,000 emails a day, order emails included, so what a stranger can set off with a form
+ * must never use them up. Returns false when it must not be sent.
  * @param {Database} db @param {Delivery} d @param {{ kinds: Kind[], total: number, each: number }} limit @param {Date} now
  */
 export async function claimWithin(db, d, limit, now) {
@@ -61,7 +62,7 @@ export async function claimWithin(db, d, limit, now) {
     .prepare(
       `INSERT INTO notifications (kind, ref, recipient, sent_at)
        SELECT ?1, ?2, ?3, ?4 FROM (
-         SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE recipient = ?3) AS same FROM notifications
+         SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE person_key(recipient) = person_key(?3)) AS same FROM notifications
          WHERE kind IN (SELECT jsonb_array_elements_text(?5::jsonb)) AND recipient <> 'telegram' AND sent_at > ?6) AS sent
        WHERE sent.total < ?7::int AND sent.same < ?8::int
        ON CONFLICT DO NOTHING`,
@@ -88,6 +89,15 @@ export async function emailsSent(db, kinds, now) {
          AND recipient <> 'telegram' AND sent_at > ?`,
     )
     .bind(JSON.stringify(kinds), dayBefore(now))
+    .first();
+  return typeof row?.n === "number" ? row.n : 0;
+}
+
+/** Telegram alerts of a kind sent in the last 24 hours. @param {Database} db @param {Kind} kind @param {Date} now */
+export async function alertsSent(db, kind, now) {
+  const row = await db
+    .prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind = ? AND recipient = 'telegram' AND sent_at > ?")
+    .bind(kind, dayBefore(now))
     .first();
   return typeof row?.n === "number" ? row.n : 0;
 }

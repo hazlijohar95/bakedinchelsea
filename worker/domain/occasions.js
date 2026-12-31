@@ -11,6 +11,8 @@ export const OCCASIONS_MAX = 10;
 const REMIND_DAYS = 14;
 /** How long someone's birthday has to have been saved before it earns double, so it isn't moved to suit an order. */
 const BIRTHDAY_WAIT_DAYS = 30;
+/** How long after removing their birthday one in another month earns nothing. */
+export const BIRTHDAY_MOVE_DAYS = 365;
 
 const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
 /** A day in one year. 29 February is kept on the 28th in the years without one. @param {number} year @param {YearDay} d */
@@ -52,6 +54,14 @@ export function reminderDays(today, leadDays) {
 
 /**
  * The birthday that can earn double points: its month, and the first collection day that counts.
- * @param {{ month: number, savedOn: string }} own  `savedOn`: the day it was saved.
+ * @param {{ month: number, savedOn: string, removed?: { month: number, from: string, on: string } | null }} own
+ *   `savedOn`: the day it was saved. `removed`: the birthday they took away before it, when that counted from, and the
+ *   day it went.
  */
-export const birthdayTreat = ({ month, savedOn }) => ({ month, from: addDays(savedOn, BIRTHDAY_WAIT_DAYS) });
+export function birthdayTreat({ month, savedOn, removed = null }) {
+  const from = addDays(savedOn, BIRTHDAY_WAIT_DAYS);
+  if (!removed) return { month, from };
+  if (removed.month === month) return { month, from: [removed.from, from].sort()[0] };
+  const moved = addDays(removed.on, BIRTHDAY_MOVE_DAYS);
+  return { month, from: [moved, from].sort()[1] };
+}

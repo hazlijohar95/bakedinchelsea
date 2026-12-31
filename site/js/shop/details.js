@@ -174,7 +174,8 @@ export function forgetTyped(storage) {
 }
 
 /**
- * The unpaid checkout this tab opened last, for the cakes or for one pop-up. Sent with the next one, its secret shows
+ * The unpaid checkout this browser opened last, for the cakes or for one pop-up. Kept after the tab closes, since its
+ * secret is all that makes it theirs. Sent with the next one, its secret shows
  * the shop that this buyer is changing their own checkout, so the earlier one is replaced.
  * @param {Storage | undefined} storage @param {string} sale  "cakes", or the pop-up's id.
  * @returns {{ id: string, key: string } | null}
@@ -189,7 +190,7 @@ export const savePaying = (storage, sale, checkout) =>
   write(storage, PAYING_KEY, checkout ? JSON.stringify({ sale, ...checkout }) : null);
 
 /**
- * The day and cakes this tab's unpaid checkout still holds, which are the buyer's own to choose again.
+ * The day and cakes this browser's unpaid checkout still holds, which are the buyer's own to choose again.
  * @param {Storage | undefined} storage @param {string} sale @param {Date} now @returns {Hold | null}
  */
 export function loadHold(storage, sale, now) {

@@ -19,6 +19,9 @@ export const RESEND_GAP_MS = 60_000;
  */
 export const BUSY_AFTER = 10;
 export const BUSY_GAP_MS = 10 * 60_000;
+/** And after this many, longer still, so one address never gets more than about 60 in a day. */
+export const FLOOD_AFTER = 40;
+export const FLOOD_GAP_MS = 60 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
 
@@ -87,7 +90,8 @@ export function returnCookie(env) {
 const later = (now, ms) => new Date(now.getTime() + ms).toISOString();
 
 /**
- * Store a new sign-in token for `email`, unless one was issued in the last minute, or in the last ten on a busy day.
+ * Store a new sign-in token for `email`, unless one was issued in the last minute, or in the last ten on a busy day, or
+ * in the last hour once someone keeps on asking.
  * Returns the token to email, or null when throttled.
  * @param {Database} db @param {string} email @param {Date} now
  */
@@ -101,6 +105,8 @@ export async function issueLoginToken(db, email, now) {
     gapFrom: later(now, -RESEND_GAP_MS),
     busyAfter: BUSY_AFTER,
     busyGapFrom: later(now, -BUSY_GAP_MS),
+    floodAfter: FLOOD_AFTER,
+    floodGapFrom: later(now, -FLOOD_GAP_MS),
     dayFrom: later(now, -DAY_MS),
   });
   return stored ? token : null;
@@ -123,10 +129,10 @@ export async function createSession(db, email, now) {
 }
 
 /**
- * How long this isolate trusts a session it has read, before reading it again. Every admin request, each server
- * function call included, needs her session, and a read costs a trip to the database; within this window it costs
- * nothing. Signing out forgets it here at once; another isolate that read it in the last minute may still accept it
- * until then.
+ * How long this isolate trusts a session it has read, before reading it again, for a request that only reads. Each one
+ * needs her session, and asking costs a trip to the database; within this window it costs nothing. Signing out forgets
+ * it here at once; another isolate that read it in the last minute may still show a page until then, but anything that
+ * changes something asks the database every time.
  */
 export const SESSION_RECHECK_MS = 60_000;
 
@@ -158,16 +164,17 @@ function remember(hash, email, expiresAt, now) {
 /**
  * The signed-in email for a session id, or null. A session lasts SESSION_TTL_MS from its last renewal; `renew` says
  * less than half is left, so the caller should renewSession and send the cookie again in the same response.
- * @param {Database} db @param {string} id @param {Date} now
+ * @param {Database} db @param {string} id @param {Date} now @param {{ fresh?: boolean }} [how]  `fresh`: don't trust
+ *   what this isolate remembers.
  * @returns {Promise<{ email: string, renew: boolean } | null>}
  */
-export async function checkSession(db, id, now) {
+export async function checkSession(db, id, now, { fresh = false } = {}) {
   const hash = await sha256Hex(id);
   if (signedOut.has(hash)) return null;
   const t = now.getTime();
   const seen = recent.get(hash);
   const age = seen ? t - seen.readAt : -1;
-  if (seen && age >= 0 && age < SESSION_RECHECK_MS && seen.expiresAt > t) {
+  if (!fresh && seen && age >= 0 && age < SESSION_RECHECK_MS && seen.expiresAt > t) {
     return { email: seen.email, renew: seen.expiresAt - t < SESSION_TTL_MS / 2 };
   }
   const row = await sessions.findSession(db, hash, now.toISOString());
@@ -180,12 +187,20 @@ export async function checkSession(db, id, now) {
   return { email: row.email, renew: expiresAt - t < SESSION_TTL_MS / 2 };
 }
 
-/** About once a fortnight of use. @param {Database} db @param {string} id @param {Date} now */
+/**
+ * About once a fortnight of use. Returns whether it is still there to renew: signed out on another device meanwhile, it
+ * is forgotten here too.
+ * @param {Database} db @param {string} id @param {Date} now
+ */
 export async function renewSession(db, id, now) {
   const hash = await sha256Hex(id);
-  await sessions.extendSession(db, hash, later(now, SESSION_TTL_MS));
+  if (!(await sessions.extendSession(db, hash, later(now, SESSION_TTL_MS)))) {
+    recent.delete(hash);
+    return false;
+  }
   const seen = recent.get(hash);
   if (seen && !signedOut.has(hash)) remember(hash, seen.email, now.getTime() + SESSION_TTL_MS, now);
+  return true;
 }
 
 /** @param {string} hash */
@@ -232,7 +247,8 @@ export async function purgeExpired(db, now) {
  */
 export async function adminSession(request, env, now) {
   const sessionId = sessionCookie(env).read(request);
-  const session = sessionId ? await checkSession(env.DB, sessionId, now) : null;
+  const fresh = request.method !== "GET" && request.method !== "HEAD";
+  const session = sessionId ? await checkSession(env.DB, sessionId, now, { fresh }) : null;
   const admin = session && adminEmails(env).includes(session.email) ? session.email : null;
   if (session && !admin) await deleteSessionsOf(env.DB, session.email);
   return { sessionId, admin, renew: Boolean(admin && session?.renew) };
@@ -245,7 +261,7 @@ export async function adminSession(request, env, now) {
  */
 export async function withRenewal(response, env, { sessionId, renew }, now) {
   if (!sessionId || !renew) return response;
-  await renewSession(env.DB, sessionId, now);
+  if (!(await renewSession(env.DB, sessionId, now))) return response;
   const renewed = new Response(response.body, response);
   renewed.headers.append("set-cookie", sessionCookie(env).set(sessionId));
   return renewed;

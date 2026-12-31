@@ -27,10 +27,22 @@ const CODE_MS = 15 * 60_000;
 const DETAILS = ["name", "email", "phone"];
 const local = browserStorage();
 
+/**
+ * A thank-you without its "Change my answers" link: that carries the signup's secret, which mustn't stay on a phone
+ * someone else may use. Their account has the same link.
+ * @param {string} html
+ */
+const withoutOwnLink = (html) => {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  for (const link of template.content.querySelectorAll('[data-own-link], a[href*="&k="]')) link.remove();
+  return template.innerHTML;
+};
+
 /** Keep someone's thank-you on this device, to show when they come back. @param {string} id @param {string} html */
 const remember = (id, html) => {
   try {
-    local?.setItem(JOINED, JSON.stringify({ id, html, at: Date.now() }));
+    local?.setItem(JOINED, JSON.stringify({ id, html: withoutOwnLink(html), at: Date.now() }));
   } catch {}
 };
 
@@ -631,7 +643,7 @@ function start(flow, form) {
     try {
       const kept = JSON.parse(local?.getItem(JOINED) ?? "null");
       if (kept?.id !== form.dataset.waitlist || typeof kept.html !== "string") return null;
-      return { html: kept.html, fresh: Date.now() - Number(kept.at ?? 0) < CODE_MS };
+      return { html: withoutOwnLink(kept.html), fresh: Date.now() - Number(kept.at ?? 0) < CODE_MS };
     } catch {
       return null;
     }
@@ -787,8 +799,8 @@ function start(flow, form) {
       const data = /** @type {{ ok?: boolean, html?: string, url?: string, error?: string, field?: string }} */ (
         await response.json().catch(() => ({}))
       );
-      // Already signed in, so there is no code to enter.
-      if (response.ok && (data.url || data.html))
+      // Signed in, their account fills forms in, and there is no code to enter.
+      if (response.ok && data.html)
         saveDetails(local, { name: text("name"), email: text("email"), phone: text("phone") });
       if (response.ok && data.url) {
         forget();

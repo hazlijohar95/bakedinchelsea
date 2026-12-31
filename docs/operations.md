@@ -120,7 +120,7 @@ Every POST body is capped before any route runs. The posts below are also rate l
 
 Cloudflare counts these per data centre, and the counts are approximate, so a burst can get a few requests past the limit. Customers on mobile data often share an IP. If real customers report "Too many attempts", raise the limit in `cloudflare.config.ts`.
 
-One network can also hold only so much without paying: two unpaid cake checkouts at once, 12 unpaid pop-up checkouts (not counting places on the priority list and invitations, which hold one each), and five unpaid cakes for one day (`UNPAID_CAKES_PER_DAY` in `worker/domain/order.js`). Changing a checkout keeps the earlier one until the new one can be paid, and the changes together last at most two holds, so cakes can't be kept for free. A bigger order goes through the custom request form. Checkout knows the day's limit too, and closes every day to a box that is over it.
+One network can also hold only so much without paying: two unpaid cake checkouts at once, 12 unpaid pop-up checkouts with a third of the pre-order slices between them (not counting places on the priority list and invitations, which hold one each; see [popups.md](popups.md)), and five unpaid cakes for one day, or one fewer than the day takes if that is less (`unpaidCakesMax()` in `worker/domain/order.js`). Changing a checkout keeps the earlier one until the new one can be paid, and the changes together last at most two holds, so cakes can't be kept for free. A bigger order goes through the custom request form. Checkout knows the day's limit too, and closes every day to a box that is over it.
 
 **Emails.** The account can send 1,000 a day, and order emails share that. So the emails a stranger can set off by filling in a form are capped over 24 hours (`FORM_LIMITS` in `worker/notify.js`):
 
@@ -131,7 +131,7 @@ One network can also hold only so much without paying: two unpaid cake checkouts
 | The first email after joining a waitlist | 400    | 6              |
 | Codes to sign in to an account           | 300    | 12             |
 
-All waitlist and priority-list emails together, invitations included, stop at 600 a day (`EMAILS_PER_DAY` in `worker/notify.js`) and carry on the next day. So the two at their most leave 100 for everything else. Sign-in codes to one address wait a minute between each, and 30 minutes after the fifth in a day. Nothing is lost when an email doesn't go: the request is in the admin and Marina's Telegram alert still arrives, and the cron sends waitlist confirmations when there is room.
+All waitlist and priority-list emails together, invitations included, stop at 600 a day (`EMAILS_PER_DAY` in `worker/notify.js`) and carry on the next day. So the two at their most leave 100 for everything else. "One address" is one mailbox: `+tags` and Gmail's dots don't make another. Sign-in codes have limits per network too ([accounts.md](accounts.md), "Signing in"). Marina's own sign-in links wait a minute between each, 10 minutes on a busy day and an hour after 40 (`worker/admin/auth.js`). Custom requests alert Telegram one by one for the first 30 in a day, then once to say there are more (`REQUEST_ALERTS`). Nothing is lost when an email doesn't go: the request is in the admin and Marina's Telegram alert still arrives, and the cron sends waitlist confirmations when there is room.
 
 Methods other than GET, HEAD and POST get a `405`. So does a GET to a POST-only endpoint.
 
@@ -167,6 +167,7 @@ Once a day, during the cron runs at 3am Malaysia time, `worker/retention.js` rem
 | Order that took money                                 | On 1 January, seven full years after the year of payment or collection, whichever is later                          |
 | Details and dates saved in an account, points history | About 11 months and 20 days after they last changed, once nothing else of theirs is left and no device is signed in |
 | When someone first and last signed in                 | The same, after their last visit                                                                                    |
+| The month of a birthday someone removed               | A year after they removed it                                                                                        |
 
 The page promises the first two "within" 90 days and 12 months, so the job starts 10 days early (`marginDays`). That absorbs failed nights and the batch cap. A quote that lapsed unpaid doesn't hold its request back: the order keeps its own copy until its own 80 days.
 

@@ -105,6 +105,17 @@ function Customer() {
           <section className="panel" aria-labelledby="contact-h">
             <h2 id="contact-h">Contact</h2>
             <Contact phone={v.phone} email={v.email} />
+            {(v.name && !v.confirmed.name) || (v.phone && !v.confirmed.phone) ? (
+              <p className="muted">
+                Not confirmed: nobody has paid or confirmed their email with{" "}
+                {v.name && !v.confirmed.name
+                  ? v.phone && !v.confirmed.phone
+                    ? "this name and phone"
+                    : "this name"
+                  : "this phone"}
+                . Check before using.
+              </p>
+            ) : null}
             {v.otherPhones.length ? (
               <p className="muted">Not confirmed, so check before using: {v.otherPhones.join(", ")}.</p>
             ) : null}
@@ -123,10 +134,10 @@ function Customer() {
           </section>
           {v.account ? (
             <AccountPanel
-              key={`${v.name}-${v.phone}`}
+              key={`${v.confirmed.name}-${v.confirmed.phone}`}
               id={v.id}
-              name={v.name}
-              phone={v.phone}
+              name={v.confirmed.name}
+              phone={v.confirmed.phone}
               updates={v.updates}
               account={v.account}
             />
@@ -135,7 +146,10 @@ function Customer() {
             <PointsPanel key={`${v.points.balance}-${v.points.history.length}`} id={v.id} points={v.points} />
           ) : null}
           {v.onPriorityList || !v.name ? null : (
-            <ActionForm action={addPriority} hidden={{ name: v.name, phone: v.phone, email: v.email, note: "" }}>
+            <ActionForm
+              action={addPriority}
+              hidden={{ name: v.name, phone: v.confirmed.phone, email: v.email, note: "" }}
+            >
               <button type="submit" className="btn small">
                 Add to the priority list
               </button>

@@ -4,7 +4,7 @@
 
 import { DAY_MAX } from "./box.js";
 
-/** @typedef {{ date: string, status: "open" | "full" | "closed", remaining: number }} Day */
+/** `most`: what one customer can order for the day. @typedef {{ date: string, status: "open" | "full" | "closed", remaining: number, most?: number }} Day */
 /** @typedef {"open" | "full" | "closed" | "short"} CellStatus  "short": open, but not enough room for this box. */
 /** @typedef {{ date: string, day: number, status: CellStatus, remaining: number } | null} Cell */
 
@@ -31,13 +31,13 @@ export function monthsOf(days) {
 
 /**
  * The days as this customer can book them. An unpaid checkout of their own holds cakes that a new one takes over, so
- * those count as free, and nobody can order more than DAY_MAX for one day.
+ * those count as free, and nobody can order more than DAY_MAX for one day, or fewer on a day with little room.
  * @param {Day[]} days @param {{ date: string, cakes: number } | null} hold @returns {Day[]}
  */
 export const daysFor = (days, hold) =>
   days.map((day) => {
     if (day.status === "closed") return day;
-    const remaining = Math.min(DAY_MAX, day.remaining + (hold?.date === day.date ? hold.cakes : 0));
+    const remaining = Math.min(day.most ?? DAY_MAX, day.remaining + (hold?.date === day.date ? hold.cakes : 0));
     return { ...day, remaining, status: remaining ? "open" : "full" };
   });
 

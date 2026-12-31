@@ -15,6 +15,7 @@ import {
   setNoShow,
   settleRefund,
 } from "../db/orders.js";
+import { pointsShort } from "../db/points.js";
 import { claimRequest, discardUnsentOrder, getRequest, setRequestStatus } from "../db/requests.js";
 import { getSettings } from "../db/settings.js";
 import { MESSAGE_MAX } from "../domain/catalog.js";
@@ -93,8 +94,10 @@ export async function tellOfPayment(env, orderId) {
   if (!order) return;
   const paid = order.events.findIndex((e) => e.status === "paid");
   const late = order.events[paid - 1]?.status === "expired";
-  if (order.kind === "popup") await passPaid(env, order, late);
-  else await notifyPaid(env, order, settings, late);
+  if (order.kind === "popup") return passPaid(env, order, late);
+  // A checkout that ran out gave its points back, and they may have gone on another cake before this payment came.
+  const short = late && order.pointsSpent ? await pointsShort(env.DB, emailKey(order.email)) : 0;
+  await notifyPaid(env, order, settings, late, Math.min(short, order.pointsSpent));
 }
 
 // ---- Marina's commands ----

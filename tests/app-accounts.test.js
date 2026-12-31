@@ -114,7 +114,7 @@ test("what became of a sign-in code: waiting, run out, typed wrong too often, or
   const code = async (/** @type {number} */ ms) =>
     (await loadCustomer(h.ctx(new Date(NOW.getTime() + ms)), "REQ-ABC234"))?.account?.code;
   assert.equal(await code(0), null, "never asked for one");
-  await issueCode(h.db, MIA.email, NOW);
+  await issueCode(h.db, MIA.email, NOW, { clientKey: null });
   assert.match((await code(1000)) ?? "", /haven't used it yet\. It works until 12:15 pm.* They can ask for another at/);
   assert.doesNotMatch(
     (await code(BUSY_GAP_MS)) ?? "",
@@ -161,6 +161,7 @@ test("putting a name or phone right fills in their next order, says who did it, 
     new Date(ago(9)),
   );
   const id = joined?.id ?? "";
+  await h.db.prepare("UPDATE waitlist_entries SET confirmed_at = ?").bind(ago(8)).run();
   const save = (/** @type {Record<string, string>} */ f) => saveCustomerDetails(h.ctx(NOW), form({ id, ...f }));
   assert.deepEqual(await save({ name: "", phone: "012 345 6789" }), { error: "Add their name.", field: "name" });
   assert.equal(Reflect.get(await save({ name: "Mia Tan", phone: "123" }), "field"), "phone");

@@ -2,10 +2,11 @@
 // Which collection days a customer can pick. Days are "YYYY-MM-DD" in Malaysia time.
 
 import { addDays, todayInMalaysia, weekday } from "./dates.js";
+import { unpaidCakesMax } from "./order.js";
 
 /** @typedef {import("./settings.js").Settings} Settings */
 /** @typedef {"open" | "full" | "closed"} DayStatus */
-/** @typedef {{ date: string, status: DayStatus, remaining: number }} Day */
+/** `most`: what one customer can order for the day. @typedef {{ date: string, status: DayStatus, remaining: number, most: number }} Day */
 
 /**
  * Cakes Marina can bake for a day. An override also opens a normally-closed weekday, for a one-off Monday.
@@ -32,7 +33,7 @@ export function bookableDays({ settings, now, overrides, booked }) {
     const capacity = capacityOn(settings, date, overrides.get(date));
     const remaining = Math.max(0, capacity - (booked.get(date) ?? 0));
     const status = capacity === 0 ? "closed" : remaining === 0 ? "full" : "open";
-    days.push({ date, status, remaining });
+    days.push({ date, status, remaining, most: capacity === 0 ? 0 : unpaidCakesMax(capacity) });
   }
   return days;
 }

@@ -225,9 +225,23 @@ test("checking out again replaces your earlier checkout instead of holding two d
   const first = await (
     await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "9in", qty: 5 }] })
   ).json();
-  const again = await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "9in", qty: 5 }] });
+  const replaces = { id: first.orderId, key: new URL(first.orderUrl, ORIGIN).searchParams.get("k") };
+  const again = await order({ pickupDate: date, lines: [{ slug: "black-forest", size: "9in", qty: 5 }], replaces });
   assert.equal(again.status, 200);
   assert.equal((await getOrder(d1, first.orderId))?.status, "cancelled");
+});
+
+test("one customer's unpaid cakes never take a small day's every place", async () => {
+  await saveSettings(d1, { ...DEFAULT_SETTINGS, cakeOrders: "open", dailyCapacity: 3 });
+  const date = await firstOpenDay();
+  const cakes = (/** @type {number} */ qty) =>
+    order({ pickupDate: date, lines: [{ slug: "black-forest", size: "9in", qty }] }, "203.0.113.1");
+  const { days } = await (await call("/api/days")).json();
+  assert.equal(days.find((/** @type {{ date: string }} */ d) => d.date === date).most, 2, "the calendar knows too");
+  const refused = await cakes(3);
+  assert.equal(refused.status, 409);
+  assert.match((await refused.json()).error, /up to 2 cakes for that day/);
+  assert.equal((await cakes(2)).status, 200);
 });
 
 test("knowing someone's email isn't enough to cancel the checkout they are paying for", async () => {

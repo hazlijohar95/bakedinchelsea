@@ -61,6 +61,8 @@ export const OPEN_CHECKOUTS_PER_CLIENT = 2;
 
 /** Unpaid cakes one network may hold for one day, so a checkout nobody pays for can't close an ordinary day. */
 export const UNPAID_CAKES_PER_DAY = 5;
+/** That limit for a day, which always leaves a cake for someone else unless there is only one. @param {number} capacity */
+export const unpaidCakesMax = (capacity) => Math.min(UNPAID_CAKES_PER_DAY, Math.max(1, capacity - 1));
 
 /**
  * How many holds long one checkout can last, however often it is changed. Going back and paying again replaces the

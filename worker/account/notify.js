@@ -1,14 +1,33 @@
 // @ts-check
 // Sends the code that signs a customer in.
 
+import { codesFrom } from "../db/accounts.js";
+import { emailsSent } from "../db/ledger.js";
 import { signInCode } from "../emails/account.js";
 import { email, FORM_LIMITS } from "../notify.js";
 import { errorName, logEvent } from "../security/log.js";
 import { sha256Hex } from "../security/secrets.js";
-import { dropCode } from "./session.js";
+import { CODES_KEPT, CODES_PER_NETWORK, dropCode } from "./session.js";
 
+/** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {NonNullable<Awaited<ReturnType<typeof import("./session.js").issueCode>>>} Issued */
+
+/**
+ * Whether the day's codes have room for one more from this network: "full" when they don't, or when it has had its
+ * share and half of everyone's are gone, and "kept" when only those for addresses we know are left.
+ * @param {Database} db @param {string | null} clientKey @param {Date} now
+ * @returns {Promise<"open" | "kept" | "full">}
+ */
+export async function codeRoom(db, clientKey, now) {
+  const { kinds, total } = FORM_LIMITS.account_code;
+  const [sent, theirs] = await Promise.all([
+    emailsSent(db, kinds, now),
+    codesFrom(db, clientKey, new Date(now.getTime() - 24 * 60 * 60_000).toISOString()),
+  ]);
+  if (sent >= (theirs < CODES_PER_NETWORK ? total : total / 2)) return "full";
+  return sent < total - CODES_KEPT ? "open" : "kept";
+}
 
 /**
  * Email a code by `send`, and forget it if it didn't go, so asking for another needn't wait.

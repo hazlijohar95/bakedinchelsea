@@ -180,13 +180,18 @@ const tidy = (s) =>
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
+/** The short web addresses: one character, a full stop and one of these. "A.Lim" and "J.R." are names. */
+const SHORT_LINK =
+  /(?<![\p{L}\p{N}])[\p{L}\p{N}]\.(?:com?|me|io|net|org|gg|ly|app|link|xyz|page|site|my)(?![\p{L}\p{N}])/iu;
+
 /**
  * Whether a name holds a web address, or something a mail app would turn into a link. The name goes in emails from our
  * address to whatever email was typed, so it can't carry one. "a/l" and "a/p" are part of many Malaysian names.
  * @param {string} name
  */
 export const hasLink = (name) =>
-  /:\/\/|www\.|@|[\p{L}\p{N}-]{2,}\.\p{L}{2,}/iu.test(name) ||
+  /:\/\/|www\.|@|[\p{L}\p{N}-]{2,}\.\p{L}{2,}|\d{1,3}(?:\.\d{1,3}){3}/iu.test(name) ||
+  SHORT_LINK.test(name) ||
   name.replace(/(^|\s)[adsw]\/[lpo](?=\s|$)/gi, "").includes("/");
 
 /**

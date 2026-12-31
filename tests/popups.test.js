@@ -31,6 +31,7 @@ import { actOf } from "../worker/result.js";
 import { removePersonalData } from "../worker/retention.js";
 import { shopRoutes } from "../worker/shop/routes.js";
 import { runWaitlistSchedules } from "../worker/waitlist/notify.js";
+import { accountCookie } from "./support/account.js";
 import { moveNow } from "./support/act.js";
 
 const ORIGIN = "https://bakedinchelsea.com";
@@ -61,6 +62,7 @@ const ctx = { waitUntil: (/** @type {Promise<unknown>} */ p) => void pending.pus
 
 beforeEach(() => {
   chip = new Map();
+  paying.clear();
   telegrams = [];
   refunds = [];
   refundReply = 200;
@@ -173,12 +175,15 @@ function networkOf(email, phone) {
   if (!networks.has(who)) networks.set(who, `10.0.0.${networks.size + 1}`);
   return /** @type {string} */ (networks.get(who));
 }
+/** The checkout each buyer's browser remembers for a pop-up (`bic.paying`). @type {Map<string, { id: string, key: string }>} */
+const paying = new Map();
 /**
- * Buy through the public API, as the page does.
- * @param {{ popupId?: string, email?: string, phone?: string, name?: string, lines?: { slug: string, qty: number }[], windowId?: string, from?: string, replaces?: { id: string, key: string } }} [o]
+ * Buy through the public API, as the page does. `from` is another device, on that network, which remembers nothing.
+ * @param {{ popupId?: string, email?: string, phone?: string, name?: string, lines?: { slug: string, qty: number }[], windowId?: string, from?: string, replaces?: { id: string, key: string }, cookie?: string }} [o]
  */
 async function buy(o = {}) {
   const url = new URL(`${ORIGIN}/api/popup-orders`);
+  const browser = [o.popupId, o.email, o.phone].join();
   const body = {
     popupId: o.popupId ?? "popup-02",
     lines: o.lines ?? [{ slug: "black-forest", qty: 1 }],
@@ -186,7 +191,7 @@ async function buy(o = {}) {
     name: o.name ?? "Aisha Rahman",
     email: o.email ?? "aisha@example.com",
     phone: o.phone ?? "012-345 6789",
-    replaces: o.replaces ?? null,
+    replaces: o.replaces ?? (o.from ? null : (paying.get(browser) ?? null)),
   };
   const request = new Request(url, {
     method: "POST",
@@ -195,11 +200,14 @@ async function buy(o = {}) {
       origin: ORIGIN,
       "content-type": "application/json",
       "cf-connecting-ip": o.from ?? networkOf(body.email, body.phone),
+      cookie: o.cookie ?? "",
     },
   });
   const response = await popupRoutes(request, env, ctx, url);
   assert.ok(response);
-  return { status: response.status, body: await response.json() };
+  const answer = { status: response.status, body: await response.json() };
+  if (response.ok && !o.from) paying.set(browser, { id: answer.body.orderId, key: answer.body.orderKey });
+  return answer;
 }
 
 /** Buy and pay; returns the pass id. @param {Parameters<typeof buy>[0]} [o] */
@@ -444,21 +452,21 @@ test("two buyers racing for the last slice: exactly one gets it", async () => {
   assert.deepEqual(await overcommitted("popup-02"), []);
 });
 
-test("the per-person limit holds across checkouts, by email and by phone", async () => {
+test("the per-person limit holds across checkouts by email and phone together, and Marina hears of passes sharing one", async () => {
   await createPopup("popup-02");
   await buyAndPay({ email: "Aisha.R@gmail.com", phone: "012-345 6789", lines: [{ slug: "mango", qty: 2 }] });
-  const sameEmail = await buy({ email: "aishar+again@gmail.com", phone: "019-999 9999" });
-  assert.equal(sameEmail.status, 409);
-  assert.match(sameEmail.body.error, /limit of 2 slices per person/);
-  assert.doesNotMatch(
-    sameEmail.body.error,
-    /already have/,
-    "one detail matching doesn't tell a stranger what they hold",
-  );
-  const both = await buy({ email: "aisha.r@gmail.com", phone: "012-345 6789" });
+  const both = await buy({ email: "aishar+again@gmail.com", phone: "+60 12-345 6789" });
+  assert.equal(both.status, 409);
   assert.match(both.body.error, /already have 2 slices/);
-  const samePhone = await buy({ email: "someone.else@example.com", phone: "+60 12-345 6789" });
-  assert.equal(samePhone.status, 409);
+  // One of the two is easily known: refusing over it would tell a stranger who has a pass, and use up someone's limit.
+  telegrams = [];
+  const samePhone = await buyAndPay({ email: "someone.else@example.com", phone: "012-345 6789" });
+  const heard = telegrams.filter((t) => t.includes("Same email or phone"));
+  assert.equal(heard.length, 1, "she decides whether it's one person");
+  assert.match(heard[0], new RegExp(samePhone));
+  telegrams = [];
+  await buyAndPay({ email: "nobody@example.com", phone: "018-888 8888" });
+  assert.ok(!telegrams.some((t) => t.includes("Same email or phone")));
 
   // The guard is in the insert itself, not only in the friendly check before it.
   const popup = await getPopup(env.DB, "popup-02");
@@ -472,7 +480,7 @@ test("the per-person limit holds across checkouts, by email and by phone", async
         name: "Aisha",
         email: "aishar@gmail.com",
         emailKey: emailKey("aishar@gmail.com"),
-        phone: "0100000000",
+        phone: "+60123456789",
         pickupDate: popup.startsAt.slice(0, 10),
         windowId: "any",
         lines: [{ slug: "black-forest", name: "Black Forest", qty: 1 }],
@@ -480,11 +488,56 @@ test("the per-person limit holds across checkouts, by email and by phone", async
         unitPriceSen: 3000,
         holdUntil: new Date(Date.now() + 20 * MIN).toISOString(),
         clientKey: null,
+        unpaidMax: 4,
       },
       new Date(),
     ),
     false,
   );
+});
+
+test("one network can't hold most of a pop-up unpaid, nor by letting checkouts lapse and opening more", async () => {
+  await createPopup("popup-02"); // 12 slices, so 4 at most
+  const from = "203.0.113.9";
+  /** @param {number} n */
+  const two = (n) =>
+    buy({ email: `q${n}@example.com`, phone: `013000000${n}`, lines: [{ slug: "mango", qty: 2 }], from });
+  const first = await two(1);
+  assert.deepEqual([first.status, (await two(2)).status], [200, 200]);
+  const refused = await two(3);
+  assert.equal(refused.status, 429);
+  assert.match(refused.body.error, /already checkouts open from your connection/);
+  assert.equal((await buy({ email: "z@example.com", phone: "0139999999" })).status, 200, "nobody else is held up");
+
+  await pay(first.body.orderId);
+  assert.equal((await two(4)).status, 200, "paid slices no longer count");
+  const lapse = (/** @type {number} */ ago) =>
+    env.DB.prepare("UPDATE orders SET hold_until = ? WHERE paid_at IS NULL")
+      .bind(new Date(Date.now() - ago).toISOString())
+      .run();
+  await lapse(MIN);
+  await expireHolds(env, new Date());
+  assert.deepEqual([(await two(5)).status, (await two(6)).status], [200, 429], "those just lapsed count half");
+  await lapse(3 * HOUR);
+  await expireHolds(env, new Date());
+  assert.deepEqual([(await two(7)).status, (await two(8)).status], [200, 200]);
+  await lapse(3 * HOUR);
+  await expireHolds(env, new Date());
+  const kept = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM orders WHERE status = 'expired' AND client_key IS NOT NULL",
+  ).first();
+  assert.equal(kept?.n, 0, "and the network is forgotten once it no longer counts");
+});
+
+test("a pop-up taken back to draft isn't shown to someone whose checkout for it lapsed", async () => {
+  await createPopup("popup-02");
+  const { orderId, orderKey } = (await buy()).body;
+  await env.DB.prepare("UPDATE orders SET status = 'expired' WHERE id = ?").bind(orderId).run();
+  assert.equal((await visit(`/pass/${orderId}?k=${orderKey}`, { accept: "application/json" })).status, 200);
+  await env.DB.prepare("UPDATE popups SET status = 'draft', title = 'A secret'").run();
+  assert.equal((await visit(`/pass/${orderId}?k=${orderKey}`, { accept: "application/json" })).status, 404);
+  const url = new URL(`${ORIGIN}/pass/${orderId}?k=${orderKey}`);
+  assert.equal(await popupRoutes(new Request(url), env, ctx, url), null);
 });
 
 test("going back and checking out again replaces the unpaid checkout instead of counting twice", async () => {
@@ -496,17 +549,23 @@ test("going back and checking out again replaces the unpaid checkout instead of 
   const firstPayment = (await getOrder(env.DB, first.body.orderId))?.paymentId;
   assert.equal(chip.get(firstPayment), "cancelled", "the old checkout can't be paid any more");
 
+  const lost = await buy({ replaces: { id: "BIC-AAAAAA", key: "" }, lines: [{ slug: "mango", qty: 2 }] });
+  assert.equal(lost.status, 409, "without its secret, nothing is replaced");
+  assert.match(lost.body.error, /already have a checkout open/);
+
   const stranger = await buy({ phone: "0199999999", lines: [{ slug: "mango", qty: 1 }] });
   assert.equal(stranger.status, 200, "a checkout nobody has paid for doesn't use up the limit of the email it names");
   assert.equal(await statusOf(second.body.orderId), "pending_payment", "and can't cancel the real buyer's checkout");
 });
 
-test("only the buyer replaces their checkout: their network with both details, or the checkout's own secret", async () => {
+test("only the checkout's own secret replaces it, never the buyer's details, even from their network", async () => {
   await createPopup("popup-02");
   const first = await buy({ from: "203.0.113.1" });
   const elsewhere = await buy({ from: "203.0.113.2" });
   assert.equal(elsewhere.status, 200, elsewhere.body.error);
   assert.equal(await statusOf(first.body.orderId), "pending_payment", "the details alone cancel nothing");
+  await buy({ from: "203.0.113.1" });
+  assert.equal(await statusOf(first.body.orderId), "pending_payment", "a phone company's network is shared");
 
   const guessed = await buy({ from: "203.0.113.3", replaces: { id: first.body.orderId, key: "wrong" } });
   assert.equal(guessed.status, 200, guessed.body.error);
@@ -1162,7 +1221,7 @@ test("stock can't be edited below what is sold, and a pop-up with sales can't be
 
 // ---- Early access ----
 
-test("five stamps open the next pop-up early, to the same email and a phone that collected", async () => {
+test("five stamps open the next pop-up early, to whoever is signed in with that email and gives a phone that collected", async () => {
   const past = Date.now() - 60 * DAY;
   for (let i = 0; i < 5; i++) {
     const id = `past-${i}`;
@@ -1189,24 +1248,17 @@ test("five stamps open the next pop-up early, to the same email and a phone that
   }
   await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
 
-  const ask = async (/** @type {string} */ email, /** @type {string} */ phone) => {
-    const url = new URL(`${ORIGIN}/api/popup-early`);
-    const request = new Request(url, {
-      method: "POST",
-      body: JSON.stringify({ popupId: "popup-02", email, phone }),
-      headers: { origin: ORIGIN, "content-type": "application/json" },
-    });
-    return (await popupRoutes(request, env, ctx, url))?.json();
-  };
+  const cookie = await accountCookie(env.DB, "aisha@example.com");
+  assert.equal((await askEarly("aisha@example.com", "012 345 6789")).early, false, "typing them proves nothing");
   assert.deepEqual(
-    await ask("AISHA@example.com", "012 345 6789"),
+    await askEarly("AISHA@example.com", "012 345 6789", { cookie }),
     { early: true, onList: false },
     "asked before choosing slices",
   );
-  const no = await ask("b@example.com", "0122222222");
+  const no = await askEarly("b@example.com", "0122222222", { cookie });
   assert.equal(no.early, false);
   assert.match(no.message, /No early access on these details\. Pre-orders open to everyone/);
-  assert.equal((await ask("aisha@example.com", "0199999999")).early, false, "the email alone isn't enough");
+  assert.equal((await askEarly("aisha@example.com", "0199999999", { cookie })).early, false, "nor another phone");
   const nullUrl = new URL(`${ORIGIN}/api/popup-early`);
   const nullBody = await popupRoutes(
     new Request(nullUrl, {
@@ -1223,14 +1275,14 @@ test("five stamps open the next pop-up early, to the same email and a phone that
   const stranger = await buy({ email: "b@example.com", phone: "0122222222" });
   assert.equal(stranger.status, 403);
   assert.match(stranger.body.error, /passport holders/);
-  const otherPhone = await buy({ email: "aisha@example.com", phone: "0199999999" });
-  assert.equal(otherPhone.status, 403);
-  const holder = await buy({ email: "aisha@example.com", phone: "012 345 6789" });
+  const signedOut = await buy({ email: "aisha@example.com", phone: "012 345 6789" });
+  assert.equal(signedOut.status, 403);
+  const holder = await buy({ email: "aisha@example.com", phone: "012 345 6789", cookie });
   assert.equal(holder.status, 200, holder.body.error);
   await pay(holder.body.orderId);
 
   await createPopup("popup-03", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
-  const again = await buy({ popupId: "popup-03", email: "aisha@example.com", phone: "012 345 6789" });
+  const again = await buy({ popupId: "popup-03", email: "aisha@example.com", phone: "012 345 6789", cookie });
   assert.equal(again.status, 403, "one early access per five stamps");
 });
 
@@ -1261,7 +1313,8 @@ test("an unpaid early checkout uses the reward, but going back to change it does
   }
   await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
   await createPopup("popup-03", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
-  const holder = { email: "aisha@example.com", phone: "012 345 6789" };
+  const cookie = await accountCookie(env.DB, "aisha@example.com");
+  const holder = { email: "aisha@example.com", phone: "012 345 6789", cookie };
 
   const first = await buy({ ...holder, popupId: "popup-02" });
   assert.equal(first.status, 200, first.body.error);
@@ -1718,13 +1771,13 @@ async function fiveStamps(/** @type {string} */ email, /** @type {string} */ pho
   }
 }
 
-/** @param {string} email @param {string} phone @param {string} [popupId] */
-async function askEarly(email, phone, popupId = "popup-02") {
+/** @param {string} email @param {string} phone @param {{ popupId?: string, cookie?: string }} [o] */
+async function askEarly(email, phone, { popupId = "popup-02", cookie = "" } = {}) {
   const url = new URL(`${ORIGIN}/api/popup-early`);
   const request = new Request(url, {
     method: "POST",
     body: JSON.stringify({ popupId, email, phone }),
-    headers: { origin: ORIGIN, "content-type": "application/json" },
+    headers: { origin: ORIGIN, "content-type": "application/json", cookie },
   });
   return (await popupRoutes(request, env, ctx, url))?.json();
 }
@@ -1732,7 +1785,7 @@ async function askEarly(email, phone, popupId = "popup-02") {
 const priorityOf = async (/** @type {string} */ orderId) =>
   (await env.DB.prepare("SELECT priority_id FROM orders WHERE id = ?").bind(orderId).first())?.priority_id ?? null;
 
-test("the priority list opens the next pop-up early, once, to whoever has every detail on it", async () => {
+test("the priority list opens the next pop-up early, once, to whoever is signed in with the email on it", async () => {
   const now = new Date();
   const nadia = await insertPriorityEntry(
     env.DB,
@@ -1740,42 +1793,41 @@ test("the priority list opens the next pop-up early, once, to whoever has every 
     now,
   );
   const ben = await insertPriorityEntry(env.DB, { name: "Ben", phone: "+60122222222", email: "", note: "" }, now);
-  await insertPriorityEntry(
-    env.DB,
-    { name: "Cara", phone: "", email: "cara@example.com", note: "Check the phone" },
-    now,
-  );
+  await insertPriorityEntry(env.DB, { name: "Cara", phone: "", email: "cara@example.com", note: "" }, now);
   await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
 
-  const phoneOnly = await askEarly("someone@example.com", "011-1111 111");
-  assert.equal(phoneOnly.early, false, "with both on the list, the phone alone isn't enough");
-  assert.equal((await askEarly("nadia.z@gmail.com", "0199999999")).early, false, "nor the email alone");
+  const cookie = await accountCookie(env.DB, "nadia.z@gmail.com");
+  assert.equal((await askEarly("nadia.z@gmail.com", "011-1111 111")).early, false, "typing both proves nothing");
+  assert.equal((await askEarly("ben@example.com", "0122222222")).early, false, "nor does a phone");
+  assert.equal((await askEarly("cara@example.com", "0188888888", { cookie })).early, false, "nor her own account");
   assert.deepEqual(
-    await askEarly("NadiaZ+pop@gmail.com", "011-1111 111"),
+    await askEarly("NadiaZ+pop@gmail.com", "0199999999", { cookie }),
     { early: true, onList: true },
-    "both, as matched",
+    "signed in, whatever phone she uses",
   );
-  assert.deepEqual(await askEarly("cara@example.com", "0188888888"), { early: true, onList: true });
+  const cara = await accountCookie(env.DB, "cara@example.com");
+  assert.deepEqual(await askEarly("cara@example.com", "0188888888", { cookie: cara }), { early: true, onList: true });
   const stranger = await askEarly("x@example.com", "0177777777");
   assert.equal(stranger.early, false);
   assert.match(stranger.message, /priority list/);
 
   const refused = await buy({ email: "x@example.com", phone: "0177777777" });
   assert.equal(refused.status, 403);
-  const first = await buy({ email: "ben@example.com", phone: "012 222 2222" });
+  const first = await buyByLink(ben, { email: "ben@example.com", phone: "012 222 2222" });
   assert.equal(first.status, 200, first.body.error);
   assert.equal(await priorityOf(first.body.orderId), ben);
   await pay(first.body.orderId);
 
   await createPopup("popup-03", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
-  const again = await buy({ popupId: "popup-03", email: "ben@example.com", phone: "012 222 2222" });
+  const again = await buyByLink(ben, { popupId: "popup-03", email: "ben@example.com", phone: "012 222 2222" });
   assert.equal(again.status, 403, "one early pre-order per place on the list");
 
-  const unpaid = await buy({ email: "nadia.z@gmail.com", phone: "0111111111" });
+  const hers = { email: "nadia.z@gmail.com", phone: "0111111111", cookie };
+  const unpaid = await buy(hers);
   assert.equal(unpaid.status, 200, unpaid.body.error);
-  const elsewhere = await buy({ popupId: "popup-03", email: "nadia.z@gmail.com", phone: "0111111111" });
+  const elsewhere = await buy({ ...hers, popupId: "popup-03" });
   assert.equal(elsewhere.status, 403, "an unpaid early checkout holds the place");
-  const changed = await buy({ email: "nadia.z@gmail.com", phone: "0111111111", lines: [{ slug: "mango", qty: 2 }] });
+  const changed = await buy({ ...hers, lines: [{ slug: "mango", qty: 2 }] });
   assert.equal(changed.status, 200, "going back to change it doesn't spend it twice");
   assert.equal(await statusOf(unpaid.body.orderId), "cancelled");
   assert.equal(await priorityOf(changed.body.orderId), nadia);
@@ -1798,8 +1850,8 @@ async function openLink(popupId, placeId) {
   return (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
 }
 
-/** Buy with a priority-list link's proof, as the page does. @param {string} placeId @param {{ popupId?: string, email: string, phone: string }} who */
-async function buyByLink(placeId, who) {
+/** Buy with a priority-list link's proof, as the page does. @param {string} placeId @param {{ popupId?: string, email: string, phone: string }} who @param {string} [from] */
+async function buyByLink(placeId, who, from = networkOf(who.email, who.phone)) {
   const url = new URL(`${ORIGIN}/api/popup-orders`);
   const body = { popupId: "popup-02", lines: [{ slug: "mango", qty: 1 }], windowId: "any", name: "N", ...who };
   const request = new Request(url, {
@@ -1808,7 +1860,7 @@ async function buyByLink(placeId, who) {
     headers: {
       origin: ORIGIN,
       "content-type": "application/json",
-      "cf-connecting-ip": networkOf(who.email, who.phone),
+      "cf-connecting-ip": from,
     },
   });
   const response = await popupRoutes(request, env, ctx, url);
@@ -1835,7 +1887,7 @@ test("a priority-list link lets them in whatever details they type, once, and th
   );
 
   const right = { email: "nadia@example.com", phone: "011-1111 1111" };
-  assert.equal((await buy(right)).status, 403, "her real details aren't the ones on the list");
+  assert.equal((await buy(right)).status, 403, "her details alone prove nothing");
   const bought = await buyByLink(misread, right);
   assert.equal(bought.status, 200, bought.body.error);
   assert.equal(await priorityOf(bought.body.orderId), misread);
@@ -1978,12 +2030,38 @@ test("the list isn't told to come while it's sold out, and a corrected address g
   );
 });
 
+test("correcting where a personal link went gives the place a new one, and the pass that used it moves along", async () => {
+  const fields = { name: "Ben", phone: "+60122222222", email: "bem@example.com", note: "" };
+  const wrong = await insertPriorityEntry(env.DB, fields, new Date());
+  await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
+  await run(emailPriority, { popupId: "popup-02" });
+  const idNow = async () => String((await env.DB.prepare("SELECT id FROM priority_list").first())?.id);
+
+  await run(savePriority, { ...fields, id: wrong, phone: "0123333333", note: "Prefers mango" });
+  assert.equal(await idNow(), wrong, "the email the link went to is the same");
+  await run(savePriority, { ...fields, id: wrong, email: "ben@example.com" });
+  const right = await idNow();
+  assert.notEqual(right, wrong);
+  assert.doesNotMatch(await openLink("popup-02", wrong), /priority list, Ben/, "the stranger's link is nobody's");
+  const bought = await buyByLink(right, { email: "ben@example.com", phone: "0122222222" });
+  assert.equal(bought.status, 200, bought.body.error);
+  const refs = await env.DB.prepare("SELECT ref FROM notifications WHERE recipient = 'bem@example.com'").all();
+  assert.deepEqual(
+    refs.results.map((r) => r.ref),
+    [`${right}~popup-02`],
+    "what was sent still goes when the entry does",
+  );
+  await run(savePriority, { ...fields, id: right, email: "ben.new@example.com" });
+  assert.equal(await priorityOf(bought.body.orderId), await idNow(), "the place stays used");
+});
+
 test("early access on the list leaves a passport's reward for another pop-up", async () => {
   await fiveStamps("aisha@example.com", "+60123456789");
-  await insertPriorityEntry(env.DB, { name: "Aisha", phone: "+60123456789", email: "", note: "" }, new Date());
+  await insertPriorityEntry(env.DB, { name: "Aisha", phone: "", email: "aisha@example.com", note: "" }, new Date());
   await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
   await createPopup("popup-03", { opensAt: myt(Date.now() + DAY), earlyHours: 48 });
-  const holder = { email: "aisha@example.com", phone: "012 345 6789" };
+  const cookie = await accountCookie(env.DB, "aisha@example.com");
+  const holder = { email: "aisha@example.com", phone: "012 345 6789", cookie };
   const onList = await buy({ ...holder, popupId: "popup-02" });
   assert.equal(onList.status, 200, onList.body.error);
   assert.ok(await priorityOf(onList.body.orderId), "the list is used first");
@@ -2015,6 +2093,7 @@ test("two checkouts can't both take one place on the list", async () => {
     unitPriceSen: 3000,
     holdUntil: new Date(Date.now() + 10 * MIN).toISOString(),
     clientKey: null,
+    unpaidMax: 4,
     priorityId: id,
   });
   assert.ok(await insertPassIfRoom(env.DB, pass("BIC-RACE01", "a@example.com"), new Date()));
@@ -2023,12 +2102,12 @@ test("two checkouts can't both take one place on the list", async () => {
 
 test("people on one phone company's address don't block each other: not on the list, and not in the general sale", async () => {
   const from = "10.9.9.9";
-  const many = [{ slug: "black-forest", name: "Black Forest", stock: 60 }];
+  const many = ["black-forest", "mango"].map((slug) => ({ slug, name: slug, stock: 30 }));
   await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48, flavours: many });
   for (let i = 0; i < 15; i++) {
     const phone = `+6012000${String(i).padStart(4, "0")}`;
-    await insertPriorityEntry(env.DB, { name: `P${i}`, phone, email: "", note: "" }, new Date());
-    const bought = await buy({ email: `p${i}@example.com`, phone, from });
+    const place = await insertPriorityEntry(env.DB, { name: `P${i}`, phone, email: "", note: "" }, new Date());
+    const bought = await buyByLink(place, { email: `p${i}@example.com`, phone }, from);
     assert.equal(bought.status, 200, bought.body.error);
   }
   // Open to everyone now. The places above are still being paid for, and don't count against the network.
@@ -2044,17 +2123,18 @@ test("people on one phone company's address don't block each other: not on the l
 });
 
 test("when early access takes every slice, the page and Marina's alert say sold out before it opens to everyone", async () => {
-  await insertPriorityEntry(env.DB, { name: "Ben", phone: "+60122222222", email: "", note: "" }, new Date());
-  await insertPriorityEntry(env.DB, { name: "Cara", phone: "+60133333333", email: "", note: "" }, new Date());
-  const one = [{ slug: "black-forest", name: "Black Forest", stock: 1 }];
+  const add = (/** @type {string} */ name, /** @type {string} */ phone) =>
+    insertPriorityEntry(env.DB, { name, phone, email: "", note: "" }, new Date());
+  const [place, next] = [await add("Ben", "+60122222222"), await add("Cara", "+60133333333")];
+  const one = [{ slug: "mango", name: "Mango", stock: 1 }];
   await createPopup("popup-02", { opensAt: myt(Date.now() + DAY), earlyHours: 48, flavours: one });
-  const ben = await buy({ email: "ben@example.com", phone: "012 222 2222" });
+  const ben = await buyByLink(place, { email: "ben@example.com", phone: "012 222 2222" });
   assert.equal(ben.status, 200, ben.body.error);
   await pay(ben.body.orderId);
   const url = new URL(`${ORIGIN}/popups/popup-02`);
   const text = await (await popupRoutes(new Request(url), env, ctx, url))?.text();
   assert.match(text ?? "", /Pre-orders are sold out/);
-  const late = await buy({ email: "cara@example.com", phone: "013 333 3333" });
+  const late = await buyByLink(next, { email: "cara@example.com", phone: "013 333 3333" });
   assert.equal(late.status, 409);
   assert.match(late.body.error, /sold out/);
   const told = await env.DB.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'popup_soldout'").first();

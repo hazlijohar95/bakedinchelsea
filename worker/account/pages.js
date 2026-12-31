@@ -261,6 +261,14 @@ function waitlistCard(s, popup, siteUrl, now) {
   <p>We couldn’t invite you to this one. ${everyone ? html`Any slices left go on sale to everyone <strong>${shortMoment(everyone)}</strong>.` : "Any slices left go on sale to everyone."}</p>
   ${popup ? html`<p><a class="btn" href="${popup.url}">See the pop-up</a></p>` : ""}
 </section>`;
+  // Anyone could have typed this email with a name and phone of their own, so its owner says whether it was them.
+  if (!s.confirmed)
+    return html`<section class="acct-card">
+  <p class="label">${s.waitlist.title} waitlist</p>
+  <h2 class="h2">Was this you?</h2>
+  <p>Someone joined with this email as <strong>${s.name}</strong>, ${s.phone}. If it was you, say so and it counts in your favour when we choose.</p>
+  <form action="/account/signup" method="post"><input type="hidden" name="id" value="${s.id}"><p class="acct-card__actions"><button class="btn btn--ink" type="submit">Yes, that’s me</button>${open ? html`<a href="${answersUrl("", s)}">Change the answers</a>` : ""}</p></form>
+</section>`;
   const share = shareUrl(siteUrl, s);
   return html`<section class="acct-card">
   <p class="label">${s.waitlist.title}</p>
@@ -285,10 +293,15 @@ function waitlistCard(s, popup, siteUrl, now) {
 /** @param {AccountOrder} o */
 const pageOf = (o) => (o.kind === "popup" ? passUrl("", o) : `/order/${o.id}?k=${o.accessKey}`);
 
-/** @param {AccountOrder} o */
+/**
+ * An order waiting to be paid. Checkout needs no sign-in, so a stranger can place one with this email: it says whose
+ * details it carries, unless it is Marina's own quote.
+ * @param {AccountOrder} o
+ */
 const unpaidCard = (o) => html`<section class="acct-card acct-card--blush">
   <h2 class="h3">Finish paying</h2>
-  <p>${o.what}, ${rm(o.totalSen)}. Held for you until <strong>${shortMoment(o.holdUntil)}</strong>.</p>
+  <p>${o.what}, ${rm(o.totalSen)}. Held until <strong>${shortMoment(o.holdUntil)}</strong>.</p>
+  ${o.kind === "custom" ? "" : html`<p class="muted small">Placed as <strong>${o.name}</strong>, ${o.phone}. If that wasn’t you, don’t pay: it will let go by itself.</p>`}
   <p><a class="btn btn--ink" href="${pageOf(o)}">Finish paying</a></p>
 </section>`;
 

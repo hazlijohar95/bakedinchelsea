@@ -160,6 +160,8 @@ export async function loadCustomer(c, id) {
   const typed = [...r.orders, ...r.requests, ...r.signups].sort(newestFirst);
   const newest = (/** @type {"name" | "email" | "phone"} */ key) =>
     [...sure, ...typed].find((x) => x[key])?.[key] ?? who[key];
+  /** Whether what's shown came from a record that proves it, rather than one anyone could have typed. */
+  const isSure = (/** @type {"name" | "phone"} */ key) => sure.some((x) => x[key]);
   const phone = newest("phone");
   const known = new Set([phone, ...sure.map((x) => x.phone)]);
   const email = newest("email");
@@ -169,6 +171,8 @@ export async function loadCustomer(c, id) {
     name: newest("name"),
     email,
     phone,
+    /** The name and phone fit to act on: "" when only an unpaid or unconfirmed record has one. */
+    confirmed: { name: isSure("name") ? newest("name") : "", phone: isSure("phone") ? phone : "" },
     /** Other numbers given with this email, on records nobody paid for or confirmed. */
     otherPhones: [...new Set(typed.map((x) => x.phone))].filter((p) => p && !known.has(p)).slice(0, 3),
     cakes: kept.filter((o) => o.kind !== "popup").length,

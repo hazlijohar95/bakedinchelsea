@@ -8,8 +8,8 @@ import { getPass, passesOf } from "../db/passes.js";
 import { getPopup, listPopups } from "../db/popups.js";
 import { priorityRef, priorityToTell } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
-import { PAID_AFTER_CANCEL } from "../domain/order.js";
-import { earlyFrom, eventDate, opensAt } from "../domain/popup.js";
+import { CONFIRMED, PAID_AFTER_CANCEL } from "../domain/order.js";
+import { earlyFrom, emailKey, eventDate, opensAt } from "../domain/popup.js";
 import * as words from "../emails/popups.js";
 import { turnOff, yourTurnNow, yourTurnSoon } from "../emails/priority.js";
 import { getsReminder } from "../emails/schedule.js";
@@ -22,8 +22,8 @@ import { liveState } from "./live.js";
 /** @typedef {Omit<import("../db/orders.js").Order, "events">} Order */
 
 /**
- * A pass was paid. Sends the pass, warns Marina if a late payment oversold a flavour, and tells her once when the
- * pop-up sells out.
+ * A pass was paid. Sends the pass, warns Marina if a late payment oversold a flavour, tells her when passes that share
+ * just an email or a phone go over the per-person limit together, and tells her once when the pop-up sells out.
  * @param {Env} env @param {Order} order @param {boolean} late  Paid after its hold lapsed.
  */
 export async function passPaid(env, order, late) {
@@ -55,10 +55,20 @@ export async function passPaid(env, order, late) {
   const confirmation = passEmail(env, "confirmation", "pass", pass.id, pass, mail);
   const passes = await passesOf(env.DB, popup.id, now);
   const waiting = passes.some((p) => p.status === "pending_payment");
+  const alike = passes.filter(
+    (p) =>
+      p.id !== pass.id &&
+      CONFIRMED.includes(p.status) &&
+      (emailKey(p.email) === emailKey(pass.email)) !== (p.phone === pass.phone),
+  );
+  const together = alike.reduce((n, p) => n + p.slices, pass.slices);
   await settle(pass.id, [
     confirmation,
     ...(late || short.length
       ? [alert(env, "popup_late", pass.id, words.latePassTelegram(popup, pass, { late, short }, env.SITE_URL))]
+      : []),
+    ...(alike.length && together > popup.perPersonMax
+      ? [alert(env, "popup_alike", pass.id, words.alikePassTelegram(popup, pass, alike, env.SITE_URL))]
       : []),
     ...(live.phase === "sold_out" && !waiting
       ? [alert(env, "popup_soldout", popup.id, words.soldOutTelegram(live, env.SITE_URL))]

@@ -3,8 +3,21 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { localDb } from "../tools/local-db.mjs";
+import { codeRoom } from "../worker/account/notify.js";
 import { accountRoutes } from "../worker/account/public.js";
-import { BUSY_AFTER, CODE_TRIES, CODE_TTL_MS, purgeSignIns, SESSION_TTL_MS } from "../worker/account/session.js";
+import {
+  BUSY_AFTER,
+  CODE_TRIES,
+  CODE_TTL_MS,
+  CODES_KEPT,
+  CODES_PER_ADDRESS,
+  CODES_PER_ADDRESS_AGAIN,
+  CODES_PER_NETWORK,
+  codeWait,
+  issueCode,
+  purgeSignIns,
+  SESSION_TTL_MS,
+} from "../worker/account/session.js";
 import { listProducts } from "../worker/db/menu.js";
 import { settleRefund } from "../worker/db/orders.js";
 import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
@@ -147,6 +160,14 @@ async function signedIn(email = "aisha@example.com") {
   await b.form("/account/sign-in", { email });
   assert.equal((await b.form("/account/code", { code: lastCode() })).location, "/account");
   return b;
+}
+
+/** Say on the account's page that the waitlist signup there is theirs. @param {ReturnType<typeof browser>} b */
+async function itWasThem(b) {
+  const page = (await b.get("/account")).body;
+  const [, id] = /Was this you\?[\s\S]*name="id" value="([^"]+)"/.exec(page) ?? [];
+  assert.ok(id, "asks first");
+  assert.equal((await b.form("/account/signup", { id })).status, 303);
 }
 
 const openWaitlist = (popupId = /** @type {string | null} */ (null), closesIn = 5 * DAY) =>
@@ -325,11 +346,76 @@ test("asking again too soon keeps the code box where the code works, and says ho
   assert.match(other.body.error, /only works in the browser that asked for it\. You can get one here in a minute\./);
   await sql()
     .prepare(
-      "INSERT INTO account_codes (id_hash, code_hash, email, email_key, sent_at, expires_at) SELECT 'x' || n, 'x', email, email_key, sent_at, expires_at FROM account_codes, generate_series(1, 4) AS n",
+      "INSERT INTO account_codes (id_hash, code_hash, email, email_key, sent_at, expires_at, client_key) SELECT 'x' || n, 'x', email, email_key, sent_at, expires_at, client_key FROM account_codes, generate_series(1, 4) AS n",
     )
     .run();
   const busy = await browser().post("/account/sign-in", { email: "aisha@example.com" });
   assert.match(busy.body.error, /You can get one here in 30 minutes\./);
+});
+
+test("a stranger asking for codes to an address makes only their own network wait, and never uses up the last ones", async () => {
+  const t0 = Date.now();
+  const ask = (/** @type {string} */ clientKey, /** @type {number} */ minute) =>
+    issueCode(env.DB, "aisha@example.com", new Date(t0 + minute * MIN), { clientKey });
+  let stranger = 0;
+  for (let m = 0; m < 20 * 60; m += 10) if (await ask("stranger", m)) stranger++;
+  assert.equal(stranger, CODES_PER_ADDRESS_AGAIN);
+  assert.ok(await ask("hers", 20 * 60), "she needn't wait for any of that");
+  assert.equal(await codeWait(env.DB, "aisha@example.com", "stranger", new Date(t0 + 20 * 60 * MIN)), Infinity);
+  let others = 1;
+  for (let n = 0; n < 20; n++) if (await ask(`other-${n}`, 20 * 60 + n)) others++;
+  assert.equal(stranger + others, CODES_PER_ADDRESS);
+});
+
+test("the last of the day's codes are kept for people we know, and one busy network can't have them all", async () => {
+  const now = new Date();
+  const sent = (/** @type {number} */ from, /** @type {number} */ to) =>
+    sql()
+      .prepare(
+        "INSERT INTO notifications SELECT 'account_code', 'r' || n, 'x' || n || '@example.com', ? FROM generate_series(?::int, ?::int) AS n",
+      )
+      .bind(now.toISOString(), from, to)
+      .run();
+  await sent(1, 150);
+  for (let i = 0; i < CODES_PER_NETWORK; i++) await issueCode(env.DB, `n${i}@example.com`, now, { clientKey: "busy" });
+  assert.deepEqual([await codeRoom(env.DB, "busy", now), await codeRoom(env.DB, "quiet", now)], ["full", "open"]);
+  await sent(151, 300 - CODES_KEPT);
+  assert.equal(await codeRoom(env.DB, "quiet", now), "kept");
+
+  await sql()
+    .prepare(
+      "INSERT INTO accounts (email_key, email, created_at, seen_at) VALUES ('ben@example.com', 'ben@example.com', ?1, ?1)",
+    )
+    .bind(now.toISOString())
+    .run();
+  const stranger = await browser().form("/account/sign-in", { email: "nobody@example.com" });
+  const known = await browser().form("/account/sign-in", { email: "ben@example.com" });
+  assert.deepEqual([stranger.status, stranger.location], [known.status, known.location], "the same answer");
+  assert.deepEqual(
+    emails.map((m) => m.to),
+    ["ben@example.com"],
+  );
+  await sent(301 - CODES_KEPT, 300);
+  assert.equal(await codeRoom(env.DB, "quiet", now), "full");
+});
+
+test("signing in leads back to a pop-up, for the early access it proves", async () => {
+  const b = browser();
+  await b.form("/account/sign-in?next=popups/popup-02", { email: "aisha@example.com" });
+  const done = await b.form("/account/code?next=popups/popup-02", { code: lastCode() });
+  assert.equal(done.location, "/popups/popup-02?early");
+  assert.equal((await b.get("/account?next=popups/popup-02")).location, "/popups/popup-02?early");
+  assert.equal((await b.get("/account?next=popups/../admin")).status, 200, "nowhere else");
+});
+
+test("an unpaid order says whose details it carries, so a stranger's isn't paid for", async () => {
+  await popup({ opensIn: -HOUR });
+  await browser().buy({ name: "Not Aisha", phone: "019 999 9999" });
+  const b = await signedIn();
+  assert.match(
+    (await b.get("/account")).body,
+    /Placed as <strong>Not Aisha<\/strong>, \+60199999999\. If that wasn’t you/,
+  );
 });
 
 test("a code that has run out is never still asked for", async () => {
@@ -478,6 +564,7 @@ test("invited: the account has the counts and the invitation's own link; then th
   await browser().join();
   await sql().prepare("DELETE FROM account_codes").run();
   const b = await signedIn();
+  await itWasThem(b);
   assert.match((await b.get("/account")).body, /You’re on the waitlist/);
 
   const entry = await invite();
@@ -533,6 +620,7 @@ test("an invitation stays unsaid until early access opens, so it can be taken ba
   await browser().join();
   await sql().prepare("DELETE FROM account_codes").run();
   const b = await signedIn();
+  await itWasThem(b);
   await invite();
   const before = (await b.get("/account")).body;
   assert.match(before, /You’re on the waitlist/);
@@ -548,6 +636,7 @@ test("once pre-orders have opened, someone not invited sees the pop-up, not that
   await openWaitlist("popup-02", -HOUR);
   await sql().prepare("DELETE FROM account_codes").run();
   const b = await signedIn();
+  await itWasThem(b);
   assert.match((await b.get("/account")).body, /The waitlist has closed, and we’re reading every answer/);
   const at = async (/** @type {Record<string, number>} */ times) => {
     for (const [column, t] of Object.entries(times))
@@ -633,6 +722,7 @@ test("“not this time” shows once its email has gone, and a cancelled pop-up'
     .bind(emailKey("aisha@example.com"), new Date().toISOString())
     .run();
   const b = await signedIn();
+  await itWasThem(b);
   assert.match((await b.get("/account")).body, /The waitlist has closed, and we’re reading/);
   await sql()
     .prepare("INSERT INTO notifications VALUES ('waitlist_regret', 'e1', 'aisha@example.com', ?)")
@@ -771,6 +861,8 @@ test("saved details fill in checkout and the custom form, and the email choice c
   await browser().join({ updates: "1" });
   await sql().prepare("DELETE FROM account_codes").run();
   const b = await signedIn();
+  assert.doesNotMatch((await b.get("/account/details")).body, /value="1" checked/, "anyone could have ticked it");
+  await itWasThem(b);
   const first = (await b.get("/account/details")).body;
   assert.match(first, /value="Aisha Rahman"[\s\S]*value="\+60123456789"[\s\S]*name="updates" value="1" checked/);
 

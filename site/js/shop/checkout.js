@@ -264,7 +264,7 @@ function render() {
 
 /** @param {Availability} given @param {boolean} offline */
 function setDays(given, offline) {
-  const api = { ...given, days: daysFor(given.days, loadHold(session, "cakes", new Date())) };
+  const api = { ...given, days: daysFor(given.days, loadHold(storage, "cakes", new Date())) };
   state.api = api;
   state.offline = offline;
   const months = monthsOf(api.days);
@@ -342,7 +342,7 @@ function keepDraft() {
 function forgetIfPaid() {
   if (!loadDraft(session).placed || placedOrder(storage)) return;
   saveDraft(session, null);
-  if (loadPaying(session, "cakes")) savePaying(session, "cakes", null);
+  if (loadPaying(storage, "cakes")) savePaying(storage, "cakes", null);
   state.placed = "";
 }
 
@@ -448,7 +448,7 @@ form.addEventListener("submit", async (event) => {
         ...details.values(),
         note: note.value.trim(),
         points: toPay().spent,
-        replaces: loadPaying(session, "cakes"),
+        replaces: loadPaying(storage, "cakes"),
         ...(await botCheck(form)),
       }),
     });
@@ -457,14 +457,14 @@ form.addEventListener("submit", async (event) => {
         await response.json().catch(() => ({}))
       );
     if (response.ok && data.url) {
-      details.remember();
+      if (!member()) details.remember();
       if (data.orderId) markPlaced(storage, data.orderId);
       state.placed = data.orderId ?? "";
       keepDraft();
       const key = data.orderUrl ? new URL(data.orderUrl, location.origin).searchParams.get("k") : null;
       const url = data.orderId && key ? orderLink(data.orderId, key) : null;
       const hold = data.holdUntil ? { date: state.date, cakes: cakes(), until: data.holdUntil } : undefined;
-      if (data.orderId && key) savePaying(session, "cakes", { id: data.orderId, key, hold });
+      if (data.orderId && key) savePaying(storage, "cakes", { id: data.orderId, key, hold });
       if (data.orderId && url)
         saveOrder(storage, {
           id: data.orderId,
@@ -479,7 +479,7 @@ form.addEventListener("submit", async (event) => {
     newBotCheck();
     if (data.soon) {
       // Not open for payment yet. What they typed is kept as after an order, so opening day is one tap from here.
-      details.remember();
+      if (!member()) details.remember();
       state.submitting = false;
       renderSummary();
       /** @type {HTMLDialogElement} */ ($("soon")).showModal();

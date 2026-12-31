@@ -80,6 +80,15 @@ export const STAMPS_FOR_REWARD = 5;
  * place on the priority list or an invitation isn't counted: each place holds only one.
  */
 export const OPEN_PASSES_PER_CLIENT = 12;
+/** How long a checkout nobody paid for still counts, at half, towards what its network may hold. */
+export const LAPSED_COUNTS_MS = 2 * 60 * 60_000;
+/**
+ * Slices one network may hold on unpaid checkouts at a pop-up: a third of those for pre-order, and always enough for
+ * one person. Without it, twelve checkouts nobody pays for could empty a small pop-up, over and over.
+ * @param {Pick<PopupFields, "flavours" | "walkinReserve" | "perPersonMax">} p
+ */
+export const unpaidSlicesMax = (p) =>
+  Math.max(p.perPersonMax, Math.ceil((p.flavours.reduce((n, f) => n + f.stock, 0) - p.walkinReserve) / 3));
 /** A pass can be handed over from this long before the start until this long after the end. */
 export const DOOR_GRACE_MS = 2 * 60 * 60_000;
 
@@ -539,14 +548,14 @@ export const LIST_ONLY = "The slices left are kept for the priority list.";
  * Why this pre-order can't be placed right now, or null if it fits. The store re-checks the same rules atomically;
  * this only finds the words.
  * @param {Popup} p @param {Pick<Live, "inv" | "usage" | "kept">} live @param {Preorder} order
- * @param {{ slices: number, theirs: boolean }} person  Slices already on this person's passes for the pop-up. Unless
- *   they are all `theirs`, by email and phone together, the answer doesn't say how many: one of the two is easily known.
+ * @param {{ slices: number, unpaid: boolean }} person  Slices already on this person's passes for the pop-up, and
+ *   whether a checkout they haven't paid for holds some of them.
  * @param {boolean} onList  The pass would use a place on the priority list, so the slices kept for the list are open to it.
  */
 export function preorderProblem(p, { inv, usage, kept }, order, person, onList) {
   if (person.slices + order.slices > p.perPersonMax) {
-    if (!person.theirs)
-      return `This goes over the limit of ${slicesText(p.perPersonMax)} per person for this pop-up, counting any passes with this email or phone.`;
+    if (person.unpaid)
+      return `You already have a checkout open for this pop-up. Finish paying for it, or wait for it to let go of its slices, then order again.`;
     const more = Math.max(0, p.perPersonMax - person.slices);
     return more === 0
       ? `You already have ${slicesText(person.slices)} on passes for this pop-up, which is the most one person can pre-order.`

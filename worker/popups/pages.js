@@ -32,7 +32,7 @@ const external = raw('target="_blank" rel="noopener"');
 function salesNote(v) {
   switch (v.phase) {
     case "early":
-      return html`<div class="notice notice--action"><p><strong>Early access until ${shortMoment(v.opensAt)}, then open to everyone.</strong> If you're invited, open the link in your invitation email, or find it in <a href="/account">your account</a>. On the priority list or with five passport stamps, use the email and phone number you gave us before.</p></div>`;
+      return html`<div class="notice notice--action"><p><strong>Early access until ${shortMoment(v.opensAt)}, then open to everyone.</strong> If you're invited, open the link in your invitation email, or find it in <a href="/account">your account</a>. On the priority list, open the link we sent you. With five passport stamps, or without your link, <a href="/account?next=popups/${v.id}">sign in</a> first and use the same email here.</p></div>`;
     case "open":
       return v.cutoffAt
         ? html`<p class="pop-sale__close">Pre-orders close ${shortMoment(v.cutoffAt)}, or when the slices run out.</p>`
@@ -223,7 +223,7 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
     <ol class="pop-steps">
       ${steps.map((s) => html`<li class="pop-step" ${s.now ? raw('aria-current="step"') : ""}><strong>${s.name}${s.on ? html` <span class="pop-now">Now</span>` : ""}</strong><span>${s.when}</span></li>`)}
     </ol>
-    ${early ? html`<p class="pop-soon__early">On the priority list, or have five passport stamps? <a href="/popups/${v.id}?early#sale-title">Choose your ${sliceWord(v.perPersonMax)} now</a></p>` : ""}
+    ${early ? html`<p class="pop-soon__early">On the priority list, or have five passport stamps? Open the link we sent you, or <a href="/account?next=popups/${v.id}">sign in to choose your ${sliceWord(v.perPersonMax)} now</a></p>` : ""}
     </section>
   </div>`;
 }

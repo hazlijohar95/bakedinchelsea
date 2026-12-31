@@ -19,14 +19,27 @@ const DAY_MS = 24 * 60 * MIN_MS;
 
 export const CODE_TTL_MS = 15 * MIN_MS;
 /**
- * Wrong codes before it takes a new one. With the gaps below, someone asking for codes to another person's address gets
- * at most a few hundred guesses a day at one in a million, and that person gets an email for every five.
+ * Wrong codes before it takes a new one. With CODES_PER_ADDRESS, someone asking for codes to another person's address
+ * gets at most 60 guesses a day at one in a million, and that person gets an email for every five.
  */
 export const CODE_TRIES = 5;
-/** Between two codes to one address, and, after BUSY_AFTER of them in a day, the longer wait between the rest. */
+/** Between two codes to one address from one network, and, after BUSY_AFTER in a day, the longer wait between the rest. */
 export const RESEND_GAP_MS = MIN_MS;
 export const BUSY_AFTER = 5;
 export const BUSY_GAP_MS = 30 * MIN_MS;
+/**
+ * Codes to one address in a day, whoever asks. The last few are kept for a network that hasn't asked yet, so a stranger
+ * asking again and again can't leave the owner without one.
+ */
+export const CODES_PER_ADDRESS = 12;
+export const CODES_PER_ADDRESS_AGAIN = 8;
+/**
+ * Codes one network may ask for in a day before it can use only the first half of everyone's. Many customers of a phone
+ * company share a network, so past its share it is slowed, not stopped.
+ */
+export const CODES_PER_NETWORK = 30;
+/** The last of the day's codes, kept for addresses that have something to sign in to. */
+export const CODES_KEPT = 60;
 /**
  * A device stays signed in this long after its last visit. A visit is written down once a day at most, so reading a
  * page rarely has to write.
@@ -62,9 +75,11 @@ const codeHash = (secret, code) => sha256Hex(`${secret}:${code}`);
  * A new code for an address, unless it has had one too recently. It always goes to the plain mailbox: an account is
  * matched without any "+tag", so the code has to prove that address.
  * @param {Database} db @param {string} email @param {Date} now
+ * @param {{ clientKey: string | null, signupId?: string | null }} from  The network that asked (clientKeyOf), and the
+ *   waitlist signup just made in this browser, which the code confirms.
  * @returns {Promise<{ to: string, code: string, secret: string } | null>}  `secret` is for the browser's cookie.
  */
-export async function issueCode(db, email, now) {
+export async function issueCode(db, email, now, { clientKey, signupId = null }) {
   const to = mailbox(email);
   const secret = newSecret();
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
@@ -79,6 +94,10 @@ export async function issueCode(db, email, now) {
     busyAfter: BUSY_AFTER,
     busyGapFrom: later(now, -BUSY_GAP_MS),
     dayFrom: later(now, -DAY_MS),
+    clientKey,
+    signupId,
+    each: CODES_PER_ADDRESS,
+    eachAgain: CODES_PER_ADDRESS_AGAIN,
   });
   return stored ? { to, code, secret } : null;
 }
@@ -95,9 +114,13 @@ export async function codeWaiting(request, env, now) {
   return secret ? accounts.codeSentTo(env.DB, await sha256Hex(secret), now.toISOString(), CODE_TRIES) : null;
 }
 
-/** How long until an address can have another code, in ms. @param {Database} db @param {string} email @param {Date} now */
-export async function codeWait(db, email, now) {
-  const { last, sent } = await accounts.codesSent(db, emailKey(email), later(now, -DAY_MS));
+/**
+ * How long until a network can have another code for an address, in ms: Infinity once it has had the day's.
+ * @param {Database} db @param {string} email @param {string | null} clientKey @param {Date} now
+ */
+export async function codeWait(db, email, clientKey, now) {
+  const { everyone, last, sent } = await accounts.codesSent(db, emailKey(email), clientKey, later(now, -DAY_MS));
+  if (everyone >= (sent ? CODES_PER_ADDRESS_AGAIN : CODES_PER_ADDRESS)) return Number.POSITIVE_INFINITY;
   const gap = sent < BUSY_AFTER ? RESEND_GAP_MS : BUSY_GAP_MS;
   return last ? Math.max(0, Date.parse(last) + gap - now.getTime()) : 0;
 }

@@ -2,7 +2,7 @@
 // The days customers asked to be reminded of every year.
 
 import { todayInMalaysia } from "../domain/dates.js";
-import { birthdayTreat, OCCASIONS_MAX } from "../domain/occasions.js";
+import { BIRTHDAY_MOVE_DAYS, birthdayTreat, OCCASIONS_MAX } from "../domain/occasions.js";
 import { newSecret } from "../security/secrets.js";
 import { sendable } from "./ledger.js";
 import { CONFIRMED_SQL, num, text } from "./rows.js";
@@ -62,27 +62,61 @@ export async function addOccasion(db, o, now) {
 export const occasionExists = async (db, id) =>
   (await db.prepare("SELECT 1 AS found FROM occasions WHERE id = ?").bind(id).first()) !== null;
 
-/** Forget a day and the reminders sent about it. @param {Database} db @param {string} id */
-export const removeOccasion = (db, id) =>
-  db.batch([
+/**
+ * Forget a day and the reminders sent about it. Of their own birthday, its month is kept for a year (see birthdayOf).
+ * The first one removed in that year is the one that stays.
+ * @param {Database} db @param {string} id @param {Date} now
+ */
+export async function removeOccasion(db, id, now) {
+  const own = await db.prepare("SELECT email_key FROM occasions WHERE id = ? AND own = 1").bind(id).first();
+  const treat = own && (await birthdayOf(db, text(own.email_key)));
+  await db.batch([
+    ...(treat
+      ? [
+          db
+            .prepare(
+              `INSERT INTO removed_birthdays (email_key, month, counts_from, removed_at) VALUES (?1, ?2, ?3, ?4)
+               ON CONFLICT (email_key) DO UPDATE SET month = excluded.month, counts_from = excluded.counts_from,
+                 removed_at = excluded.removed_at WHERE removed_birthdays.removed_at <= ?5`,
+            )
+            .bind(text(own.email_key), treat.month, treat.from, now.toISOString(), yearBefore(now)),
+        ]
+      : []),
     db
       .prepare("DELETE FROM notifications WHERE kind IN ('occasion', 'waitlist_failed') AND starts_with(ref, ?)")
       .bind(`${id}~`),
     db.prepare("DELETE FROM occasions WHERE id = ?").bind(id),
   ]);
+}
+
+/** @param {Date} now */
+const yearBefore = (now) => new Date(now.getTime() - BIRTHDAY_MOVE_DAYS * 24 * 60 * 60_000).toISOString();
 
 /**
- * When someone's own birthday can earn double points, or null when they haven't saved it.
+ * When someone's own birthday can earn double points, or null when they haven't saved it. Removing it and saving the
+ * same month again changes nothing. Saving another month waits a year, so the treat can't follow their orders around.
  * @param {Database} db @param {string} emailKey @returns {Promise<ReturnType<typeof birthdayTreat> | null>}
  */
 export async function birthdayOf(db, emailKey) {
   const row = await db
-    .prepare("SELECT month, created_at FROM occasions WHERE email_key = ? AND own = 1")
+    .prepare(
+      `SELECT o.month, o.created_at, r.month AS was_month, r.counts_from, r.removed_at
+       FROM occasions o LEFT JOIN removed_birthdays r ON r.email_key = o.email_key WHERE o.email_key = ? AND o.own = 1`,
+    )
     .bind(emailKey)
     .first();
-  return row
-    ? birthdayTreat({ month: num(row.month), savedOn: todayInMalaysia(new Date(text(row.created_at))) })
-    : null;
+  if (!row) return null;
+  return birthdayTreat({
+    month: num(row.month),
+    savedOn: todayInMalaysia(new Date(text(row.created_at))),
+    removed: row.removed_at
+      ? {
+          month: num(row.was_month),
+          from: text(row.counts_from),
+          on: todayInMalaysia(new Date(text(row.removed_at))),
+        }
+      : null,
+  });
 }
 
 /** What a reminder is recorded as: once for each year's day. @param {string} id @param {string} date */

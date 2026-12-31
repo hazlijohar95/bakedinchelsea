@@ -132,6 +132,7 @@ export async function redactDue(db, cut, batch, now) {
            WHERE p.seen_at < ?1 AND ${NOTHING_ELSE("p.email_key")} ORDER BY p.email_key LIMIT ?3)`,
       )
       .bind(cut.details, at, batch),
+    db.prepare("DELETE FROM removed_birthdays WHERE instant(removed_at) < instant(?) - interval '366 days'").bind(at),
     // The reminders sent about a day that is gone.
     db.prepare(
       `DELETE FROM notifications n WHERE (n.kind = 'occasion' OR (n.kind = 'waitlist_failed' AND starts_with(n.recipient, 'occasion~')))

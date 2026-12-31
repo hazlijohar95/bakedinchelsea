@@ -487,10 +487,13 @@ export async function createWaitlist(c, form) {
 
 // ---- The export ----
 
-/** A spreadsheet cell: quoted, and never read as a formula. @param {unknown} v */
+/**
+ * A spreadsheet cell: quoted, and never read as a formula. A spreadsheet set to another separator starts a new cell
+ * after a semicolon, a tab or a line break, so what follows one is made plain text too.
+ * @param {unknown} v
+ */
 const cell = (v) => {
-  const s = String(v ?? "");
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  const safe = String(v ?? "").replace(/(^|[;,\t\r\n]\s*)([=+\-@\t\r])/g, "$1'$2");
   return `"${safe.replaceAll('"', '""')}"`;
 };
 
@@ -539,7 +542,8 @@ export function waitlistCsv(ranked) {
       e.slices === 4 ? "4+" : e.slices,
       e.why,
       e.source ? (SOURCES[/** @type {keyof typeof SOURCES} */ (e.source)] ?? e.source) : "",
-      e.updates ? "Yes" : "No",
+      // Only once confirmed: until then a stranger could have ticked it with this address.
+      e.updates && e.confirmedAt ? "Yes" : "No",
       e.confirmedAt ? "Yes" : "No",
       e.priority ? "Yes" : "No",
       e.stamps,

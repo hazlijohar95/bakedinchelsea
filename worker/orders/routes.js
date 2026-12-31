@@ -21,11 +21,11 @@ import {
   OPEN_CHECKOUTS_PER_CLIENT,
   priceCart,
   replacedCheckout,
-  UNPAID_CAKES_PER_DAY,
+  unpaidCakesMax,
 } from "../domain/order.js";
 import { emailKey } from "../domain/popup.js";
 import { slotText } from "../domain/settings.js";
-import { clientKeyOf } from "../guard.js";
+import { clientKeyOf, withinLimit } from "../guard.js";
 import { html, json, jsonBody, page, redirect, sameOrigin, str } from "../http.js";
 import { sameSecret } from "../security/secrets.js";
 import { availability, checkoutDays } from "./availability.js";
@@ -48,8 +48,14 @@ export async function orderApi(request, env, _ctx, url) {
   if (back && request.method === "GET") {
     const order = await getOrder(env.DB, back[1]);
     if (!order || !sameSecret(url.searchParams.get("k") ?? "", order.accessKey)) return null;
-    // A redirect is not proof of payment, so ask CHIP. The callback usually got there first.
-    if (order.paymentId && acceptsPayment(order.status) && !isFake(env)) {
+    // A redirect is not proof of payment, so ask CHIP. The callback usually got there first. Opened again and again, it
+    // stops asking for a minute: the callback and the cron still confirm the payment.
+    if (
+      order.paymentId &&
+      acceptsPayment(order.status) &&
+      !isFake(env) &&
+      (await withinLimit(env, "ORDER_LIMITER", `return:${order.id}`))
+    ) {
       const status = await purchaseStatus(env, order.paymentId).catch(() => "unknown");
       if (isPaid(status)) await confirmPayment(env, order.id, "payment");
     }
@@ -95,7 +101,7 @@ async function placeOrder(request, env) {
   if (!body) return json({ error: "Something went wrong. Please refresh and try again." }, { status: 400 });
   const now = new Date();
   const buyer = buyerOf(body);
-  const { email, phone } = buyer;
+  const { email } = buyer;
   const note = str(body.note, 500);
   const pickupDate = str(body.pickupDate, 10);
   const pickupSlot = str(body.pickupSlot, 20);
@@ -106,7 +112,7 @@ async function placeOrder(request, env) {
   const [{ settings, days, overrides }, menu, holds] = await Promise.all([
     availability(env, now),
     listProducts(env.DB),
-    liveHolds(env.DB, { email, phone, clientKey, replaces: replacedCheckout(body.replaces) }, now),
+    liveHolds(env.DB, { clientKey, replaces: replacedCheckout(body.replaces) }, now),
   ]);
   if (!settings.ordersOpen) return json({ error: "Ordering is paused for now. Check back soon." }, { status: 400 });
   // Everything up to here works as if the shop were open. `soon` has checkout say so kindly instead of as an error.
@@ -133,7 +139,7 @@ async function placeOrder(request, env) {
     return json({ error: "Please choose a collection time." }, { status: 409 });
 
   // A customer who goes back and checks out again replaces their earlier checkout instead of holding two days. It has
-  // to be theirs (see openCheckout in db/rows.js): knowing someone's email and phone isn't enough to cancel theirs.
+  // to be theirs (see OWN_CHECKOUT in db/rows.js): knowing someone's email and phone isn't enough to cancel theirs.
   const mine = holds.filter((h) => h.own);
   if (clientKey && holds.length - mine.length >= OPEN_CHECKOUTS_PER_CLIENT) {
     return json(
@@ -153,10 +159,13 @@ async function placeOrder(request, env) {
     return json({ error }, { status: 409 });
   }
   const unpaid = holds.filter((h) => !h.own && h.pickupDate === day.date).reduce((n, h) => n + h.cakes, 0);
-  if (clientKey && unpaid + priced.cakes > UNPAID_CAKES_PER_DAY)
+  const override = overrides.find((o) => o.date === pickupDate)?.capacity;
+  const capacity = capacityOn(settings, pickupDate, override);
+  const most = unpaidCakesMax(capacity);
+  if (clientKey && unpaid + priced.cakes > most)
     return json(
       {
-        error: `You can order up to ${UNPAID_CAKES_PER_DAY} cakes for one day here. For more, send Marina a custom request.`,
+        error: `You can order up to ${most} cake${most === 1 ? "" : "s"} for that day here. For more, send Marina a custom request.`,
       },
       { status: 409 },
     );
@@ -199,8 +208,6 @@ async function placeOrder(request, env) {
     clientKey,
     lines: priced.lines,
   };
-  const override = overrides.find((o) => o.date === pickupDate)?.capacity;
-  const capacity = capacityOn(settings, pickupDate, override);
   const replaces = mine.map((h) => h.id);
   if (!(await insertOrderIfRoom(env.DB, order, capacity, now, "customer", replaces))) {
     // Another checkout of theirs, on another device, may be holding the points.

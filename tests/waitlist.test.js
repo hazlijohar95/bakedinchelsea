@@ -569,10 +569,13 @@ test("joining: stored once, an email with a code, the count only once there are 
   assert.doesNotMatch(joined.body.html, /\?ref=/, "the share link would tell a stranger whether the email was new");
 
   const row = await entryOf("aisha@example.com");
-  assert.match(joined.body.html, new RegExp(`data-signup="${row.id}"`));
+  const mark = /data-signup="([\w-]{36})"/.exec(joined.body.html)?.[1];
+  assert.ok(mark && mark !== row.id, "tells this browser's thank-you apart, without naming the signup");
   assert.equal(row.phone, "+60123456789");
   assert.equal(row.been, "popup");
-  assert.equal((await join({ been: undefined })).status, 200, "the form no longer asks");
+  const repeat = await join({ been: undefined });
+  assert.equal(repeat.status, 200, "the form no longer asks");
+  assert.ok(repeat.body.html.includes(`data-signup="${mark}"`), "the same for someone already on the list");
   assert.equal((await entryOf("aisha@example.com")).been, "popup", "and joining again keeps an old answer");
   assert.deepEqual(JSON.parse(row.flavours), ["Black Forest"]);
   assert.equal(row.slices, 2);
@@ -607,8 +610,9 @@ const codesWereEarlier = () =>
 
 test("joining again updates the answers only with the same phone, and emails another code", async () => {
   await openWaitlist();
-  await join();
-  const again = await join({ slices: "4", name: "Aisha R." });
+  const from = "10.9.0.1";
+  await join({}, { from });
+  const again = await join({ slices: "4", name: "Aisha R." }, { from });
   assert.equal(again.status, 200);
   assert.equal((await entryOf("aisha@example.com")).slices, 4);
   assert.equal((await entryOf("aisha@example.com")).name, "Aisha R.");
@@ -756,13 +760,23 @@ test("an address that keeps failing waits longer each time, and holds nobody els
 });
 
 test("a name can't carry a link into an email from our address", () => {
-  for (const bad of ["Win at evil.com", "https://x.io", "www.evil", "go evil/now", "a@b.co", "Claim-now.shop"])
+  for (const bad of [
+    "Win at evil.com",
+    "https://x.io",
+    "www.evil",
+    "go evil/now",
+    "a@b.co",
+    "Claim-now.shop",
+    "go t.me",
+    "Win 10.0.0.1",
+  ])
     assert.equal(hasLink(bad), true, bad);
   for (const good of [
     "Kumar a/l Raj",
     "Devi A/P Muthu",
     "Mohd. Ali bin Abu",
     "J.R. Tan",
+    "A.Lim",
     "Nur 'Aisyah",
     "Lim Mei-Ling",
   ])
@@ -1033,7 +1047,13 @@ test("an invitee buys in early access with their link; nobody else can, and the 
       .n,
     0,
   );
-  const nadiaBuys = await buy({ email: "nadia@example.com", phone: "011-1111 1111", name: "Nadia Z" });
+  const place = await sql().prepare("SELECT id FROM priority_list WHERE waitlist_entry_id IS NULL").first();
+  const nadiaBuys = await buy({
+    email: "nadia@example.com",
+    phone: "011-1111 1111",
+    name: "Nadia Z",
+    invite: { p: place.id },
+  });
   assert.equal(nadiaBuys.status, 200, "her own priority-list place still gets her in");
 
   // Inviting twice invites nobody twice.
@@ -1254,6 +1274,10 @@ test("the export is ranked, opens in a spreadsheet, and never runs a formula", a
   assert.ok(csv.startsWith('\ufeff"Rank"'));
   assert.match(csv, /"'=HYPERLINK\(1\)"/);
   assert.match(csv, /"Say ""hi"""/);
+  // Opened with another separator, a cell can start in the middle of an answer.
+  const split = waitlistCsv([{ ...v.entry, why: "cake;=1+1\n@SUM(1)", updates: true, confirmedAt: null, rank: 1 }]);
+  assert.ok(split.includes("cake;'=1+1\n'@SUM(1)"));
+  assert.doesNotMatch(split, /"Yes"/, "a stranger could have ticked the box");
 });
 
 test("the export gives its times in Malaysia, and is named for the day there", async () => {
@@ -1455,8 +1479,8 @@ test("slices kept for the priority list: only the list may take them, until pre-
   assert.deepEqual(emails, []);
 
   const nadia = { name: "Nadia", phone: "+601111111111", email: "nadia@example.com" };
-  await insertPriorityEntry(env.DB, { ...nadia, note: "" }, new Date());
-  assert.equal((await buy({ ...nadia, ...oneSlice })).status, 200, "the list still has its own");
+  const p = await insertPriorityEntry(env.DB, { ...nadia, note: "" }, new Date());
+  assert.equal((await buy({ ...nadia, ...oneSlice, invite: { p } })).status, 200, "the list still has its own");
   assert.equal((await buy({ ...loser, ...oneSlice })).status, 409, "one is still kept");
 
   await sql()
@@ -1538,7 +1562,9 @@ test("'not this time' never goes to someone who has already pre-ordered", async 
   await threeSignups();
   await run(invite, { waitlistId: "waitlist-01", ids: [(await entryOf("cara@example.com")).id] });
   // Nadia isn't invited: her place on the priority list from the last pop-up lets her buy.
-  const bought = await buy({ email: "nadia@example.com", phone: "011-1111 1111", name: "Nadia Z" });
+  const place = await sql().prepare("SELECT id FROM priority_list WHERE waitlist_entry_id IS NULL").first();
+  const nadia = { email: "nadia@example.com", phone: "011-1111 1111", name: "Nadia Z" };
+  const bought = await buy({ ...nadia, invite: { p: place.id } });
   assert.equal(bought.status, 200, bought.body.error);
   await pay(bought.body.orderId);
   await sql()
@@ -1736,8 +1762,8 @@ test("once invitations are out, invitees get the form and everyone else sees whe
   assert.match(theirs, /You’re invited, Cara/);
   assert.match(theirs, /id="pop-form"/);
 
-  // The priority list and passport holders have no link, so they say so. Checkout still checks.
-  assert.match(page, /href="\/popups\/popup-02\?early#sale-title"/);
+  // Passport holders have no link, so signing in shows who they are. Checkout still checks.
+  assert.match(page, /href="\/account\?next=popups\/popup-02"/);
   assert.match(await popupHtml("/popups/popup-02?early"), /id="pop-form"/);
 });
 

@@ -3,8 +3,17 @@
 
 import { icsFor } from "../../site/js/calendar.js";
 import { pointsFor } from "../../site/js/shop/points.js";
+import { accountSession } from "../account/session.js";
 import { listProducts } from "../db/menu.js";
-import { getPass, insertPassIfRoom, openCheckouts, passesOf, passportOf, slicesHeldBy } from "../db/passes.js";
+import {
+  getPass,
+  insertPassIfRoom,
+  mayHoldUnpaid,
+  openCheckouts,
+  passesOf,
+  passportOf,
+  slicesHeldBy,
+} from "../db/passes.js";
 import { getPopup, listPopups } from "../db/popups.js";
 import { priorityFor, priorityPlace } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
@@ -22,6 +31,7 @@ import {
   passStage,
   preorderProblem,
   sliceWord,
+  unpaidSlicesMax,
   windowsOf,
 } from "../domain/popup.js";
 import { popupWaitlist } from "../domain/waitlist.js";
@@ -278,7 +288,7 @@ async function passByLink(env, url, id) {
 async function passState(env, url, id) {
   const found = await passByLink(env, url, id);
   const popup = found && (await getPopup(env.DB, found.popupId));
-  if (!popup) return json({ error: "Not found" }, { status: 404 });
+  if (!popup || popup.status === "draft") return json({ error: "Not found" }, { status: 404 });
   const { pass } = found;
   return json({
     stage: passStage(pass, popup, new Date()),
@@ -297,7 +307,8 @@ async function passRoute(env, url, id, ics) {
     getPopup(env.DB, found.popupId),
     ics ? null : passportOf(env.DB, { emailKey: found.emailKey, phone: found.pass.phone }, new Date()),
   ]);
-  if (!popup) return null;
+  // A pop-up Marina has taken back to draft isn't hers to show yet, not even to someone whose checkout for it lapsed.
+  if (!popup || popup.status === "draft") return null;
   const { pass } = found;
   const link = `${env.SITE_URL}/pass/${pass.id}?k=${pass.accessKey}`;
   if (ics) {
@@ -332,22 +343,26 @@ const refuse = (error, status = 400) => json({ error }, { status });
 
 /** Why a buyer can't pre-order in the early window. @param {Popup} popup */
 const notEarly = (popup) =>
-  `No early access on these details. Pre-orders open to everyone ${shortMoment(opensAt(popup))}. Until then they're for people invited from the waitlist, people on the priority list, and passport holders with five stamps. If we sent you a link, open that. Otherwise use the email and phone you gave us before.`;
+  `No early access on these details. Pre-orders open to everyone ${shortMoment(opensAt(popup))}. Until then they're for people invited from the waitlist, people on the priority list, and passport holders with five stamps. If we sent you a link, open that. Otherwise sign in to your account and use the same email here.`;
 
 /**
  * How a buyer may pre-order in an early window: with their waitlist invitation or a place on the priority list, which
- * the pass then uses, or with a passport reward. Null when they may not. `except` leaves out the checkouts a new one
- * is about to replace, so replacing an early checkout doesn't spend early access twice.
- * @param {Database} d1 @param {string} popupId @param {{ emailKey: string, phone: string, invite: unknown }} who
+ * the pass then uses, or with a passport reward. Null when they may not. They show who they are with their personal
+ * link, or by being signed in with the email the order is for (`account`): an email and a phone anyone could have typed
+ * don't count. `except` leaves out the checkouts a new one is about to replace, so replacing an early checkout doesn't
+ * spend early access twice.
+ * @param {Database} d1 @param {string} popupId
+ * @param {{ emailKey: string, phone: string, invite: unknown, account: { emailKey: string } | null }} who
  * @param {Date} now @param {string[]} except
  * @returns {Promise<{ priorityId: string | null, onList: boolean, passport: boolean } | null>}
  */
-async function earlyAccessOf(d1, popupId, { emailKey, phone, invite }, now, except) {
+async function earlyAccessOf(d1, popupId, { emailKey, phone, invite, account }, now, except) {
   const invited = await invitee(d1, invite, popupId, now);
+  const accountKey = account?.emailKey === emailKey ? emailKey : null;
   const [signupId, placeId] = [invited?.signupId ?? null, invited?.placeId ?? null];
   const [place, card] = await Promise.all([
-    priorityFor(d1, { emailKey, phone, signupId, placeId }, popupId, now, except),
-    passportOf(d1, { emailKey, phone }, now, except),
+    priorityFor(d1, { accountKey, signupId, placeId }, popupId, now, except),
+    accountKey ? passportOf(d1, { emailKey, phone }, now, except) : { stamps: 0, used: 0 },
   ]);
   if (place) return { priorityId: place.id, onList: place.onList, passport: false };
   return passport(card.stamps, card.used).rewards > 0 ? { priorityId: null, onList: false, passport: true } : null;
@@ -364,16 +379,16 @@ async function earlyCheck(request, env) {
   const { email, phone } = buyerOf(body);
   if (!isEmail(email) || !phone) return refuse("Not found", 404);
   const key = emailKey(email);
-  const who = {
-    emailKey: key,
-    phone,
-    clientKey: await clientKeyOf(request, env),
-    replaces: replacedCheckout(body.replaces),
-  };
-  const [popup, open] = await Promise.all([getPopup(env.DB, str(body.popupId, 40)), openCheckouts(env.DB, who, now)]);
+  const who = { clientKey: await clientKeyOf(request, env), replaces: replacedCheckout(body.replaces) };
+  const [popup, open, account] = await Promise.all([
+    getPopup(env.DB, str(body.popupId, 40)),
+    openCheckouts(env.DB, who, now),
+    accountSession(request, env, now),
+  ]);
   if (popup?.status !== "published") return refuse("Not found", 404);
   const mine = open.filter((o) => o.own && o.popupId === popup.id).map((o) => o.id);
-  const early = await earlyAccessOf(env.DB, popup.id, { emailKey: key, phone, invite: body.invite }, now, mine);
+  const buyer = { emailKey: key, phone, invite: body.invite, account };
+  const early = await earlyAccessOf(env.DB, popup.id, buyer, now, mine);
   return json(early ? { early: true, onList: early.onList } : { early: false, message: notEarly(popup) });
 }
 
@@ -389,15 +404,12 @@ async function placePreorder(request, env) {
   const clientKey = await clientKeyOf(request, env);
   // Everything checkout reads, asked for at once rather than one query after another, so it waits for the database
   // once, not five times. The checks below still run in their order, so a refusal reads the same as before.
-  const [current, settings, open, passes] = await Promise.all([
+  const [current, settings, open, passes, account] = await Promise.all([
     livePopup(env.DB, popupId, now),
     getSettings(env.DB),
-    openCheckouts(
-      env.DB,
-      { emailKey: key, phone: buyer.phone, clientKey, replaces: replacedCheckout(body.replaces) },
-      now,
-    ),
+    openCheckouts(env.DB, { clientKey, replaces: replacedCheckout(body.replaces) }, now),
     passesOf(env.DB, popupId, now),
+    accountSession(request, env, now),
   ]);
   if (!current || current.popup.status === "draft") return refuse("That pop-up isn't taking pre-orders.", 404);
   const { popup } = current;
@@ -412,7 +424,7 @@ async function placePreorder(request, env) {
   const preorder = parsed.value;
 
   // A buyer who goes back and checks out again replaces their earlier checkout for this pop-up. It has to be theirs
-  // (see openCheckout in db/rows.js): someone who knows their email and phone can't cancel it. The new checkout is
+  // (see OWN_CHECKOUT in db/rows.js): someone who knows their email and phone can't cancel it. The new checkout is
   // judged as if the old one had let go, and the old one is cancelled only once the new one can be paid, so a refused
   // change leaves the buyer with what they had.
   const mine = open.filter((o) => o.own && o.popupId === popup.id);
@@ -426,7 +438,13 @@ async function placePreorder(request, env) {
   /** What lets this pass in early, if anything. */
   let early = null;
   if (live.phase === "early") {
-    early = await earlyAccessOf(env.DB, popup.id, { emailKey: key, phone, invite: body.invite }, now, replaces);
+    early = await earlyAccessOf(
+      env.DB,
+      popup.id,
+      { emailKey: key, phone, invite: body.invite, account },
+      now,
+      replaces,
+    );
     if (!early) return refuse(notEarly(popup), 403);
   } else if (live.phase !== "open") {
     return refuse(closedMessage(popup, live.phase), 409);
@@ -444,7 +462,13 @@ async function placePreorder(request, env) {
   const holdUntil = new Date(Math.min(held.getTime(), cutoff));
 
   const others = open.filter((o) => !mine.includes(o) && !o.placed);
-  if (clientKey && !early?.priorityId && others.length >= OPEN_PASSES_PER_CLIENT)
+  const unpaidMax = unpaidSlicesMax(popup);
+  const unpaid = { popupId: popup.id, clientKey, replaces, slices: preorder.slices, max: unpaidMax };
+  if (
+    clientKey &&
+    !early?.priorityId &&
+    (others.length >= OPEN_PASSES_PER_CLIENT || !(await mayHoldUnpaid(env.DB, unpaid, now)))
+  )
     return refuse(
       "There are already checkouts open from your connection. Finish paying for those, or try again later.",
       429,
@@ -482,6 +506,7 @@ async function placePreorder(request, env) {
     ),
     holdUntil: holdUntil.toISOString(),
     clientKey,
+    unpaidMax,
     priorityId: early?.priorityId ?? null,
     onList,
     passport: early?.passport ?? false,

@@ -6,10 +6,12 @@
 
 /**
  * Store a sign-in token unless the address was sent one too recently: since `gapFrom`, or, once it has had `busyAfter`
- * of them since `dayFrom`, since `busyGapFrom`. Returns whether it was stored. Each one is recorded in the sent ledger,
+ * of them since `dayFrom`, since `busyGapFrom`, or, after `floodAfter`, since `floodGapFrom`. Returns whether it was
+ * stored. Each one is recorded in the sent ledger,
  * which outlives the token, so the count holds after `purgeExpired`.
  * @param {Database} db
- * @param {{ tokenHash: string, email: string, at: string, expiresAt: string, gapFrom: string, busyAfter: number, busyGapFrom: string, dayFrom: string }} t
+ * @param {{ tokenHash: string, email: string, at: string, expiresAt: string, gapFrom: string, busyAfter: number, busyGapFrom: string,
+ *   floodAfter: number, floodGapFrom: string, dayFrom: string }} t
  */
 export async function insertLoginToken(db, t) {
   const [stored] = await db.batch([
@@ -19,9 +21,20 @@ export async function insertLoginToken(db, t) {
          SELECT ?1, ?2, ?3 FROM (
            SELECT COALESCE(MAX(sent_at), '') AS last, COUNT(*) AS sent FROM notifications
            WHERE kind = 'signin' AND recipient = ?2 AND sent_at > ?4) AS day
-         WHERE day.last <= ?5 AND (day.sent < ?6::int OR day.last <= ?7)`,
+         WHERE day.last <= ?5 AND (day.sent < ?6::int OR day.last <= ?7)
+           AND (day.sent < ?8::int OR day.last <= ?9)`,
       )
-      .bind(t.tokenHash, t.email, t.expiresAt, t.dayFrom, t.gapFrom, t.busyAfter, t.busyGapFrom),
+      .bind(
+        t.tokenHash,
+        t.email,
+        t.expiresAt,
+        t.dayFrom,
+        t.gapFrom,
+        t.busyAfter,
+        t.busyGapFrom,
+        t.floodAfter,
+        t.floodGapFrom,
+      ),
     db
       .prepare(
         `INSERT INTO notifications (kind, ref, recipient, sent_at)
@@ -69,9 +82,13 @@ export async function findSession(db, idHash, at) {
   return { email: row.email, expiresAt: row.expires_at };
 }
 
-/** @param {Database} db @param {string} idHash @param {string} expiresAt */
+/** Returns whether the session was still there. @param {Database} db @param {string} idHash @param {string} expiresAt */
 export async function extendSession(db, idHash, expiresAt) {
-  await db.prepare("UPDATE sessions SET expires_at = ? WHERE id_hash = ?").bind(expiresAt, idHash).run();
+  const { meta } = await db
+    .prepare("UPDATE sessions SET expires_at = ? WHERE id_hash = ?")
+    .bind(expiresAt, idHash)
+    .run();
+  return meta.changes === 1;
 }
 
 /** @param {Database} db @param {string} idHash */

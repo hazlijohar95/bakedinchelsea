@@ -73,6 +73,15 @@ export async function pointsOf(db, emailKey, now) {
   };
 }
 
+/** How far below none someone's points are, after a late payment took some they had already used. @param {Database} db @param {string} emailKey */
+export async function pointsShort(db, emailKey) {
+  const row = await db
+    .prepare("SELECT GREATEST(0, -COALESCE(SUM(points), 0))::int AS n FROM points_ledger WHERE email_key = ?")
+    .bind(emailKey)
+    .first();
+  return num(row?.n);
+}
+
 /**
  * What a person can put towards their next checkout, counting what their own unpaid cake checkouts hold: going back
  * from the payment page to change something mustn't look like losing them.

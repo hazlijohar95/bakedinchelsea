@@ -36,7 +36,7 @@ const POLICIES = {
   // A sale brings many people on one mobile network's shared address in the same minute, so the limit is far above the
   // cakes'. The bot check, the stock and the per-person limit are what stop someone taking more than their share.
   "/api/popup-orders": { methods: ["POST"], post: { limiter: "POPUP_LIMITER", maxBytes: 16 * KB, turnstile: "open" } },
-  // Answers only yes or no for an email and phone together, the same as a checkout would, so it shares its limiter.
+  // Says yes only to whoever opened their own link or is signed in, the same as a checkout would, so it shares its limiter.
   "/api/popup-early": { methods: ["POST"], post: { limiter: "POPUP_LIMITER", maxBytes: 4 * KB } },
   // CHIP retries failed callbacks and sends them all from a few addresses, so this limit is effectively global.
   "/api/chip/callback": { methods: ["POST"], post: { limiter: "CHIP_LIMITER", maxBytes: 256 * KB } },
@@ -226,7 +226,7 @@ export async function clientKeyOf(request, env) {
  * limiting must not stop people paying.
  * @param {GuardEnv} env @param {LimiterName} name @param {string} key
  */
-async function withinLimit(env, name, key) {
+export async function withinLimit(env, name, key) {
   const limiter = env[name];
   if (!limiter) {
     logEvent("rate_limit_unavailable", { limiter: name, error: "binding missing" });

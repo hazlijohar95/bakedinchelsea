@@ -38,8 +38,8 @@ const draftFromForm = (form) => ({
 });
 
 /**
- * An entry as it will be stored, or why it can't be. A buyer has to match every detail on it, so one that can't be read
- * is better left empty, but not both.
+ * An entry as it will be stored, or why it can't be. The email or phone is how their personal link reaches them, so one
+ * that can't be read is better left empty, but not both.
  * @param {PriorityFields} d @returns {{ ok: true, fields: PriorityFields } | { ok: false, error: FormError }}
  */
 export function priorityFields(d) {
@@ -51,7 +51,7 @@ export function priorityFields(d) {
   if (!phone && !d.email)
     return {
       ok: false,
-      error: { error: "Add a phone number or an email, so their pre-order can be matched.", field: "phone" },
+      error: { error: "Add a phone number or an email, so their link can be sent to them.", field: "phone" },
     };
   return { ok: true, fields: { name: d.name, phone, email: d.email, note: d.note } };
 }
@@ -174,7 +174,7 @@ export async function savePriority(c, form) {
   if (!e) return { to: ENTRY.test(id) ? `/admin/priority/${id}` : "/admin/priority" };
   const parsed = priorityFields(draftFromForm(form));
   if (!parsed.ok) return parsed.error;
-  await updatePriorityEntry(c.env.DB, e.id, parsed.fields);
+  await updatePriorityEntry(c.env.DB, e, parsed.fields);
   return { to: withFlash("/admin/priority", "saved") };
 }
 

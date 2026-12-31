@@ -117,6 +117,7 @@ test("a phone typed with someone's email doesn't replace the one they paid with"
   await signup(h, "11111111-aaaa", { ...typed, email: "mia@example.com", day: 5 });
   const p = await loadCustomer(h.ctx(), "REQ-ABC234");
   assert.deepEqual([p?.name, p?.phone, p?.otherPhones], ["Mia Tan", "+60123456789", ["+60198765432"]]);
+  assert.deepEqual(p?.confirmed, { name: "Mia Tan", phone: "+60123456789" });
   const [listed] = (await loadCustomers(h.ctx(), {})).customers;
   assert.deepEqual([listed.name, listed.phone], ["Mia Tan", "+60123456789"]);
 
@@ -135,18 +136,30 @@ test("a shared phone doesn't make two people one, but is pointed out", async () 
   assert.equal(mia?.deeds.length, 1);
 });
 
-test("a phone on the priority list belongs to whoever last ordered with it", async () => {
+test("a phone on the priority list belongs to the one person who has paid or confirmed with it", async () => {
   const h = adminHarness();
-  await order(h, { id: "BIC-AAAAAA", email: "old@example.com", phone: "+60111222333", created_at: at(1) });
-  await order(h, { id: "BIC-BBBBBB", email: "new@example.com", phone: "+60111222333", created_at: at(5) });
-  await insertPriorityEntry(h.db, { name: "Aunty", phone: "+60111222333", email: "", note: "" }, new Date(at(6)));
-  const { customers } = await listCustomers(h.db, { filter: "all", query: "", limit: 50, offset: 0 });
-  assert.deepEqual(customers.map((c) => [c.passes + c.cakes, c.priority]).sort(), [
-    [1, false],
-    [1, true],
+  const phone = "+60111222333";
+  await order(h, { id: "BIC-AAAAAA", email: "aunty@example.com", phone, created_at: at(1) });
+  await order(h, { id: "BIC-BBBBBB", email: "typed@example.com", phone, status: "expired", created_at: at(5) });
+  const id = await insertPriorityEntry(h.db, { name: "Aunty", phone, email: "", note: "" }, new Date(at(6)));
+  const listed = async () =>
+    (await listCustomers(h.db, { filter: "all", query: "", limit: 50, offset: 0 })).customers
+      .map((c) => [c.email, c.priority])
+      .sort();
+  assert.deepEqual(await listed(), [
+    ["aunty@example.com", true],
+    ["typed@example.com", false],
   ]);
-  const search = await listCustomers(h.db, { filter: "all", query: "new@example.com", limit: 50, offset: 0 });
-  assert.equal(search.customers[0].priority, true);
+  assert.equal((await loadCustomer(h.ctx(), id))?.email, "aunty@example.com", "her page agrees with the list");
+  assert.equal((await loadCustomer(h.ctx(), "BIC-BBBBBB"))?.onPriorityList, false);
+
+  await h.db.prepare("UPDATE orders SET status = 'collected', paid_at = created_at WHERE id = 'BIC-BBBBBB'").run();
+  assert.deepEqual(await listed(), [
+    ["", true],
+    ["aunty@example.com", false],
+    ["typed@example.com", false],
+  ]);
+  assert.equal((await loadCustomer(h.ctx(), id))?.email, "", "two people's phone is neither's");
 });
 
 test("someone known only by phone has a page, and removed details belong to nobody", async () => {

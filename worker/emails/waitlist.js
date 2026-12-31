@@ -49,7 +49,8 @@ export function joined(e, w, siteUrl, code) {
       ? "You're on the list. Enter this code to open your account."
       : "You're on the list. One tap, so we know an invitation will reach you.",
     art: ART,
-    heading: `You're on the waitlist, ${e.name}.`,
+    // No name: until the address is confirmed, a stranger could have written it.
+    heading: "You're on the waitlist.",
     lede: code
       ? "One last step: enter this code on the page you joined from. It opens your account, and shows us an invitation will reach you."
       : "One last step: confirm this is your email, so we know an invitation will reach you. It counts in your favour when we choose, too.",

@@ -126,8 +126,8 @@ test("bookable days start after the lead time and respect weekdays, overrides an
   assert.equal(byDate["2026-12-08"].status, "closed"); // Tuesday
   assert.equal(byDate["2026-12-09"].status, "closed");
   assert.equal(byDate["2026-12-10"].status, "full");
-  assert.deepEqual(byDate["2026-12-11"], { date: "2026-12-11", status: "open", remaining: 1 });
-  assert.deepEqual(byDate["2026-12-14"], { date: "2026-12-14", status: "open", remaining: 2 });
+  assert.deepEqual(byDate["2026-12-11"], { date: "2026-12-11", status: "open", remaining: 1, most: 3 });
+  assert.deepEqual(byDate["2026-12-14"], { date: "2026-12-14", status: "open", remaining: 2, most: 1 });
 });
 
 test("settings keep valid fields and fall back on the rest", () => {

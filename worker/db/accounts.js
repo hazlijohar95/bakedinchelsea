@@ -12,21 +12,29 @@ import { CONFIRMED_SQL, jsonList, nullable, num, record, rowsOf, text } from "./
 
 // ---- Signing in ----
 
+/** A code asked for from the network in this placeholder. A network we couldn't tell is one too. @param {string} p */
+const SAME_NETWORK = (p) => `client_key IS NOT DISTINCT FROM ${p}::text`;
+
 /**
- * Store a code unless the address was sent one too recently: since `gapFrom`, or, once it has had `busyAfter` of them
- * since `dayFrom`, since `busyGapFrom`. Returns whether it was stored.
+ * Store a code, unless this network had one for the address too recently: since `gapFrom`, or, once it has had
+ * `busyAfter` of them since `dayFrom`, since `busyGapFrom`. The gaps are each network's own, so a stranger who keeps
+ * asking for codes to someone's address doesn't make its owner wait. All networks together get `each` a day, the last
+ * of them kept for a network that hasn't asked yet: one that has stops at `eachAgain`. Returns whether it was stored.
  * @param {Database} db
  * @param {{ idHash: string, codeHash: string, email: string, emailKey: string, at: string, expiresAt: string,
- *   gapFrom: string, busyAfter: number, busyGapFrom: string, dayFrom: string }} c
+ *   gapFrom: string, busyAfter: number, busyGapFrom: string, dayFrom: string, clientKey: string | null,
+ *   signupId: string | null, each: number, eachAgain: number }} c  `signupId`: the waitlist signup it confirms.
  */
 export async function insertCode(db, c) {
   const { meta } = await db
     .prepare(
-      `INSERT INTO account_codes (id_hash, code_hash, email, email_key, sent_at, expires_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6 FROM (
-         SELECT COALESCE(MAX(sent_at), '') AS last, COUNT(*) AS sent FROM account_codes
+      `INSERT INTO account_codes (id_hash, code_hash, email, email_key, sent_at, expires_at, client_key, signup_id)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?11, ?12 FROM (
+         SELECT COUNT(*) AS everyone, COUNT(*) FILTER (WHERE ${SAME_NETWORK("?11")}) AS sent,
+           COALESCE(MAX(sent_at) FILTER (WHERE ${SAME_NETWORK("?11")}), '') AS last FROM account_codes
          WHERE email_key = ?4 AND sent_at > ?7) AS day
-       WHERE day.last <= ?8 AND (day.sent < ?9::int OR day.last <= ?10)`,
+       WHERE day.last <= ?8 AND (day.sent < ?9::int OR day.last <= ?10)
+         AND day.everyone < CASE WHEN day.sent = 0 THEN ?13::int ELSE ?14::int END`,
     )
     .bind(
       c.idHash,
@@ -39,6 +47,10 @@ export async function insertCode(db, c) {
       c.gapFrom,
       c.busyAfter,
       c.busyGapFrom,
+      c.clientKey,
+      c.signupId,
+      c.each,
+      c.eachAgain,
     )
     .run();
   return meta.changes === 1;
@@ -65,32 +77,61 @@ export async function codeSentTo(db, idHash, at, maxTries) {
   return row ? { email: text(row.email), live: num(row.live) === 1 } : null;
 }
 
-/** The codes an address has had since `dayFrom`, as `insertCode` counts them. @param {Database} db @param {string} emailKey @param {string} dayFrom */
-export async function codesSent(db, emailKey, dayFrom) {
+/**
+ * The codes an address has had since `dayFrom`, as `insertCode` counts them: in all, and for one network.
+ * @param {Database} db @param {string} emailKey @param {string | null} clientKey @param {string} dayFrom
+ */
+export async function codesSent(db, emailKey, clientKey, dayFrom) {
   const row = await db
-    .prepare("SELECT MAX(sent_at) AS last, COUNT(*) AS sent FROM account_codes WHERE email_key = ? AND sent_at > ?")
-    .bind(emailKey, dayFrom)
+    .prepare(
+      `SELECT COUNT(*) AS everyone, COUNT(*) FILTER (WHERE ${SAME_NETWORK("?2")}) AS sent,
+         MAX(sent_at) FILTER (WHERE ${SAME_NETWORK("?2")}) AS last FROM account_codes WHERE email_key = ?1 AND sent_at > ?3`,
+    )
+    .bind(emailKey, clientKey, dayFrom)
     .first();
-  return { last: nullable(row?.last), sent: num(row?.sent) };
+  return { everyone: num(row?.everyone), last: nullable(row?.last), sent: num(row?.sent) };
+}
+
+/** How many codes one network has had since `dayFrom`, to any address. @param {Database} db @param {string | null} clientKey @param {string} dayFrom */
+export async function codesFrom(db, clientKey, dayFrom) {
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS n FROM account_codes WHERE ${SAME_NETWORK("?1")} AND sent_at > ?2`)
+    .bind(clientKey, dayFrom)
+    .first();
+  return num(row?.n);
+}
+
+/** Whether there is anything under an address to sign in to. @param {Database} db @param {string} emailKey */
+export async function hasRecords(db, emailKey) {
+  const row = await db
+    .prepare(
+      `SELECT (EXISTS (SELECT 1 FROM accounts WHERE email_key = ?1) OR EXISTS (SELECT 1 FROM orders WHERE email_key = ?1)
+         OR EXISTS (SELECT 1 FROM waitlist_entries WHERE email_key = ?1)
+         OR EXISTS (SELECT 1 FROM custom_requests WHERE email_key = ?1)
+         OR EXISTS (SELECT 1 FROM priority_list WHERE email_key = ?1 AND waitlist_entry_id IS NULL)) AS found`,
+    )
+    .bind(emailKey)
+    .first();
+  return row?.found === 1;
 }
 
 /**
  * Try a code: one statement counts the try and, if it's right, uses the code up, so guesses sent together can't get
  * past `maxTries`. "over" means it has expired, been used or been tried too often, and only a new one will do.
  * @param {Database} db @param {string} idHash @param {string} codeHash @param {string} at @param {number} maxTries
- * @returns {Promise<{ email: string, emailKey: string } | "wrong" | "over">}
+ * @returns {Promise<{ email: string, emailKey: string, signupId: string | null } | "wrong" | "over">}
  */
 export async function tryCode(db, idHash, codeHash, at, maxTries) {
   const row = await db
     .prepare(
       `UPDATE account_codes SET tries = tries + 1, used_at = CASE WHEN code_hash = ?2 THEN ?3 END
        WHERE id_hash = ?1 AND used_at IS NULL AND tries < ?4::int AND expires_at > ?3
-       RETURNING email, email_key, used_at, tries`,
+       RETURNING email, email_key, signup_id, used_at, tries`,
     )
     .bind(idHash, codeHash, at, maxTries)
     .first();
   if (!row) return "over";
-  if (row.used_at) return { email: text(row.email), emailKey: text(row.email_key) };
+  if (row.used_at) return { email: text(row.email), emailKey: text(row.email_key), signupId: nullable(row.signup_id) };
   return num(row.tries) < maxTries ? "wrong" : "over";
 }
 
@@ -107,8 +148,12 @@ const seen = (db, who, at) =>
     .bind(who.emailKey, who.email, at);
 
 /**
- * Sign a device in. The code reached the address, so it also confirms every waitlist signup made with it.
- * @param {Database} db @param {{ idHash: string, email: string, emailKey: string, expiresAt: string }} s @param {string} at
+ * Sign a device in. The code also confirms the waitlist signup made in the same browser, `signupId`. Any other signup
+ * with the address may be a stranger's, with their own name and phone on it, so it waits for its owner to say it's
+ * theirs in the account.
+ * @param {Database} db
+ * @param {{ idHash: string, email: string, emailKey: string, expiresAt: string, signupId: string | null }} s
+ * @param {string} at
  */
 export async function insertSession(db, s, at) {
   await db.batch([
@@ -116,10 +161,22 @@ export async function insertSession(db, s, at) {
       .prepare("INSERT INTO account_sessions (id_hash, email, email_key, expires_at) VALUES (?, ?, ?, ?)")
       .bind(s.idHash, s.email, s.emailKey, s.expiresAt),
     db
-      .prepare("UPDATE waitlist_entries SET confirmed_at = ? WHERE email_key = ? AND confirmed_at IS NULL")
-      .bind(at, s.emailKey),
+      .prepare("UPDATE waitlist_entries SET confirmed_at = ? WHERE id = ? AND email_key = ? AND confirmed_at IS NULL")
+      .bind(at, s.signupId, s.emailKey),
     seen(db, s, at),
   ]);
+}
+
+/**
+ * The account's owner says a signup is theirs. Returns whether there is such a signup.
+ * @param {Database} db @param {string} emailKey @param {string} id @param {string} at
+ */
+export async function confirmSignup(db, emailKey, id, at) {
+  const { meta } = await db
+    .prepare("UPDATE waitlist_entries SET confirmed_at = COALESCE(confirmed_at, ?) WHERE id = ? AND email_key = ?")
+    .bind(at, id, emailKey)
+    .run();
+  return meta.changes === 1;
 }
 
 /** A session still live at `at`. @param {Database} db @param {string} idHash @param {string} at */
@@ -165,7 +222,7 @@ export async function purgeSignIns(db, at, dayFrom) {
 
 /**
  * @typedef {{ name: string, phone: string, updates: boolean }} AccountDetails
- *   `updates`: they agreed, here or on a waitlist, to hear about future pop-ups.
+ *   `updates`: they agreed, here or on a waitlist signup they confirmed, to hear about future pop-ups.
  */
 
 /**
@@ -177,7 +234,7 @@ export async function detailsOf(db, emailKey) {
   const row = await db
     .prepare(
       `SELECT d.name, d.phone, (EXISTS (SELECT 1 FROM account_profiles WHERE email_key = ?1 AND updates = 1)
-           OR EXISTS (SELECT 1 FROM waitlist_entries WHERE email_key = ?1 AND updates = 1)) AS updates
+           OR EXISTS (SELECT 1 FROM waitlist_entries WHERE email_key = ?1 AND updates = 1 AND confirmed_at IS NOT NULL)) AS updates
        FROM (
          SELECT 0 AS after, name, phone, updated_at AS at FROM account_profiles WHERE email_key = ?1
          UNION ALL SELECT CASE WHEN o.paid_at IS NULL THEN 2 ELSE 1 END, o.name, o.phone, o.created_at
@@ -243,7 +300,8 @@ export async function stopUpdates(db, emailKey) {
  * @property {{ first: string, last: string } | null} seen  Their first and last visits, or null when they never signed in.
  * @property {number} devices  Signed in now.
  * @property {{ at: string, by: string } | null} saved  When their details were last saved, and who by.
- * @property {{ sentAt: string, usedAt: string | null, expiresAt: string, tries: number } | null} code  The last one, for a day.
+ * @property {{ sentAt: string, usedAt: string | null, expiresAt: string, tries: number, clientKey: string | null } | null} code
+ *   The last one, for a day.
  */
 
 /** @param {Database} db @param {string} emailKey @param {string} at @returns {Promise<AccountUse>} */
@@ -254,7 +312,7 @@ export async function accountUse(db, emailKey, at) {
     db.prepare("SELECT updated_at, updated_by FROM account_profiles WHERE email_key = ?").bind(emailKey),
     db
       .prepare(
-        "SELECT sent_at, used_at, expires_at, tries FROM account_codes WHERE email_key = ? ORDER BY sent_at DESC LIMIT 1",
+        "SELECT sent_at, used_at, expires_at, tries, client_key FROM account_codes WHERE email_key = ? ORDER BY sent_at DESC LIMIT 1",
       )
       .bind(emailKey),
   ]);
@@ -271,6 +329,7 @@ export async function accountUse(db, emailKey, at) {
           usedAt: nullable(code.used_at),
           expiresAt: text(code.expires_at),
           tries: num(code.tries),
+          clientKey: nullable(code.client_key),
         }
       : null,
   };
@@ -295,6 +354,7 @@ export async function accountCounts(db, since) {
  * @property {string} name
  * @property {string} phone
  * @property {boolean} declined  The "not this time" email has gone. Until it does, Marina can still change her mind.
+ * @property {boolean} confirmed  Its owner proved it is theirs. Otherwise anyone could have typed this email.
  * @property {string | null} invitedTo  The pop-up they're invited to.
  * @property {{ id: string, title: string, opensAt: string, closesAt: string, popupId: string | null,
  *   popupOver: boolean }} waitlist  `popupOver`: its pop-up was cancelled, or has been.
@@ -339,7 +399,7 @@ export async function recordsOfAccount(db, emailKey, now) {
   const [signups, orders, requests, places] = await db.batch([
     db
       .prepare(
-        `SELECT e.id, e.code, e.access_key, e.name, e.phone, i.popup_id AS invited_to,
+        `SELECT e.id, e.code, e.access_key, e.name, e.phone, e.confirmed_at, i.popup_id AS invited_to,
            EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_regret' AND n.ref = e.id) AS declined,
            w.id AS waitlist_id, w.title, w.opens_at, w.closes_at, w.popup_id, p.status AS popup_status, p.ends_at
          FROM waitlist_entries e JOIN waitlists w ON w.id = e.waitlist_id LEFT JOIN popups p ON p.id = w.popup_id
@@ -386,6 +446,7 @@ export async function recordsOfAccount(db, emailKey, now) {
       name: text(r.name),
       phone: text(r.phone),
       declined: r.declined === 1,
+      confirmed: r.confirmed_at !== null,
       invitedTo: nullable(r.invited_to),
       waitlist: {
         id: text(r.waitlist_id),

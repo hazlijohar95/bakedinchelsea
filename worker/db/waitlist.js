@@ -3,7 +3,7 @@
 // pop-up's guarded checkout is what decides who gets slices. See docs/waitlist.md.
 
 import { CONFIRMED, newAccessKey, randomCode } from "../domain/order.js";
-import { emailKey } from "../domain/popup.js";
+import { emailKey, mailbox } from "../domain/popup.js";
 import { sendable } from "./ledger.js";
 import { holding, record } from "./rows.js";
 
@@ -648,7 +648,7 @@ export async function declineUninvited(db, waitlistId, now) {
  * @property {string} accessKey
  * @property {string} code
  * @property {string} name
- * @property {string} email
+ * @property {string} email  The mailbox itself, without a "+tag": their links open what is kept under it.
  * @property {string | null} popupId
  */
 
@@ -659,7 +659,7 @@ const toOutgoing = (r) => ({
   accessKey: text(r.access_key),
   code: text(r.code),
   name: text(r.name),
-  email: text(r.email),
+  email: mailbox(text(r.email)),
   popupId: nullable(r.popup_id),
 });
 

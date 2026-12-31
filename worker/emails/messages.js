@@ -334,8 +334,15 @@ const phoneLink = (phone) => {
   return international ? `https://wa.me/${international.slice(1)}` : `tel:${phone.replace(/[^\d+]/g, "")}`;
 };
 
-/** @param {Order} order @param {Context} ctx @param {boolean} late @returns {Rendered} */
-export function newOrderForMarina(order, ctx, late) {
+/**
+ * An order whose checkout ran out gave its points back. Paid after that, it takes them again, spent elsewhere or not.
+ * @param {number} short
+ */
+const shortOfPoints = (short) =>
+  `It was paid after its checkout ran out, and ${pointsText(short)} it used had been spent or lost by then. That is ${rm(worthSen(short))} off they no longer had points for. The next points they earn make it up.`;
+
+/** @param {Order} order @param {Context} ctx @param {boolean} late @param {number} [short]  See notifyPaid. @returns {Rendered} */
+export function newOrderForMarina(order, ctx, late, short = 0) {
   return renderEmail({
     siteUrl: ctx.siteUrl,
     subject: `New order ${order.id} · ${rm(order.totalSen)} · ${shortDate(order.pickupDate)}`,
@@ -350,6 +357,7 @@ export function newOrderForMarina(order, ctx, late) {
             }),
           ]
         : []),
+      ...(short ? [/** @type {Block} */ ({ kind: "note", text: shortOfPoints(short) })] : []),
       {
         kind: "facts",
         rows: [
@@ -492,8 +500,8 @@ export function morningDigest(days, siteUrl, waitlist = null) {
  */
 const line = (strings, ...values) => html(strings, ...values.map((v) => (typeof v === "string" ? oneLine(v) : v)));
 
-/** @param {Order} order @param {Context} ctx @param {boolean} late */
-export function newOrderTelegram(order, ctx, late) {
+/** @param {Order} order @param {Context} ctx @param {boolean} late @param {number} [short]  See notifyPaid. */
+export function newOrderTelegram(order, ctx, late, short = 0) {
   return [
     line`<b>New order ${order.id}</b> · ${rm(order.totalSen)}`,
     line`${longDate(order.pickupDate)}, ${slotText(ctx.settings, order)}`,
@@ -503,6 +511,7 @@ export function newOrderTelegram(order, ctx, late) {
     late
       ? line`<b>Paid after the checkout hold expired, so ${longDate(order.pickupDate)} may now be over capacity.</b>`
       : null,
+    short ? line`${shortOfPoints(short)}` : null,
     line`${ctx.siteUrl}/admin/orders/${order.id}`,
   ]
     .filter((line) => line !== null)
@@ -530,6 +539,14 @@ export function newRequestTelegram(request, siteUrl) {
     line`${siteUrl}/admin/requests/${request.id}`,
   ].join("\n");
 }
+
+/** In place of an alert for each, once a day has had more requests than anyone could read. @param {string} siteUrl */
+export const manyRequestsTelegram = (siteUrl) =>
+  [
+    line`⚠️ <b>A lot of custom cake requests today</b>`,
+    line`More than usual have come in, so the rest won't each get a message. They are all in the admin.`,
+    line`${siteUrl}/admin/requests`,
+  ].join("\n");
 
 /**
  * How the waitlist is going, and who to invite for the slices nobody has spoken for, when there is anyone.

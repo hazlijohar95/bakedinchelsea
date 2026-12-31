@@ -31,7 +31,11 @@ function codeText(code, waitMs, now) {
   if (!code || code.usedAt || now.getTime() - Date.parse(code.sentAt) >= DAY_MS) return null;
   const sent = `They were emailed a code on ${dateTime(code.sentAt)}`;
   const next =
-    waitMs > 0 ? `They can ask for another at ${clock(new Date(now.getTime() + waitMs).toISOString())}.` : "";
+    waitMs === Number.POSITIVE_INFINITY
+      ? "They've had all the codes we send to one address in a day, so the next is tomorrow."
+      : waitMs > 0
+        ? `They can ask for another at ${clock(new Date(now.getTime() + waitMs).toISOString())}.`
+        : "";
   const became =
     code.tries >= CODE_TRIES
       ? `${sent} and typed it wrong ${CODE_TRIES} times, so it has stopped working.`
@@ -48,11 +52,11 @@ function codeText(code, waitMs, now) {
 export async function loadAccount(c, email) {
   if (!email) return null;
   const key = emailKey(email);
-  const [use, occasions, wait] = await Promise.all([
+  const [use, occasions] = await Promise.all([
     accountUse(c.env.DB, key, c.now.toISOString()),
     occasionsOf(c.env.DB, key),
-    codeWait(c.env.DB, email, c.now),
   ]);
+  const wait = use.code ? await codeWait(c.env.DB, email, use.code.clientKey, c.now) : 0;
   const { seen, saved, devices } = use;
   return {
     devices,

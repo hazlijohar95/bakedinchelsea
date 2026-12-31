@@ -5,10 +5,10 @@
 import { read, write } from "../shop/box.js";
 import { forgetOrders, loadOrders } from "./orders.js";
 
-/** Kept until they're removed: contact details, the box, and the waitlist's thank-you. */
-const LOCAL = ["bic.details", "bic.box", "bic.placed", "bic.waitlist.joined"];
-/** What was typed or being paid in this tab. */
-const SESSION = ["bic.checkout", "bic.preorder", "bic.paying", "bic.waitlist"];
+/** Kept until they're removed: contact details, the box, the checkout being paid, and the waitlist's thank-you. */
+const LOCAL = ["bic.details", "bic.box", "bic.placed", "bic.paying", "bic.waitlist.joined"];
+/** What was typed in this tab. */
+const SESSION = ["bic.checkout", "bic.preorder", "bic.waitlist"];
 /** The passes kept for a venue with no signal (js/shop/pass.js). */
 const PASSES = "bic-pass-v1";
 

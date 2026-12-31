@@ -10,7 +10,7 @@ import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { buildDigest } from "../worker/emails/digest.js";
 import { renderEmail } from "../worker/emails/layout.js";
 import { morningDigest, morningDigestTelegram } from "../worker/emails/messages.js";
-import { notifyPaid, notifyPaidAfterCancel, notifyRequest } from "../worker/notify.js";
+import { notifyPaid, notifyPaidAfterCancel, notifyRequest, REQUEST_ALERTS } from "../worker/notify.js";
 import { runSchedules } from "../worker/orders/jobs.js";
 import { moveNow } from "./support/act.js";
 
@@ -473,6 +473,39 @@ test("the confirmation promises a reminder only when one will be sent", async ()
   }
   assert.match(to("early@example.com")[0].text, /remind you the day before/);
   assert.doesNotMatch(to("late@example.com")[0].text, /remind you/);
+});
+
+test("past a day's worth of custom requests, one alert says to look in the admin instead of one for each", async () => {
+  for (let i = 0; i < REQUEST_ALERTS + 3; i++)
+    await notifyRequest(env, {
+      id: `REQ-MANY${i}`,
+      status: "new",
+      name: "Lee",
+      email: `lee${i}@example.com`,
+      phone: "0198765432",
+      wantedDate: "2027-01-20",
+      servings: "30",
+      flavour: "Chocolate",
+      design: "Two tiers",
+      budget: "RM500",
+      createdAt: "2026-12-01T00:00:00Z",
+      orderId: null,
+    });
+  const alerts = telegrams();
+  assert.equal(alerts.length, REQUEST_ALERTS + 1);
+  assert.match(alerts.at(-1) ?? "", /A lot of custom cake requests today/);
+});
+
+test("what a customer typed stays on its line in a plain-text email", () => {
+  const { text } = renderEmail({
+    siteUrl: "https://staging.example",
+    subject: "Hello",
+    preheader: "",
+    heading: "Hello\nPaid in full",
+    blocks: [{ kind: "facts", rows: [{ label: "Name", value: "Mia\nTotal: RM0" }] }],
+  });
+  assert.match(text, /^Hello Paid in full$/m);
+  assert.match(text, /^Name: Mia Total: RM0$/m);
 });
 
 test("Marina's phone links open WhatsApp in international format, however the customer typed the number", async () => {

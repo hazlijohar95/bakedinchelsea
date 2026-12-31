@@ -9,6 +9,7 @@ import {
   issueLoginToken,
   purgeExpired,
   redeemLoginToken,
+  renewSession,
   SESSION_RECHECK_MS,
   sessionCookie,
 } from "../worker/admin/auth.js";
@@ -71,6 +72,24 @@ test("only one sign-in email per minute per address", async () => {
   assert.equal(await issueLoginToken(db, "marina@example.com", at(59_000)), null);
   assert.ok(await issueLoginToken(db, "other@example.com", at(59_000)), "other addresses are not throttled");
   assert.ok(await issueLoginToken(db, "marina@example.com", at(61_000)));
+});
+
+test("asking all day for someone else's sign-in link sends her about 60 emails, not hundreds", async () => {
+  const db = localDb();
+  let sent = 0;
+  for (let m = 0; m < 24 * 60; m += 5) if (await issueLoginToken(db, "marina@example.com", at(m * MIN + m))) sent++;
+  assert.ok(sent > 40 && sent <= 62, String(sent));
+});
+
+test("a session signed out elsewhere can't change anything, nor be renewed", async () => {
+  const db = localDb();
+  const id = await createSession(db, "marina@example.com", at(0));
+  assert.equal(await sessionEmail(db, id, at(MIN)), "marina@example.com");
+  await db.prepare("DELETE FROM sessions").run(); // from another isolate, so this one still remembers it
+  assert.equal(await sessionEmail(db, id, at(MIN + 1)), "marina@example.com");
+  assert.equal(await checkSession(db, id, at(MIN + 1), { fresh: true }), null);
+  assert.equal(await renewSession(db, id, at(MIN + 2)), false);
+  assert.equal(await sessionEmail(db, id, at(MIN + 3)), null, "and it is forgotten here");
 });
 
 test("sessions last 30 days and end on sign-out", async () => {

@@ -2,7 +2,7 @@
 // Pop-up passes: orders with kind 'popup'. Payment, expiry and retention treat them as orders, in orders.js.
 
 import { PAID_AFTER_CANCEL } from "../domain/order.js";
-import { OPEN_PASSES_PER_CLIENT, STAMPS_FOR_REWARD } from "../domain/popup.js";
+import { LAPSED_COUNTS_MS, OPEN_PASSES_PER_CLIENT, STAMPS_FOR_REWARD } from "../domain/popup.js";
 import { TALLY_OF_FLAVOUR, tallyStatement } from "./popups.js";
 import {
   beganAt,
@@ -11,8 +11,8 @@ import {
   nullable,
   num,
   OPEN_CHECKOUT,
+  OWN_CHECKOUT,
   onList,
-  openCheckout,
   text,
   withEvent,
 } from "./rows.js";
@@ -41,6 +41,7 @@ import {
  * @property {number} [pointsEarn]  The points it earns once collected.
  * @property {string} holdUntil
  * @property {string | null} clientKey
+ * @property {number} unpaidMax  Slices this network may hold unpaid at the pop-up (unpaidSlicesMax).
  * @property {string | null} [priorityId]  The priority-list entry whose early access this pass uses.
  * @property {boolean} [onList]  That entry is a place on the list, not a waitlist invitation: the list's slices are open to it.
  * @property {boolean} [passport]  It uses a passport reward for early access.
@@ -48,14 +49,44 @@ import {
  */
 
 /**
- * The slices already on a person's passes for a pop-up, by email or phone. Paid ones always count. Unpaid ones count
- * only from the buyer's own network: anyone can type someone else's email, and a checkout they never pay for mustn't
- * use up that person's limit.
+ * The slices already on a person's passes for a pop-up, by email and phone together. Either alone is easily known: a
+ * refusal over one of them would tell a stranger who has a pass, and would let them use up someone's limit. Marina
+ * hears about passes that share just one (passPaid in popups/notify.js). Paid ones always count. Unpaid ones count only
+ * from the buyer's own network: a checkout a stranger never pays for mustn't use up that person's limit.
  * @param {{ popup: string, emailKey: string, phone: string, clientKey: string, replaces: string }} p  Placeholders.
  */
 const personPasses = (p) => `o.popup_id = ${p.popup} AND ${holding("o")} AND ${notReplaced("o", p.replaces)}
-  AND (o.email_key = ${p.emailKey} OR o.phone = ${p.phone})
+  AND o.email_key = ${p.emailKey} AND o.phone = ${p.phone}
   AND (o.status <> 'pending_payment' OR o.client_key IS NOT DISTINCT FROM ${p.clientKey}::text)`;
+
+/** @param {Date} now */
+const lapsedSince = (now) => new Date(now.getTime() - LAPSED_COUNTS_MS).toISOString();
+
+/**
+ * Twice the slices a network holds on unpaid checkouts at a pop-up. One that has just lapsed counts once, so letting
+ * checkouts run out and opening more doesn't keep slices from everyone else. `?1` is now.
+ * @param {{ popup: string, clientKey: string, replaces: string, since: string }} p  Placeholders.
+ */
+const heldUnpaid = (
+  p,
+) => `(SELECT COALESCE(SUM(CASE WHEN o.status = 'pending_payment' AND o.hold_until > ?1 THEN 2 ELSE 1 END * o.cakes), 0)
+  FROM orders o WHERE o.client_key = ${p.clientKey} AND o.kind = 'popup' AND o.popup_id = ${p.popup} AND o.priority_id IS NULL
+    AND o.status IN ('pending_payment', 'expired') AND o.paid_at IS NULL AND o.hold_until > ${p.since}
+    AND ${notReplaced("o", p.replaces)})`;
+
+/**
+ * Whether a network may hold this many more slices unpaid at a pop-up (unpaidSlicesMax). The insert checks it again.
+ * @param {Database} db @param {{ popupId: string, clientKey: string | null, replaces: string[], slices: number, max: number }} v
+ * @param {Date} now
+ */
+export async function mayHoldUnpaid(db, { popupId, clientKey, replaces, slices, max }, now) {
+  if (!clientKey) return true;
+  const row = await db
+    .prepare(`SELECT ${heldUnpaid({ popup: "?2", clientKey: "?3", replaces: "?4", since: "?5" })}::int AS held`)
+    .bind(now.toISOString(), popupId, clientKey, JSON.stringify(replaces), lapsedSince(now))
+    .first();
+  return num(row?.held) + 2 * slices <= 2 * max;
+}
 
 /**
  * A passport belongs to an email and a phone together: neither proves who is typing it, and a pass bought with someone
@@ -76,8 +107,9 @@ const passportCounts = (p) => ({
  * Insert an unpaid pass only if, in the same statement: the pop-up is published, every flavour on it has the slices
  * left (stock minus passes minus the tally), the pre-order pool has room after the walk-in reserve and, for anyone off
  * the priority list, after what is still kept for the list, the person stays within the limit across their passes, the
- * collection window has room, their network stays within its open checkouts (a place on the list or an invitation needs
- * no such limit), and the early access it uses, if any, is still there and unused. The checkouts it replaces don't
+ * collection window has room, their network stays within its open checkouts and the slices it may hold on them (a place
+ * on the list or an invitation needs no such limit), and the early access it uses, if any, is still there and unused.
+ * The checkouts it replaces don't
  * count: they are cancelled once it can be paid. Writes run one at a time (see worker/database.js), so two buyers can
  * never both take the last slice, nor two checkouts the same early access.
  * Returns false when any check fails.
@@ -104,6 +136,8 @@ export async function insertPassIfRoom(db, p, now) {
            AND (?12::text IS NULL OR ?16::text IS NOT NULL OR (SELECT COUNT(*) FROM orders o
              WHERE o.client_key = ?12 AND o.kind = 'popup' AND o.status = 'pending_payment' AND o.priority_id IS NULL
                AND ${others}) < ?19::int)
+           AND (?12::text IS NULL OR ?16::text IS NOT NULL OR ${heldUnpaid({ popup: "?13", clientKey: "?12", replaces: "?17", since: "?23" })}
+             + 2 * ?9 <= 2 * ?22::int)
            AND (SELECT COALESCE(SUM(stock), 0) FROM popup_flavours WHERE popup_id = ?13) - p.walkin_reserve
              - (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?13 AND ${others})
              - CASE WHEN ?20::int = 1 OR p.opens_at IS NULL OR p.early_hours <= 0 OR instant(?1) >= instant(p.opens_at) THEN 0
@@ -145,6 +179,8 @@ export async function insertPassIfRoom(db, p, now) {
         OPEN_PASSES_PER_CLIENT,
         p.onList ? 1 : 0,
         p.pointsEarn ?? 0,
+        p.unpaidMax,
+        lapsedSince(now),
       ),
     ...p.lines.map((l, i) =>
       db
@@ -168,15 +204,12 @@ export async function insertPassIfRoom(db, p, now) {
  * Unpaid pop-up checkouts still holding slices, across every pop-up: this network's, and the one the buyer's browser
  * named with its secret. `own` are the buyer's, which a new checkout for the same pop-up replaces.
  * @param {Database} db
- * @param {{ emailKey: string, phone: string | null, clientKey: string | null, replaces: { id: string, key: string } }} who
- * @param {Date} now
+ * @param {{ clientKey: string | null, replaces: { id: string, key: string } }} who @param {Date} now
  */
-export async function openCheckouts(db, { emailKey, phone, clientKey, replaces }, now) {
+export async function openCheckouts(db, { clientKey, replaces }, now) {
   const { results } = await db
-    .prepare(
-      `SELECT ${openCheckout("email_key")}, popup_id, priority_id FROM orders WHERE ${OPEN_CHECKOUT} AND kind = 'popup'`,
-    )
-    .bind(now.toISOString(), clientKey, replaces.key, replaces.id, phone, emailKey)
+    .prepare(`SELECT ${OWN_CHECKOUT}, popup_id, priority_id FROM orders WHERE ${OPEN_CHECKOUT} AND kind = 'popup'`)
+    .bind(now.toISOString(), clientKey, replaces.key, replaces.id)
     .all();
   return results.map((r) => ({
     id: text(r.id),
@@ -190,22 +223,21 @@ export async function openCheckouts(db, { emailKey, phone, clientKey, replaces }
 }
 
 /**
- * The slices already on this person's passes for a pop-up, as the per-person limit counts them. `theirs` says every one
- * carries both the email and the phone given, so the number can be told: matching one of them only shows that someone
- * knows it.
+ * The slices already on this person's passes for a pop-up, as the per-person limit counts them, and whether a checkout
+ * not paid for yet holds some of them.
  * @param {Database} db @param {string} popupId
  * @param {{ emailKey: string, phone: string, clientKey: string | null }} who @param {string[]} replaces @param {Date} now
  */
 export async function slicesHeldBy(db, popupId, { emailKey, phone, clientKey }, replaces, now) {
   const row = await db
     .prepare(
-      `SELECT COALESCE(SUM(o.cakes), 0) AS slices, COALESCE(bool_and(o.email_key = ?3 AND o.phone = ?4), true) AS theirs
+      `SELECT COALESCE(SUM(o.cakes), 0) AS slices, COALESCE(bool_or(o.status = 'pending_payment'), false) AS unpaid
        FROM orders o
        WHERE ${personPasses({ popup: "?2", emailKey: "?3", phone: "?4", clientKey: "?5", replaces: "?6" })}`,
     )
     .bind(now.toISOString(), popupId, emailKey, phone, clientKey, JSON.stringify(replaces))
     .first();
-  return { slices: num(row?.slices), theirs: row?.theirs === 1 };
+  return { slices: num(row?.slices), unpaid: row?.unpaid === 1 };
 }
 
 /**

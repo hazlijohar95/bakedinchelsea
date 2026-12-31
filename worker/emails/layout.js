@@ -490,27 +490,33 @@ export const ownWords = (note) =>
     .filter((line) => line.trim())
     .map((text) => ({ kind: "text", text: text.trim() }));
 
-/** @param {Block} block @returns {string} */
+/**
+ * A block in the plain-text email. Facts, items and headings keep to their line, so what a customer typed can't add
+ * lines that look like the shop's own.
+ * @param {Block} block @returns {string}
+ */
 function blockText(block) {
   switch (block.kind) {
     case "text":
       return block.text;
     case "section":
-      return `${block.text.toUpperCase()}\n${"-".repeat(Math.min(block.text.length, 60))}`;
+      return `${oneLine(block.text).toUpperCase()}\n${"-".repeat(Math.min(block.text.length, 60))}`;
     case "code":
       return block.code;
     case "note":
       return `> ${block.text}`;
     case "list":
-      return [...(block.label ? [`${block.label}:`] : []), ...block.items.map((i) => `- ${i}`)].join("\n");
+      return [...(block.label ? [`${block.label}:`] : []), ...block.items.map((i) => `- ${oneLine(i)}`)].join("\n");
     case "facts":
       return [
         ...(block.label ? [`${block.label}:`] : []),
-        ...block.rows.map((f) => `${f.label}: ${f.value}${f.href ? ` (${f.href})` : ""}`),
+        ...block.rows.map((f) => `${f.label}: ${oneLine(f.value)}${f.href ? ` (${f.href})` : ""}`),
       ].join("\n");
     case "items":
       return [
-        ...block.items.map((i) => `${i.title}${i.amount ? `  ${i.amount}` : ""}${i.detail ? `\n  ${i.detail}` : ""}`),
+        ...block.items.map(
+          (i) => `${oneLine(i.title)}${i.amount ? `  ${i.amount}` : ""}${i.detail ? `\n  ${oneLine(i.detail)}` : ""}`,
+        ),
         ...(block.off ? [`${block.off.label}  ${block.off.amount}`] : []),
         ...(block.total ? [`Total  ${block.total}`] : []),
       ].join("\n");
@@ -523,7 +529,7 @@ function blockText(block) {
 /** @param {Email} email */
 function renderText(email) {
   return [
-    email.heading,
+    oneLine(email.heading),
     ...(email.lede ? [email.lede] : []),
     ...email.blocks.map(blockText),
     `Baked in Chelsea · Kuala Lumpur · @bakedinchelsea\n${INSTAGRAM}\nQuestions? Reply to this email.`,

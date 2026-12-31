@@ -7,7 +7,8 @@ Customers get points for what they pay and use them for money off a later cake. 
 - **1 point for every RM1 paid**, added when the order is **collected**. Whole cakes, custom cakes and pop-up slices all count. It is worked out on what's actually paid, after any points used.
 - **A point is 5 sen off** a later whole-cake order, chosen at checkout. Points are always shown with what they're worth in ringgit.
 - **Earning needs no sign-in:** points go to the order's email. **Using them does**, and only on an order with the account's own email, since anyone can type someone else's.
-- **They last 12 months from the last time any were earned or used**, so an order keeps all of them going.
+- **They last 12 months from the last time any were earned or used**, so an order keeps all of them going. A checkout that is never paid for doesn't.
+- **A late payment can leave someone short.** A checkout that runs out gives its points back. If they are spent elsewhere and the first one is then paid after all, both orders keep their discount, and Marina's email and alert say how many points were missing. The next points they earn make it up.
 - Custom quotes and pop-up slices earn points but can't be paid for with them. Marina can lower a quote and take the points off on the customer's page.
 
 A point's worth is fixed in code (`POINT_SEN` in `site/js/shop/points.js`), so nobody's points ever lose value. To give more or less, change how fast they're earned.
@@ -22,7 +23,7 @@ A point's worth is fixed in code (`POINT_SEN` in `site/js/shop/points.js`), so n
 | Smallest order to use on   | None           |                                                                                                                                                                      |
 | Double points              | Birthday month | On collection days, to fill quiet ones, on chosen cakes, or on cakes collected in the customer's birthday month. Never more than double. Pop-ups earn the plain rate |
 
-A birthday counts once it has been saved in the account for 30 days, and only on an order placed signed in, or a custom quote: typing someone's email mustn't show when their birthday is.
+A birthday counts once it has been saved in the account for 30 days (a year, if it replaces one in another month), and only on an order placed signed in, or a custom quote: typing someone's email mustn't show when their birthday is.
 
 An order keeps the points it was promised when it was placed (`orders.points_earn`), whatever the rules say by the time it's collected. Turning points off stops new earning and using, and hides them. Balances stay, and still run out in time.
 

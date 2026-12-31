@@ -2,8 +2,10 @@
 // The account: asking for a code, the code box, slice counts that stay fresh, copying the share link, ordering a cake again, and printing
 // a receipt.
 
+import { forgetDevice } from "../app/forget.js";
 import { parseBox } from "./box.js";
 import "./code.js";
+import { sessionStore } from "./details.js";
 import { onSend, sayAt } from "./post-form.js";
 
 const REFRESH_MS = 20_000;
@@ -48,6 +50,25 @@ if (signIn)
     const email = /** @type {HTMLInputElement} */ (signIn.elements.namedItem("email"));
     sayAt(email, error);
     if (error) email.focus();
+  });
+
+/** localStorage, which throws where storage is blocked. */
+const localStore = () => {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
+};
+
+// Signing out leaves nothing of theirs here: the details, order links and passes would still open for whoever is next.
+for (const out of /** @type {NodeListOf<HTMLFormElement>} */ (
+  document.querySelectorAll('form[action^="/account/sign-out"]')
+))
+  out.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await forgetDevice({ local: localStore(), session: sessionStore(), caches: globalThis.caches });
+    out.submit();
   });
 
 for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll("[data-copy]")))

@@ -40,20 +40,21 @@ const SEEN = `
     COALESCE(d.phone, ''), 0, 0, 0, 0, 0, 0, 2, a.seen_at
   FROM accounts a FULL JOIN account_profiles d USING (email_key)
   UNION ALL
-  SELECT CASE WHEN p.email <> '' THEN p.email_key ELSE COALESCE(
-      (SELECT e.email_key FROM waitlist_entries e WHERE e.phone = p.phone ORDER BY e.created_at DESC LIMIT 1),
-      b.k, p.phone) END,
+  SELECT CASE WHEN p.email <> '' THEN p.email_key ELSE COALESCE(b.k, p.phone) END,
     p.id, p.created_at, p.name, p.email, p.phone, 0, 0, 0, 0, 0, 1, 1, NULL
-  FROM priority_list p LEFT JOIN buyers b ON b.phone = p.phone WHERE p.waitlist_entry_id IS NULL`;
+  FROM priority_list p LEFT JOIN owners b ON b.phone = p.phone WHERE p.waitlist_entry_id IS NULL`;
 
 /**
- * Who last ordered with each phone on the priority list, read in one pass over the orders: looked up entry by entry,
- * it would read them all again for each.
+ * The one person behind each phone on the priority list, by a signup they confirmed or an order that was paid for:
+ * anyone can type a phone on the rest. A phone two people have used that way is neither's, and the entry stands alone.
+ * Read in one pass over the orders: looked up entry by entry, it would read them all again for each.
  */
-const BUYERS = `buyers AS MATERIALIZED (
-  SELECT DISTINCT ON (o.phone) o.phone, o.email_key AS k FROM orders o
-  WHERE o.email_key IS NOT NULL AND o.phone IN (SELECT phone FROM priority_list WHERE email = '')
-  ORDER BY o.phone, o.created_at DESC)`;
+const OWNERS = `owners AS MATERIALIZED (
+  SELECT phone, MIN(k) AS k FROM (
+    SELECT o.phone, o.email_key AS k FROM orders o WHERE o.email_key IS NOT NULL AND ${KEPT}
+    UNION SELECT e.phone, e.email_key FROM waitlist_entries e WHERE e.confirmed_at IS NOT NULL) AS known
+  WHERE phone IN (SELECT phone FROM priority_list WHERE email = '')
+  GROUP BY phone HAVING COUNT(DISTINCT k) = 1)`;
 
 /**
  * One person in the list. `id` is their latest record's, which is also their page's address, so no email or phone
@@ -100,7 +101,7 @@ export async function listCustomers(db, { filter, query, limit, offset }) {
   const words = query.trim().toLowerCase();
   const digits = words.replace(/[\s()+-]/g, "");
   const phone = /^\d{4,}$/.test(digits) ? digits.replace(/^0/, "") : "";
-  const people = `WITH ${BUYERS}, seen AS (${SEEN}),
+  const people = `WITH ${OWNERS}, seen AS (${SEEN}),
     people AS (
       SELECT k, ${latest("id")}, MAX(at) FILTER (WHERE id IS NOT NULL) AS last_at, ${surest("name")}, ${surest("email")}, ${surest("phone")}, SUM(cakes) AS cakes, SUM(passes) AS passes,
         SUM(spent) AS spent, SUM(requests) AS requests, SUM(waitlist) AS waitlist, SUM(priority) AS priority,
@@ -210,13 +211,15 @@ export async function recordsOf(db, who) {
   const [priority, samePhone] = await db.batch([
     db
       .prepare(
-        `SELECT * FROM priority_list WHERE waitlist_entry_id IS NULL AND ((?1 <> '' AND email_key = ?1)
-           OR (email = '' AND phone IN (SELECT jsonb_array_elements_text(?2::jsonb)))) ORDER BY created_at DESC`,
+        `WITH ${OWNERS} SELECT p.* FROM priority_list p LEFT JOIN owners b ON b.phone = p.phone
+         WHERE p.waitlist_entry_id IS NULL AND ((?1 <> '' AND p.email_key = ?1)
+           OR (p.email = '' AND COALESCE(b.k, '') = ?1 AND p.phone IN (SELECT jsonb_array_elements_text(?2::jsonb))))
+         ORDER BY p.created_at DESC`,
       )
       .bind(key, phones),
     db
       .prepare(
-        `WITH ${BUYERS}, seen AS (${SEEN}) SELECT ${latest("id")}, ${latest("name")} FROM seen
+        `WITH ${OWNERS}, seen AS (${SEEN}) SELECT ${latest("id")}, ${latest("name")} FROM seen
          WHERE phone IN (SELECT jsonb_array_elements_text(?2::jsonb)) AND ?1 <> '' AND k <> ?1
            AND k NOT IN (SELECT jsonb_array_elements_text(?2::jsonb))
          GROUP BY k HAVING COUNT(id) > 0 ORDER BY MAX(at) DESC LIMIT 10`,
@@ -231,7 +234,9 @@ export async function recordsOf(db, who) {
   const profile = rowsOf(profiles)[0];
   return {
     saved: profile ? { ...contact(profile), at: text(profile.updated_at) } : null,
-    updates: [...rowsOf(profiles), ...rowsOf(signups)].some((r) => r.updates === 1),
+    updates:
+      rowsOf(profiles).some((r) => r.updates === 1) ||
+      rowsOf(signups).some((r) => r.updates === 1 && r.confirmed_at !== null),
     orders: rowsOf(orders).map((r) => {
       const closedReason = r.closed_reason === "no_show" ? "no_show" : null;
       const standing = standingOf({ status: /** @type {Status} */ (text(r.status)), closedReason });
@@ -281,20 +286,20 @@ export async function recordsOf(db, who) {
 }
 
 /**
- * The email a person is kept under. Someone known only by phone is whoever last used it, as in the list.
+ * The email a person is kept under. Someone known only by phone is whoever proved it theirs, as in the list.
  * @param {Database} db @param {{ email: string, phone: string }} who
  */
 export const emailOf = async (db, who) => who.email || emailOfPhone(db, who.phone);
 
-/** The email last used with a phone, "" if none. The waitlist comes first, as in the list. @param {Database} db @param {string} phone */
+/** The email behind a phone, as OWNERS finds it: "" if none, or more than one. @param {Database} db @param {string} phone */
 async function emailOfPhone(db, phone) {
   if (!phone) return "";
   const email = await db
     .prepare(
-      `SELECT email FROM (
-         SELECT email, 0 AS after, created_at FROM waitlist_entries WHERE phone = ?1
-         UNION ALL SELECT email, 1, created_at FROM orders WHERE phone = ?1 AND email <> ''
-       ) ORDER BY after, created_at DESC LIMIT 1`,
+      `WITH ${OWNERS} SELECT known.email FROM (
+         SELECT e.email, e.email_key, e.created_at FROM waitlist_entries e WHERE e.phone = ?1 AND e.confirmed_at IS NOT NULL
+         UNION ALL SELECT o.email, o.email_key, o.created_at FROM orders o WHERE o.phone = ?1 AND ${KEPT}
+       ) AS known JOIN owners b ON b.phone = ?1 AND b.k = known.email_key ORDER BY known.created_at DESC LIMIT 1`,
     )
     .bind(phone)
     .first("email");

@@ -9,11 +9,11 @@ import {
   isStatus,
   OPEN_CHECKOUTS_PER_CLIENT,
   PAID_AFTER_CANCEL,
-  UNPAID_CAKES_PER_DAY,
+  unpaidCakesMax,
 } from "../domain/order.js";
-import { emailKey } from "../domain/popup.js";
+import { emailKey, LAPSED_COUNTS_MS } from "../domain/popup.js";
 import { pointsToSpend } from "./points.js";
-import { beganAt, holding, notReplaced, nullable, num, OPEN_CHECKOUT, openCheckout, text, withEvent } from "./rows.js";
+import { beganAt, holding, notReplaced, nullable, num, OPEN_CHECKOUT, OWN_CHECKOUT, text, withEvent } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/order.js").OrderLine} OrderLine */
@@ -140,7 +140,7 @@ export async function insertOrderIfRoom(db, o, capacity, now, actor, replaces = 
         capacity,
         ids,
         OPEN_CHECKOUTS_PER_CLIENT,
-        UNPAID_CAKES_PER_DAY,
+        unpaidCakesMax(capacity),
         emailKey(o.email),
         o.pointsSpent ?? 0,
         o.discountSen ?? 0,
@@ -377,19 +377,27 @@ export async function searchOrders(db, query, limit) {
 
 /**
  * Expire the pending orders whose hold has lapsed, all in one statement however many a busy sale leaves, and return
- * their ids. Their CHIP purchase expires at the same moment (`due_strict`).
+ * their ids. Their CHIP purchase expires at the same moment (`due_strict`). A pop-up checkout keeps its network for as
+ * long as it counts towards what that network may hold (LAPSED_COUNTS_MS).
  * @param {Database} db @param {Date} now
  */
 export async function expireLapsed(db, now) {
   const { results } = await db
     .prepare(
-      `WITH moved AS (UPDATE orders SET status = 'expired', updated_at = ?1, client_key = NULL
+      `WITH moved AS (UPDATE orders SET status = 'expired', updated_at = ?1,
+           client_key = CASE WHEN kind = 'popup' THEN client_key END
          WHERE status = 'pending_payment' AND hold_until <= ?1 RETURNING id)
        INSERT INTO order_events (order_id, at, status, actor) SELECT id, ?1, 'expired', 'system' FROM moved
        RETURNING order_id`,
     )
     .bind(now.toISOString())
     .all();
+  await db
+    .prepare(
+      "UPDATE orders SET client_key = NULL WHERE client_key IS NOT NULL AND status = 'expired' AND hold_until <= ?",
+    )
+    .bind(new Date(now.getTime() - LAPSED_COUNTS_MS).toISOString())
+    .run();
   return results.map((r) => text(r.order_id));
 }
 
@@ -423,13 +431,12 @@ export async function closePaymentCheck(db, id, now) {
  * Unpaid checkouts still holding cakes: this network's, and the one the customer's browser named with its secret.
  * `own` are the customer's, which a new checkout replaces.
  * @param {Database} db
- * @param {{ email: string, phone: string | null, clientKey: string | null, replaces: { id: string, key: string } }} who
- * @param {Date} now
+ * @param {{ clientKey: string | null, replaces: { id: string, key: string } }} who @param {Date} now
  */
-export async function liveHolds(db, { email, phone, clientKey, replaces }, now) {
+export async function liveHolds(db, { clientKey, replaces }, now) {
   const { results } = await db
-    .prepare(`SELECT ${openCheckout("email")}, pickup_date, cakes FROM orders WHERE ${OPEN_CHECKOUT} AND kind = 'menu'`)
-    .bind(now.toISOString(), clientKey, replaces.key, replaces.id, phone, email)
+    .prepare(`SELECT ${OWN_CHECKOUT}, pickup_date, cakes FROM orders WHERE ${OPEN_CHECKOUT} AND kind = 'menu'`)
+    .bind(now.toISOString(), clientKey, replaces.key, replaces.id)
     .all();
   return results.map((r) => ({
     id: text(r.id),

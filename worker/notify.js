@@ -4,6 +4,7 @@
 // A failed notification is logged, never fatal to the order.
 
 import {
+  alertsSent,
   claim,
   claimWithin,
   emailsSent,
@@ -219,15 +220,16 @@ const watched = (env, what, order, ctx, ref = order.id) =>
   });
 
 /**
- * Payment confirmed. `late` means it arrived after the hold lapsed, so the day may now be over capacity.
- * @param {Env} env @param {Order} order @param {Settings} settings @param {boolean} late
+ * Payment confirmed. `late` means it arrived after the hold lapsed, so the day may now be over capacity. `short`: the
+ * points it used that its customer no longer had by then.
+ * @param {Env} env @param {Order} order @param {Settings} settings @param {boolean} late @param {number} [short]
  */
-export async function notifyPaid(env, order, settings, late) {
+export async function notifyPaid(env, order, settings, late, short = 0) {
   const ctx = context(env, settings);
-  const forMarina = messages.newOrderForMarina(order, ctx, late);
+  const forMarina = messages.newOrderForMarina(order, ctx, late, short);
   await settle(order.id, [
     watched(env, "confirmation", order, ctx),
-    alert(env, "new_order", order.id, messages.newOrderTelegram(order, ctx, late)),
+    alert(env, "new_order", order.id, messages.newOrderTelegram(order, ctx, late, short)),
     ...adminEmails(env).map((to) => email(env, "new_order", order.id, to, forMarina)),
   ]);
 }
@@ -304,11 +306,18 @@ export async function resendEmail(env, order, settings, what, now) {
   }
 }
 
+/** Requests in 24 hours that each get their own Telegram alert. Past it, one says to look in the admin. */
+export const REQUEST_ALERTS = 30;
+
 /** A custom-cake request arrived. @param {Env} env @param {CustomRequest} request */
 export async function notifyRequest(env, request) {
   const forMarina = messages.newRequestForMarina(request, env.SITE_URL);
+  const now = new Date();
+  const many = (await alertsSent(env.DB, "new_request", now)) >= REQUEST_ALERTS;
   await settle(request.id, [
-    alert(env, "new_request", request.id, messages.newRequestTelegram(request, env.SITE_URL)),
+    many
+      ? alert(env, "ops", `many_requests:${todayInMalaysia(now)}`, messages.manyRequestsTelegram(env.SITE_URL))
+      : alert(env, "new_request", request.id, messages.newRequestTelegram(request, env.SITE_URL)),
     ...adminEmails(env).map((to) => email(env, "new_request", request.id, to, forMarina, FORM_LIMITS.new_request)),
     email(
       env,

@@ -4,7 +4,7 @@
 // email was new or already there, so the form can't be used to find out who is on the list; the share link, which would
 // tell, comes in the email and in the account.
 
-import { codeEmail, deliverCode } from "../account/notify.js";
+import { codeEmail, codeRoom, deliverCode } from "../account/notify.js";
 import { accountSession, codeCookie, codeWaiting, dropCode, issueCode } from "../account/session.js";
 import { signupLink } from "../db/accounts.js";
 import { getPopup } from "../db/popups.js";
@@ -27,7 +27,7 @@ import { clientKeyOf } from "../guard.js";
 import { edgeCached, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "../http.js";
 import { FORM_LIMITS, hasRoom } from "../notify.js";
 import { logEvent } from "../security/log.js";
-import { sameSecret } from "../security/secrets.js";
+import { hmacHex, sameSecret } from "../security/secrets.js";
 import { shareImage, shell } from "../shop/layout.js";
 import { sendJoined } from "./notify.js";
 import { confirmPage, joinedPanel, waitlistPage } from "./pages.js";
@@ -50,6 +50,16 @@ const OWNER = ["w", "k"];
  * address too: they can still ask for a code on /account.
  */
 const AT_ONCE_PER_NETWORK = 30;
+
+/**
+ * What ties a thank-you to its confirmation link in the browser (site/js/shop/waitlist.js): the same for an address
+ * whether it was new to the list or already on it, and nothing anyone could look up, so it doesn't tell which.
+ * @param {Env} env @param {string} waitlistId @param {string} email
+ */
+async function markOf(env, waitlistId, email) {
+  const hash = await hmacHex(`waitlist-mark:${env.TURNSTILE_SECRET ?? ""}`, `${waitlistId}:${emailKey(email)}`);
+  return hash.slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+}
 
 /** Which cake a browser was given, kept only to give it the same one again. */
 const CAKE_COOKIE = "waitlist_cake";
@@ -262,7 +272,7 @@ async function join(request, env, ctx, url) {
   if (typeof trap === "string" && trap.trim()) {
     // Counted, so a person whose autofill fills the hidden box would show up in the logs.
     logEvent("waitlist_trap", { path: "/waitlist" });
-    return thank({ name, email, share: null, signup: crypto.randomUUID() });
+    return thank({ name, email, share: null, signup: await markOf(env, w.id, email) });
   }
 
   const parsed = parseSignup(input.read, input.readAll, {
@@ -282,8 +292,12 @@ async function join(request, env, ctx, url) {
     key: String(input.read("k") ?? "").slice(0, 64),
   };
   // Worked out before joining and for everyone alike, so what the thank-you says never tells who was already on the list.
-  const busy =
-    (await joinsFrom(env.DB, clientKey, now)) >= AT_ONCE_PER_NETWORK || !(await hasRoom(env, FORM_LIMITS.joined, now));
+  const [joins, joinedRoom, codes] = await Promise.all([
+    joinsFrom(env.DB, clientKey, now),
+    hasRoom(env, FORM_LIMITS.joined, now),
+    codeRoom(env.DB, clientKey, now),
+  ]);
+  const busy = joins >= AT_ONCE_PER_NETWORK || !joinedRoom || codes === "full";
   const joined = await joinWaitlist(env.DB, w.id, parsed.value, clientKey, now, link);
   if (!joined) return refuse("The waitlist has closed. Thank you for wanting a slice.", "", 409);
   const outgoing = {
@@ -302,11 +316,14 @@ async function join(request, env, ctx, url) {
     return input.json ? json({ ok: true, url: "/account" }) : redirect("/account");
   }
   // Their own link proved the address already, so there is nothing to enter a code for.
-  const issued = byLink ? null : await issueCode(env.DB, parsed.value.email, now);
+  // The code confirms this signup only when it was made here: one already there may be anyone's.
+  const issued = byLink
+    ? null
+    : await issueCode(env.DB, parsed.value.email, now, { clientKey, signupId: mine ? joined.id : null });
   if (issued) {
     const first = joined.created && !busy;
     // Over the network's share or the day's, nothing goes now; the cron writes to them.
-    if (first || !joined.created)
+    if (first || (!joined.created && codes !== "full"))
       ctx.waitUntil(
         deliverCode(env, issued, (i) =>
           // Not theirs as far as we can tell, so nothing changed: the email says so, and the account can change it.
@@ -325,8 +342,7 @@ async function join(request, env, ctx, url) {
       email: parsed.value.email,
       share: byLink ? shareUrl(env.SITE_URL, joined) : null,
       confirmed: byLink,
-      // For anyone else's signup, an id that means nothing, so the reply still doesn't tell.
-      signup: mine ? joined.id : crypto.randomUUID(),
+      signup: await markOf(env, w.id, parsed.value.email),
     },
     issued ? codeCookie(env).set(issued.secret) : undefined,
   );
@@ -350,7 +366,7 @@ async function confirm(request, env, url) {
           name: ok ? entry.name : "",
           share: ok ? shareUrl(env.SITE_URL, entry) : null,
           change: ok && w && waitlistPhase(w, new Date()) === "open" ? answersUrl("", entry) : null,
-          signup: ok ? entry.id : "",
+          signup: ok ? await markOf(env, entry.waitlistId, entry.email) : "",
         },
         w,
         cake,

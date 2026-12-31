@@ -272,14 +272,25 @@ ${earlier.length ? `<h2 class="h4">Earlier</h2><ul class="orders__list">${earlie
       wire: (sheet) =>
         sheet.querySelector("[data-forget]")?.addEventListener("click", async () => {
           await forgetDevice({ local: storage, session: sessionStore(), caches: passCaches });
-          // Without a connection they stay signed in, which the account's own page shows, with its Sign out.
-          await fetch("/account/sign-out", { method: "POST", redirect: "manual" }).catch(() => {});
+          // It answers with a redirect, which a script sees only as that. Anything else, and they are still signed in.
+          const signedOut = await fetch("/account/sign-out", { method: "POST", redirect: "manual" }).then(
+            (response) => response.type === "opaqueredirect",
+            () => false,
+          );
           pass = false;
           sheet.close();
           // As another tab would hear it, so the list and the box's count in the header both redraw.
           window.dispatchEvent(new Event("storage"));
           /** @type {HTMLElement | null} */ (document.querySelector("#my-orders h2"))?.focus();
-          note({ id: "app-forgot", text: "Your orders and details were removed from this device.", dismissible: true });
+          note(
+            signedOut
+              ? { id: "app-forgot", text: "Your orders and details were removed from this device.", dismissible: true }
+              : {
+                  id: "app-forgot",
+                  text: "Your orders and details were removed, but we couldn’t sign you out. If you have an account, open it and sign out there.",
+                  dismissible: true,
+                },
+          );
         }),
     });
   render();

@@ -7,11 +7,12 @@ import { accountRoutes } from "../worker/account/public.js";
 import { changePoints, loadCustomer } from "../worker/admin/customers.js";
 import { loadPoints, savePoints, setPointsOn } from "../worker/admin/points.js";
 import { expireLapsed, getOrder, insertOrderIfRoom, moveOrder, setNoShow, settleRefund } from "../worker/db/orders.js";
-import { adjustPoints, expirePoints, pointsForCheckout, pointsOf } from "../worker/db/points.js";
+import { adjustPoints, expirePoints, pointsForCheckout, pointsOf, pointsShort } from "../worker/db/points.js";
 import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { getSettings, saveSettings } from "../worker/db/settings.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { cancelUnpaid } from "../worker/orders/checkout.js";
+import { tellOfPayment } from "../worker/orders/commands.js";
 import { orderApi } from "../worker/orders/routes.js";
 import { popupRoutes } from "../worker/popups/public.js";
 import { removePersonalData } from "../worker/retention.js";
@@ -202,6 +203,43 @@ test("a balance runs out the set months after it last changed, and an order keep
   );
 });
 
+test("a checkout nobody pays for doesn't keep a balance going, and a paid one does", async () => {
+  const start = new Date(Date.now() - 100 * DAY);
+  await give(500, start);
+  const until = async () => (await pointsOf(h.db, WHO, new Date())).lastsUntil ?? "";
+  const first = await until();
+  const id = await place({ pointsSpent: 100, discountSen: 500, holdUntil: new Date(Date.now() - 1).toISOString() });
+  await expireLapsed(h.db, new Date());
+  assert.deepEqual([await balance(), await until()], [500, first]);
+  await move(id, "paid");
+  assert.equal(await balance(), 400);
+  assert.ok((await until()) > first);
+});
+
+test("points spent elsewhere before a late payment are pointed out to Marina", async () => {
+  await give(200);
+  const id = await place({ pointsSpent: 200, discountSen: 1000, holdUntil: new Date(Date.now() - 1).toISOString() });
+  await expireLapsed(h.db, new Date());
+  await place({ pointsSpent: 150, discountSen: 750 });
+  await move(id, "paid");
+  assert.equal(await balance(), 0);
+  assert.equal(await pointsShort(h.db, WHO), 150);
+  /** @type {string[]} */
+  const mails = [];
+  const env = {
+    ...h.env,
+    DEV: "0",
+    MAIL_FROM: "orders@bakedinchelsea.com",
+    EMAIL: {
+      send: async (/** @type {{ to: string, text: string }} */ mail) => void mails.push(`${mail.to} ${mail.text}`),
+    },
+  };
+  await tellOfPayment(env, id);
+  const hers = mails.find((m) => m.startsWith("marina@example.com"));
+  assert.match(hers ?? "", /150 points it used had been spent or lost by then\. That is RM7\.50 off/);
+  assert.doesNotMatch(mails.find((m) => m.startsWith(WHO)) ?? "", /had been spent or lost/);
+});
+
 test("the database falls back to the same months as the settings do", async () => {
   await h.db.prepare("DELETE FROM settings").run();
   await give(1, new Date("2027-01-31T00:00:00.000Z"));
@@ -293,7 +331,11 @@ test("two checkouts can't use the same points, and one that replaces another can
   const elsewhere = await checkout({ points: 320 }, { cookie, ip: "10.9.9.9" });
   assert.equal(elsewhere.status, 400);
   assert.match(elsewhere.body.error, /points have changed/);
-  const again = await checkout({ points: 320 }, { cookie });
+  const replaces = {
+    id: first.body.orderId,
+    key: new URL(first.body.orderUrl, ORIGIN).searchParams.get("k"),
+  };
+  const again = await checkout({ points: 320, replaces }, { cookie });
   assert.equal(again.status, 200, again.body.error);
   assert.equal((await getOrder(h.db, first.body.orderId))?.status, "cancelled");
   const { history } = await pointsOf(h.db, WHO, new Date());
