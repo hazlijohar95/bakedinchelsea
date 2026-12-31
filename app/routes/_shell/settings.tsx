@@ -516,7 +516,7 @@ function SettingsForm({
             <NumberField
               label="Quote lasts, in days"
               name="quoteDays"
-              help="How long a custom-cake quote stays payable."
+              help="How long a custom-cake quote stays payable, unless its collection day comes first."
               draft={d}
             />
           </div>
