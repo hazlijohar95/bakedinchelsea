@@ -71,7 +71,7 @@ CHIP lists these as needed to activate cards and e-wallets. It doesn't list them
 **Standard wording Marina should read once.** The pages state these as the shop's policy:
 
 - Refunds: 100%, 50% or 0% by days of notice, started within two working days; problems reported the same day; uncollected cakes and passes not refunded; moving an order free with three days' notice.
-- Food: the kitchen isn't halal-certified, handles nuts, and makes no egg-free, dairy-free, gluten-free or vegan cakes; the plaque contains dairy and may contain soy; cakes keep two days in the fridge.
+- Food: the kitchen handles nuts and makes no egg-free, dairy-free, gluten-free or vegan cakes; the plaque contains dairy and may contain soy; cakes keep two days in the fridge.
 - Privacy: how long each kind of record is kept (`RETENTION` in `worker/retention.js` does the deleting), and the Bahasa Malaysia version, which a fluent speaker should check.
 
 ## 4. Settlement
@@ -125,5 +125,4 @@ CHIP's Terms of Service carry a table of prohibited and high-risk businesses. Ca
 3. A public business address, or permission to ask CHIP whether the area alone is enough.
 4. A public email, WhatsApp number and phone number.
 5. The refund tiers, uncollected-cake rule, change policy and retention periods drafted on the site.
-6. Halal status.
-7. Whether any licence or certificate applies to the home kitchen.
+6. Whether any licence or certificate applies to the home kitchen.

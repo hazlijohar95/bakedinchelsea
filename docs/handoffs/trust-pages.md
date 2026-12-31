@@ -11,7 +11,7 @@ Six static pages make the shop reviewable by CHIP and answer customers' question
 | `/terms/`     | `site/terms/index.html`     | Ordering, MYR prices, CHIP payment, confirmation on payment, collection only, late and uncollected cakes, changes, custom cakes, liability, Malaysian law     |
 | `/refunds/`   | `site/refunds/index.html`   | 100/50/0% refund tiers with a worked example in Malaysia calendar days, how to cancel, refunds through CHIP in 7 to 14 days, shop cancellations, faulty cakes |
 | `/privacy/`   | `site/privacy/index.html`   | PDPA 2010 notice: data collected, purposes, processors, transfers abroad, retention, security and rights                                                      |
-| `/allergens/` | `site/allergens/index.html` | Halal status as a prominent placeholder; egg, dairy and gluten in every cake; soy and nuts by cake; nut kitchen; special diets                                |
+| `/allergens/` | `site/allergens/index.html` | Egg, dairy and gluten in every cake; soy and nuts by cake; nut kitchen; special diets                                                                         |
 | `/faq/`       | `site/faq/index.html`       | Ordering, lead time, sizes and servings, plaque, storage, collection, custom cakes, payment, lateness, allergens                                              |
 | `/contact/`   | `site/contact/index.html`   | Instagram, plus email, WhatsApp, phone, address and SSM placeholders                                                                                          |
 
@@ -44,11 +44,10 @@ The rest are policy drafts:
 
 4. Refund tiers of 100/50/0% at 3+, 1 to 2 and 0 days, starting refunds within two working days, a 3-day notice for changes and free moves, faulty-cake reports the same day, and keeping the cost of special decorations on custom cakes.
 5. The uncollected-cake rule: kept until the end of the slot, then no refund.
-6. Halal status. The draft says "not halal-certified".
-7. Allergens in the plaque, leaving off a fruit on request, no special-diet cakes, storage times, and collection by delivery riders.
-8. Other policy lines: sending someone else to collect, the same-day problem report, the liability cap, swapping decorations, the remedy when the shop cancels, the email-receipt time counting for refunds, and the severe-allergy advice.
-9. Retention: 7 years for paid orders, 90 days for lapsed checkouts and 12 months for unused custom requests. **No code deletes anything yet.** If Marina keeps these periods, the cron job needs a purge task.
-10. "We don't run advertising trackers." This is true of the home page. Recheck it once the shop branch merges.
+6. Allergens in the plaque, leaving off a fruit on request, no special-diet cakes, storage times, and collection by delivery riders.
+7. Other policy lines: sending someone else to collect, the same-day problem report, the liability cap, swapping decorations, the remedy when the shop cancels, the email-receipt time counting for refunds, and the severe-allergy advice.
+8. Retention: 7 years for paid orders, 90 days for lapsed checkouts and 12 months for unused custom requests. **No code deletes anything yet.** If Marina keeps these periods, the cron job needs a purge task.
+9. "We don't run advertising trackers." This is true of the home page. Recheck it once the shop branch merges.
 
 ## Facts I couldn't verify
 

@@ -251,8 +251,8 @@ function questions(v, { cancelled, slicesOnly = false }) {
           ["What if I can’t make it?", NO_SHOW_POLICY],
         ])),
     [
-      "Are the cakes halal? What’s in them?",
-      html`Our kitchen is not halal-certified. Every cake contains egg, dairy and gluten, and our kitchen handles nuts. ${over || !v.flavours.length ? "" : "Tap a slice above to see what’s in it. "}Read our <a href="/allergens/">allergen information</a> before you order.`,
+      "What’s in the cakes?",
+      html`Every cake contains egg, dairy and gluten, and our kitchen handles nuts. ${over || !v.flavours.length ? "" : "Tap a slice above to see what’s in it. "}Read our <a href="/allergens/">allergen information</a> before you order.`,
     ],
   ];
   return html`<section class="pop-questions" id="questions" aria-labelledby="questions-title">

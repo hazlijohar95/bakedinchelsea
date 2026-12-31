@@ -134,10 +134,6 @@
 .callout > :last-child {
   margin-bottom: 0;
 }
-/* What someone must read before they order: the one butter card on the page */
-.callout--alert {
-  background: var(--color-highlight);
-}
 
 /* An icon, what it's about, and a line on it */
 .prose .ways {
