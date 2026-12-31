@@ -9,7 +9,7 @@ import { botCheck, newBotCheck } from "./bot-check.js";
 import { browserStorage } from "./box.js";
 import { detailsError, loadPaying, loadPreorder, savePaying, savePreorder, sessionStore } from "./details.js";
 import { detailsForm, goTo, pointerIntent } from "./details-form.js";
-import { countsFor } from "./popup-counts.js";
+import { countsFor, forList } from "./popup-counts.js";
 
 const $ = (/** @type {string} */ id) => document.getElementById(id);
 const form = /** @type {HTMLFormElement | null} */ ($("pop-form"));
@@ -24,7 +24,9 @@ const reload = () => setTimeout(() => location.reload(), KEPT_MS);
 const loadLive = async (popupId) => {
   try {
     const response = await fetch(`/api/popups/${popupId}`, { headers: { accept: "application/json" } });
-    return response.ok ? await response.json() : null;
+    if (!response.ok) return null;
+    const live = await response.json();
+    return document.querySelector(".pop[data-for-list]") ? forList(live) : live;
   } catch {
     return null;
   }

@@ -287,7 +287,13 @@ function Groups({ v }: { v: View }) {
         </table>
       </TableScroll>
       {v.phase === "upcoming" || v.phase === "early" ? (
-        <WhoWhen from={earlyFrom(v.popup)} until={v.popup.opensAt} kept={v.sales?.kept?.list ?? 0} now={v.now} />
+        <WhoWhen
+          from={earlyFrom(v.popup)}
+          until={v.popup.opensAt}
+          kept={v.sales?.kept?.list ?? 0}
+          listOpen={v.popup.listOpen}
+          now={v.now}
+        />
       ) : null}
     </section>
   );

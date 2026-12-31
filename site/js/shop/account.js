@@ -10,7 +10,7 @@ import { onSend, sayAt } from "./post-form.js";
 
 const REFRESH_MS = 20_000;
 
-/** @typedef {{ phase: string, flavours: { slug: string, left: number, forOthers: number }[] }} Live  GET /api/popups/:id */
+/** @typedef {{ phase: string, listPhase: string, flavours: { slug: string, left: number, forOthers: number }[] }} Live  GET /api/popups/:id */
 
 /** What the pop-up has left now, or a new page once it has moved on. @param {HTMLElement} card */
 async function refresh(card) {
@@ -23,11 +23,12 @@ async function refresh(card) {
   } catch {
     return;
   }
-  if (live.phase !== card.dataset.phase) {
+  // Someone on the priority list may be choosing already, before it opens to anyone else.
+  const onList = card.hasAttribute("data-on-list");
+  if ((onList ? live.listPhase : live.phase) !== card.dataset.phase) {
     location.reload();
     return;
   }
-  const onList = card.hasAttribute("data-on-list");
   const left = card.querySelector("[data-left]");
   const n = live.flavours.reduce((sum, f) => sum + (onList ? f.left : f.forOthers), 0);
   if (left) left.textContent = `${n || "none"} left`;

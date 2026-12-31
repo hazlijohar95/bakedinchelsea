@@ -22,6 +22,13 @@ const iconOr = (v, fallback) => {
   return isIcon(icon) ? icon : fallback;
 };
 
+/**
+ * A pop-up's row, and whether Marina has started its emails to the priority list, which opens it to them
+ * (startPriorityEmails in db/priority.js). @param {string} alias  The popups table, as the query names it.
+ */
+const POPUP = (alias) => `${alias}.*, EXISTS (SELECT 1 FROM notifications n
+  WHERE n.kind = 'priority_start' AND n.ref = ${alias}.id) AS list_open`;
+
 /** @param {Record<string, unknown>} r @param {Record<string, unknown>[]} flavours @returns {Popup} */
 function toPopup(r, flavours) {
   const status = r.status === "published" || r.status === "cancelled" ? r.status : "draft";
@@ -67,6 +74,7 @@ function toPopup(r, flavours) {
     revision: num(r.revision),
     createdAt: text(r.created_at),
     updatedAt: text(r.updated_at),
+    listOpen: r.list_open === 1,
   };
 }
 
@@ -96,7 +104,9 @@ export async function listPopups(db, { statuses, endedAfter, onAfterStartOf } = 
   }
   const filter = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const [rows, flavours] = await db.batch([
-    db.prepare(`SELECT * FROM popups ${filter} ORDER BY instant(starts_at) NULLS FIRST`).bind(...binds),
+    db
+      .prepare(`SELECT ${POPUP("popups")} FROM popups ${filter} ORDER BY instant(starts_at) NULLS FIRST`)
+      .bind(...binds),
     db
       .prepare(`SELECT * FROM popup_flavours WHERE popup_id IN (SELECT id FROM popups ${filter}) ORDER BY sort, name`)
       .bind(...binds),
@@ -118,11 +128,11 @@ const CURRENT = (alias) =>
 export async function popupsForList(db, now, pastLimit) {
   const [current, past, pastTotal, flavours, perFlavour, totals] = await db.batch([
     db
-      .prepare(`SELECT * FROM popups p WHERE ${CURRENT("p")} ORDER BY instant(p.starts_at) NULLS FIRST`)
+      .prepare(`SELECT ${POPUP("p")} FROM popups p WHERE ${CURRENT("p")} ORDER BY instant(p.starts_at) NULLS FIRST`)
       .bind(now.toISOString()),
     db
       .prepare(
-        `SELECT * FROM popups p WHERE NOT ${CURRENT("p")} ORDER BY instant(p.starts_at) DESC NULLS LAST LIMIT ?2`,
+        `SELECT ${POPUP("p")} FROM popups p WHERE NOT ${CURRENT("p")} ORDER BY instant(p.starts_at) DESC NULLS LAST LIMIT ?2`,
       )
       .bind(now.toISOString(), pastLimit),
     db.prepare(`SELECT COUNT(*) AS n FROM popups p WHERE NOT ${CURRENT("p")}`).bind(now.toISOString()),
@@ -191,7 +201,7 @@ export async function passCounts(db, now) {
 /** @param {Database} db @param {string} id @returns {Promise<Popup | null>} */
 export async function getPopup(db, id) {
   const [rows, flavours] = await db.batch([
-    db.prepare("SELECT * FROM popups WHERE id = ?").bind(id),
+    db.prepare(`SELECT ${POPUP("popups")} FROM popups WHERE id = ?`).bind(id),
     db.prepare("SELECT * FROM popup_flavours WHERE popup_id = ? ORDER BY sort, name").bind(id),
   ]);
   const row = /** @type {Record<string, unknown> | undefined} */ (rows.results[0]);

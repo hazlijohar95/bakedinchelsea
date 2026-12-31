@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { whatsapp } from "../../../../worker/admin/ui.js";
-import { dateTime } from "../../../../worker/domain/dates.js";
 import { WhoWhen } from "../../../components/early";
 import { ActionForm } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
@@ -46,7 +45,7 @@ function EarlyNotice({ next, now }: { next: Next; now: string }) {
   return (
     <section className="notice stack" aria-labelledby="next-h">
       <h2 id="next-h">{link}</h2>
-      <WhoWhen from={next.earlyFrom} until={next.opensAt} kept={next.listReserve} now={now} />
+      <WhoWhen from={next.earlyFrom} until={next.opensAt} kept={next.listReserve} listOpen={next.listOpen} now={now} />
       {next.listReserve ? null : (
         <p className="with-help">
           <A className="tap" href={`/admin/popups/${next.id}`}>
@@ -62,14 +61,13 @@ function EarlyNotice({ next, now }: { next: Next; now: string }) {
 }
 
 /**
- * Telling the list about the next pop-up: one button starts the emails, and whoever left only a phone number gets
- * theirs from her, by WhatsApp.
+ * Telling the list about the next pop-up: one button opens it to them and starts the emails, and whoever left only a
+ * phone number gets theirs from her, by WhatsApp.
  */
 function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & { next: NonNullable<Next> }) {
   const byHand = entries.filter((e) => e.message);
   const failed = entries.filter((e) => e.failed);
   if (!emails || !(emails.of || byHand.length)) return null;
-  const opens = next.earlyFrom ? dateTime(next.earlyFrom) : "";
   const people = `${emails.of} ${emails.of === 1 ? "person" : "people"}`;
   return (
     <section className="card stack" aria-labelledby="tell-h">
@@ -78,21 +76,22 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
           <h2 id="tell-h">Tell them</h2>
           <Help id="help-tell" about="these emails">
             Each gets their own link, which lets them in whatever details they type.{" "}
-            {emails.open ? "" : `Whoever hasn't pre-ordered hears again when it opens to them, ${opens}. `}
-            {emails.started ? "Emails go in batches, every 10 minutes." : "Nothing is sent until you press the button."}
+            {emails.started
+              ? "They can pre-order now. Emails go in batches, every 10 minutes."
+              : "They can pre-order as soon as you press the button. Nothing is sent until then."}
           </Help>
         </div>
         <A className="tap" href={`/admin/popups/${next.id}/emails`}>
           See the emails
         </A>
       </div>
-      {emails.of === 0 ? null : emails.started ? (
+      {emails.started ? (
         <div className="sending">
           <p>
             <strong>
               {emails.told} of {emails.of}
             </strong>{" "}
-            emailed {emails.open ? "that it's open to them" : "when their turn is"}
+            emailed that they can pre-order
           </p>
           <Meter of={emails.of} parts={[{ n: emails.told, tone: "sold" }]} />
         </div>
@@ -101,9 +100,9 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
           <button
             type="submit"
             className="btn primary"
-            data-confirm={`Email ${people} about ${next.title}? Check its date, price and times first.`}
+            data-confirm={`${emails.of ? `Email ${people} about` : "Open"} ${next.title}${emails.of ? "" : " to the priority list"}? They can pre-order and pay straight away. Check its date, price and times first.`}
           >
-            Email {people}
+            {emails.of ? `Email ${people}` : "Let them pre-order now"}
           </button>
         </ActionForm>
       )}

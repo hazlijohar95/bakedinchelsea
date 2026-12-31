@@ -232,7 +232,7 @@ function Plan({ v }: { v: Ready }) {
           </button>
         </ActionForm>
       ) : null}
-      <WhoWhen from={popup.earlyFrom} until={popup.opensAt} kept={popup.kept} now={v.now} />
+      <WhoWhen from={popup.earlyFrom} until={popup.opensAt} kept={popup.kept} listOpen={popup.listOpen} now={v.now} />
     </div>
   );
 }

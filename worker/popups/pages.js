@@ -32,7 +32,7 @@ const external = raw('target="_blank" rel="noopener"');
 function salesNote(v) {
   switch (v.phase) {
     case "early":
-      return html`<div class="notice notice--action"><p><strong>Early access until ${shortMoment(v.opensAt)}, then open to everyone.</strong> Have a link from us? Open it to order. No link, or five passport stamps? <a href="/account?next=popups/${v.id}">Sign in</a> and use the same email here.</p></div>`;
+      return html`<div class="notice notice--action"><p><strong>Early access until ${shortMoment(v.opensAt)}, then open to everyone.</strong> Have a link from us? Open it to order. No link${v.listOnly ? "" : ", or five passport stamps"}? <a href="/account?next=popups/${v.id}">Sign in</a> and use the same email here.</p></div>`;
     case "open":
       return v.cutoffAt
         ? html`<p class="pop-sale__close">Pre-orders close ${shortMoment(v.cutoffAt)}, or when the slices run out.</p>`
@@ -176,6 +176,7 @@ const aboutSlices = (n) => (n < 20 ? `${n} slice${n === 1 ? "" : "s"}` : `About 
 function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
   const w = v.waitlist;
   const early = v.phase === "early";
+  const listNow = v.listOnly && !invite;
   // With no slices listed yet, the opening time may be only when she published. Then the waitlist comes first.
   const opens = v.preorders || (w && Date.parse(v.opensAt ?? "") > Date.parse(w.closesAt)) ? v.opensAt : null;
   /** `now`: the step to act on. `on`: it's happening, so it says Now. @type {{ name: string, when: string, now: boolean, on?: boolean }[]} */
@@ -195,9 +196,14 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
   if (v.earlyFrom)
     steps.push({
       name: invite ? "You choose first" : "The priority list chooses first",
-      when: early ? `Until ${shortMoment(v.opensAt)}` : `From ${shortMoment(v.earlyFrom)}`,
-      now: early,
-      on: early,
+      when: early
+        ? `Until ${shortMoment(v.opensAt)}`
+        : listNow
+          ? "By the link we sent them"
+          : `From ${shortMoment(v.earlyFrom)}`,
+      // While others can still join the waitlist, that is the step for them.
+      now: early || (listNow && !steps.some((s) => s.now)),
+      on: early || listNow,
     });
   // Their emails go once early access is on, after the priority list's, for what it leaves, so there is no time to promise.
   if (v.earlyFrom && w && !invite)
@@ -235,7 +241,7 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
     <ol class="pop-steps">
       ${steps.map((s) => html`<li class="pop-step" ${s.now ? raw('aria-current="step"') : ""}><strong>${s.name}${s.on ? html` <span class="pop-now">Now</span>` : ""}</strong><span>${s.when}</span></li>`)}
     </ol>
-    ${early ? html`<p class="pop-soon__early">On the priority list, or have five passport stamps? Open the link we sent you, or <a href="/account?next=popups/${v.id}">sign in to choose your ${sliceWord(v.perPersonMax)} now</a></p>` : ""}
+    ${early || listNow ? html`<p class="pop-soon__early">On the priority list${listNow ? "" : ", or have five passport stamps"}? Open the link we sent you, or <a href="/account?next=popups/${v.id}">sign in to choose your ${sliceWord(v.perPersonMax)} now</a></p>` : ""}
     </section>
   </div>`;
 }
@@ -484,7 +490,7 @@ export function popupPage(v, options) {
   /** @param {IconName} name @param {string} term @param {string | import("../http.js").Html} detail */
   const fact = (name, term, detail) =>
     html`<li class="pop-fact"><span class="pop-fact__icon">${raw(icon(name))}</span><span class="pop-fact__words"><span class="visually-hidden">${term}: </span><span>${detail}</span></span></li>`;
-  return html`<article class="pop" data-popup="${v.id}" data-phase="${v.phase}" data-waitlist="${v.waitlist?.phase ?? ""}">
+  return html`<article class="pop" data-popup="${v.id}" data-phase="${v.phase}" ${invite?.onList || options.early ? raw("data-for-list") : ""} data-waitlist="${v.waitlist?.phase ?? ""}">
   <header class="pop-hero">
     <div class="pop-hero__art ${isPoster(v.cover) ? "pop-hero__art--poster" : ""}">
       ${v.cover ? photo(v.cover, posterWords(v.cover), "(max-width: 899px) 100vw, 620px", { eager: true }) : scene({ room: "blush", cake: "red-velvet-rose", title: [`${format.weekday.format(start)},`, `${format.dayOfMonth.format(start)} ${format.month.format(start)}.`], wide: false, heading: "p", evening: true })}

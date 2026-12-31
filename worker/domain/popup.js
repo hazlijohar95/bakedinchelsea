@@ -51,15 +51,15 @@ export { cutoffFollowsDate, defaultCutoff, eveningBefore, ID, mytInstant, mytPar
  * @property {number} listReserve  Slices only the priority list may take until pre-orders open to everyone.
  * @property {string | null} opensAt  Pre-orders open; null opens them on publish.
  * @property {string | null} cutoffAt  Pre-orders close; null closes them at the start.
- * @property {number} earlyHours  The priority list and passport holders may pre-order this long before opensAt. 0 turns it off.
+ * @property {number} earlyHours  Waitlist invitees, passport holders and the priority list may pre-order this long before opensAt. 0 turns it off. The list may from when Marina tells them (see phaseOf).
  * @property {0 | 15 | 20} windowMinutes  0: no collection windows.
  * @property {number} windowCapacity  Passes per window.
  * @property {Flavour[]} flavours
  *
  * @typedef {PopupFields & {
  *   id: string, status: PopupStatus, publishedAt: string | null, cancelledAt: string | null,
- *   changedAt: string | null, revision: number, createdAt: string, updatedAt: string
- * }} Popup
+ *   changedAt: string | null, revision: number, createdAt: string, updatedAt: string, listOpen: boolean
+ * }} Popup  `listOpen`: Marina has told the priority list, so they may pre-order from then on (see phaseOf).
  *
  * @typedef {object} Usage  What passes and the tally already hold, from the store.
  * @property {Map<string, { held: number, tally: number }>} flavours  Per flavour slug.
@@ -199,16 +199,18 @@ export function usageWithout(usage, passes) {
 
 /**
  * A pop-up as it stands right now: its record, what is held, what is left, how much of that is `kept` for the priority
- * list (see keptForList), and its phase. popups/live.js builds it.
- * @typedef {{ popup: Popup, usage: Usage, inv: Inventory, kept: number, phase: Phase }} Live
+ * list (see keptForList), and its phase, for everyone and for the priority list. popups/live.js builds it.
+ * @typedef {{ popup: Popup, usage: Usage, inv: Inventory, kept: number, phase: Phase, listPhase: Phase }} Live
  */
 
 /**
  * Where the pop-up stands now. Only draft and cancelled are stored; the rest follows from the clock and the stock.
- * @param {Popup} p @param {Inventory} inv @param {Date} now
+ * `list`: as it stands for someone on the priority list, whose early access starts as soon as Marina tells them, without
+ * waiting for everyone else's. The two are the same from then on.
+ * @param {Popup} p @param {Inventory} inv @param {Date} now @param {{ list?: boolean }} [who]
  * @returns {Phase}
  */
-export function phaseOf(p, inv, now) {
+export function phaseOf(p, inv, now, { list = false } = {}) {
   if (p.status === "draft") return "draft";
   if (p.status === "cancelled") return "cancelled";
   const t = now.getTime();
@@ -219,7 +221,7 @@ export function phaseOf(p, inv, now) {
   const opens = opensAt(p);
   const early = earlyFrom(p);
   const waiting = opens && t < ms(opens);
-  if (waiting && !(early && t >= ms(early))) return "upcoming";
+  if (waiting && !(early && (t >= ms(early) || (list && p.listOpen)))) return "upcoming";
   // Early access can take every slice, and then nothing is left to open to everyone.
   if (inv.flavours.every((f) => f.preorderable === 0)) return "sold_out";
   return waiting ? "early" : "open";

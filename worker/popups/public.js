@@ -22,6 +22,7 @@ import { shortMoment } from "../domain/dates.js";
 import { HELD_TOO_LONG, holdEnd, MIN_HOLD_MS, newAccessKey, newOrderId, replacedCheckout } from "../domain/order.js";
 import {
   cutoffAt,
+  earlyFrom,
   emailKey,
   eventDate,
   OPEN_PASSES_PER_CLIENT,
@@ -40,7 +41,7 @@ import { edgeCached, isEmail, json, jsonBody, page, sameOrigin, str } from "../h
 import { buyerOf, checkBuyer, openPayment } from "../orders/checkout.js";
 import { sameSecret } from "../security/secrets.js";
 import { shareImage, shell } from "../shop/layout.js";
-import { livePopup, liveState, liveWithout, publicView } from "./live.js";
+import { forList, livePopup, liveState, liveWithout, publicView } from "./live.js";
 import { hasBar, passPage, popupPage } from "./pages.js";
 
 /** @typedef {import("../database.js").Database} Database */
@@ -184,7 +185,9 @@ async function popupShow(env, url, id, visitor) {
     getSettings(env.DB),
   ]);
   if (!found) return null;
-  return page(pageOf(found, env, url, { menu, slicesOnly: settings.website === "popup", ...visitor }));
+  // Someone who says they have early access may be on the priority list. Checkout checks.
+  const view = visitor.invite?.onList || visitor.early ? forList(found.view) : found.view;
+  return page(pageOf({ ...found, view }, env, url, { menu, slicesOnly: settings.website === "popup", ...visitor }));
 }
 
 /**
@@ -350,19 +353,19 @@ const notEarly = (popup) =>
  * the pass then uses, or with a passport reward. Null when they may not. They show who they are with their personal
  * link, or by being signed in with the email the order is for (`account`): an email and a phone anyone could have typed
  * don't count. `except` leaves out the checkouts a new one is about to replace, so replacing an early checkout doesn't
- * spend early access twice.
+ * spend early access twice. `listOnly`: only the priority list may order yet, so nothing else counts.
  * @param {Database} d1 @param {string} popupId
- * @param {{ emailKey: string, phone: string, invite: unknown, account: { emailKey: string } | null }} who
+ * @param {{ emailKey: string, phone: string, invite: unknown, account: { emailKey: string } | null, listOnly: boolean }} who
  * @param {Date} now @param {string[]} except
  * @returns {Promise<{ priorityId: string | null, onList: boolean, passport: boolean } | null>}
  */
-async function earlyAccessOf(d1, popupId, { emailKey, phone, invite, account }, now, except) {
+async function earlyAccessOf(d1, popupId, { emailKey, phone, invite, account, listOnly }, now, except) {
   const invited = await invitee(d1, invite, popupId, now);
   const accountKey = account?.emailKey === emailKey ? emailKey : null;
-  const [signupId, placeId] = [invited?.signupId ?? null, invited?.placeId ?? null];
+  const [signupId, placeId] = [listOnly ? null : (invited?.signupId ?? null), invited?.placeId ?? null];
   const [place, card] = await Promise.all([
     priorityFor(d1, { accountKey, signupId, placeId }, popupId, now, except),
-    accountKey ? passportOf(d1, { emailKey, phone }, now, except) : { stamps: 0, used: 0 },
+    accountKey && !listOnly ? passportOf(d1, { emailKey, phone }, now, except) : { stamps: 0, used: 0 },
   ]);
   if (place) return { priorityId: place.id, onList: place.onList, passport: false };
   return passport(card.stamps, card.used).rewards > 0 ? { priorityId: null, onList: false, passport: true } : null;
@@ -387,7 +390,8 @@ async function earlyCheck(request, env) {
   ]);
   if (popup?.status !== "published") return refuse("Not found", 404);
   const mine = open.filter((o) => o.own && o.popupId === popup.id).map((o) => o.id);
-  const buyer = { emailKey: key, phone, invite: body.invite, account };
+  const listOnly = now.getTime() < Date.parse(earlyFrom(popup) ?? "");
+  const buyer = { emailKey: key, phone, invite: body.invite, account, listOnly };
   const early = await earlyAccessOf(env.DB, popup.id, buyer, now, mine);
   return json(early ? { early: true, onList: early.onList } : { early: false, message: notEarly(popup) });
 }
@@ -437,17 +441,18 @@ async function placePreorder(request, env) {
 
   /** What lets this pass in early, if anything. */
   let early = null;
-  if (live.phase === "early") {
+  if (live.listPhase === "early") {
+    const listOnly = live.phase !== "early";
     early = await earlyAccessOf(
       env.DB,
       popup.id,
-      { emailKey: key, phone, invite: body.invite, account },
+      { emailKey: key, phone, invite: body.invite, account, listOnly },
       now,
       replaces,
     );
     if (!early) return refuse(notEarly(popup), 403);
-  } else if (live.phase !== "open") {
-    return refuse(closedMessage(popup, live.phase), 409);
+  } else if (live.listPhase !== "open") {
+    return refuse(closedMessage(popup, live.listPhase), 409);
   }
 
   const cutoff = Date.parse(cutoffAt(popup));

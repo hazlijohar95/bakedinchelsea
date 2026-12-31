@@ -1073,7 +1073,7 @@ export function PopupEditor(props: EditorProps) {
           label="Early access, in hours"
           name="earlyHours"
           className="narrow"
-          help="The priority list and five-stamp passport holders can order this long before everyone else. 0 turns it off."
+          help="Waitlist invites and five-stamp passport holders can order this long before everyone else. The priority list can from when you email them. 0 turns it off for all of them."
           errors={errors}
         >
           {(c) => (

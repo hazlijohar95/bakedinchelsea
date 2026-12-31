@@ -201,6 +201,7 @@ export async function loadWaitlist(c, query) {
           phase: live.phase,
           earlyFrom: earlyFrom(live.popup),
           opensAt: opensAt(live.popup),
+          listOpen: live.popup.listOpen,
           poolLeft,
           kept: live.kept,
           perPersonMax: live.popup.perPersonMax,

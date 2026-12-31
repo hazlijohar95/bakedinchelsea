@@ -116,11 +116,13 @@ export function popupPreview(typed, { usage, publishedAt, now, waitlist = null, 
     revision: 0,
     createdAt: at,
     updatedAt: at,
+    listOpen: false,
   };
   const held = usage ?? { flavours: new Map(), held: 0, listHeld: 0, passes: 0, windows: new Map() };
   const inv = inventory(popup, held);
+  const phase = phaseOf(popup, inv, now);
   const view = publicView(
-    { popup, usage: held, inv, kept: keptForList(popup, inv, held, now), phase: phaseOf(popup, inv, now) },
+    { popup, usage: held, inv, kept: keptForList(popup, inv, held, now), phase, listPhase: phase },
     waitlist,
   );
   return { body: popupPage(view, { turnstileSiteKey: "", cancelled: false, menu }).value, missing: [...missing] };

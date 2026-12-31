@@ -1905,29 +1905,35 @@ test("a priority-list link lets them in whatever details they type, once, and th
   );
 });
 
-test("Marina starts the list's emails: when their turn is, then that it's come, each once, and never to someone who has bought", async () => {
+test("Marina tells the list: they can pre-order at once, each hears once, and never someone who has bought", async () => {
   const now = new Date();
   /** @param {string} name @param {string} email @param {string} phone */
   const add = (name, email, phone) => insertPriorityEntry(env.DB, { name, email, phone, note: "" }, now);
   const ben = await add("Ben", "ben@example.com", "+60122222222");
   await add("Cara", "cara@example.com", "");
   const dee = await add("Dee", "", "+60144444444");
-  const from = hourFrom(Date.now() + DAY);
-  await createPopup("popup-02", { opensAt: myt(from + 48 * HOUR), earlyHours: 48 });
+  await createPopup("popup-02", { opensAt: myt(hourFrom(Date.now() + 2 * DAY)), earlyHours: 24 });
 
   await runWaitlistSchedules(env, now);
   assert.deepEqual(emails, [], "nothing goes before she says so");
+  const early = await buyByLink(ben, { email: "ben@example.com", phone: "0122222222" });
+  assert.equal(early.status, 409, "nor can they order");
   const before = await loadPriorityList(signedIn());
-  assert.deepEqual(before.emails, { open: false, started: false, told: 0, of: 2 });
-  assert.match(before.entries.find((e) => e.id === dee)?.message ?? "", new RegExp(`popup-02\\?p=${dee}`));
+  assert.deepEqual(before.emails, { started: false, told: 0, of: 2 });
+  assert.match(before.entries.find((e) => e.id === dee)?.message ?? "", /Your turn to pre-order starts/);
   assert.equal(before.entries.find((e) => e.id === ben)?.message, null, "he hears by email");
 
   assert.match((await run(emailPriority, { popupId: "popup-01" })).error, /has changed/);
   assert.ok("to" in (await run(emailPriority, { popupId: "popup-02" })));
   assert.deepEqual(emails.map((m) => m.to).sort(), ["ben@example.com", "cara@example.com"]);
-  assert.ok(emails.every((m) => /^Your turn to pre-order for/.test(m.subject)));
+  assert.ok(emails.every((m) => /^It's your turn/.test(m.subject)));
   assert.match(emails.find((m) => m.to === "ben@example.com")?.text ?? "", new RegExp(`popup-02\\?p=${ben}`));
-  assert.deepEqual((await loadPriorityList(signedIn())).emails, { open: false, started: true, told: 2, of: 2 });
+  const after = await loadPriorityList(signedIn());
+  assert.deepEqual(after.emails, { started: true, told: 2, of: 2 });
+  assert.equal(after.next?.listOpen, true);
+  const message = after.entries.find((e) => e.id === dee)?.message ?? "";
+  assert.match(message, /You can pre-order now/);
+  assert.match(message, new RegExp(`popup-02\\?p=${dee}`));
 
   // Added later: the cron tells her too, and nobody else twice.
   emails = [];
@@ -1939,20 +1945,13 @@ test("Marina starts the list's emails: when their turn is, then that it's come, 
     ["eve@example.com"],
   );
 
-  // Early access opens. Ben has already bought by the time the next run comes.
-  emails = [];
-  const opened = myt(Date.now() - MIN);
-  await env.DB.prepare("UPDATE popups SET opens_at = ? WHERE id = 'popup-02'")
-    .bind(myt(Date.parse(opened) + 48 * HOUR))
-    .run();
+  // Ben buys, a day before early access opens to anyone else. Its opening is no news to the list.
   const bought = await buyByLink(ben, { email: "ben@example.com", phone: "0122222222" });
   assert.equal(bought.status, 200, bought.body.error);
   await pay(bought.body.orderId);
   emails = [];
-  await runWaitlistSchedules(env, new Date());
-  await runWaitlistSchedules(env, new Date());
-  assert.deepEqual(emails.map((m) => m.to).sort(), ["cara@example.com", "eve@example.com"]);
-  assert.ok(emails.every((m) => /^It's your turn/.test(m.subject)));
+  await runWaitlistSchedules(env, new Date(Date.now() + 1.5 * DAY));
+  assert.deepEqual(emails, []);
 
   // Cancelled: whoever was told and hasn't bought hears once. Ben hears about his refund instead.
   emails = [];
@@ -1965,6 +1964,49 @@ test("Marina starts the list's emails: when their turn is, then that it's come, 
   await run(removePriority, { id: ben });
   const kept = await env.DB.prepare("SELECT COUNT(*) AS n FROM notifications WHERE ref LIKE ?").bind(`${ben}%`).first();
   assert.equal(kept?.n, 0, "removing someone removes the record of their emails, which holds the address");
+});
+
+test("once the list is told, only the list can order: everyone else still sees the waitlist's page", async () => {
+  const ben = await insertPriorityEntry(
+    env.DB,
+    { name: "Ben", phone: "", email: "ben@example.com", note: "" },
+    new Date(),
+  );
+  await fiveStamps("aisha@example.com", "+60123456789");
+  await createPopup("popup-02", { opensAt: myt(Date.now() + 2 * DAY), earlyHours: 24 });
+  assert.match(await openLink("popup-02", ben), /Your early access opens/);
+  await run(emailPriority, { popupId: "popup-02" });
+
+  /** @param {string} path */
+  const get = async (path) => {
+    const url = new URL(`${ORIGIN}${path}`);
+    return (await popupRoutes(new Request(url), env, ctx, url)) ?? new Response("");
+  };
+  const theirs = await openLink("popup-02", ben);
+  assert.match(theirs, /id="pop-form"/);
+  assert.match(theirs, /data-phase="early" data-for-list/);
+  assert.match(theirs, /Your early access is open until/);
+  const everyones = await (await get("/popups/popup-02")).text();
+  assert.doesNotMatch(everyones, /id="pop-form"/);
+  assert.match(everyones, /data-phase="upcoming"/);
+  assert.match(everyones, /The priority list chooses first <span class="pop-now">Now/);
+  assert.match(everyones, /On the priority list\? Open the link we sent you/);
+  assert.match(await (await get("/popups/popup-02?early")).text(), /id="pop-form"/, "they said they are on it");
+  const live = await (await get("/api/popups/popup-02")).json();
+  assert.deepEqual([live.phase, live.selling, live.listPhase], ["upcoming", false, "early"]);
+
+  const stamps = {
+    email: "aisha@example.com",
+    phone: "012 345 6789",
+    cookie: await accountCookie(env.DB, "aisha@example.com"),
+  };
+  assert.equal((await askEarly(stamps.email, stamps.phone, stamps)).early, false);
+  assert.equal((await buy(stamps)).status, 403, "a full passport waits for early access");
+  assert.equal((await buy({ email: "x@example.com", phone: "0177777777" })).status, 403);
+  const cookie = await accountCookie(env.DB, "ben@example.com");
+  const signed = await buy({ email: "ben@example.com", phone: "0122222222", cookie });
+  assert.equal(signed.status, 200, signed.body.error);
+  assert.equal(await priorityOf(signed.body.orderId), ben, "signed in, without the link");
 });
 
 test("the pop-up's page compares the groups, from joining to collecting", async () => {

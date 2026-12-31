@@ -13,7 +13,7 @@ import { dateTime } from "../domain/dates.js";
 import { earlyFrom, ID, opensAt } from "../domain/popup.js";
 import { FROM_MARINA } from "../emails/layout.js";
 import { nextPopup } from "../emails/news.js";
-import { yourTurnNow, yourTurnSoon } from "../emails/priority.js";
+import { yourTurnNow } from "../emails/priority.js";
 import { invitation, lastCall } from "../emails/waitlist.js";
 import { field } from "../http.js";
 import { sendEmail } from "../notify.js";
@@ -84,17 +84,10 @@ async function earlyEmails(c, p, notes) {
   const invited = /** @type {const} */ ("waitlist");
   return [
     {
-      kind: "priority_soon",
-      audience: list,
-      name: "Your turn is coming",
-      when: `When you press Email on the Priority list page, if that's before ${dateTime(from)}.`,
-      mail: yourTurnSoon(SAMPLE, p, site, notes.list),
-    },
-    {
       kind: "priority_open",
       audience: list,
       name: "It's your turn",
-      when: `By itself from ${dateTime(from)}, to everyone who hasn't pre-ordered, once you have pressed Email.`,
+      when: "When you press Email on the Priority list page. They can pre-order from then on.",
       mail: yourTurnNow(SAMPLE, p, site, notes.list),
     },
     ...(waitlist

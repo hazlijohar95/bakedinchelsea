@@ -1,7 +1,7 @@
 // @ts-check
 // The priority list in the admin: people who signed up at a pop-up table to be served first. Each may pre-order once in
-// the next pop-up's early window, before everyone else. See docs/popups.md, "The priority list". Loaders and actions
-// for the admin app's screens (app/routes/_shell/priority).
+// the next pop-up, from when Marina tells them until it opens to everyone. See docs/popups.md, "The
+// priority list". Loaders and actions for the admin app's screens (app/routes/_shell/priority).
 
 import { withFlash } from "../admin/ui.js";
 import { popupsForList } from "../db/popups.js";
@@ -81,18 +81,16 @@ async function nextPopup(c) {
 }
 
 /**
- * The list, with the next pop-up: the list only matters in its early window, which needs an opening time and early
- * access hours. Then `emails` says how telling them is going (that their turn is coming, or once it's `open`, that it has
- * come), and whoever can only be told by WhatsApp has the
- * `message` to send.
+ * The list, with the next pop-up: the list only matters before it opens to everyone, and needs it to have an opening
+ * time and early access hours. Then `emails` says how telling them they can pre-order is going, and whoever can only be
+ * told by WhatsApp has the `message` to send.
  * @param {AdminCtx} c
  */
 export async function loadPriorityList(c) {
   const [list, next] = await Promise.all([listPriority(c.env.DB, c.now), nextPopup(c)]);
   const reachable = linkable(next, c.now);
-  const open = c.now.getTime() >= Date.parse((reachable && earlyFrom(reachable)) ?? "");
   const { started, told, failed } = reachable
-    ? await priorityEmails(c.env.DB, open ? "priority_open" : "priority_soon", reachable.id)
+    ? await priorityEmails(c.env.DB, reachable.id)
     : { started: false, told: new Set(), failed: new Set() };
   const entries = list.map((e) => ({
     ...e,
@@ -112,11 +110,12 @@ export async function loadPriorityList(c) {
           published: next.status === "published",
           earlyFrom: earlyFrom(next),
           opensAt: next.opensAt,
+          listOpen: next.listOpen,
           /** Slices kept for the list until then. */
           listReserve: next.listReserve,
         }
       : null,
-    emails: reachable ? { open, started, told: byEmail.filter((e) => e.told).length, of: byEmail.length } : null,
+    emails: reachable ? { started, told: byEmail.filter((e) => e.told).length, of: byEmail.length } : null,
   };
 }
 
@@ -139,7 +138,7 @@ export async function loadPriorityEntry(c, id) {
 }
 
 /**
- * Start a pop-up's emails to the list: everyone with an email is told when their turn is, then again when it comes.
+ * Open a pop-up to the list and tell them: everyone on it may pre-order from now on, and hears so by email.
  * The first batch goes at once and the cron sends the rest, to people added later too.
  * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
  */

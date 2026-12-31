@@ -1497,7 +1497,7 @@ test("a pop-up's emails can be read, added to and tested before any goes, and ca
   const v = await loadPopupEmails(signedIn(), "popup-02");
   assert.deepEqual(
     v?.emails.map((e) => e.kind),
-    ["priority_soon", "priority_open", "waitlist_invite", "waitlist_nudge", "popup_news"],
+    ["priority_open", "waitlist_invite", "waitlist_nudge", "popup_news"],
   );
   assert.deepEqual(emails, [], "looking sends nothing");
 
@@ -1508,11 +1508,7 @@ test("a pop-up's emails can be read, added to and tested before any goes, and ca
   const words = "Six new cakes!\nSee you <b>there</b>.";
   assert.match((await run(saveNote, { id: "popup-02", audience: "list", note_list: words })).to ?? "", /emails\?m=/);
   const after = await loadPopupEmails(signedIn(), "popup-02");
-  assert.equal(
-    after?.emails.filter((e) => e.html.includes("Six new cakes!")).length,
-    2,
-    "the list's two, not the others",
-  );
+  assert.equal(after?.emails.filter((e) => e.html.includes("Six new cakes!")).length, 1, "the list's, not the others");
   assert.ok(after?.emails[0].html.includes("See you &lt;b&gt;there&lt;/b&gt;."), "her words are words, never markup");
 
   await run(sendTest, { id: "popup-02", kind: "priority_open" });

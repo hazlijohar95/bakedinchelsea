@@ -29,7 +29,14 @@ import {
 /** A pop-up already read with what it holds, as popupsForList reads them. @param {Popup} popup @param {Usage} usage @param {Date} now @returns {Live} */
 export function liveOf(popup, usage, now) {
   const inv = inventory(popup, usage);
-  return { popup, usage, inv, kept: keptForList(popup, inv, usage, now), phase: phaseOf(popup, inv, now) };
+  return {
+    popup,
+    usage,
+    inv,
+    kept: keptForList(popup, inv, usage, now),
+    phase: phaseOf(popup, inv, now),
+    listPhase: phaseOf(popup, inv, now, { list: true }),
+  };
 }
 
 /** @param {Database} db @param {Popup} popup @param {Date} now @returns {Promise<Live>} */
@@ -61,7 +68,7 @@ export function liveWithout(live, passes, now) {
  * Nothing personal, so it can be cached briefly. Its waitlist only shows until pre-orders open to everyone.
  * @param {Live} live @param {PopupWaitlist | null} waitlist
  */
-export function publicView({ popup: p, usage, inv, kept, phase }, waitlist) {
+export function publicView({ popup: p, usage, inv, kept, phase, listPhase }, waitlist) {
   const forOthers = leftForOthers({ inv, kept });
   return {
     id: p.id,
@@ -76,6 +83,10 @@ export function publicView({ popup: p, usage, inv, kept, phase }, waitlist) {
     cover: p.cover,
     url: `/popups/${p.id}`,
     phase,
+    /** The phase for someone on the priority list, who may be choosing already. See forList. */
+    listPhase,
+    /** Only the priority list may choose yet. */
+    listOnly: phase === "upcoming" && listPhase !== "upcoming",
     waitlist: phase === "upcoming" || phase === "early" ? waitlist : null,
     preorders: offersPreorders(p),
     selling: selling(phase),
@@ -104,3 +115,9 @@ export function publicView({ popup: p, usage, inv, kept, phase }, waitlist) {
 }
 
 /** @typedef {ReturnType<typeof publicView>} PublicPopup */
+
+/**
+ * The same, as someone on the priority list sees it. site/js/shop/popup.js and account.js read the counts the same way.
+ * @param {PublicPopup} v @returns {PublicPopup}
+ */
+export const forList = (v) => ({ ...v, phase: v.listPhase, selling: selling(v.listPhase) });

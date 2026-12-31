@@ -1,7 +1,7 @@
 // @ts-check
-// The words sent to the priority list, as pure functions: that their turn is coming, that it has come, and that the
-// pop-up is off. worker/popups/notify.js decides when they go out. The list was written by hand, so each carries a
-// personal link that uses the place whatever details they type.
+// The words sent to the priority list, as pure functions: that they can pre-order, and that the pop-up is off.
+// worker/popups/notify.js decides when they go out. The list was written by hand, so each carries a personal link that
+// uses the place whatever details they type.
 
 import { earlyFrom, opensAt, slicesText, sliceWord } from "../domain/popup.js";
 import { moment, ownWords, renderEmail } from "./layout.js";
@@ -26,41 +26,7 @@ const rules = (p) => [
 ];
 
 /**
- * Before early access opens: when their turn is.
- * @param {Place} e @param {Popup} p @param {string} siteUrl @param {string} [note]  Marina's own words. @returns {Rendered}
- */
-export function yourTurnSoon(e, p, siteUrl, note = "") {
-  const from = moment(earlyFrom(p) ?? p.startsAt);
-  const until = opensAt(p);
-  return renderEmail({
-    siteUrl,
-    subject: `Your turn to pre-order for ${p.title}: ${from}`,
-    preheader: "You're on our priority list, so you can order before it opens to everyone.",
-    art: ART,
-    heading: `You get to choose early, ${e.name}.`,
-    lede: `You signed up to our priority list, so you can pre-order for ${p.title} before it opens to everyone.`,
-    blocks: [
-      ...ownWords(note),
-      {
-        kind: "note",
-        text: `Your turn starts ${from}.${until ? ` Pre-orders open to everyone ${moment(until)}, if any slices are left.` : ""}`,
-      },
-      { kind: "facts", rows: popupFacts(p) },
-      { kind: "button", label: "Open my page", href: placeUrl(siteUrl, e.id, p.id) },
-      { kind: "section", text: "Good to know" },
-      {
-        kind: "list",
-        items: [
-          "Keep this email. The button is your own link, and you can order from it once your turn starts.",
-          ...rules(p),
-        ],
-      },
-    ],
-  });
-}
-
-/**
- * Early access is open.
+ * They can pre-order: as soon as Marina tells them, or once early access is open.
  * @param {Place} e @param {Popup} p @param {string} siteUrl @param {string} [note]  Marina's own words. @returns {Rendered}
  */
 export function yourTurnNow(e, p, siteUrl, note = "") {
@@ -101,7 +67,7 @@ export function turnOff(p, siteUrl) {
 export function placeMessage(e, p, siteUrl, now) {
   const from = earlyFrom(p);
   const turn =
-    from && now.getTime() < Date.parse(from)
+    !p.listOpen && from && now.getTime() < Date.parse(from)
       ? `Your turn to pre-order starts ${moment(from)}`
       : "You can pre-order now";
   return `Hi ${e.name}, it's Baked in Chelsea. You're on our priority list for ${p.title}, ${whenText(p)}. ${turn}, with your own link: ${placeUrl(siteUrl, e.id, p.id)} Please keep it to yourself: it's for one pre-order, and whoever opens it can use it.`;

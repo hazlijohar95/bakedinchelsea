@@ -181,7 +181,8 @@ export const LIST_EMAIL = "(kind LIKE 'priority_%' OR (kind = 'waitlist_failed' 
 export const priorityRef = (entryId, popupId) => `${entryId}~${popupId}`;
 
 /**
- * Marina has said to email the list about this pop-up, so the cron may. Nothing goes to the list before she does.
+ * Marina has said to email the list about this pop-up, so the cron may, and everyone on it may pre-order from now on
+ * (`listOpen` in db/popups.js). Nothing goes to the list before she does.
  * @param {Database} db @param {string} popupId @param {Date} now
  */
 export const startPriorityEmails = (db, popupId, now) =>
@@ -200,7 +201,8 @@ const TOLD = (kinds) => `EXISTS (SELECT 1 FROM notifications n WHERE n.kind IN (
 /**
  * The next people to email about a pop-up, in the list's order, once Marina has started its emails. Whoever has
  * pre-ordered, or used their place, isn't told again. "priority_off", the cancellation, goes only to those told before.
- * @param {Database} db @param {"priority_soon" | "priority_open" | "priority_off"} kind @param {string} popupId
+ * "priority_soon" said when their turn was, from before telling them opened it to them. The ledger may still have some.
+ * @param {Database} db @param {"priority_open" | "priority_off"} kind @param {string} popupId
  * @param {Date} now @param {number} limit
  */
 export async function priorityToTell(db, kind, popupId, now, limit) {
@@ -217,11 +219,12 @@ export async function priorityToTell(db, kind, popupId, now, limit) {
 }
 
 /**
- * Whether Marina has started a pop-up's emails to the list, the entries that have been sent this one, and those it
- * failed for, which the cron tries again.
- * @param {Database} db @param {"priority_soon" | "priority_open"} kind @param {string} popupId
+ * Whether Marina has started a pop-up's emails to the list, the entries told they can pre-order, and those it failed
+ * for, which the cron tries again.
+ * @param {Database} db @param {string} popupId
  */
-export async function priorityEmails(db, kind, popupId) {
+export async function priorityEmails(db, popupId) {
+  const kind = "priority_open";
   const { results } = await db
     .prepare(
       `SELECT DISTINCT kind, split_part(ref, '~', 1) AS entry FROM notifications

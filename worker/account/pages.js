@@ -14,6 +14,7 @@ import { passUrl, whenText, windowText } from "../emails/popups.js";
 import { placeUrl } from "../emails/priority.js";
 import { answersUrl, inviteUrl, shareOnWhatsApp, shareUrl } from "../emails/waitlist.js";
 import { html, raw } from "../http.js";
+import { forList } from "../popups/live.js";
 import { botCheckWidget } from "../shop/layout.js";
 import { codeForm, passportCard } from "../shop/member.js";
 import { datesCard } from "./dates.js";
@@ -107,9 +108,10 @@ export function accountPage({
   /** Pop-ups with a card or a pass, whose waitlist has nothing left to say. */
   const settled = new Set(bought);
   const joined = new Set(signups.map((s) => s.waitlist.popupId));
-  for (const v of popups) {
-    if (bought.has(v.id)) continue;
-    const way = wayIn(v, records, passport);
+  for (const popup of popups) {
+    if (bought.has(popup.id)) continue;
+    const way = wayIn(popup, records, passport);
+    const v = way?.onList ? forList(popup) : popup;
     // Once pre-orders have opened to everyone, or gone, no more invitations go out, so the pop-up's own card takes over.
     const invitesOver = v.phase !== "upcoming" && v.phase !== "early";
     if (!way && v.phase !== "open" && !(invitesOver && joined.has(v.id))) continue;

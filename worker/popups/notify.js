@@ -9,9 +9,9 @@ import { getPopup, listPopups } from "../db/popups.js";
 import { priorityRef, priorityToTell } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
 import { CONFIRMED, PAID_AFTER_CANCEL } from "../domain/order.js";
-import { earlyFrom, emailKey, eventDate, opensAt } from "../domain/popup.js";
+import { emailKey, eventDate } from "../domain/popup.js";
 import * as words from "../emails/popups.js";
-import { turnOff, yourTurnNow, yourTurnSoon } from "../emails/priority.js";
+import { turnOff, yourTurnNow } from "../emails/priority.js";
 import { getsReminder } from "../emails/schedule.js";
 import { alert, allowance, email, notifyPaidAfterCancel, passEmail, remind, settle, waitlistEmail } from "../notify.js";
 import { liveState } from "./live.js";
@@ -70,7 +70,7 @@ export async function passPaid(env, order, late) {
     ...(alike.length && together > popup.perPersonMax
       ? [alert(env, "popup_alike", pass.id, words.alikePassTelegram(popup, pass, alike, env.SITE_URL))]
       : []),
-    ...(live.phase === "sold_out" && !waiting
+    ...(live.listPhase === "sold_out" && !waiting
       ? [alert(env, "popup_soldout", popup.id, words.soldOutTelegram(live, env.SITE_URL))]
       : []),
   ]);
@@ -173,17 +173,13 @@ export async function sendCutoffSummary(env, popup, now) {
 }
 
 /**
- * What the priority list should hear about a pop-up now, if anything: when their turn is, that it has come, or that
- * the pop-up is off. While it is sold out they wait, in case an unpaid checkout lets its slices go.
+ * What the priority list should hear about a pop-up now, if anything: that they can pre-order, or that the pop-up is
+ * off. While it is sold out they wait, in case an unpaid checkout lets its slices go.
  * @param {Env} env @param {Popup} popup @param {Date} now
  */
 async function priorityNews(env, popup, now) {
   if (popup.status === "cancelled") return "priority_off";
-  const [from, until] = [earlyFrom(popup), opensAt(popup)];
-  if (!from || !until) return null;
-  if (now.getTime() < Date.parse(from)) return "priority_soon";
-  if (now.getTime() >= Date.parse(until)) return null;
-  return (await liveState(env.DB, popup, now)).phase === "early" ? "priority_open" : null;
+  return (await liveState(env.DB, popup, now)).listPhase === "early" ? "priority_open" : null;
 }
 
 /**
@@ -206,11 +202,7 @@ export async function sendPriorityEmails(env, now, limit) {
       popup.id,
       due.map((e) => {
         const mail =
-          news === "priority_soon"
-            ? yourTurnSoon(e, popup, env.SITE_URL, note)
-            : news === "priority_open"
-              ? yourTurnNow(e, popup, env.SITE_URL, note)
-              : turnOff(popup, env.SITE_URL);
+          news === "priority_open" ? yourTurnNow(e, popup, env.SITE_URL, note) : turnOff(popup, env.SITE_URL);
         return waitlistEmail(env, news, { id: priorityRef(e.id, popup.id), email: e.email }, mail);
       }),
     );
