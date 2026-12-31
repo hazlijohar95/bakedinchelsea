@@ -6,7 +6,7 @@ The public site is plain HTML, CSS and JavaScript modules, with no framework. Ev
 
 ## Update the site
 
-Almost every change happens in [`site/content.js`](site/content.js): pop-ups, cake photos, press and the social links. Empty strings hide what they belong to. Contact details live on [`site/contact/index.html`](site/contact/index.html).
+The home page's cake photos, press and social links are in [`site/content.js`](site/content.js). Empty strings hide what they belong to. Pop-ups, the menu and prices are managed in the admin. Contact details live on [`site/contact/index.html`](site/contact/index.html).
 
 The footer is the same on every page. The shop renders it in `worker/shop/layout.js` from `SITE.links`. The static pages repeat it in their HTML, and `npm test` fails if any footer's links drift from the shop's.
 
@@ -93,7 +93,7 @@ npm install
 npm run dev
 ```
 
-The site opens at <http://127.0.0.1:4173/site/>. To preview the page at another moment, add `?now=` with an ISO time, for example `?now=2026-12-05T16:00:00%2B08:00`.
+The site opens at <http://localhost:4173/>. To preview the page at another moment, add `?now=` with an ISO time, for example `?now=2026-12-05T16:00:00%2B08:00`.
 
 The admin is at <http://localhost:4173/admin>. Sign in with an address listed in `ADMIN_EMAILS` in `.dev.vars` (copy `.dev.vars.example`); in development the sign-in link prints in the dev server's output instead of being emailed. While it runs, `node tools/admin-seed.mjs` fills the local database with sample orders, requests and pop-ups. That database is a Postgres kept in `.cloudflare/postgres`, which `npm run dev` starts and `DATABASE_URL` in `.dev.vars` points at.
 
