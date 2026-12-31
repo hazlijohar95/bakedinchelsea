@@ -87,7 +87,7 @@ async function earlyEmails(c, p, notes) {
       kind: "priority_open",
       audience: list,
       name: "It's your turn",
-      when: "When you press Email on the Priority list page. They can pre-order from then on.",
+      when: "When you press Email on the Priority list page, or on one person's. They can pre-order from then on.",
       mail: yourTurnNow(SAMPLE, p, site, notes.list),
     },
     ...(waitlist

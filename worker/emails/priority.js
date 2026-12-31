@@ -62,12 +62,13 @@ export function turnOff(p, siteUrl) {
 
 /**
  * What Marina sends someone herself, by WhatsApp: most often someone who gave only a phone number.
- * @param {Place} e @param {Popup} p @param {string} siteUrl @param {Date} now
+ * `told`: she has let them pre-order already.
+ * @param {Place} e @param {Popup} p @param {string} siteUrl @param {Date} now @param {boolean} told
  */
-export function placeMessage(e, p, siteUrl, now) {
+export function placeMessage(e, p, siteUrl, now, told) {
   const from = earlyFrom(p);
   const turn =
-    !p.listOpen && from && now.getTime() < Date.parse(from)
+    !told && from && now.getTime() < Date.parse(from)
       ? `Your turn to pre-order starts ${moment(from)}`
       : "You can pre-order now";
   return `Hi ${e.name}, it's Baked in Chelsea. You're on our priority list for ${p.title}, ${whenText(p)}. ${turn}, with your own link: ${placeUrl(siteUrl, e.id, p.id)} Please keep it to yourself: it's for one pre-order, and whoever opens it can use it.`;

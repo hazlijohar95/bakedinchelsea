@@ -69,12 +69,21 @@ export async function getPriorityEntry(db, id, now) {
 }
 
 /**
+ * Whether Marina has told an entry `e` about a pop-up, on its own or with the whole list, so it may pre-order without
+ * waiting for early access. See startPriorityEmails. @param {string} popup  Its id, as the query binds it.
+ */
+const STARTED = (popup) => `EXISTS (SELECT 1 FROM notifications n
+  WHERE n.kind = 'priority_start' AND n.ref IN (${popup}, e.id || '~' || ${popup}))`;
+
+/**
  * The first entry that is this person's, counts at this pop-up, and whose early access no pass holds. A waitlist
  * invitation is theirs when they opened its link: `signupId` is the signup it proved. So is a hand-written place:
  * `placeId` is the one their link named, and one with the email they are signed in with, `accountKey`, is theirs too.
  * Details they only typed prove nothing: a friend, or anyone at the table, may know them. An invitation counts only at its own pop-up and is used before a hand-written place, which would
  * otherwise carry on to the pop-up after. `except` leaves out the checkouts a new one is about to replace.
- * @param {Database} db @param {{ accountKey: string | null, signupId: string | null, placeId: string | null }} who
+ * `listOnly`: early access hasn't opened, so only a hand-written place Marina has told counts.
+ * @param {Database} db
+ * @param {{ accountKey: string | null, signupId: string | null, placeId: string | null, listOnly: boolean }} who
  * @param {string} popupId @param {Date} now
  * @param {string[]} [except]
  * @returns {Promise<{ id: string, onList: boolean } | null>}  `onList`: a hand-written place, not an invitation.
@@ -85,29 +94,40 @@ export async function priorityFor(db, who, popupId, now, except = []) {
       `SELECT e.id, e.waitlist_entry_id FROM priority_list e
        WHERE (e.waitlist_entry_id = ?5 OR (e.waitlist_entry_id IS NULL AND (e.id = ?6 OR (e.email_key <> '' AND e.email_key = ?2))))
          AND (e.popup_id IS NULL OR e.popup_id = ?4)
+         AND (?7::int = 0 OR (e.waitlist_entry_id IS NULL AND ${STARTED("?4")}))
          AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = e.id AND ${holding("o")}
            AND o.id NOT IN (SELECT jsonb_array_elements_text(?3::jsonb)))
        ORDER BY e.popup_id IS NULL, e.id IS DISTINCT FROM ?6::text, e.position LIMIT 1`,
     )
-    .bind(now.toISOString(), who.accountKey, JSON.stringify(except), popupId, who.signupId, who.placeId)
+    .bind(
+      now.toISOString(),
+      who.accountKey,
+      JSON.stringify(except),
+      popupId,
+      who.signupId,
+      who.placeId,
+      who.listOnly ? 1 : 0,
+    )
     .first();
   return row ? { id: text(row.id), onList: row.waitlist_entry_id === null } : null;
 }
 
 /**
  * The hand-written place a personal link names, or null once it's gone or a pass for another pop-up has used it. The id
- * is random, so only someone sent the link knows it.
+ * is random, so only someone sent the link knows it. `told`: Marina has told them, so they may pre-order already.
  * @param {Database} db @param {string} id @param {string} popupId @param {Date} now
  */
 export async function priorityPlace(db, id, popupId, now) {
   const row = await db
     .prepare(
-      `SELECT e.id, e.name, e.email, e.phone FROM priority_list e WHERE e.id = ?2 AND e.waitlist_entry_id IS NULL
+      `SELECT e.id, e.name, e.email, e.phone, ${STARTED("?3")} AS told FROM priority_list e WHERE e.id = ?2 AND e.waitlist_entry_id IS NULL
          AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = e.id AND o.popup_id <> ?3 AND ${holding("o")})`,
     )
     .bind(now.toISOString(), id, popupId)
     .first();
-  return row ? { id: text(row.id), name: text(row.name), email: text(row.email), phone: text(row.phone) } : null;
+  if (!row) return null;
+  const [name, email, phone] = [text(row.name), text(row.email), text(row.phone)];
+  return { id: text(row.id), name, email, phone, told: row.told === 1 };
 }
 
 /** @param {PriorityFields} f */
@@ -181,16 +201,16 @@ export const LIST_EMAIL = "(kind LIKE 'priority_%' OR (kind = 'waitlist_failed' 
 export const priorityRef = (entryId, popupId) => `${entryId}~${popupId}`;
 
 /**
- * Marina has said to email the list about this pop-up, so the cron may, and everyone on it may pre-order from now on
- * (`listOpen` in db/popups.js). Nothing goes to the list before she does.
- * @param {Database} db @param {string} popupId @param {Date} now
+ * Marina has said to email the list about this pop-up, or just one entry, so the cron may, and they may pre-order from
+ * now on. The whole list's is `listOpen` in db/popups.js. Nothing goes to anyone before she does.
+ * @param {Database} db @param {string} popupId @param {Date} now @param {string} [entryId]
  */
-export const startPriorityEmails = (db, popupId, now) =>
-  claim(db, { kind: "priority_start", ref: popupId, recipient: "list" }, now);
+export const startPriorityEmails = (db, popupId, now, entryId) =>
+  claim(db, { kind: "priority_start", ref: entryId ? priorityRef(entryId, popupId) : popupId, recipient: "list" }, now);
 
 /** Everyone on the hand-written list still to be told something about a pop-up, by email. `?1` now, `?2` the pop-up. */
 const TO_TELL = `FROM priority_list e WHERE e.waitlist_entry_id IS NULL AND e.email <> ''
-  AND EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'priority_start' AND n.ref = ?2)
+  AND ${STARTED("?2")}
   AND NOT EXISTS (SELECT 1 FROM orders o WHERE ${holding("o")}
     AND (o.priority_id = e.id OR (o.kind = 'popup' AND o.popup_id = ?2 AND o.email_key = e.email_key)))`;
 
@@ -219,8 +239,8 @@ export async function priorityToTell(db, kind, popupId, now, limit) {
 }
 
 /**
- * Whether Marina has started a pop-up's emails to the list, the entries told they can pre-order, and those it failed
- * for, which the cron tries again.
+ * Whether Marina has started a pop-up's emails to the whole list, the entries she started on their own, those told they
+ * can pre-order, and those it failed for, which the cron tries again.
  * @param {Database} db @param {string} popupId
  */
 export async function priorityEmails(db, popupId) {
@@ -229,15 +249,18 @@ export async function priorityEmails(db, popupId) {
     .prepare(
       `SELECT DISTINCT kind, split_part(ref, '~', 1) AS entry FROM notifications
        WHERE (kind = 'priority_start' AND ref = ?1)
-         OR (kind = ?2 AND split_part(ref, '~', 2) = ?1)
+         OR (kind IN ('priority_start', ?2) AND split_part(ref, '~', 2) = ?1)
          OR (kind = 'waitlist_failed' AND split_part(ref, '~', 2) = ?1 AND starts_with(recipient, ?2 || '~'))`,
     )
     .bind(popupId, kind)
     .all();
   const entries = (/** @type {Kind | "waitlist_failed"} */ of) =>
     new Set(results.filter((r) => r.kind === of).map((r) => text(r.entry)));
+  const started = entries("priority_start");
   return {
-    started: results.some((r) => r.kind === "priority_start"),
+    // The whole list's names the pop-up alone.
+    started: started.has(popupId),
+    startedOne: started,
     told: entries(kind),
     failed: entries("waitlist_failed"),
   };

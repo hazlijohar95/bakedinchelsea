@@ -5,7 +5,7 @@ import { Page, title } from "../../../components/Page";
 import { EntryFields } from "../../../components/priority";
 import { A } from "../../../components/ui";
 import { SendInvite } from "../../../components/waitlist";
-import { getPriorityEntry, removePriority, savePriority } from "../../../server/priority";
+import { emailPriorityOne, getPriorityEntry, removePriority, savePriority } from "../../../server/priority";
 
 export const Route = createFileRoute("/_shell/priority/$id")({
   staticData: { section: "priority" },
@@ -17,6 +17,37 @@ export const Route = createFileRoute("/_shell/priority/$id")({
   head: ({ loaderData }) => title(loaderData?.name ?? "Priority list"),
   component: PriorityEntry,
 });
+
+type Entry = Awaited<ReturnType<typeof getPriorityEntry>> & {};
+type PlaceLink = NonNullable<Entry["link"]>;
+
+/** Letting just this person pre-order, and telling them, or how that went. */
+function LetIn({ e, link }: { e: Entry; link: PlaceLink }) {
+  if (link.failed)
+    return (
+      <p className="alert" role="note">
+        We couldn't reach {e.email}. We keep trying, but check the address, or send their link yourself.
+      </p>
+    );
+  if (link.letIn || (link.works && !e.email))
+    return (
+      <p>
+        They can pre-order now.{" "}
+        {link.told ? "We've emailed them." : e.email ? "Their email is on its way." : "Send them the link."}
+      </p>
+    );
+  return (
+    <ActionForm action={emailPriorityOne} hidden={{ id: e.id, popupId: link.popup.id }}>
+      <button
+        type="submit"
+        className="btn primary"
+        data-confirm={`${e.email ? `Email ${e.name} about` : `Let ${e.name} into`} ${link.popup.title}? They can pre-order and pay straight away. Nobody else is told.`}
+      >
+        {e.email ? `Email ${e.name}` : `Let ${e.name} pre-order now`}
+      </button>
+    </ActionForm>
+  );
+}
 
 function PriorityEntry() {
   const e = Route.useLoaderData();
@@ -50,15 +81,18 @@ function PriorityEntry() {
         <div className="split-side">
           {e.link ? (
             <section className="panel stack" aria-labelledby="link-h">
-              <h2 id="link-h">Their link to {e.link.popup}</h2>
+              <h2 id="link-h">Their link to {e.link.popup.title}</h2>
+              <LetIn e={e} link={e.link} />
               <SendInvite
                 url={e.link.url}
                 message={e.link.message}
                 phone={e.phone}
                 hint={
-                  e.email
-                    ? "It lets them pre-order early, whatever details they type. If the email didn't reach them, send it yourself."
-                    : "It lets them pre-order early, whatever details they type. They have no email here, so send it yourself."
+                  !e.link.works
+                    ? "It won't let them order until you press the button above."
+                    : e.email
+                      ? "It lets them pre-order early, whatever details they type. If the email didn't reach them, send it yourself."
+                      : "It lets them pre-order early, whatever details they type. They have no email here, so send it yourself."
                 }
               />
             </section>

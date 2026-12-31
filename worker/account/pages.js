@@ -111,7 +111,8 @@ export function accountPage({
   for (const popup of popups) {
     if (bought.has(popup.id)) continue;
     const way = wayIn(popup, records, passport);
-    const v = way?.onList ? forList(popup) : popup;
+    const told = popup.listOnly || records.toldOf.includes(popup.id);
+    const v = way?.onList && told ? forList(popup) : popup;
     // Once pre-orders have opened to everyone, or gone, no more invitations go out, so the pop-up's own card takes over.
     const invitesOver = v.phase !== "upcoming" && v.phase !== "early";
     if (!way && v.phase !== "open" && !(invitesOver && joined.has(v.id))) continue;
@@ -236,7 +237,7 @@ function popupCard(v, way, stampsPhone) {
           : v.phase === "sold_out"
             ? "Pre-orders are sold out. Walk-ins are welcome while slices last."
             : "Pre-orders are closed. Walk-ins are welcome while slices last.";
-  return html`<section class="acct-card acct-card--blush" data-popup="${v.id}" data-phase="${v.phase}" ${onList ? raw("data-on-list") : ""}>
+  return html`<section class="acct-card acct-card--blush" data-popup="${v.id}" data-phase="${v.phase}" ${onList ? raw("data-on-list") : ""} ${v.asList ? raw("data-for-list") : ""}>
   <p class="label">${way?.label ?? (v.phase === "open" ? "Open now" : v.phase === "live" ? "On now" : "Walk-ins welcome")}</p>
   <h2 class="h2">${v.title}</h2>
   <p>${whenText({ startsAt: v.start, endsAt: v.end })}<br>${v.venue}, ${v.area}</p>

@@ -7,8 +7,10 @@ import { afterEach, beforeEach, test } from "node:test";
 import { icsFor } from "../site/js/calendar.js";
 import { schedule } from "../site/js/schedule.js";
 import { localDb } from "../tools/local-db.mjs";
+import { accountRoutes } from "../worker/account/public.js";
 import { failedEmails } from "../worker/admin/inbox.js";
 import { loadOrder } from "../worker/admin/orders.js";
+import { recordsOfAccount } from "../worker/db/accounts.js";
 import { getOrder, listOrders, moveOrder } from "../worker/db/orders.js";
 import { insertPassIfRoom, passesOf, redeemPass, undoRedeem } from "../worker/db/passes.js";
 import { addTally, getPopup, insertPopup, setPopupStatus, updatePopup, usageOf } from "../worker/db/popups.js";
@@ -24,7 +26,14 @@ import { expireHolds, reconcilePayments, sendMissedConfirmations } from "../work
 import { orderApi } from "../worker/orders/routes.js";
 import { cancelPass, cancelPopup, loadPopup, savePopup, unpublishPopup } from "../worker/popups/admin.js";
 import { doorApiRoutes } from "../worker/popups/door.js";
-import { emailPriority, loadPriorityList, removePriority, savePriority } from "../worker/popups/priority.js";
+import {
+  emailPriority,
+  emailPriorityOne,
+  loadPriorityEntry,
+  loadPriorityList,
+  removePriority,
+  savePriority,
+} from "../worker/popups/priority.js";
 import { popupRoutes } from "../worker/popups/public.js";
 import { runPopupSchedules } from "../worker/popups/schedule.js";
 import { actOf } from "../worker/result.js";
@@ -2007,6 +2016,102 @@ test("once the list is told, only the list can order: everyone else still sees t
   const signed = await buy({ email: "ben@example.com", phone: "0122222222", cookie });
   assert.equal(signed.status, 200, signed.body.error);
   assert.equal(await priorityOf(signed.body.orderId), ben, "signed in, without the link");
+});
+
+test("Marina can tell one person: only they hear and only they can order, and the rest hear later", async () => {
+  /** @param {string} name @param {string} email @param {string} [phone] */
+  const add = (name, email, phone = "") => insertPriorityEntry(env.DB, { name, email, phone, note: "" }, new Date());
+  const cara = await add("Cara", "cara@example.com");
+  const ben = await add("Ben", "ben@example.com");
+  const dee = await add("Dee", "", "+60144444444");
+  await createPopup("popup-02", { opensAt: myt(Date.now() + 2 * DAY), earlyHours: 24 });
+  const linkOf = async (/** @type {string} */ id) => (await loadPriorityEntry(signedIn(), id))?.link;
+  assert.deepEqual([(await linkOf(ben))?.letIn, (await linkOf(ben))?.works], [false, false]);
+
+  assert.match((await run(emailPriorityOne, { id: ben, popupId: "popup-01" })).error, /has changed/);
+  assert.match((await run(emailPriorityOne, { id: ben, popupId: "popup-02" })).to, /m=priority_emailed_one/);
+  await run(emailPriorityOne, { id: ben, popupId: "popup-02" });
+  await runWaitlistSchedules(env, new Date());
+  assert.deepEqual(
+    emails.map((m) => [m.to, /^It's your turn/.test(m.subject)]),
+    [["ben@example.com", true]],
+    "once, and nobody else",
+  );
+  const link = await linkOf(ben);
+  assert.deepEqual([link?.letIn, link?.works, link?.told], [true, true, true]);
+  const list = await loadPriorityList(signedIn());
+  assert.deepEqual(list.emails, { started: false, told: 1, of: 2 }, "the button for everyone is still there");
+  assert.equal(list.next?.listOpen, false);
+
+  assert.match(await openLink("popup-02", ben), /data-phase="early" data-for-list/);
+  const hers = await openLink("popup-02", cara);
+  assert.match(hers, /data-phase="upcoming"/);
+  assert.doesNotMatch(hers, /data-for-list|id="pop-form"/);
+  const url = new URL(`${ORIGIN}/popups/popup-02?early`);
+  const early = (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
+  assert.doesNotMatch(early, /data-for-list|id="pop-form"|On the priority list\?/, "nothing changes for the public");
+
+  const refused = await buyByLink(cara, { email: "cara@example.com", phone: "0133333333" });
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error, /Pre-orders open/);
+  const signed = await buy({
+    email: "cara@example.com",
+    phone: "0133333333",
+    cookie: await accountCookie(env.DB, "cara@example.com"),
+  });
+  assert.equal(signed.status, 409, "nor signed in");
+  const bought = await buyByLink(ben, { email: "ben@example.com", phone: "0122222222" });
+  assert.equal(bought.status, 200, bought.body.error);
+  await pay(bought.body.orderId);
+  assert.match((await run(emailPriorityOne, { id: ben, popupId: "popup-02" })).error, /already used/);
+
+  // Someone with only a phone is let in the same way, and hears by WhatsApp.
+  assert.match((await linkOf(dee))?.message ?? "", /Your turn to pre-order starts/);
+  assert.match((await run(emailPriorityOne, { id: dee, popupId: "popup-02" })).to, /m=priority_let_in/);
+  assert.match((await linkOf(dee))?.message ?? "", /You can pre-order now/);
+
+  emails = [];
+  await run(emailPriority, { popupId: "popup-02" });
+  assert.deepEqual(
+    emails.map((m) => m.to),
+    ["cara@example.com"],
+    "then the rest",
+  );
+});
+
+test("someone told on their own can order from their account, and stays let in when their address is corrected", async () => {
+  const wrong = await insertPriorityEntry(
+    env.DB,
+    { name: "Ben", phone: "", email: "bem@example.com", note: "" },
+    new Date(),
+  );
+  await createPopup("popup-02", { opensAt: myt(Date.now() + 2 * DAY), earlyHours: 24 });
+  await run(emailPriorityOne, { id: wrong, popupId: "popup-02" });
+  emails = [];
+  await run(savePriority, { id: wrong, name: "Ben", phone: "", email: "ben@example.com", note: "" });
+  await runWaitlistSchedules(env, new Date());
+  assert.deepEqual(
+    emails.map((m) => m.to),
+    ["ben@example.com"],
+    "the right address hears",
+  );
+  const records = await recordsOfAccount(env.DB, "ben@example.com", new Date());
+  assert.deepEqual(records.toldOf, ["popup-02"]);
+  assert.notEqual(records.placeId, wrong);
+  assert.match(await openLink("popup-02", records.placeId ?? ""), /id="pop-form"/);
+  const cookie = await accountCookie(env.DB, "ben@example.com");
+  /** @param {string} who  A session's cookie. */
+  const account = async (who) => {
+    const url = new URL(`${ORIGIN}/account`);
+    return (await (await accountRoutes(new Request(url, { headers: { cookie: who } }), env, ctx, url))?.text()) ?? "";
+  };
+  assert.match(await account(cookie), /data-popup="popup-02" data-phase="early" data-on-list data-for-list/);
+  await insertPriorityEntry(env.DB, { name: "Cara", phone: "", email: "cara@example.com", note: "" }, new Date());
+  const hers = await account(await accountCookie(env.DB, "cara@example.com"));
+  assert.match(hers, /data-popup="popup-02" data-phase="upcoming" data-on-list/);
+  assert.doesNotMatch(hers, /data-for-list/);
+  const bought = await buy({ email: "ben@example.com", phone: "0122222222", cookie });
+  assert.equal(bought.status, 200, bought.body.error);
 });
 
 test("the pop-up's page compares the groups, from joining to collecting", async () => {

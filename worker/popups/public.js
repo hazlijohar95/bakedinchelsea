@@ -186,7 +186,8 @@ async function popupShow(env, url, id, visitor) {
   ]);
   if (!found) return null;
   // Someone who says they have early access may be on the priority list. Checkout checks.
-  const view = visitor.invite?.onList || visitor.early ? forList(found.view) : found.view;
+  const told = visitor.invite?.told || (visitor.early && found.view.listOnly);
+  const view = told ? forList(found.view) : found.view;
   return page(pageOf({ ...found, view }, env, url, { menu, slicesOnly: settings.website === "popup", ...visitor }));
 }
 
@@ -231,13 +232,14 @@ async function invitation(d1, url, popupId) {
   const who = await invitee(d1, link, popupId, new Date());
   if (!who) return null;
   const pass = await paidPassOf(d1, who, popupId);
-  const { name, email, phone, link: proof, placeId } = who;
+  const { name, email, phone, link: proof, placeId, told } = who;
   return {
     name,
     email,
     phone,
     link: proof,
     onList: placeId !== null,
+    told,
     pass: pass ? `/pass/${pass.id}?k=${pass.accessKey}` : null,
   };
 }
@@ -260,7 +262,7 @@ async function invitee(d1, link, popupId, now) {
   const entry = await entryKeys(d1, w);
   if (!entry || entry.invitePopupId !== popupId || !sameSecret(k, entry.accessKey)) return null;
   const { name, email, phone } = entry;
-  return { name, email, phone, link: { w, k }, signupId: entry.id, placeId: null };
+  return { name, email, phone, link: { w, k }, signupId: entry.id, placeId: null, told: false };
 }
 
 /** Published pop-ups for the home page, oldest first, as the content.js list used to be. @param {Env} env */
@@ -353,7 +355,7 @@ const notEarly = (popup) =>
  * the pass then uses, or with a passport reward. Null when they may not. They show who they are with their personal
  * link, or by being signed in with the email the order is for (`account`): an email and a phone anyone could have typed
  * don't count. `except` leaves out the checkouts a new one is about to replace, so replacing an early checkout doesn't
- * spend early access twice. `listOnly`: only the priority list may order yet, so nothing else counts.
+ * spend early access twice. `listOnly`: only those on the priority list whom Marina has told may order yet.
  * @param {Database} d1 @param {string} popupId
  * @param {{ emailKey: string, phone: string, invite: unknown, account: { emailKey: string } | null, listOnly: boolean }} who
  * @param {Date} now @param {string[]} except
@@ -362,9 +364,9 @@ const notEarly = (popup) =>
 async function earlyAccessOf(d1, popupId, { emailKey, phone, invite, account, listOnly }, now, except) {
   const invited = await invitee(d1, invite, popupId, now);
   const accountKey = account?.emailKey === emailKey ? emailKey : null;
-  const [signupId, placeId] = [listOnly ? null : (invited?.signupId ?? null), invited?.placeId ?? null];
+  const [signupId, placeId] = [invited?.signupId ?? null, invited?.placeId ?? null];
   const [place, card] = await Promise.all([
-    priorityFor(d1, { accountKey, signupId, placeId }, popupId, now, except),
+    priorityFor(d1, { accountKey, signupId, placeId, listOnly }, popupId, now, except),
     accountKey && !listOnly ? passportOf(d1, { emailKey, phone }, now, except) : { stamps: 0, used: 0 },
   ]);
   if (place) return { priorityId: place.id, onList: place.onList, passport: false };
@@ -450,7 +452,8 @@ async function placePreorder(request, env) {
       now,
       replaces,
     );
-    if (!early) return refuse(notEarly(popup), 403);
+    if (!early)
+      return listOnly && !popup.listOpen ? refuse(closedMessage(popup, live.phase), 409) : refuse(notEarly(popup), 403);
   } else if (live.listPhase !== "open") {
     return refuse(closedMessage(popup, live.listPhase), 409);
   }

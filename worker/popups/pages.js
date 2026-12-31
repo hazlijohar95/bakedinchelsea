@@ -302,8 +302,9 @@ function windowPicker(v) {
 
 /**
  * `link`: their personal link's values, which checkout asks for. `onList`: it's a place on the priority list, not a
- * waitlist invitation. `pass`: their paid pass's link, once they've pre-ordered.
- * @typedef {{ name: string, email: string, phone: string, link: { w: string, k: string } | { p: string }, onList: boolean, pass: string | null }} Invitee
+ * waitlist invitation. `told`: Marina has told them, so they may choose already. `pass`: their paid pass's link, once
+ * they've pre-ordered.
+ * @typedef {{ name: string, email: string, phone: string, link: { w: string, k: string } | { p: string }, onList: boolean, told: boolean, pass: string | null }} Invitee
  */
 
 /**
@@ -490,7 +491,7 @@ export function popupPage(v, options) {
   /** @param {IconName} name @param {string} term @param {string | import("../http.js").Html} detail */
   const fact = (name, term, detail) =>
     html`<li class="pop-fact"><span class="pop-fact__icon">${raw(icon(name))}</span><span class="pop-fact__words"><span class="visually-hidden">${term}: </span><span>${detail}</span></span></li>`;
-  return html`<article class="pop" data-popup="${v.id}" data-phase="${v.phase}" ${invite?.onList || options.early ? raw("data-for-list") : ""} data-waitlist="${v.waitlist?.phase ?? ""}">
+  return html`<article class="pop" data-popup="${v.id}" data-phase="${v.phase}" ${v.asList ? raw("data-for-list") : ""} data-waitlist="${v.waitlist?.phase ?? ""}">
   <header class="pop-hero">
     <div class="pop-hero__art ${isPoster(v.cover) ? "pop-hero__art--poster" : ""}">
       ${v.cover ? photo(v.cover, posterWords(v.cover), "(max-width: 899px) 100vw, 620px", { eager: true }) : scene({ room: "blush", cake: "red-velvet-rose", title: [`${format.weekday.format(start)},`, `${format.dayOfMonth.format(start)} ${format.month.format(start)}.`], wide: false, heading: "p", evening: true })}

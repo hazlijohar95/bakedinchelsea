@@ -113,6 +113,8 @@ export const FLASH = {
   priority_added: "Added to the priority list.",
   priority_removed: "Removed from the priority list.",
   priority_emailed: "Their emails go out over the next few minutes, a batch at a time.",
+  priority_emailed_one: "They can pre-order now, and their email is on its way. Nobody else was told.",
+  priority_let_in: "They can pre-order now. Send them their link.",
   email_note_saved: "Saved. Your words are in the emails below, and in every one still to go.",
   email_note_removed: "Your words are out of the emails still to go.",
   news_started: "On their way. The emails start going out within ten minutes.",

@@ -23,12 +23,12 @@ async function refresh(card) {
   } catch {
     return;
   }
-  // Someone on the priority list may be choosing already, before it opens to anyone else.
-  const onList = card.hasAttribute("data-on-list");
-  if ((onList ? live.listPhase : live.phase) !== card.dataset.phase) {
+  // Someone on the priority list who has been told is choosing already, before it opens to anyone else.
+  if ((card.hasAttribute("data-for-list") ? live.listPhase : live.phase) !== card.dataset.phase) {
     location.reload();
     return;
   }
+  const onList = card.hasAttribute("data-on-list");
   const left = card.querySelector("[data-left]");
   const n = live.flavours.reduce((sum, f) => sum + (onList ? f.left : f.forOthers), 0);
   if (left) left.textContent = `${n || "none"} left`;

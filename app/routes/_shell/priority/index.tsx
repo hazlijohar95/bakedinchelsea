@@ -68,7 +68,9 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
   const byHand = entries.filter((e) => e.message);
   const failed = entries.filter((e) => e.failed);
   if (!emails || !(emails.of || byHand.length)) return null;
-  const people = `${emails.of} ${emails.of === 1 ? "person" : "people"}`;
+  // Whoever she has emailed on their own already isn't emailed again.
+  const left = emails.of - emails.told;
+  const people = `${left} ${left === 1 ? "person" : "people"}`;
   return (
     <section className="card stack" aria-labelledby="tell-h">
       <div className="section-bar">
@@ -78,7 +80,7 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
             Each gets their own link, which lets them in whatever details they type.{" "}
             {emails.started
               ? "They can pre-order now. Emails go in batches, every 10 minutes."
-              : "They can pre-order as soon as you press the button. Nothing is sent until then."}
+              : "They can pre-order as soon as you press the button. To tell just one person, open their page."}
           </Help>
         </div>
         <A className="tap" href={`/admin/popups/${next.id}/emails`}>
@@ -100,9 +102,9 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
           <button
             type="submit"
             className="btn primary"
-            data-confirm={`${emails.of ? `Email ${people} about` : "Open"} ${next.title}${emails.of ? "" : " to the priority list"}? They can pre-order and pay straight away. Check its date, price and times first.`}
+            data-confirm={`${left ? `Email ${people} about` : "Open"} ${next.title}${left ? "" : " to the whole list"}? They can pre-order and pay straight away. Check its date, price and times first.`}
           >
-            {emails.of ? `Email ${people}` : "Let them pre-order now"}
+            {left ? `Email ${people}` : "Let them all pre-order now"}
           </button>
         </ActionForm>
       )}
@@ -147,6 +149,8 @@ function UsedPill({ entry }: { entry: Entry }) {
       <span className="pill wait">Email failed</span>
     ) : entry.told ? (
       <span className="pill">Emailed</span>
+    ) : entry.letIn ? (
+      <span className="pill">Can pre-order</span>
     ) : null;
   return entry.usedBy.status === "pending_payment" ? (
     <span className="pill wait">Paying now</span>

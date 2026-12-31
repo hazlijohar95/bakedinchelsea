@@ -4,7 +4,7 @@
 /**
  * @typedef {object} Live  GET /api/popups/:id, the parts the page reads.
  * @property {string} phase
- * @property {string} listPhase  The phase for someone on the priority list.
+ * @property {string} listPhase  The phase for someone on the priority list who has been told.
  * @property {boolean} selling
  * @property {{ slug: string, left: number, forOthers: number, atTable: number }[]} flavours
  * @property {{ id: string, left: number }[]} windows
@@ -15,7 +15,7 @@
  */
 
 /**
- * A pop-up as someone on the priority list sees it, who may be choosing already. The page they get is drawn for the same
+ * A pop-up as someone on the priority list sees it once told, who may be choosing already. The page they get is drawn for the same
  * phase (forList in worker/popups/live.js), so the two agree and it doesn't reload for nothing.
  * @template {{ phase: string, listPhase: string }} T @param {T} live
  */

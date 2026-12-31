@@ -387,8 +387,9 @@ export async function accountCounts(db, since) {
  * @property {string} wantedDate
  * @property {string} createdAt
  *
- * @typedef {{ signups: AccountSignup[], orders: AccountOrder[], requests: AccountRequest[], placeId: string | null }} AccountRecords
- *   `placeId`: their unused place on the hand-written priority list.
+ * @typedef {{ signups: AccountSignup[], orders: AccountOrder[], requests: AccountRequest[], placeId: string | null, toldOf: string[] }} AccountRecords
+ *   `placeId`: their unused place on the hand-written priority list. `toldOf`: the pop-ups Marina has told it about on
+ *   its own, which it may pre-order from already.
  */
 
 /**
@@ -431,10 +432,13 @@ export async function recordsOfAccount(db, emailKey, now) {
       .bind(emailKey, now.toISOString()),
     db
       .prepare(
-        `SELECT e.id FROM priority_list e WHERE e.waitlist_entry_id IS NULL AND e.email_key = ?1
+        `SELECT e.id, t.told_of FROM priority_list e
+         LEFT JOIN LATERAL (SELECT json_agg(split_part(n.ref, '~', 2))::text AS told_of FROM notifications n
+           WHERE n.kind = 'priority_start' AND split_part(n.ref, '~', 1) = e.id) t ON true
+         WHERE e.waitlist_entry_id IS NULL AND e.email_key = ?1
            AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = e.id
              AND (o.status IN (${CONFIRMED_SQL}) OR (o.status = 'pending_payment' AND o.hold_until > ?2)))
-         ORDER BY e.position LIMIT 1`,
+         ORDER BY t.told_of IS NULL, e.position LIMIT 1`,
       )
       .bind(emailKey, now.toISOString()),
   ]);
@@ -498,6 +502,7 @@ export async function recordsOfAccount(db, emailKey, now) {
       createdAt: text(r.created_at),
     })),
     placeId: nullable(rowsOf(places)[0]?.id),
+    toldOf: jsonList(rowsOf(places)[0]?.told_of).map(text),
   };
 }
 
