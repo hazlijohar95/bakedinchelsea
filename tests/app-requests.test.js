@@ -48,7 +48,11 @@ const request = (h, id, over = {}) =>
     ...over,
   });
 
-const collectDay = () => new Date(Date.now() + 10 * DAY + 8 * HOUR).toISOString().slice(0, 10);
+const collectDay = () => {
+  const day = new Date(Date.now() + 10 * DAY + 8 * HOUR);
+  while (!DEFAULT_SETTINGS.pickupWeekdays.includes(day.getUTCDay())) day.setUTCDate(day.getUTCDate() + 1);
+  return day.toISOString().slice(0, 10);
+};
 /** @param {string} id */
 const quoteForm = (id) =>
   saidYes({ id, amount: "420", pickupDate: collectDay(), pickupSlot: "11-13", description: "Chocolate floral" });
