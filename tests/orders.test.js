@@ -4,6 +4,7 @@ import { localDb } from "../tools/local-db.mjs";
 import { getOrder } from "../worker/db/orders.js";
 import { getRequest, insertRequest, setRequestStatus } from "../worker/db/requests.js";
 import { saveSettings } from "../worker/db/settings.js";
+import { quoteEnd } from "../worker/domain/order.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { confirmPayment } from "../worker/orders/commands.js";
 import { expireHolds } from "../worker/orders/jobs.js";
@@ -91,6 +92,23 @@ test("an order is priced from the menu, holds its cakes, and goes to payment", a
   assert.equal(saved?.items[0].name, "Black Forest");
 });
 
+test("an order isn't placed at a price the customer wasn't shown", async () => {
+  const lines = [{ slug: "black-forest", size: "9in", qty: 2, message: "Hi" }];
+  const refused = await order({ lines, subtotalSen: 90000 });
+  assert.equal(refused.status, 409);
+  const { error, prices } = await refused.json();
+  assert.match(error, /prices have changed/);
+  assert.deepEqual(prices, [{ slug: "black-forest", size: "9in", message: "Hi", unitPriceSen: 49000 }]);
+  assert.equal((await d1.prepare("SELECT COUNT(*) AS n FROM orders").first()).n, 0, "nothing is held");
+  assert.equal((await order({ lines, subtotalSen: 98000 })).status, 200, "at the right price");
+  assert.equal((await order({ lines })).status, 200, "from a page opened before checkout sent its subtotal");
+});
+
+test("an order says until when it holds its day", async () => {
+  const { orderId, holdUntil } = await (await order()).json();
+  assert.equal(holdUntil, (await getOrder(d1, orderId))?.holdUntil);
+});
+
 test("a day can't be oversold", async () => {
   const date = await firstOpenDay();
   const big = await order({
@@ -117,8 +135,8 @@ test("a day can't be oversold", async () => {
 test("bad input and cross-site posts are refused", async () => {
   assert.equal((await order({ email: "nope" })).status, 400);
   assert.equal((await order({ phone: "123" })).status, 400);
-  assert.equal((await order({ pickupSlot: "midnight" })).status, 400);
-  assert.equal((await order({ pickupDate: "2020-01-01" })).status, 400);
+  assert.equal((await order({ pickupSlot: "midnight" })).status, 409, "a time that has gone, so checkout looks again");
+  assert.equal((await order({ pickupDate: "2020-01-01" })).status, 409, "a day that has gone");
   const forged = await call("/api/orders", { method: "POST", body: "{}", headers: { origin: "https://evil.example" } });
   assert.equal(forged.status, 403);
 });
@@ -223,7 +241,7 @@ test("a second checkout that is refused leaves the first one holding its day", a
   const { orderId } = await (await order()).json();
   const status = async () => (await getOrder(d1, orderId))?.status;
 
-  assert.equal((await order({ pickupDate: "2020-01-01" })).status, 400);
+  assert.equal((await order({ pickupDate: "2020-01-01" })).status, 409);
   assert.equal(await status(), "pending_payment", "a closed day");
   const tooMany = ["black-forest", "mango-cream"].map((slug) => ({ slug, size: "9in", qty: 5 }));
   assert.equal((await order({ lines: tooMany })).status, 409);
@@ -279,6 +297,17 @@ test("paying for a cancelled order alerts Marina once and leaves it cancelled", 
   assert.equal(saved?.status, "cancelled");
   assert.equal(saved?.events.filter((e) => e.actor.includes("after cancellation")).length, 1);
   assert.equal(telegrams().filter((l) => l.includes("Paid after cancellation")).length, 1);
+});
+
+test("a quote can't be paid once its collection day has gone", () => {
+  const end = (/** @type {string} */ now, /** @type {string} */ date) =>
+    quoteEnd(new Date(`${now}+08:00`), 3, date).toISOString();
+  const myt = (/** @type {string} */ at) => new Date(`${at}+08:00`).toISOString();
+  assert.equal(end("2027-01-04T10:00:00", "2027-01-20"), myt("2027-01-07T10:00:00"), "its three days");
+  assert.equal(end("2027-01-04T10:00:00", "2027-01-06"), myt("2027-01-05T23:59:00"), "the night before");
+  assert.equal(end("2027-01-05T23:00:00", "2027-01-06"), myt("2027-01-06T11:00:00"), "never minutes to pay");
+  assert.equal(end("2027-01-06T09:00:00", "2027-01-06"), myt("2027-01-06T21:00:00"), "for the same day");
+  assert.equal(end("2027-01-06T15:00:00", "2027-01-06"), myt("2027-01-06T23:59:00"), "never past its day");
 });
 
 test("a quote can only be sent once per request", async () => {

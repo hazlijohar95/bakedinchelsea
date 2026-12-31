@@ -5,7 +5,8 @@
 import { read, write } from "./box.js";
 
 /** @typedef {{ name: string, email: string, phone: string }} Details */
-/** @typedef {Details & { date: string, slot: string, note: string }} Draft */
+/** `placed`: the order this checkout last became, "" before Pay. @typedef {Details & { date: string, slot: string, note: string, placed: string }} Draft */
+/** What an unpaid checkout holds, and until when, as an ISO time. @typedef {{ date: string, cakes: number, until: string }} Hold */
 /** @typedef {Details & { popupId: string, lines: { slug: string, qty: number }[], windowId: string }} PreorderDraft */
 
 /** Mirror of worker/http.js isEmail. */
@@ -13,8 +14,8 @@ const EMAIL = /^[^\s@?&%]+@[^\s@?&%]+\.[^\s@?&%]+$/;
 /** @param {string} value */
 export const isEmail = (value) => value.length <= 254 && EMAIL.test(value);
 
-/** Enough digits to be a phone number; the server turns it into +60… or refuses it. @param {string} value */
-export const isPhone = (value) => value.replace(/\D/g, "").length >= 9;
+/** Mirror of what worker/http.js normalisePhone accepts. @param {string} value */
+export const isPhone = (value) => /^(?:\+\d{8,15}|60\d{8,11}|0\d{8,10})$/.test(value.replace(/[^\d+]/g, ""));
 
 /** What's wrong with one details field, or "" when it's fine. @param {keyof Details} id @param {string} raw */
 export function detailsError(id, raw) {
@@ -125,6 +126,7 @@ export function loadDraft(storage) {
     email: str(raw.email),
     phone: str(raw.phone),
     note: str(raw.note),
+    placed: str(raw.placed),
   };
 }
 
@@ -182,8 +184,23 @@ export function loadPaying(storage, sale) {
   return raw.sale === sale && str(raw.id) && str(raw.key) ? { id: str(raw.id), key: str(raw.key) } : null;
 }
 
-/** @param {Storage | undefined} storage @param {string} sale @param {{ id: string, key: string }} checkout */
-export const savePaying = (storage, sale, { id, key }) => write(storage, PAYING_KEY, JSON.stringify({ sale, id, key }));
+/** @param {Storage | undefined} storage @param {string} sale @param {{ id: string, key: string, hold?: Hold }} checkout */
+export const savePaying = (storage, sale, { id, key, hold }) =>
+  write(storage, PAYING_KEY, JSON.stringify({ sale, id, key, hold }));
+
+/** Forget the unpaid checkout, once it's paid. @param {Storage | undefined} storage */
+export const forgetPaying = (storage) => write(storage, PAYING_KEY, null);
+
+/**
+ * The day and cakes this tab's unpaid checkout still holds, which are the buyer's own to choose again.
+ * @param {Storage | undefined} storage @param {string} sale @param {Date} now @returns {Hold | null}
+ */
+export function loadHold(storage, sale, now) {
+  const raw = parse(read(storage, PAYING_KEY));
+  const { date, cakes, until } = /** @type {Record<string, unknown>} */ (raw.hold ?? {});
+  if (raw.sale !== sale || typeof cakes !== "number" || !(Date.parse(str(until)) > now.getTime())) return null;
+  return { date: str(date), cakes, until: str(until) };
+}
 
 /** sessionStorage, which throws in some private modes, guarded the same way as localStorage. */
 export function sessionStore() {

@@ -4,6 +4,7 @@
 import { icon } from "../../site/js/icons.js";
 import { COLLECTIONS, fromPriceSen } from "../domain/catalog.js";
 import { rm } from "../domain/money.js";
+import { daysAhead } from "../domain/settings.js";
 import { html, raw } from "../http.js";
 import { photo, servesRange } from "./layout.js";
 
@@ -47,7 +48,7 @@ export function menuPage({ products, settings, collection }) {
   ];
   return html`<header class="menu-head">
   <h1 class="h1">Pick a cake</h1>
-  <p class="lede">Baked for the day you choose, at least ${settings.leadDays} days ahead. Collect in ${settings.pickupArea}.</p>
+  <p class="lede">Baked for the day you choose${settings.leadDays ? `, ${daysAhead(settings)}` : ""}. Collect in ${settings.pickupArea}.</p>
 </header>
 ${settings.ordersOpen ? "" : paused()}
 
@@ -86,7 +87,7 @@ function howItWorks(settings) {
   /** @type {[import("../../site/js/icons.js").IconName, string, string][]} */
   const steps = [
     ["cake", "Pick a cake", "Choose a size, and add a chocolate plaque with your message if you like."],
-    ["calendar", "Pick a day", `Choose a day at least ${settings.leadDays} days ahead and a time.`],
+    ["calendar", "Pick a day", `Choose a day${settings.leadDays ? ` ${daysAhead(settings)}` : ""} and a time.`],
     ["bag", "Collect", `Pay by FPX, card or e-wallet, then collect in ${settings.pickupArea}.`],
   ];
   return html`<section class="how-section" aria-labelledby="how-title">

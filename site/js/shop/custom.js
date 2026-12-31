@@ -13,12 +13,21 @@ for (const id of /** @type {const} */ (["name", "email", "phone"])) {
 }
 
 const form = /** @type {HTMLFormElement | null} */ (document.querySelector(".custom__form"));
-if (form)
+if (form) {
+  const summary = /** @type {HTMLElement} */ (document.getElementById("custom-error"));
   onSend(form, ({ error, errors }) => {
     for (const input of /** @type {NodeListOf<HTMLInputElement>} */ (form.querySelectorAll(".input")))
       sayAt(input, errors[input.name] ?? "");
-    const summary = /** @type {HTMLElement} */ (document.getElementById("custom-error"));
     summary.textContent = error;
     summary.hidden = !summary.textContent;
     /** @type {HTMLElement | null} */ (form.querySelector('[aria-invalid="true"]'))?.focus();
   });
+  // Editing a field takes its error away, and the count of errors with it. Flavours or a design will do, and what's
+  // missing is said beside the flavours, so either one answers it.
+  form.addEventListener("input", (event) => {
+    const input = /** @type {HTMLInputElement} */ (event.target);
+    sayAt(input, "");
+    if (input.name === "design") sayAt(/** @type {HTMLInputElement} */ (form.elements.namedItem("flavour")), "");
+    summary.hidden = true;
+  });
+}

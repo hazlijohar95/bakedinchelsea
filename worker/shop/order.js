@@ -56,7 +56,7 @@ export function orderPage(order, settings, now) {
       ? html`<div class="notice notice--action"><p>Your collection day is held until ${shortMoment(order.holdUntil)}. Complete payment to confirm it.</p><a class="btn btn--ink" href="${order.paymentUrl}">Complete payment</a></div>`
       : ""
   }
-  ${stage === "lapsed" ? html`<div class="notice"><p><strong>This checkout expired.</strong> No payment was taken. ${order.kind === "custom" ? html`<a href="/contact/">Get in touch</a> and Marina can send a new payment link.` : html`You can <a href="/shop">order again</a> and choose a new day.`}</p></div>` : ""}
+  ${stage === "lapsed" ? html`<div class="notice"><p><strong>This checkout expired.</strong> No payment was taken. ${order.kind === "custom" ? html`<a href="/contact/">Get in touch</a> and Marina can send a new payment link.` : html`You can <a href="/checkout">order again</a> and choose a new day.`}</p></div>` : ""}
   ${stage === "closed" ? html`<div class="notice"><p>This order is ${STATUSES[order.status].label.toLowerCase()}. If that’s unexpected, please <a href="/contact/">get in touch</a>.</p></div>` : ""}
 
   <div class="order__grid">

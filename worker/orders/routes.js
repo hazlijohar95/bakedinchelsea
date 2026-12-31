@@ -115,11 +115,22 @@ async function placeOrder(request, env) {
 
   const priced = priceCart(body.lines, new Map(menu.map((p) => [p.slug, p])), settings);
   if (!priced.ok) return json({ error: priced.error }, { status: 400 });
+  // Nobody pays a price they weren't shown: the box keeps its prices from when each cake went in. A page opened before
+  // checkout sent its subtotal says nothing, and is charged the menu's price as before.
+  if (typeof body.subtotalSen === "number" && body.subtotalSen !== priced.totalSen)
+    return json(
+      {
+        error: "Some prices have changed since you filled your box. Check your order, then pay again.",
+        prices: priced.lines.map(({ slug, size, message, unitPriceSen }) => ({ slug, size, message, unitPriceSen })),
+      },
+      { status: 409 },
+    );
 
   const checked = checkBuyer(buyer);
   if (!checked.ok) return json({ error: checked.error }, { status: 400 });
+  // A time or a day that has gone since the page opened is a conflict, so checkout asks for the days again.
   if (!settings.slots.some((s) => s.id === pickupSlot))
-    return json({ error: "Please choose a collection time." }, { status: 400 });
+    return json({ error: "Please choose a collection time." }, { status: 409 });
 
   // A customer who goes back and checks out again replaces their earlier checkout instead of holding two days. It has
   // to be theirs (see openCheckout in db/rows.js): knowing someone's email and phone isn't enough to cancel theirs.
@@ -132,7 +143,7 @@ async function placeOrder(request, env) {
   }
 
   const day = isDate(pickupDate) ? days.find((d) => d.date === pickupDate) : undefined;
-  if (!day || day.status === "closed") return json({ error: "Please choose another collection day." }, { status: 400 });
+  if (!day || day.status === "closed") return json({ error: "Please choose another collection day." }, { status: 409 });
   const remaining = day.remaining + mine.filter((h) => h.pickupDate === day.date).reduce((n, h) => n + h.cakes, 0);
   if (remaining < priced.cakes) {
     const error =
@@ -214,7 +225,12 @@ async function placeOrder(request, env) {
       }));
   const payment = await openPayment(env, order, products, mine);
   if (!payment.ok) return json({ error: payment.error }, { status: payment.code === "conflict" ? 409 : 502 });
-  return json({ url: payment.url, orderId: order.id, orderUrl: `/order/${order.id}?k=${order.accessKey}` });
+  return json({
+    url: payment.url,
+    orderId: order.id,
+    orderUrl: `/order/${order.id}?k=${order.accessKey}`,
+    holdUntil: order.holdUntil,
+  });
 }
 
 /**

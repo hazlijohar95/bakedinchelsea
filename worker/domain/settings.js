@@ -20,7 +20,7 @@
  * @property {Slot[]} retiredSlots  Times Marina removed. Retyping one brings back its id, so its orders still match it.
  * @property {number} plaquePriceSen  Chocolate plaque with a message.
  * @property {number} holdMinutes  How long an unpaid checkout keeps its cakes counted against the day.
- * @property {number} quoteDays  How long a custom-cake quote stays payable.
+ * @property {number} quoteDays  How long a custom-cake quote stays payable, unless its collection day comes first.
  * @property {string} pickupAddress  Sent once an order is paid.
  * @property {string} pickupArea  Shown before paying: "Bangsar, Kuala Lumpur".
  * @property {string} receiptDetails  The business as receipts name it, such as its registered name and number. "" shows
@@ -161,6 +161,10 @@ export function parseSettings(raw) {
     points: parsePoints(r.points),
   };
 }
+
+/** "at least 3 days ahead", or "" when a cake can be collected the day it's ordered. @param {Settings} settings */
+export const daysAhead = ({ leadDays }) =>
+  leadDays ? `at least ${leadDays} day${leadDays === 1 ? "" : "s"} ahead` : "";
 
 /**
  * The collection time an order shows: the label it was booked with, else today's label for its slot, else the raw id.

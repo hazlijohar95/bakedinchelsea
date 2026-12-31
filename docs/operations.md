@@ -120,7 +120,7 @@ Every POST body is capped before any route runs. The posts below are also rate l
 
 Cloudflare counts these per data centre, and the counts are approximate, so a burst can get a few requests past the limit. Customers on mobile data often share an IP. If real customers report "Too many attempts", raise the limit in `cloudflare.config.ts`.
 
-One network can also hold only so much without paying: two unpaid cake checkouts at once, 12 unpaid pop-up checkouts (not counting places on the priority list and invitations, which hold one each), and five unpaid cakes for one day (`UNPAID_CAKES_PER_DAY` in `worker/domain/order.js`). Changing a checkout keeps the earlier one until the new one can be paid, and the changes together last at most two holds, so cakes can't be kept for free. A bigger order goes through the custom request form.
+One network can also hold only so much without paying: two unpaid cake checkouts at once, 12 unpaid pop-up checkouts (not counting places on the priority list and invitations, which hold one each), and five unpaid cakes for one day (`UNPAID_CAKES_PER_DAY` in `worker/domain/order.js`). Changing a checkout keeps the earlier one until the new one can be paid, and the changes together last at most two holds, so cakes can't be kept for free. A bigger order goes through the custom request form. Checkout knows the day's limit too, and closes every day to a box that is over it.
 
 **Emails.** The account can send 1,000 a day, and order emails share that. So the emails a stranger can set off by filling in a form are capped over 24 hours (`FORM_LIMITS` in `worker/notify.js`):
 

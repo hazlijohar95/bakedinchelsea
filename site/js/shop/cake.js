@@ -113,6 +113,8 @@ form.addEventListener("submit", (event) => {
     return;
   }
   error.textContent = addToBox([s.line]) ?? "";
+  // It sits in the page, which on a phone can be scrolled well away from the pinned button.
+  if (error.textContent) error.scrollIntoView({ block: "center", behavior: smooth() ? "smooth" : "auto" });
 });
 
 const track = document.getElementById("gallery");

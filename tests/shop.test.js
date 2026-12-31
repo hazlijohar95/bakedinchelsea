@@ -5,27 +5,34 @@ import {
   addLine,
   boxTotals,
   clearIfPlaced,
+  DAY_MAX,
   LINES_MAX,
   loadBox,
   MESSAGE_MAX,
   markPlaced,
   parseBox,
+  placedOrder,
   QTY_MAX,
+  reprice,
   rm,
   saveBox,
   setQty,
   toCartLines,
 } from "../site/js/shop/box.js";
-import { monthGrid, monthsOf } from "../site/js/shop/calendar.js";
+import { daysFor, monthGrid, monthsOf } from "../site/js/shop/calendar.js";
 import {
   detailsError,
   forgetDetails,
+  forgetPaying,
   forgetTyped,
   loadDetails,
   loadDraft,
+  loadHold,
+  loadPaying,
   loadPreorder,
   saveDetails,
   saveDraft,
+  savePaying,
   savePreorder,
   suggestEmail,
 } from "../site/js/shop/details.js";
@@ -34,7 +41,7 @@ import { getOrder, insertOrderIfRoom, moveOrder } from "../worker/db/orders.js";
 import { saveSettings } from "../worker/db/settings.js";
 import * as catalog from "../worker/domain/catalog.js";
 import { rm as serverRm } from "../worker/domain/money.js";
-import { priceCart } from "../worker/domain/order.js";
+import { priceCart, UNPAID_CAKES_PER_DAY } from "../worker/domain/order.js";
 import { DEFAULT_SETTINGS } from "../worker/domain/settings.js";
 import { isEmail, mailto, normalisePhone } from "../worker/http.js";
 import { sameSecret } from "../worker/security/secrets.js";
@@ -88,6 +95,7 @@ test("the browser's price format matches the server's", () => {
 test("the box's limits match what checkout accepts", () => {
   assert.equal(QTY_MAX, catalog.QTY_MAX);
   assert.equal(MESSAGE_MAX, catalog.MESSAGE_MAX);
+  assert.equal(DAY_MAX, UNPAID_CAKES_PER_DAY);
   const product = {
     ...line(),
     tagline: "",
@@ -106,10 +114,13 @@ test("the box's limits match what checkout accepts", () => {
   assert.equal(priceCart(lines(LINES_MAX + 1), products, DEFAULT_SETTINGS).ok, false);
 });
 
-test("adding the same cake, size and message merges lines, capped at the maximum", () => {
+test("adding the same cake, size and message merges lines, and past the maximum says so", () => {
   let result = addLine([], line({ qty: 3 }));
   assert.ok(result.ok);
-  result = addLine(result.lines, line({ qty: 4 }));
+  const refused = addLine(result.lines, line({ qty: 3 }));
+  assert.ok(!refused.ok);
+  assert.match(refused.error, /up to 5 of the same cake, and your box already has 3/);
+  result = addLine(result.lines, line({ qty: 2 }));
   assert.ok(result.ok);
   assert.equal(result.lines.length, 1);
   assert.equal(result.lines[0].qty, QTY_MAX);
@@ -142,6 +153,22 @@ test("totals, quantity changes and the order payload", () => {
   ]);
 });
 
+test("a box takes the shop's prices of now, line by line", () => {
+  const lines = [line({ qty: 2 }), line({ message: "Hi", unitPriceSen: 18800 }), line({ slug: "mango-cream" })];
+  const prices = [
+    { slug: "black-forest", size: "8in", message: "", unitPriceSen: 19800 },
+    { slug: "black-forest", size: "8in", message: "Hi", unitPriceSen: 20800 },
+  ];
+  assert.deepEqual(
+    reprice(lines, prices).map((l) => [l.qty, l.unitPriceSen]),
+    [
+      [2, 19800],
+      [1, 20800],
+      [1, 17800],
+    ],
+  );
+});
+
 test("a corrupted or tampered box loads as only its valid lines", () => {
   assert.deepEqual(parseBox("nope"), []);
   const parsed = parseBox([null, { slug: "x" }, { ...line(), qty: 40, extra: "<script>" }, { ...line(), qty: -1 }]);
@@ -163,9 +190,11 @@ test("a paid order page empties only the box that became that order", () => {
   saveBox(storage, [line()]);
   markPlaced(storage, "BIC-AAAAAA");
   assert.equal(clearIfPlaced(storage, "BIC-BBBBBB"), false);
+  assert.equal(placedOrder(storage), "BIC-AAAAAA");
   assert.equal(loadBox(storage).length, 1);
   assert.equal(clearIfPlaced(storage, "BIC-AAAAAA"), true);
   assert.deepEqual(loadBox(storage), []);
+  assert.equal(placedOrder(storage), null, "so checkout knows to start the next one afresh");
   saveBox(storage, [line()]);
   assert.equal(clearIfPlaced(storage, "BIC-AAAAAA"), false, "revisiting the order later leaves a new box alone");
 });
@@ -176,7 +205,17 @@ test("checkout's details checks agree with the server's", () => {
   for (const email of ["mia@gmail.com", "a.b+c@sub.example.my", "a@b", "a b@c.com", "mia@", "a@b.my?cc=x@y.my", ""]) {
     assert.equal(detailsError("email", email) === "", isEmail(email), email);
   }
-  for (const phone of ["012 345 6789", "+60 12-345 6789", "0123456789", "+447911123456", "12345", ""]) {
+  for (const phone of [
+    "012 345 6789",
+    "+60 12-345 6789",
+    "0123456789",
+    "+447911123456",
+    "12345",
+    "",
+    "12 345 6789",
+    "0060123456789",
+    "65 9123 4567",
+  ]) {
     assert.equal(detailsError("phone", phone) === "", normalisePhone(phone) !== null, phone);
   }
 });
@@ -206,7 +245,15 @@ test("details are remembered after an order and forgotten on request; the draft 
   assert.deepEqual(loadDetails(storage), { name: "Mia", email: "mia@gmail.com", phone: "0123456789" });
   forgetDetails(storage);
   assert.equal(loadDetails(storage), null);
-  saveDraft(storage, { date: "2026-12-20", slot: "11-13", name: "Mia", email: "m@x.my", phone: "012", note: "hi" });
+  saveDraft(storage, {
+    date: "2026-12-20",
+    slot: "11-13",
+    name: "Mia",
+    email: "m@x.my",
+    phone: "012",
+    note: "hi",
+    placed: "BIC-AAAAAA",
+  });
   savePreorder(storage, {
     popupId: "p1",
     lines: [{ slug: "a", qty: 1 }],
@@ -217,7 +264,13 @@ test("details are remembered after an order and forgotten on request; the draft 
   });
   forgetTyped(storage);
   const gone = { name: "", email: "", phone: "" };
-  assert.deepEqual(loadDraft(storage), { date: "2026-12-20", slot: "11-13", note: "hi", ...gone });
+  assert.deepEqual(loadDraft(storage), {
+    date: "2026-12-20",
+    slot: "11-13",
+    note: "hi",
+    placed: "BIC-AAAAAA",
+    ...gone,
+  });
   assert.deepEqual(loadPreorder(storage, "p1"), {
     popupId: "p1",
     lines: [{ slug: "a", qty: 1 }],
@@ -227,7 +280,7 @@ test("details are remembered after an order and forgotten on request; the draft 
   storage.setItem("bic.details", "{not json");
   assert.equal(loadDetails(storage), null);
 
-  const empty = { date: "", slot: "", name: "", email: "", phone: "", note: "" };
+  const empty = { date: "", slot: "", name: "", email: "", phone: "", note: "", placed: "" };
   assert.deepEqual(loadDraft(hostile), empty);
   assert.deepEqual(loadDraft(undefined), empty);
   saveDraft(hostile, { ...empty, name: "Mia" });
@@ -237,6 +290,35 @@ test("details are remembered after an order and forgotten on request; the draft 
   assert.deepEqual(loadDraft(storage), empty, "a malformed draft starts afresh");
   saveDraft(storage, null);
   assert.equal(storage.getItem("bic.checkout"), null);
+});
+
+test("an unpaid checkout's own cakes stay free for whoever holds them, until the hold ends", () => {
+  const storage = memoryStorage();
+  const now = new Date("2026-12-09T04:00:00Z");
+  const hold = { date: "2026-12-12", cakes: 4, until: "2026-12-09T04:20:00.000Z" };
+  savePaying(storage, "cakes", { id: "BIC-AAAAAA", key: "k", hold });
+  assert.deepEqual(loadPaying(storage, "cakes"), { id: "BIC-AAAAAA", key: "k" });
+  assert.deepEqual(loadHold(storage, "cakes", now), hold);
+  assert.equal(loadHold(storage, "popup-02", now), null);
+  assert.equal(loadHold(storage, "cakes", new Date(hold.until)), null);
+
+  /** @type {import("../site/js/shop/calendar.js").Day[]} */
+  const days = [
+    { date: "2026-12-11", status: "full", remaining: 0 },
+    { date: "2026-12-12", status: "full", remaining: 0 },
+    { date: "2026-12-13", status: "open", remaining: 12 },
+    { date: "2026-12-14", status: "closed", remaining: 0 },
+  ];
+  const seen = (own) => daysFor(days, own).map((d) => `${d.status} ${d.remaining}`);
+  assert.deepEqual(seen(hold), ["full 0", "open 4", `open ${DAY_MAX}`, "closed 0"]);
+  assert.deepEqual(seen({ ...hold, date: "2026-12-14" }), ["full 0", "full 0", `open ${DAY_MAX}`, "closed 0"]);
+  assert.deepEqual(seen(null), ["full 0", "full 0", `open ${DAY_MAX}`, "closed 0"]);
+
+  savePaying(storage, "popup-02", { id: "BIC-BBBBBB", key: "k" });
+  assert.equal(loadHold(storage, "popup-02", now), null, "a pop-up's checkout says nothing of a day");
+  forgetPaying(storage);
+  assert.equal(loadPaying(storage, "popup-02"), null);
+  assert.equal(loadHold(hostile, "cakes", now), null);
 });
 
 test("a pop-up pre-order is kept for its own pop-up only, and a bad one starts afresh", () => {
@@ -522,6 +604,22 @@ test("a cake page shows sizes and prices, and hidden or missing cakes are 404", 
   assert.equal((await get("/shop/black-forest")).response?.status, 404);
 });
 
+test("the shop says the notice it needs in words, and nothing when it needs none", async () => {
+  const said = async (/** @type {number} */ leadDays) => {
+    const { db, get } = setup();
+    await saveSettings(db, { ...DEFAULT_SETTINGS, leadDays });
+    return `${(await get("/shop")).text} ${(await get("/shop/black-forest")).text}`;
+  };
+  const one = await said(1);
+  assert.ok(one.includes("Baked for the day you choose, at least 1 day ahead."));
+  assert.ok(one.includes("Choose a day at least 1 day ahead and a time."));
+  assert.ok(one.includes("Order at least 1 day ahead"));
+  const none = await said(0);
+  assert.ok(none.includes("Baked for the day you choose. Collect in"));
+  assert.ok(none.includes("Choose a day and a time."));
+  assert.doesNotMatch(none, /days? ahead/);
+});
+
 test("an order page needs its key, and shows the address only once paid", async () => {
   const { db, get } = setup();
   await saveSettings(db, { ...DEFAULT_SETTINGS, pickupAddress: "12 Jalan Telawi", pickupArea: "Bangsar" });
@@ -577,6 +675,13 @@ test("an order page needs its key, and shows the address only once paid", async 
   assert.ok(paid.text.includes('data-paid-order="BIC-AB2CD3"'));
   assert.equal(paid.text.includes("Complete payment"), false);
   assert.equal((await getOrder(db, "BIC-AB2CD3"))?.status, "paid");
+
+  await db.prepare("UPDATE orders SET status = 'expired' WHERE id = 'BIC-AB2CD3'").run();
+  const lapsed = await get(`/order/BIC-AB2CD3?k=${"K".repeat(24)}`);
+  assert.ok(
+    lapsed.text.includes('<a href="/checkout">order again</a>'),
+    "their box is still full, so back to checkout",
+  );
 });
 
 test("a custom request is checked, saved with a REQ- id, and Marina is told", async () => {
@@ -588,6 +693,8 @@ test("a custom request is checked, saved with a REQ- id, and Marina is told", as
   assert.equal(bad.response?.status, 400);
   assert.ok(bad.text.includes("Please check your email address."));
   assert.ok(bad.text.includes('value="&lt;script&gt;"'));
+  assert.ok(bad.text.includes('aria-describedby="email-error" aria-invalid="true"'));
+  assert.ok(bad.text.includes('aria-describedby="name-error">'), "every field can say what's wrong with it");
 
   const script = await get("/custom", {
     method: "POST",

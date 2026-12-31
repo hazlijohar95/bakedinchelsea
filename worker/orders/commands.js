@@ -28,6 +28,7 @@ import {
   newAccessKey,
   newOrderId,
   PAID_AFTER_CANCEL,
+  quoteEnd,
   refundOwed,
   standingOf,
 } from "../domain/order.js";
@@ -366,7 +367,7 @@ export async function quote(env, { requestId, ...quote }, { actor, now }) {
   const description = quote.description.trim().slice(0, 200);
   if (!description) return fail("invalid", "Describe the cake in a line, as the customer will see it.", "description");
   const phone = normalisePhone(request.phone) ?? request.phone;
-  const holdUntil = new Date(now.getTime() + settings.quoteDays * 24 * 60 * 60_000);
+  const holdUntil = quoteEnd(now, settings.quoteDays, quote.pickupDate);
   const order = {
     id: newOrderId(),
     accessKey: newAccessKey(),

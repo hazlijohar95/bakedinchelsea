@@ -5,6 +5,7 @@ import { icon } from "../../site/js/icons.js";
 import { pointsFor, pointsText, worthSen } from "../../site/js/shop/points.js";
 import { COLLECTIONS, fromPriceSen, MESSAGE_MAX, nutsIn, QTY_MAX, SIZES, serves, sizesOf } from "../domain/catalog.js";
 import { rm } from "../domain/money.js";
+import { daysAhead } from "../domain/settings.js";
 import { html, raw } from "../http.js";
 import { photo } from "./layout.js";
 import { cakeCard, paused } from "./menu.js";
@@ -129,7 +130,7 @@ ${settings.ordersOpen ? "" : paused()}
     <ul class="rows">
       <li class="row">${raw(icon("info"))}<span><span class="visually-hidden">Allergens: </span>${nuts ? html`<strong>Contains nuts: ${nuts}.</strong> ` : ""}${product.allergens}</span></li>
       ${earns(product, settings)}
-      <li class="row">${raw(icon("calendar"))}<span>Order at least ${settings.leadDays} days ahead</span></li>
+      ${settings.leadDays ? html`<li class="row">${raw(icon("calendar"))}<span>Order ${daysAhead(settings)}</span></li>` : ""}
       <li class="row">${raw(icon("pin"))}<span>Collect in ${settings.pickupArea}</span></li>
     </ul>
     <details class="acc">

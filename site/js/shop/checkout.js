@@ -5,12 +5,12 @@
 import { orderLink, saveOrder, summarise } from "../app/orders.js";
 import { icon } from "../icons.js";
 import { botCheck, newBotCheck } from "./bot-check.js";
-import { boxTotals, browserStorage, markPlaced, rm, toCartLines } from "./box.js";
-import { addMonths, longDate, monthGrid, monthLabel, monthsOf } from "./calendar.js";
-import { loadDraft, loadPaying, saveDraft, savePaying, sessionStore } from "./details.js";
+import { boxTotals, browserStorage, markPlaced, placedOrder, rm, toCartLines } from "./box.js";
+import { addMonths, daysFor, longDate, monthGrid, monthLabel, monthsOf } from "./calendar.js";
+import { forgetPaying, loadDraft, loadHold, loadPaying, saveDraft, savePaying, sessionStore } from "./details.js";
 import { detailsForm, goTo, pointerIntent } from "./details-form.js";
 import { pointsFor, pointsText, usablePoints, worthSen } from "./points.js";
-import { currentBox, openBox } from "./shell.js";
+import { currentBox, openBox, repriceBox } from "./shell.js";
 
 /** @typedef {import("./calendar.js").Day} Day */
 /** @typedef {import("./details-form.js").Next} Next */
@@ -37,9 +37,10 @@ const smooth = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "
 /**
  * offline: the browser lost its connection, or the days came from the service worker's saved copy. Either way they
  * can't be paid against until a fresh copy arrives.
- * @type {{ api: Availability | null, month: string, date: string, slot: string, submitting: boolean, offline: boolean }}
+ * placed: the order this checkout last became, "" before Pay.
+ * @type {{ api: Availability | null, month: string, date: string, slot: string, placed: string, submitting: boolean, offline: boolean }}
  */
-const state = { api: null, month: "", date: "", slot: "", submitting: false, offline: false };
+const state = { api: null, month: "", date: "", slot: "", placed: "", submitting: false, offline: false };
 
 /** @param {string} s */
 const esc = (s) =>
@@ -261,8 +262,9 @@ function render() {
   renderSummary();
 }
 
-/** @param {Availability} api @param {boolean} offline */
-function setDays(api, offline) {
+/** @param {Availability} given @param {boolean} offline */
+function setDays(given, offline) {
+  const api = { ...given, days: daysFor(given.days, loadHold(session, "cakes", new Date())) };
   state.api = api;
   state.offline = offline;
   const months = monthsOf(api.days);
@@ -303,7 +305,9 @@ function renderHint() {
   const anyOpen = api.days.some((d) => d.status === "open");
   $("day-hint").innerHTML =
     fits || !anyOpen
-      ? `Orders need ${api.leadDays} days’ notice.`
+      ? api.leadDays
+        ? `Orders need ${api.leadDays} ${api.leadDays === 1 ? "day’s" : "days’"} notice.`
+        : ""
       : `<strong>Your box has ${cakes()} cakes, more than we can bake for any open day.</strong> <button class="link-btn" type="button" data-edit-box>Edit your box</button> or <a href="/custom">send a custom request</a>.`;
 }
 
@@ -322,12 +326,31 @@ async function recheck() {
 /* ---------- what the customer has typed, kept for this tab and remembered after an order ---------- */
 
 function keepDraft() {
-  saveDraft(session, { date: state.date, slot: state.slot, ...details.values(), note: note.value });
+  saveDraft(session, {
+    date: state.date,
+    slot: state.slot,
+    ...details.values(),
+    note: note.value,
+    placed: state.placed,
+  });
+}
+
+/**
+ * What was typed is kept through payment, for whoever comes back to change something. Once the order is paid (its page
+ * empties the box), the next checkout starts afresh.
+ */
+function forgetIfPaid() {
+  if (!loadDraft(session).placed || placedOrder(storage)) return;
+  saveDraft(session, null);
+  if (loadPaying(session, "cakes")) forgetPaying(session);
+  state.placed = "";
 }
 
 /** Put back the checkout as it was left in this tab, else the details from their account or the last order here. */
 function restore() {
+  forgetIfPaid();
   const draft = loadDraft(session);
+  state.placed = draft.placed;
   state.date = draft.date;
   state.slot = draft.slot;
   details.restore(draft, member());
@@ -419,6 +442,7 @@ form.addEventListener("submit", async (event) => {
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({
         lines: toCartLines(currentBox()),
+        subtotalSen: boxTotals(currentBox()).subtotalSen,
         pickupDate: state.date,
         pickupSlot: state.slot,
         ...details.values(),
@@ -428,16 +452,19 @@ form.addEventListener("submit", async (event) => {
         ...(await botCheck(form)),
       }),
     });
-    const data = /** @type {{ url?: string, orderId?: string, orderUrl?: string, error?: string, soon?: boolean }} */ (
-      await response.json().catch(() => ({}))
-    );
+    const data =
+      /** @type {{ url?: string, orderId?: string, orderUrl?: string, holdUntil?: string, error?: string, soon?: boolean, prices?: Parameters<typeof repriceBox>[0] }} */ (
+        await response.json().catch(() => ({}))
+      );
     if (response.ok && data.url) {
       details.remember();
-      saveDraft(session, null);
       if (data.orderId) markPlaced(storage, data.orderId);
+      state.placed = data.orderId ?? "";
+      keepDraft();
       const key = data.orderUrl ? new URL(data.orderUrl, location.origin).searchParams.get("k") : null;
       const url = data.orderId && key ? orderLink(data.orderId, key) : null;
-      if (data.orderId && key) savePaying(session, "cakes", { id: data.orderId, key });
+      const hold = data.holdUntil ? { date: state.date, cakes: cakes(), until: data.holdUntil } : undefined;
+      if (data.orderId && key) savePaying(session, "cakes", { id: data.orderId, key, hold });
       if (data.orderId && url)
         saveOrder(storage, {
           id: data.orderId,
@@ -461,14 +488,20 @@ form.addEventListener("submit", async (event) => {
     }
     const message = data.error ?? "Something went wrong. Please try again.";
     $("pay-error").textContent = message;
-    if (response.status === 409) {
-      $("day-error").textContent = message;
+    if (data.prices) repriceBox(data.prices);
+    else if (response.status === 409) {
       await loadDays().catch(() => {});
       state.submitting = false;
       render();
-      $("step-day").scrollIntoView({ block: "start", behavior: smooth() });
-      /** @type {HTMLElement | null} */ (missing()?.focus())?.focus({ preventScroll: true });
-      return;
+      // The day or time they chose has gone. When it hasn't, the message is about something else and stays by Pay.
+      const next = missing();
+      if (next) {
+        $("pay-error").textContent = "";
+        $("day-error").textContent = message;
+        $("step-day").scrollIntoView({ block: "start", behavior: smooth() });
+        next.focus()?.focus({ preventScroll: true });
+        return;
+      }
     }
   } catch {
     newBotCheck();
@@ -507,6 +540,7 @@ document.addEventListener("box:change", render);
 window.addEventListener("pageshow", (event) => {
   if (!event.persisted) return;
   state.submitting = false;
+  forgetIfPaid();
   render();
   loadDays()
     .then(render)

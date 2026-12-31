@@ -11,6 +11,7 @@ import {
   loadBox,
   QTY_MAX,
   removeLine,
+  reprice,
   rm,
   saveBox,
   setQty,
@@ -135,6 +136,9 @@ export function addToBox(added, note = "") {
   openBox();
   return null;
 }
+
+/** For checkout: put the shop's prices of now on the box. @param {Parameters<typeof reprice>[1]} prices */
+export const repriceBox = (prices) => commit(reprice(loadBox(storage), prices));
 
 /** For checkout: the box as it is now. */
 export const currentBox = () => loadBox(storage);

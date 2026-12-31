@@ -2,7 +2,7 @@
 // An order's lifecycle, and pricing a customer's box into order lines. Prices always come from the menu, never the browser.
 
 import { isSizeId, MESSAGE_MAX, QTY_MAX, SIZES } from "./catalog.js";
-import { daysBetween } from "./dates.js";
+import { addDays, daysBetween } from "./dates.js";
 
 /** @typedef {import("./catalog.js").Product} Product */
 /** @typedef {import("./catalog.js").SizeId} SizeId */
@@ -80,6 +80,20 @@ export function holdEnd(now, holdMinutes, began) {
 
 /** A checkout or a change to one that would have less than this left to pay is refused. */
 export const MIN_HOLD_MS = 5 * 60_000;
+
+/** The least time a quote made at short notice gives to pay, while its collection day lasts. */
+const QUOTE_MIN_MS = 12 * 60 * 60_000;
+
+/**
+ * When a custom quote stops being payable: after `quoteDays`, or as the day before collection ends if that is sooner,
+ * so nobody pays for a day that has gone. Quoted too late for that, it lasts 12 hours, or until its day ends.
+ * @param {Date} now @param {number} quoteDays @param {string} pickupDate
+ */
+export function quoteEnd(now, quoteDays, pickupDate) {
+  const lastMinuteOf = (/** @type {string} */ date) => Date.parse(`${date}T23:59:00+08:00`);
+  const dayBefore = Math.max(lastMinuteOf(addDays(pickupDate, -1)), now.getTime() + QUOTE_MIN_MS);
+  return new Date(Math.min(now.getTime() + quoteDays * 24 * 60 * 60_000, dayBefore, lastMinuteOf(pickupDate)));
+}
 
 /** Said when a checkout has been changed until its time ran out. */
 export const HELD_TOO_LONG =

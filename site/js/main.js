@@ -313,6 +313,7 @@ function startMusic() {
 
 /* ---------- start ---------- */
 
+$("#event-slot").innerHTML = '<p class="muted">Loading pop-ups…</p>';
 Promise.all([loadPopups(), loadWaitlist()]).then(([popups, waitlist]) => {
   renderWaitlist(waitlist);
   if (!popups) {

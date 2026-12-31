@@ -100,7 +100,7 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
   /** Field names are constants, so these attributes are safe as raw markup. @param {FieldName} name */
   const a11y = (name) =>
     raw(
-      `${errors[name] ? ` aria-describedby="${name}-error" aria-invalid="true"` : ""}${name === firstInvalid ? " autofocus" : ""}`,
+      ` aria-describedby="${name}-error"${errors[name] ? ' aria-invalid="true"' : ""}${name === firstInvalid ? " autofocus" : ""}`,
     );
   return html`<section class="custom">
   <header class="custom__head">

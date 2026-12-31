@@ -2,6 +2,8 @@
 // Month grids for the checkout calendar. Dates stay "YYYY-MM-DD" strings and all maths runs in UTC,
 // so the visitor's own time zone can never shift a collection day.
 
+import { DAY_MAX } from "./box.js";
+
 /** @typedef {{ date: string, status: "open" | "full" | "closed", remaining: number }} Day */
 /** @typedef {"open" | "full" | "closed" | "short"} CellStatus  "short": open, but not enough room for this box. */
 /** @typedef {{ date: string, day: number, status: CellStatus, remaining: number } | null} Cell */
@@ -26,6 +28,18 @@ export function monthsOf(days) {
   while (months[months.length - 1] < last) months.push(addMonths(months[months.length - 1], 1));
   return months;
 }
+
+/**
+ * The days as this customer can book them. An unpaid checkout of their own holds cakes that a new one takes over, so
+ * those count as free, and nobody can order more than DAY_MAX for one day.
+ * @param {Day[]} days @param {{ date: string, cakes: number } | null} hold @returns {Day[]}
+ */
+export const daysFor = (days, hold) =>
+  days.map((day) => {
+    if (day.status === "closed") return day;
+    const remaining = Math.min(DAY_MAX, day.remaining + (hold?.date === day.date ? hold.cakes : 0));
+    return { ...day, remaining, status: remaining ? "open" : "full" };
+  });
 
 /** Whether a day can take this many cakes. @param {Day | undefined} day @param {number} cakes @returns {CellStatus} */
 export function cellStatus(day, cakes) {

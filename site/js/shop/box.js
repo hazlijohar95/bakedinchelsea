@@ -6,6 +6,8 @@
 export const QTY_MAX = 5;
 export const MESSAGE_MAX = 32;
 export const LINES_MAX = 10;
+/** The most cakes one customer can order for one day. */
+export const DAY_MAX = 5;
 
 /**
  * @typedef {object} BoxLine
@@ -44,7 +46,12 @@ export function addLine(lines, line) {
   const key = lineKey(added);
   const existing = lines.find((l) => lineKey(l) === key);
   if (existing) {
-    return { ok: true, lines: lines.map((l) => (l === existing ? { ...l, qty: clampQty(l.qty + added.qty) } : l)) };
+    if (existing.qty + added.qty > QTY_MAX)
+      return {
+        ok: false,
+        error: `You can order up to ${QTY_MAX} of the same cake, and your box already has ${existing.qty}.`,
+      };
+    return { ok: true, lines: lines.map((l) => (l === existing ? { ...l, qty: l.qty + added.qty } : l)) };
   }
   if (lines.length >= LINES_MAX) {
     return { ok: false, error: "Your box is full. Send us a custom request for bigger orders." };
@@ -57,6 +64,15 @@ export const setQty = (lines, key, qty) => lines.map((l) => (lineKey(l) === key 
 
 /** @param {BoxLine[]} lines @param {string} key */
 export const removeLine = (lines, key) => lines.filter((l) => lineKey(l) !== key);
+
+/**
+ * The box at the prices the shop charges now, as POST /api/orders sends them back when they differ.
+ * @param {BoxLine[]} lines @param {Pick<BoxLine, "slug" | "size" | "message" | "unitPriceSen">[]} prices
+ */
+export function reprice(lines, prices) {
+  const now = new Map(prices.map((p) => [lineKey(p), p.unitPriceSen]));
+  return lines.map((l) => ({ ...l, unitPriceSen: now.get(lineKey(l)) ?? l.unitPriceSen }));
+}
 
 /** @param {BoxLine[]} lines */
 export const boxTotals = (lines) => ({
@@ -140,6 +156,9 @@ export const saveBox = (storage, lines) => write(storage, BOX_KEY, lines.length 
 
 /** Remember which order this box became, so its paid order page can empty it. @param {Storage | undefined} storage @param {string} orderId */
 export const markPlaced = (storage, orderId) => write(storage, PLACED_KEY, orderId);
+
+/** The order this box last became, or null once that one is paid. @param {Storage | undefined} storage */
+export const placedOrder = (storage) => read(storage, PLACED_KEY);
 
 /** Empty the box once the order it became is paid. Returns whether it did. @param {Storage | undefined} storage @param {string} orderId */
 export function clearIfPlaced(storage, orderId) {
