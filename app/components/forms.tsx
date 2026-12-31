@@ -211,10 +211,12 @@ export function ActionForm({
     if (question && !window.confirm(question)) return;
     const data = new FormData(event.currentTarget, submitter);
     const others = [...unsavedForms].filter(([key]) => key !== self.current).map(([, form]) => form);
-    for (const other of others) if (!(await other.flush?.()) && !window.confirm(LEAVE)) return;
     for (const [name, value] of Object.entries(hidden ?? {})) data.set(name, value);
+    // Busy from here, not from when the action goes: saving a note first takes a moment, and a second tap in it would
+    // send the action twice.
     setBusy(true);
     try {
+      for (const other of others) if (!(await other.flush?.()) && !window.confirm(LEAVE)) return;
       const result = await action({ data });
       if ("to" in result) {
         forget();
