@@ -209,7 +209,7 @@ function customResponse(url, input, status = 200) {
   return page(
     shell({
       title: "Custom cakes · Baked in Chelsea",
-      description: "Ask Marina Malek for a cake that isn't on the menu. She replies with a quote and a payment link.",
+      description: "Ask Marina Malek for a cake that isn’t on the menu. She replies with a quote and a payment link.",
       body: customPage(input),
       url,
       script: input.sent ? undefined : "custom.js",
@@ -224,7 +224,7 @@ function notFound(url) {
   return page(
     shell({
       title: "Not found · Baked in Chelsea",
-      description: "This page doesn't exist.",
+      description: "This page doesn’t exist.",
       body: html`<section class="panel-note panel-note--solo">
   <div>
     <h1 class="shop-title shop-title--sm">We couldn’t find that.</h1>

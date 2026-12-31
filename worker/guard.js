@@ -165,7 +165,7 @@ function previewLock(request, path, env) {
       if (atob(encoded) === env.PREVIEW_LOCK) return null;
     } catch {}
   }
-  return new Response("This site is being tested and isn't open yet.", {
+  return new Response("This site is being tested and isn’t open yet.", {
     status: 401,
     headers: {
       "www-authenticate": 'Basic realm="Baked in Chelsea", charset="UTF-8"',
@@ -185,7 +185,7 @@ const STATIC_PAGES = /^\/(?:|orders|(?:faq|contact|terms|refunds|privacy|allerge
  */
 function databaseClosed(request, path, env) {
   if (!env.DATABASE_CLOSED || path === "/api/health" || STATIC_PAGES.test(path)) return null;
-  return refuse(request, 503, "We're doing a quick bit of upkeep. Please try again in a few minutes.", {
+  return refuse(request, 503, "We’re doing a quick bit of upkeep. Please try again in a few minutes.", {
     "retry-after": "120",
     "cache-control": "no-store",
   });
@@ -359,7 +359,7 @@ async function screen(request, env, ctx, next) {
 
   const policy = POLICIES[path] ?? DEFAULT;
   if (!policy.methods.includes(method)) {
-    return refuse(request, 405, "That isn't something this page can do.", { allow: policy.methods.join(", ") });
+    return refuse(request, 405, "That isn’t something this page can do.", { allow: policy.methods.join(", ") });
   }
 
   if (method === "HEAD") {
@@ -378,7 +378,7 @@ async function screen(request, env, ctx, next) {
   }
 
   const body = await readCapped(request, post.maxBytes);
-  if (!body) return refuse(request, 413, "That's more than we can accept in one go. Please shorten it and try again.");
+  if (!body) return refuse(request, 413, "That’s more than we can accept in one go. Please shorten it and try again.");
 
   // The site key is the switch: the form renders the widget only when it is set, so enforcing without it would
   // refuse every request. The secret alone can't be the switch because deploy requires it to exist.
@@ -388,7 +388,7 @@ async function screen(request, env, ctx, next) {
     if (verdict === "unavailable") {
       logEvent("turnstile_unavailable", { path });
       if (post.turnstile === "closed")
-        return refuse(request, 503, "We couldn't check your form just now. Please try again in a minute.", {
+        return refuse(request, 503, "We couldn’t check your form just now. Please try again in a minute.", {
           "retry-after": "60",
         });
     }
@@ -397,7 +397,7 @@ async function screen(request, env, ctx, next) {
       return refuse(
         request,
         403,
-        "We couldn't confirm you're not a robot. If there's a box to tick, tick it, then try again.",
+        "We couldn’t confirm you’re not a robot. If there’s a box to tick, tick it, then try again.",
       );
     }
   }

@@ -343,7 +343,7 @@ const refuse = (error, status = 400) => json({ error }, { status });
 
 /** Why a buyer can't pre-order in the early window. @param {Popup} popup */
 const notEarly = (popup) =>
-  `No early access on these details. Pre-orders open to everyone ${shortMoment(opensAt(popup))}. Until then they're for people invited from the waitlist, people on the priority list, and passport holders with five stamps. If we sent you a link, open that. Otherwise sign in to your account and use the same email here.`;
+  `These details don’t have early access. If you have a link from us, open that, or sign in and use the same email here. Pre-orders open to everyone ${shortMoment(opensAt(popup))}.`;
 
 /**
  * How a buyer may pre-order in an early window: with their waitlist invitation or a place on the priority list, which
@@ -411,7 +411,7 @@ async function placePreorder(request, env) {
     passesOf(env.DB, popupId, now),
     accountSession(request, env, now),
   ]);
-  if (!current || current.popup.status === "draft") return refuse("That pop-up isn't taking pre-orders.", 404);
+  if (!current || current.popup.status === "draft") return refuse("That pop-up isn’t taking pre-orders.", 404);
   const { popup } = current;
   if (!settings.ordersOpen) return refuse("Pre-orders are paused for a moment. Please try again soon.");
 
@@ -452,7 +452,7 @@ async function placePreorder(request, env) {
 
   const cutoff = Date.parse(cutoffAt(popup));
   if (cutoff - now.getTime() < MIN_HOLD_MS)
-    return refuse("Pre-orders close in a few minutes, which isn't enough time to pay. Walk-ins are welcome.", 409);
+    return refuse("Pre-orders close in a few minutes, which isn’t enough time to pay. Walk-ins are welcome.", 409);
   const held = holdEnd(
     now,
     settings.holdMinutes,

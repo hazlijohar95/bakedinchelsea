@@ -99,11 +99,11 @@ export function quoteEnd(now, quoteDays, pickupDate) {
 
 /** Said when a checkout has been changed until its time ran out. */
 export const HELD_TOO_LONG =
-  "You've changed this checkout for as long as we can hold it. Pay on the payment page you opened last, or wait a few minutes and start again.";
+  "You’ve changed this checkout for as long as we can hold it. Pay on the payment page you opened last, or wait a few minutes and start again.";
 
 /** Said when the checkout being changed was paid for while the change was on its way. */
 export const ALREADY_PAID =
-  "You've just paid for your earlier checkout, so we stopped this one. Check your email for it.";
+  "You’ve just paid for your earlier checkout, so we stopped this one. Check your email for it.";
 
 /**
  * The earlier checkout a buyer's browser says this one replaces: its id with its secret, which proves it's theirs
@@ -203,7 +203,7 @@ export const acceptsPayment = (status) => status === "pending_payment" || status
  */
 export function priceCart(body, products, settings) {
   if (!Array.isArray(body) || body.length === 0) return { ok: false, error: "Your box is empty." };
-  if (body.length > 10) return { ok: false, error: "That's a lot of cakes. Please send us a custom request." };
+  if (body.length > 10) return { ok: false, error: "That’s a lot of cakes. Please send us a custom request." };
   /** @type {OrderLine[]} */
   const lines = [];
   for (const raw of body) {
@@ -219,7 +219,7 @@ export function priceCart(body, products, settings) {
     const size = typeof line.size === "string" && isSizeId(line.size) ? line.size : undefined;
     const price = size && product.prices[size];
     if (!size || price === undefined)
-      return { ok: false, error: `${product.name} isn't available in that size. Edit your box to choose another.` };
+      return { ok: false, error: `${product.name} isn’t available in that size. Edit your box to choose another.` };
     const qty = line.qty;
     if (typeof qty !== "number" || !Number.isInteger(qty) || qty < 1 || qty > QTY_MAX) {
       return { ok: false, error: `Choose between 1 and ${QTY_MAX} of each cake.` };

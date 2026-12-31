@@ -258,6 +258,8 @@ if (form) {
         continue;
       }
       const [minus, plus] = /** @type {HTMLButtonElement[]} */ (Array.from(row.querySelectorAll("[data-step]")));
+      // Once pre-orders have closed, a row has nothing to press.
+      if (!minus) continue;
       /** @type {HTMLElement} */ (row.querySelector("[data-qty]")).textContent = String(q);
       // aria-disabled, not disabled: a press to the limit, or a refresh that sells out, must not throw away the focus.
       minus.setAttribute("aria-disabled", String(!selling || q === 0));
@@ -268,6 +270,7 @@ if (form) {
     const next = missing();
     pay.disabled = submitting;
     pay.textContent = submitting ? "Taking you to payment…" : (next?.label ?? `Pay ${rm(n * price)}`);
+    /** @type {HTMLElement} */ ($("pop-amount")).hidden = n === 0;
     /** @type {HTMLElement} */ ($("pop-count")).textContent = `${n} slice${n === 1 ? "" : "s"}`;
     /** @type {HTMLElement} */ ($("pop-total")).textContent = rm(n * price);
   };
@@ -351,7 +354,7 @@ if (form) {
     if (!box || !words) return;
     if (mine) {
       const one = mine.lines.reduce((n, l) => n + l.qty, 0) === 1;
-      const text = `Your ${one ? "slice is" : "slices are"} held until ${mine.until}. ${selling ? "Finish paying, or change your order below and pay for that instead." : "Finish paying to get your pass."}`;
+      const text = `Your ${one ? "slice is" : "slices are"} held until ${mine.until}. ${selling ? "Finish paying, or choose again below." : "Finish paying to get your pass."}`;
       // Screen readers read this out when it changes, so not at every refresh.
       if (words.textContent !== text) words.textContent = text;
       /** @type {HTMLAnchorElement} */ (box.querySelector("a")).href = mine.link;
@@ -394,7 +397,7 @@ if (form) {
     // The count and total sit in the pay bar, away from the stepper, so a screen reader hears them here.
     const n = total();
     /** @type {HTMLElement} */ ($("pop-status")).textContent =
-      `${n} slice${n === 1 ? "" : "s"}, ${rm(n * price)}${n >= max ? `. That's the limit of ${max}.` : ""}`;
+      `${n} slice${n === 1 ? "" : "s"}, ${rm(n * price)}${n >= max ? `. That’s the limit of ${max}.` : ""}`;
   });
   form.addEventListener("input", (event) => {
     const target = /** @type {HTMLInputElement} */ (event.target);
@@ -430,9 +433,7 @@ if (form) {
     }
     if (kept.size && [...left.values()].every((n) => n === 0) && live.phase === "early" && !saidKept) {
       saidKept = true;
-      fail(
-        `The slices left are kept for the priority list. Any they don't take open to everyone ${form.dataset.opens}.`,
-      );
+      fail(`The last slices are kept for the priority list. Any left over open to everyone ${form.dataset.opens}.`);
     }
     for (const w of counts.windows) {
       const input = /** @type {HTMLInputElement | null} */ (
@@ -518,7 +519,7 @@ if (form) {
     } catch {
       submitting = false;
       newBotCheck();
-      fail("We couldn't reach the shop. Check your connection and try again.");
+      fail("We couldn’t reach the shop. Check your connection and try again.");
     }
     render();
     // The button was disabled while the order was sent, which drops focus; give it back beside the error.

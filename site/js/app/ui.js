@@ -42,7 +42,7 @@ export function note({ id, text, action, dismissible = false }) {
     rememberEntry(el);
     dock().querySelector("#app-notes")?.append(el);
   }
-  el.innerHTML = `<p class="app-note__text">${esc(text)}</p>${action ? `<button class="app-note__action" type="button">${esc(action.label)}</button>` : ""}${dismissible ? '<button class="icon-btn app-note__close" type="button" aria-label="Dismiss">' + icon("close") + "</button>" : ""}`;
+  el.innerHTML = `<p class="app-note__text">${esc(text)}</p>${action ? `<button class="app-note__action" type="button">${esc(action.label)}</button>` : ""}${dismissible ? `<button class="icon-btn app-note__close" type="button" aria-label="Dismiss">${icon("close")}</button>` : ""}`;
   const self = el;
   if (action) self.querySelector(".app-note__action")?.addEventListener("click", action.run);
   self.querySelector(".app-note__close")?.addEventListener("click", () => dismiss(self));

@@ -56,7 +56,7 @@ const preorderLabel = (phase) =>
     ? "Pre-order slices"
     : phase === "upcoming" || phase === "early"
       ? "See the flavours"
-      : "See what's left";
+      : "See what’s left";
 
 /** The waitlist a pop-up's card should lead with: its own, until it closes. */
 const joinable = (popup) => (popup?.waitlist && popup.waitlist.phase !== "closed" ? popup.waitlist : null);
@@ -67,7 +67,7 @@ const waitlistWhen = (waitlist) =>
     : `Opens ${format.date.format(new Date(waitlist.opensAt))}`;
 
 function unavailableState() {
-  return `<p class="muted">We couldn't load the pop-up calendar just now. <a href="${escapeHtml(SITE.links.instagram)}" ${external}>Instagram</a> has the latest.</p>`;
+  return `<p class="muted">We couldn’t load the pop-up calendar just now. <a href="${escapeHtml(SITE.links.instagram)}" ${external}>Instagram</a> has the latest.</p>`;
 }
 
 /** Published pop-ups from the shop, or null if it can't be reached. */

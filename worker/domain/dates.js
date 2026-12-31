@@ -58,6 +58,9 @@ const DAY_MONTH_YEAR = new Intl.DateTimeFormat("en-GB", {
   timeZone: TIME_ZONE,
 });
 
+/** "3pm" and "3:45pm", as the shop writes every time. @param {string} text */
+const tidy = (text) => text.replace(" at ", ", ").replace(/(?::00)? ([ap]m)$/, "$1");
+
 /** "Saturday 12 December". @param {string} date */
 export const longDate = (date) => LONG_DAY.format(new Date(`${date}T00:00:00Z`));
 
@@ -67,17 +70,17 @@ export const monthName = (month) => MONTH.format(new Date(Date.UTC(2000, month -
 /** "Sat 12 Dec". @param {string} date */
 export const shortDate = (date) => SHORT_DAY.format(new Date(`${date}T00:00:00Z`));
 
-/** "Tuesday 8 December, 3:45 pm". @param {string} iso */
-export const longMoment = (iso) => LONG_MOMENT.format(new Date(iso)).replace(" at ", ", ");
+/** "Tuesday 8 December, 3:45pm". @param {string} iso */
+export const longMoment = (iso) => tidy(LONG_MOMENT.format(new Date(iso)));
 
-/** "8 December 2026, 3:45 pm", for a record that is kept. @param {string} iso */
-export const fullMoment = (iso) => FULL_MOMENT.format(new Date(iso)).replace(" at ", ", ");
+/** "8 December 2026, 3:45pm", for a record that is kept. @param {string} iso */
+export const fullMoment = (iso) => tidy(FULL_MOMENT.format(new Date(iso)));
 
-/** "Sat 9 Jan, 10:00 am"; "" for no instant. @param {string | null} iso */
-export const shortMoment = (iso) => (iso ? SHORT_MOMENT.format(new Date(iso)).replace(" at ", ", ") : "");
+/** "Sat 9 Jan, 10am"; "" for no instant. @param {string | null} iso */
+export const shortMoment = (iso) => (iso ? tidy(SHORT_MOMENT.format(new Date(iso))) : "");
 
-/** "5 Dec, 2:14 pm". @param {string} iso */
-export const dateTime = (iso) => DATE_TIME.format(new Date(iso));
+/** "5 Dec, 2:14pm". @param {string} iso */
+export const dateTime = (iso) => tidy(DATE_TIME.format(new Date(iso)));
 
 /** "3 December 2027": an instant's day in Malaysia, for one that may be another year. @param {string} iso */
 export const dayMonthYear = (iso) => DAY_MONTH_YEAR.format(new Date(iso));
@@ -85,5 +88,5 @@ export const dayMonthYear = (iso) => DAY_MONTH_YEAR.format(new Date(iso));
 /** "9 Jan": an instant's day in Malaysia. @param {string} iso */
 export const dayMonth = (iso) => DAY_MONTH.format(new Date(iso));
 
-/** "2:00 pm". @param {string} iso */
-export const clock = (iso) => CLOCK.format(new Date(iso));
+/** "2pm". @param {string} iso */
+export const clock = (iso) => tidy(CLOCK.format(new Date(iso)));

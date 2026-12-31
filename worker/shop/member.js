@@ -30,7 +30,6 @@ export const codeForm = (
  */
 export function passportCard(card) {
   const filled = card.rewards > 0 && card.onCard === 0 ? STAMPS_FOR_REWARD : card.onCard;
-  const more = `${card.toNext} more and the next pop-up opens to you early.`;
   return html`<section class="passport" aria-labelledby="passport-title">
   <h2 class="h4" id="passport-title">Pop-up passport</h2>
   <ol class="passport__stamps" aria-label="${filled} of ${STAMPS_FOR_REWARD} stamps on this card">
@@ -38,12 +37,12 @@ export function passportCard(card) {
   </ol>
   <p class="passport__text">${
     card.rewards > 0
-      ? html`<strong>You've earned early access.</strong> Your next pop-up opens to you before everyone else.`
+      ? html`<strong>You’ve earned early access</strong> to the next pop-up.`
       : card.stamps === 0
-        ? `Collect a pass at a pop-up for your first stamp. At ${STAMPS_FOR_REWARD}, the next pop-up opens to you early.`
+        ? `Get a stamp each time you collect. With ${STAMPS_FOR_REWARD}, the next pop-up opens to you early.`
         : card.onCard === 0
-          ? `You've used your early access. ${STAMPS_FOR_REWARD} more stamps earn the next.`
-          : `${card.onCard} of ${STAMPS_FOR_REWARD} stamps. ${more}`
+          ? `You’ve used your early access. ${STAMPS_FOR_REWARD} more stamps earn the next.`
+          : `${card.toNext} more and the next pop-up opens to you early.`
   }</p>
 </section>`;
 }

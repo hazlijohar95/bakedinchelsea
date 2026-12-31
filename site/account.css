@@ -22,7 +22,7 @@
 .acct :is(.field__hint, .field__error) {
   margin-top: 8px;
 }
-.acct a:not(.btn) {
+.acct a:not(.btn, .link-btn) {
   text-decoration-color: var(--color-accent);
   text-underline-offset: 4px;
 }
@@ -45,7 +45,7 @@
 }
 .acct__head {
   display: grid;
-  gap: 8px;
+  gap: 4px;
 }
 .acct__head .h1 {
   overflow-wrap: anywhere;
@@ -54,15 +54,16 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 16px;
-  color: var(--color-muted);
+  gap: 0 24px;
+}
+/* A link and a button side by side, on one line. */
+.acct__who form {
+  display: flex;
 }
 .acct__who .link-btn {
-  min-height: 44px;
-}
-.acct__who a.link-btn {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
 }
 .acct__details {
   display: grid;
@@ -112,8 +113,21 @@
 .acct-points details {
   justify-self: stretch;
 }
-.acct-card__price {
-  white-space: nowrap;
+/* On a phone a card's buttons fill its width, side by side where they fit. */
+@media (max-width: 599px) {
+  .acct-card form,
+  .acct-card p:has(> .btn) {
+    justify-self: stretch;
+  }
+  .acct-card p:has(> .btn) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .acct-card p > .btn {
+    flex: 1 1 auto;
+    padding-inline: 10px;
+  }
 }
 .acct-left {
   justify-self: stretch;
@@ -211,11 +225,16 @@
   .acct > .passport {
     padding: 32px;
   }
-  .acct__now:has(> :nth-child(2)) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Two to a row. A pass has a row of its own, and so does a card with nothing beside it. */
+  .acct__now {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .acct__now > * {
+    flex: 1 1 calc(50% - 10px);
   }
   .acct__now > .acct-pass {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
     grid-template-columns: 260px minmax(0, 1fr);
     gap: 32px;
   }

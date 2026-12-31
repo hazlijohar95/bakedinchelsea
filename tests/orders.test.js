@@ -286,7 +286,7 @@ test("a checkout CHIP never answers gives up, and lets go of its cakes", async (
   });
   const response = await order({ pickupDate: date });
   assert.equal(response.status, 502);
-  assert.match((await response.json()).error, /couldn't start the payment/);
+  assert.match((await response.json()).error, /couldn’t start the payment/);
   const { orderId, error } = JSON.parse(logs.find((l) => l.includes("payment_not_opened")) ?? "{}");
   assert.equal(error, "TimeoutError");
   assert.equal((await getOrder(d1, orderId))?.status, "cancelled");
@@ -385,7 +385,7 @@ test("while cake orders open soon, everything works up to paying, and paying say
   const refused = await order();
   assert.equal(refused.status, 403);
   assert.deepEqual(await refused.json(), {
-    error: "Cake orders open soon. We can't take payment just yet.",
+    error: "Cake orders open soon. We can’t take payment just yet.",
     soon: true,
   });
   assert.equal((await d1.prepare("SELECT COUNT(*) AS n FROM orders").first()).n, 0, "no order, no hold on the day");

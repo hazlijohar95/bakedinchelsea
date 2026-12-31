@@ -295,6 +295,10 @@
   justify-content: space-between;
   gap: 4px 16px;
 }
+/* Nothing chosen yet, so no amount: the button has the bar to itself. */
+.bar__amount[hidden] ~ .btn {
+  grid-column: 1 / -1;
+}
 .pop-form__head p {
   margin: 0;
 }
@@ -362,9 +366,11 @@
   line-height: var(--leading-xs);
   font-variant-numeric: tabular-nums;
 }
-/* Above the row's own input, so a tap on it reads about the slice instead of choosing it. */
+/* Above the row's own input, so a tap on it reads about the slice instead of choosing it. It takes taps in the row's
+   padding too, down to the line. */
 .pop-flavour__more {
   grid-area: more;
+  position: relative;
   z-index: 2;
   justify-self: start;
   padding: 6px 12px 6px 0;
@@ -372,6 +378,11 @@
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
   text-underline-offset: 4px;
+}
+.pop-flavour__more::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 -12px;
 }
 .pop-flavour .stepper {
   grid-area: stepper;
@@ -577,9 +588,6 @@
 /* While the website shows just the pop-up: the answer to the question everyone asks. */
 .pop-only {
   margin: 0;
-  padding: 16px 20px;
-  border-radius: var(--radius-lg);
-  background: var(--color-blush);
 }
 .pop-questions {
   width: 100%;

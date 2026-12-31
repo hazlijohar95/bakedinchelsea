@@ -117,8 +117,8 @@ function questions(v) {
       name: "flavours",
       ask: ["Which cakes do you want?"],
       hint: asksSlices(v)
-        ? `Choose up to ${FLAVOURS_MAX}, to help us plan what to bake.`
-        : `It’s one slice each. Choose up to ${FLAVOURS_MAX} you’d love.`,
+        ? `Pick up to ${FLAVOURS_MAX}, so we know what to bake.`
+        : `Pick up to ${FLAVOURS_MAX}. It’s one slice each.`,
       keys: "or press Enter",
       body: html`<div class="wlq-cakes" data-max="${FLAVOURS_MAX}">
     ${choices.map((c, i) => html`<label class="wlq-answer wlq-cake"><input type="checkbox" name="flavours" value="${c.name}" ${checked(many("flavours").has(c.name))}><span>${i < 26 ? keyBox(keyOf(i)) : ""}${c.art}<b>${c.name}</b>${TICK}</span></label>`)}
@@ -129,7 +129,7 @@ function questions(v) {
           {
             name: "slices",
             ask: ["How many slices", "would you like?"],
-            hint: "If you’re invited. You’re not buying anything yet.",
+            hint: "You’re not buying anything yet.",
             keys: `Press ${slices.slice(0, -1).join(", ")} or ${slices.at(-1)}`,
             body: html`<div class="wlq-slices">
     ${slices.map((n) => html`<label class="wlq-answer wlq-slice"><input type="radio" name="slices" value="${n}" required ${checked(one("slices") === String(n))}><span>${more && n === slices.at(-1) ? html`${n}+<span class="visually-hidden"> or more</span>` : n}</span></label>`)}
@@ -140,10 +140,10 @@ function questions(v) {
     {
       name: "why",
       ask: ["Why would you", "love a slice?"],
-      hint: "Optional, and one line is plenty. We read every answer when we choose who to invite.",
+      hint: "Optional. One line is plenty, and we read them all.",
       keys: "or press Enter",
-      body: html`<textarea class="wlq-line" id="why" name="why" rows="1" maxlength="${WHY_MAX}" enterkeyhint="next" placeholder="It’s my mum’s birthday" aria-labelledby="wlq-ask-why" aria-describedby="wlq-hint-why why-count">${one("why")}</textarea>
-  <p class="wlq-help" id="why-count">${WHY_MAX} characters left</p>`,
+      body: html`<textarea class="wlq-line" id="why" name="why" rows="1" maxlength="${WHY_MAX}" enterkeyhint="next" placeholder="It’s my mum’s birthday" aria-labelledby="wlq-ask-why" aria-describedby="wlq-hint-why">${one("why")}</textarea>
+  <p class="wlq-help" id="why-count" role="status" hidden></p>`,
     },
     {
       name: "source",
@@ -156,7 +156,7 @@ function questions(v) {
     {
       name: "details",
       ask: ["Where do we send it?"],
-      hint: "If you’re invited, we’ll email you a link to order. Use the same details when you do.",
+      hint: "If you’re invited, we’ll email you a link to order.",
       keys: "or press Enter",
       body: html`<div class="wlq-fields">
     <div class="wlq-field">
@@ -216,12 +216,12 @@ function codeStep(done) {
   const to = done.email ? html` to <span class="wl-done__email">${done.email}</span>` : "";
   const change = html`<button class="wl-done__change" type="button" data-change hidden>Use a different email</button>`;
   if (done.code === "earlier")
-    return html`<p>We sent a code${to} a short while ago, and it only works in the browser that asked for it. You can get one for this browser in a few minutes. ${change}</p>
+    return html`<p>We’ve just sent a code${to}, but it only works in the browser that asked for it. You can get one here in a few minutes. ${change}</p>
     <p><a class="btn btn--ink wl-done__open" href="/account">Open my account</a></p>`;
   return html`<p>${
     done.code === "busy"
-      ? html`Lots of people are joining, so our email${to} may take a little while. If it has a code, enter it here. If it has a link, open that.`
-      : html`We’ve emailed a code${to}. Enter it to open your account, where you’ll see your place, your invitation and your pass.`
+      ? html`Lots of people are joining, so our email${to} may take a little while. Enter its code here, or open its link.`
+      : html`We’ve emailed a code${to}. Enter it to open your account.`
   } ${change}</p>
     ${codeForm()}
     <p class="wl-done__resend">Nothing there? Check your spam folder, or <a href="/account?new">get a new code</a>.</p>`;
@@ -243,7 +243,7 @@ export function joinedPanel(done, w, cake) {
     <p><strong>${thanks}${done.confirmed ? "" : html`<span data-last-step> One last step.</span>`}</strong></p>
     ${
       done.confirmed
-        ? html`<p>That’s everything for now. If you’re invited, we’ll email you a link to order before pre-orders open to everyone.${done.change ? html` <a href="${done.change}" data-own-link>Change my answers</a>` : ""}</p>`
+        ? html`<p>That’s everything for now. If you’re invited, we’ll email you a link to order early.${done.change ? html` <a href="${done.change}" data-own-link>Change my answers</a>` : ""}</p>`
         : codeStep(done)
     }
     ${done.confirmed ? html`<p><a href="/account">Open my account</a></p>` : ""}
@@ -251,7 +251,7 @@ export function joinedPanel(done, w, cake) {
   ${
     done.share
       ? html`<div class="wl-done__share">
-    <p>Want a better chance? Share your link. Each friend who joins with it and confirms their email moves you up, for up to three friends.</p>
+    <p>Want a better chance? Share your link. Each friend who joins and confirms their email moves you up, for up to three.</p>
     <div class="wl-done__actions">
       <a class="btn btn--ink" href="${shareOnWhatsApp(w, done.share)}" target="_blank" rel="noopener">${logo("whatsapp")}Share on WhatsApp</a>
       <button class="btn wl-done__copy" type="button" data-copy="${done.share}">${logo("link")}<span>Copy link</span></button>
@@ -285,7 +285,7 @@ function body(v) {
   if (v.member)
     return html`<div class="wl-panel">
   <h2 class="h2">You’re already on the waitlist</h2>
-  <p>You joined with <strong>${v.member.email}</strong>. Your account has your place, your link to share and, if you’re invited, your invitation.</p>
+  <p>You joined with <strong>${v.member.email}</strong>. Your place and your link to share are in your account.</p>
   <p><a href="${v.member.change}">Change my answers</a></p>
   <p>Joining for someone else? <a href="/waitlist?new">Answer for them</a></p>
 </div>`;
@@ -298,7 +298,7 @@ const steps = (v) => [
   ["We choose who to invite", "We read every answer, then email invitations, a few at a time."],
   [
     "You order early",
-    `Your invitation has a link to choose your ${asksSlices(v) ? "slices" : "slice"} and pay before pre-orders open to everyone. Slices go in the order people pay.`,
+    `Choose your ${asksSlices(v) ? "slices" : "slice"} and pay before everyone else, while slices last.`,
   ],
 ];
 
@@ -310,7 +310,7 @@ const QUESTIONS = [
   ],
   [
     "How can I improve my chances?",
-    "Enter the code we email you, and share the link in your account. Each friend who joins with it and enters their code moves you up, for up to three friends.",
+    "Enter the code we email you, then share the link in your account. Each friend who joins and enters their code moves you up, for up to three.",
   ],
   ["What if I’m not invited?", "Any slices left go on sale to everyone, and to walk-ins at the table."],
   [

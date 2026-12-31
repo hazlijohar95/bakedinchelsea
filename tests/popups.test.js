@@ -803,6 +803,8 @@ test("after the cut-off, or once sold out, the API refuses and the page says wal
   const url = new URL(`${ORIGIN}/popups/popup-02`);
   const page = await (await popupRoutes(new Request(url), env, ctx, url)).text();
   assert.match(page, /Pre-orders are closed\.<\/strong> Walk-ins are welcome while slices last\./);
+  assert.match(page, /<h2 class="h2">The slices</);
+  assert.doesNotMatch(page, /Choose your slice|data-step|type="radio"|per person/, "nothing to press once nobody can");
 
   await createPopup("popup-03", { flavours: [{ slug: "mango", name: "Mango", stock: 1 }] });
   await buyAndPay({ popupId: "popup-03", lines: [{ slug: "mango", qty: 1 }] });
@@ -1066,7 +1068,7 @@ test("a pass is a bearer ticket on its own page, offline-ready, with a calendar 
   const page = await (await popupRoutes(new Request(url), env, ctx, url)).text();
   assert.match(page, /<svg class="qr"/);
   assert.match(page, new RegExp(`<p class="pass__code"><span class="visually-hidden">Pass code </span>${id}</p>`));
-  assert.match(page, /Whoever shows it collects the slices/);
+  assert.match(page, /Whoever shows this pass collects the slices/);
   assert.match(page, /\/js\/shop\/pass\.js/);
   const popup = await getPopup(env.DB, "popup-02");
   assert.ok(popup);
@@ -1257,7 +1259,7 @@ test("five stamps open the next pop-up early, to whoever is signed in with that 
   );
   const no = await askEarly("b@example.com", "0122222222", { cookie });
   assert.equal(no.early, false);
-  assert.match(no.message, /No early access on these details\. Pre-orders open to everyone/);
+  assert.match(no.message, /details don’t have early access\.[\s\S]*Pre-orders open to everyone/);
   assert.equal((await askEarly("aisha@example.com", "0199999999", { cookie })).early, false, "nor another phone");
   const nullUrl = new URL(`${ORIGIN}/api/popup-early`);
   const nullBody = await popupRoutes(
@@ -1274,7 +1276,7 @@ test("five stamps open the next pop-up early, to whoever is signed in with that 
 
   const stranger = await buy({ email: "b@example.com", phone: "0122222222" });
   assert.equal(stranger.status, 403);
-  assert.match(stranger.body.error, /passport holders/);
+  assert.match(stranger.body.error, /don’t have early access/);
   const signedOut = await buy({ email: "aisha@example.com", phone: "012 345 6789" });
   assert.equal(signedOut.status, 403);
   const holder = await buy({ email: "aisha@example.com", phone: "012 345 6789", cookie });
@@ -1809,7 +1811,7 @@ test("the priority list opens the next pop-up early, once, to whoever is signed 
   assert.deepEqual(await askEarly("cara@example.com", "0188888888", { cookie: cara }), { early: true, onList: true });
   const stranger = await askEarly("x@example.com", "0177777777");
   assert.equal(stranger.early, false);
-  assert.match(stranger.message, /priority list/);
+  assert.match(stranger.message, /don’t have early access/);
 
   const refused = await buy({ email: "x@example.com", phone: "0177777777" });
   assert.equal(refused.status, 403);
@@ -1994,7 +1996,7 @@ test("with one slice each, the page says slice, not slices", async () => {
   const url = new URL(`${ORIGIN}/popups/popup-02`);
   const one = (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
   assert.match(one, /Choose your slice</);
-  assert.match(one, /<strong>One<\/strong> slice per person/);
+  assert.match(one, /One slice per person/);
   assert.match(one, /<input type="radio" name="slice" id="slice-black-forest" value="black-forest"/);
   assert.match(one, /<label class="pop-flavour__name" for="slice-black-forest">Black Forest</);
   assert.doesNotMatch(one, /data-step/, "one tap on the slice, not a count of one");

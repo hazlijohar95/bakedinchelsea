@@ -115,7 +115,7 @@ test("what became of a sign-in code: waiting, run out, typed wrong too often, or
     (await loadCustomer(h.ctx(new Date(NOW.getTime() + ms)), "REQ-ABC234"))?.account?.code;
   assert.equal(await code(0), null, "never asked for one");
   await issueCode(h.db, MIA.email, NOW, { clientKey: null });
-  assert.match((await code(1000)) ?? "", /haven't used it yet\. It works until 12:15 pm.* They can ask for another at/);
+  assert.match((await code(1000)) ?? "", /haven't used it yet\. It works until 12:15pm.* They can ask for another at/);
   assert.doesNotMatch(
     (await code(BUSY_GAP_MS)) ?? "",
     /another/,

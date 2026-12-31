@@ -412,10 +412,7 @@ test("an unpaid order says whose details it carries, so a stranger's isn't paid 
   await popup({ opensIn: -HOUR });
   await browser().buy({ name: "Not Aisha", phone: "019 999 9999" });
   const b = await signedIn();
-  assert.match(
-    (await b.get("/account")).body,
-    /Placed as <strong>Not Aisha<\/strong>, \+60199999999\. If that wasn’t you/,
-  );
+  assert.match((await b.get("/account")).body, /Placed as <strong>Not Aisha<\/strong>, \+60199999999\. Not you\?/);
 });
 
 test("a code that has run out is never still asked for", async () => {
@@ -688,10 +685,7 @@ test("five stamps under an older number: the account says which one to order wit
 test("a place on the priority list and pre-orders open to everyone each lead to the right page", async () => {
   await popup({ listReserve: 2 });
   const b = await signedIn();
-  assert.match(
-    (await b.get("/account")).body,
-    /Nothing here yet[\s\S]*under <strong[^>]*>aisha@example\.com<\/strong>/,
-  );
+  assert.match((await b.get("/account")).body, /aisha@example\.com[\s\S]*Nothing here yet/);
   const place = await insertPriorityEntry(
     env.DB,
     { name: "Aisha", phone: "", email: "aisha@example.com", note: "" },

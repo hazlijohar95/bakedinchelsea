@@ -96,9 +96,8 @@ export const DOOR_GRACE_MS = 2 * 60 * 60_000;
 // keep notes to Marina out of the text. Marina still has to confirm the no-show rule and the refund after a change; the
 // days a refund takes are the refunds page's (site/refunds/index.html).
 export const NO_SHOW_POLICY =
-  "Passes not collected by the end of the pop-up aren't refunded, and the slices go to walk-ins.";
-export const BEARER_NOTE =
-  "This pass works like a ticket. Whoever shows it collects the slices, so to send a friend, forward them the link.";
+  "Passes not collected by the end of the pop-up aren’t refunded, and the slices go to walk-ins.";
+export const BEARER_NOTE = "Whoever shows this pass collects the slices. Sending a friend? Forward them the link.";
 export const REFUND_TIMING = "The money usually reaches you within 7 to 14 days, depending on your bank.";
 export const REFUND_ON_CHANGE = "If the new details don't work for you, reply to this email and we'll refund you.";
 

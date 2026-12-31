@@ -52,7 +52,7 @@ export function signInPage({ sentTo, email = "", error = "", note = "", query = 
   return html`<article class="acct acct--slim">
   <h1 class="h1">Your account</h1>
   ${said}
-  <p class="lede">Your waitlist place, passes and orders. There’s no password: we email you a code.</p>
+  <p class="lede">Your waitlist place, passes and orders. No password needed: we’ll email you a code.</p>
   <form class="acct__sign-in" action="/account/sign-in${query}" method="post">
     <label class="field__label" for="email">Email</label>
     <input class="input" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" required maxlength="254" value="${email}" aria-describedby="email-hint email-error" ${error ? raw('aria-invalid="true"') : ""}>
@@ -138,13 +138,13 @@ export function accountPage({
   return html`<article class="acct">
   <header class="acct__head">
     <h1 class="h1">${name ? `Hello, ${name}.` : "Your account"}</h1>
+    <p class="acct__email muted">${email}</p>
     <div class="acct__who">
-      <p class="acct__email">${email}</p>
       <a class="link-btn" href="/account/details">My details</a>
       <form action="/account/sign-out" method="post"><button class="link-btn" type="submit">Sign out</button></form>
     </div>
   </header>
-  ${unknown ? html`<div class="acct-card"><h2 class="h3">Nothing here yet</h2><p>We have no waitlist place or order under <strong class="acct__email">${email}</strong>. If you used another email, sign out and sign in with that one.</p>${current.length ? "" : home}</div>` : ""}
+  ${unknown ? html`<div class="acct-card"><h2 class="h3">Nothing here yet</h2><p>We can’t find anything under this email. Used another one? Sign out, then sign in with that.</p>${current.length ? "" : home}</div>` : ""}
   ${
     current.length
       ? html`<div class="acct__now">${current}</div>`
@@ -230,7 +230,7 @@ function popupCard(v, way, stampsPhone) {
       : v.phase === "early"
         ? html`Your early access is open until <strong>${shortMoment(v.opensAt)}</strong>, while slices last.`
         : v.phase === "open"
-          ? html`Pre-orders are open to everyone${v.cutoffAt ? html` until <strong>${shortMoment(v.cutoffAt)}</strong>` : ""}, while slices last.`
+          ? html`Pre-order${v.cutoffAt ? html` until <strong>${shortMoment(v.cutoffAt)}</strong>,` : ""} while slices last.`
           : v.phase === "sold_out"
             ? "Pre-orders are sold out. Walk-ins are welcome while slices last."
             : "Pre-orders are closed. Walk-ins are welcome while slices last.";
@@ -239,13 +239,9 @@ function popupCard(v, way, stampsPhone) {
   <h2 class="h2">${v.title}</h2>
   <p>${whenText({ startsAt: v.start, endsAt: v.end })}<br>${v.venue}, ${v.area}</p>
   <p>${when}</p>
-  ${way?.stamps && stampsPhone && (v.phase === "upcoming" || v.phase === "early") ? html`<p>Your stamps are under <strong>${stampsPhone}</strong>, so order with that number to use your early access.</p>` : ""}
-  ${
-    choosing
-      ? html`<ul class="acct-left" aria-label="Slices left">${v.flavours.map((f) => html`<li><span>${f.name}</span><span data-slug="${f.slug}">${leftFor(f, onList) ? `${leftFor(f, onList)} left` : "None left"}</span></li>`)}</ul>`
-      : ""
-  }
-  <p class="acct-card__actions"><a class="btn btn--ink" href="${way?.link ?? v.url}">${choosing && left > 0 ? `Choose my ${word}` : "See the pop-up"}</a> ${choosing ? html`<span class="acct-card__price">${rm(v.priceSen)} a slice</span>` : ""}</p>
+  ${way?.stamps && stampsPhone && (v.phase === "upcoming" || v.phase === "early") ? html`<p>Your stamps are under <strong>${stampsPhone}</strong>. Order with that number to use them.</p>` : ""}
+  ${choosing ? html`<p><strong>${rm(v.priceSen)}</strong> a slice, <span data-left>${left || "none"} left</span></p>` : ""}
+  <p class="acct-card__actions"><a class="btn btn--ink" href="${way?.link ?? v.url}">${choosing && left > 0 ? `Choose my ${word}` : "See the pop-up"}</a></p>
   ${way && choosing ? html`<p class="muted small">Slices go to whoever pays first. Your ${way.once} is for one pre-order.</p>` : ""}
 </section>`;
 }
@@ -266,7 +262,7 @@ function waitlistCard(s, popup, siteUrl, now) {
     return html`<section class="acct-card">
   <p class="label">${s.waitlist.title} waitlist</p>
   <h2 class="h2">Was this you?</h2>
-  <p>Someone joined with this email as <strong>${s.name}</strong>, ${s.phone}. If it was you, say so and it counts in your favour when we choose.</p>
+  <p>Someone joined with this email as <strong>${s.name}</strong>, ${s.phone}. If that’s you, say so for a better chance of an invitation.</p>
   <form action="/account/signup" method="post"><input type="hidden" name="id" value="${s.id}"><p class="acct-card__actions"><button class="btn btn--ink" type="submit">Yes, that’s me</button>${open ? html`<a href="${answersUrl("", s)}">Change the answers</a>` : ""}</p></form>
 </section>`;
   const share = shareUrl(siteUrl, s);
@@ -275,13 +271,13 @@ function waitlistCard(s, popup, siteUrl, now) {
   <h2 class="h2">You’re on the waitlist</h2>
   <p>${
     open
-      ? html`It closes <strong>${shortMoment(s.waitlist.closesAt)}</strong>. It isn’t first come, first served: we read every answer.`
+      ? html`It closes <strong>${shortMoment(s.waitlist.closesAt)}</strong>, and we read every answer.`
       : "The waitlist has closed, and we’re reading every answer."
-  } If you’re invited, we’ll email you, and you can choose your slice here before everyone else.</p>
+  } If you’re invited, we’ll email you, and you can order from here too.</p>
   ${
     open
       ? html`<div class="acct-share">
-    <p><strong>Want a better chance?</strong> Each friend who joins with your link and confirms their email moves you up, for up to three friends.</p>
+    <p><strong>Want a better chance?</strong> Share your link. Each friend who joins and confirms their email moves you up, for up to three.</p>
     <p class="acct-card__actions"><a class="btn btn--ink" href="${shareOnWhatsApp(s.waitlist, share)}" target="_blank" rel="noopener">Share on WhatsApp</a><button class="btn" type="button" data-copy="${share}">Copy link</button></p>
   </div>
   <p><a href="${answersUrl("", s)}">Change my answers</a></p>`
@@ -301,7 +297,7 @@ const pageOf = (o) => (o.kind === "popup" ? passUrl("", o) : `/order/${o.id}?k=$
 const unpaidCard = (o) => html`<section class="acct-card acct-card--blush">
   <h2 class="h3">Finish paying</h2>
   <p>${o.what}, ${rm(o.totalSen)}. Held until <strong>${shortMoment(o.holdUntil)}</strong>.</p>
-  ${o.kind === "custom" ? "" : html`<p class="muted small">Placed as <strong>${o.name}</strong>, ${o.phone}. If that wasn’t you, don’t pay: it will let go by itself.</p>`}
+  ${o.kind === "custom" ? "" : html`<p class="muted small">Placed as <strong>${o.name}</strong>, ${o.phone}. Not you? Don’t pay, and it will expire.</p>`}
   <p><a class="btn btn--ink" href="${pageOf(o)}">Finish paying</a></p>
 </section>`;
 
@@ -423,7 +419,7 @@ export function detailsPage({ email, values, errors = { name: "", phone: "" }, s
   return html`<article class="acct acct--slim">
   <p class="receipt__back"><a href="/account">${raw(icon("back"))}My account</a></p>
   <h1 class="h1">My details</h1>
-  <p>These fill in your next order for you. To change an order you’ve already placed, <a href="/contact/">tell us</a>.</p>
+  <p>We’ll fill these in for your next order. To change one you’ve placed, <a href="/contact/">tell us</a>.</p>
   ${saved ? html`<p class="notice" role="status">Saved.</p>` : ""}
   <form class="acct__details" action="/account/details" method="post">
     <div class="field">
@@ -439,15 +435,15 @@ export function detailsPage({ email, values, errors = { name: "", phone: "" }, s
     <div class="field">
       <p class="field__label">Email</p>
       <p class="acct__email">${email}</p>
-      <p class="field__hint">Your account is this address, so it can’t be changed here.</p>
+      <p class="field__hint">Your account is tied to this address.</p>
     </div>
     <label class="check"><input type="checkbox" name="updates" value="1" ${values.updates ? raw("checked") : ""}><span>Email me about future pop-ups</span></label>
-    <p class="field__hint">We always email you about orders and waitlists of your own.</p>
+    <p class="field__hint">You’ll always hear about your own orders and waitlists.</p>
     <button class="btn btn--ink" type="submit">Save</button>
   </form>
   <section class="acct__devices" aria-labelledby="devices-title">
     <h2 class="h3" id="devices-title">Signed in somewhere else?</h2>
-    <p>If you’ve lost a phone, or used someone else’s, sign out of every device at once, this one too.</p>
+    <p>Lost a phone, or used someone else’s? Sign out of every device, this one too.</p>
     <form action="/account/sign-out-everywhere" method="post"><button class="btn" type="submit">Sign out everywhere</button></form>
   </section>
 </article>`;

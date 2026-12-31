@@ -293,12 +293,11 @@ test("the passport card fills to five, stays full while its reward waits, and st
       text: out.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
     };
   };
-  assert.match(card(0, 0).text, /Collect a pass at a pop-up for your first stamp/);
-  assert.deepEqual([card(3, 0).stamped, /3 of 5 stamps\. 2 more/.test(card(3, 0).text)], [3, true]);
+  assert.match(card(0, 0).text, /Get a stamp each time you collect/);
+  assert.deepEqual([card(3, 0).stamped, / 2 more and the next pop-up/.test(card(3, 0).text)], [3, true]);
   assert.deepEqual([card(5, 0).stamped, /earned early access/.test(card(5, 0).text)], [5, true]);
   assert.equal(card(5, 1).stamped, 0, "a used reward doesn't leave a full card");
   assert.match(card(5, 1).text, /used your early access\. 5 more stamps earn the next/);
   assert.equal(card(6, 1).stamped, 1);
-  assert.match(card(6, 1).text, /1 of 5 stamps\. 4 more/);
-  assert.doesNotMatch(card(6, 1).text, /6 stamps\. At 5/);
+  assert.match(card(6, 1).text, / 4 more and the next pop-up/);
 });

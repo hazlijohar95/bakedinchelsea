@@ -247,7 +247,9 @@ function start(flow, form) {
 
   const countWhy = () => {
     const n = why.maxLength - why.value.length;
-    whyCount.textContent = `${n} character${n === 1 ? "" : "s"} left`;
+    // Only news once it's nearly full.
+    whyCount.hidden = n > 60;
+    whyCount.textContent = whyCount.hidden ? "" : `${n} character${n === 1 ? "" : "s"} left`;
     // Browsers without field-sizing need telling how tall the answer is.
     if (!CSS.supports("field-sizing", "content") && !why.closest("fieldset")?.hidden) {
       why.style.height = "auto";
@@ -597,7 +599,7 @@ function start(flow, form) {
       const words = panel.querySelector(".wl-done__words p + p");
       if (words)
         words.textContent =
-          "If you haven’t entered a code from us yet, open your account to do it. It confirms your email, which gives you a better chance of an invitation.";
+          "Haven’t entered your code yet? Do it in your account for a better chance of an invitation.";
       for (const done of panel.querySelectorAll(".wl-done__resend, [data-last-step]")) done.remove();
       code.replaceWith(
         Object.assign(document.createElement("a"), {
@@ -886,10 +888,11 @@ function start(flow, form) {
     const target = /** @type {HTMLInputElement} */ (event.target);
     if (target.type === "radio" || target.type === "checkbox") return;
     if (target.id === "why") {
-      const tall = why.offsetHeight;
+      const tall = () => why.offsetHeight + whyCount.offsetHeight;
+      const was = tall();
       countWhy();
       dress();
-      if (why.offsetHeight !== tall) layout(ENTER);
+      if (tall() !== was) layout(ENTER);
     }
     if (target.id === "email" && !slip.hidden) offer();
     flag(target.id, "");

@@ -245,9 +245,9 @@ async function join(request, env, ctx, url) {
 
   const now = new Date();
   const w = await currentWaitlist(env.DB, now);
-  if (!w) return refuse("There's no waitlist open right now.", "", 404);
+  if (!w) return refuse("There’s no waitlist open right now.", "", 404);
   const phase = waitlistPhase(w, now);
-  if (phase === "before") return refuse(`The waitlist isn't open yet.`, "", 409);
+  if (phase === "before") return refuse(`The waitlist isn’t open yet.`, "", 409);
   if (phase === "closed") return refuse("The waitlist has closed. Thank you for wanting a slice.", "", 409);
 
   const { offer } = await offerFor(env, w);

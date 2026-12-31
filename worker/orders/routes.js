@@ -117,7 +117,7 @@ async function placeOrder(request, env) {
   if (!settings.ordersOpen) return json({ error: "Ordering is paused for now. Check back soon." }, { status: 400 });
   // Everything up to here works as if the shop were open. `soon` has checkout say so kindly instead of as an error.
   if (settings.cakeOrders === "soon")
-    return json({ error: "Cake orders open soon. We can't take payment just yet.", soon: true }, { status: 403 });
+    return json({ error: "Cake orders open soon. We can’t take payment just yet.", soon: true }, { status: 403 });
 
   const priced = priceCart(body.lines, new Map(menu.map((p) => [p.slug, p])), settings);
   if (!priced.ok) return json({ error: priced.error }, { status: 400 });

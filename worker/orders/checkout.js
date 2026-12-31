@@ -90,6 +90,6 @@ export async function openPayment(env, order, products, earlier = []) {
       error: errorName(error),
     });
     await cancelUnpaid(env, placed, "system", new Date());
-    return fail("upstream", "We couldn't start the payment. Please try again in a minute.");
+    return fail("upstream", "We couldn’t start the payment. Please try again in a minute.");
   }
 }

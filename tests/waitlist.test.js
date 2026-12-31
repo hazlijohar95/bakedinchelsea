@@ -1465,7 +1465,7 @@ test("slices kept for the priority list: only the list may take them, until pre-
 
   const url = new URL(`${ORIGIN}/popups/popup-02?w=${loser.invite.w}&k=${loser.invite.k}`);
   const theirs = (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
-  assert.match(theirs, /The slices for invited guests have gone/);
+  assert.match(theirs, /The last slices are kept for the priority list/);
   assert.match(theirs, /None left for now/);
   const api = new URL(`${ORIGIN}/api/popups/popup-02`);
   const live = await (await popupRoutes(new Request(api), env, ctx, api))?.json();

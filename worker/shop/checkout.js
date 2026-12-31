@@ -121,7 +121,7 @@ export function checkoutPage(
 
       <section class="step" aria-labelledby="step-details">
         <h2 class="h2" id="step-details">Your details</h2>
-        <p class="saved" id="saved" hidden>${member ? html`Filled in from your account. <a class="link-btn" href="/account/details">Change my details</a>` : html`Filled in from last time on this device. <button class="link-btn" type="button" id="forget">Forget my details</button>`}</p>
+        <p class="saved" id="saved" hidden>${member ? html`Filled in from your account. <a class="link-btn" href="/account/details">Change my details</a>` : html`Filled in from last time. <button class="link-btn" type="button" id="forget">Forget my details</button>`}</p>
         <div class="fields">
           <div class="field">
             <label class="field__label" for="name">Name</label>

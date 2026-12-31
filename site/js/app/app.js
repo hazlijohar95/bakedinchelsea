@@ -46,7 +46,10 @@ let backOnline = 0;
 function showNetwork() {
   clearTimeout(backOnline);
   if (!navigator.onLine) {
-    note({ id: "app-network", text: "You’re offline. Pages you’ve opened still work, and your box is saved." });
+    note({
+      id: "app-network",
+      text: `You’re offline. Pages you’ve opened still work${popupOnly ? "" : ", and your box is saved"}.`,
+    });
     return;
   }
   if (!document.getElementById("app-network")) return;
@@ -224,7 +227,7 @@ function myOrdersPage() {
   let pass = false;
   const forget = `
 <div class="orders__forget">
-  <p>Using a shared phone? Remove your orders and details from it. Your orders stay booked, and the links in your emails still work.</p>
+  <p>On a shared phone? Remove your orders and details from it. Nothing is cancelled, and your emails still have every link.</p>
   <button class="btn" type="button" id="forget">Forget this device</button>
 </div>`;
   const render = () => {
@@ -234,7 +237,7 @@ function myOrdersPage() {
       root.innerHTML = `<div class="orders-empty">
   <img src="/assets/art/story/boxes.svg" width="260" height="200" alt="">
   <h2 class="h3" tabindex="-1">No orders on this device yet</h2>
-  <p>${popupOnly ? "Your pop-up pass is in your account." : "When you order here, it shows up on this page so you can follow it without searching your email."}</p>
+  <p>${popupOnly ? "Your pop-up pass is in your account." : "When you order here, you can follow it from this page."}</p>
   ${popupOnly ? '<a class="btn btn--ink" href="/account">Open my account</a>' : '<a class="btn btn--ink" href="/shop">See the cakes</a>'}
 </div>${pass || remembers(storage) ? forget : ""}`;
       document.getElementById("forget")?.addEventListener("click", confirmForget);
@@ -263,7 +266,7 @@ ${earlier.length ? `<h2 class="h4">Earlier</h2><ul class="orders__list">${earlie
   const confirmForget = () =>
     openSheet({
       title: "Forget this device?",
-      body: `<p>This signs you out and removes your orders, passes and box from this browser, with your name, email and phone number. Nothing is cancelled, and your emails still have every link.</p>
+      body: `<p>This signs you out and removes your orders, passes, box and details from this browser. Nothing is cancelled, and your emails still have every link.</p>
 <div class="sheet__actions">
   <button class="btn btn--ink" type="button" data-forget autofocus>Remove everything</button>
   <button class="btn" type="submit" form="sheet-keep">Keep it</button>

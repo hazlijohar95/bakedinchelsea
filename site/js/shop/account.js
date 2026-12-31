@@ -1,6 +1,6 @@
 // @ts-check
-// The account: asking for a code, the code box, slice counts that stay fresh, copying the share link, ordering a cake again, and printing
-// a receipt.
+// The account: asking for a code, the code box, a count of slices that stays fresh, copying the share link, ordering a
+// cake again, and printing a receipt.
 
 import { forgetDevice } from "../app/forget.js";
 import { parseBox } from "./box.js";
@@ -12,7 +12,7 @@ const REFRESH_MS = 20_000;
 
 /** @typedef {{ phase: string, flavours: { slug: string, left: number, forOthers: number }[] }} Live  GET /api/popups/:id */
 
-/** The pop-up's counts as they are now, or a new page once it has moved on. @param {HTMLElement} card */
+/** What the pop-up has left now, or a new page once it has moved on. @param {HTMLElement} card */
 async function refresh(card) {
   /** @type {Live} */
   let live;
@@ -28,11 +28,9 @@ async function refresh(card) {
     return;
   }
   const onList = card.hasAttribute("data-on-list");
-  for (const f of live.flavours) {
-    const left = card.querySelector(`[data-slug="${CSS.escape(f.slug)}"]`);
-    const n = onList ? f.left : f.forOthers;
-    if (left) left.textContent = n ? `${n} left` : "None left";
-  }
+  const left = card.querySelector("[data-left]");
+  const n = live.flavours.reduce((sum, f) => sum + (onList ? f.left : f.forOthers), 0);
+  if (left) left.textContent = `${n || "none"} left`;
 }
 
 const cards = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("[data-popup]"));

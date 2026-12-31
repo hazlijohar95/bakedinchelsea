@@ -411,7 +411,7 @@ async function seedWaitlist(db, now) {
   await addOccasion(db, { ...aisha, label: "Mum's birthday", month: 5, day: 3, own: false }, now);
   await signIn("ben.tan@example.com", 45);
   await signIn("curious@example.com", 3);
-  await issueCode(db, "cara.rahman@example.com", now);
+  await issueCode(db, "cara.rahman@example.com", now, { clientKey: null });
 }
 
 /** Everything but the menu, each table before the ones it points at. */

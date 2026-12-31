@@ -166,6 +166,11 @@
 .prose .ways span {
   color: var(--color-muted);
 }
+.prose .ways a {
+  display: inline-block;
+  margin-block: -10px;
+  padding-block: 10px;
+}
 @media (min-width: 641px) {
   .prose .ways--three {
     grid-template-columns: repeat(3, minmax(0, 1fr));
