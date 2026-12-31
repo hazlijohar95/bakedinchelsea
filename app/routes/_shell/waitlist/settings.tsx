@@ -124,7 +124,8 @@ function WaitlistSettings() {
       </p>
       <h1>{w ? `${headingOf(w.title)} waitlist settings` : "Start a waitlist"}</h1>
       {w ? (
-        <ActionForm action={saveWaitlist} hidden={{ waitlistId: w.id }} className="card stack" noValidate>
+        // Each waitlist has a form of its own, or opening another from the list below would leave this one's values in it.
+        <ActionForm key={w.id} action={saveWaitlist} hidden={{ waitlistId: w.id }} className="card stack" noValidate>
           <WaitlistFields v={v} values={w} submit="Save" />
         </ActionForm>
       ) : null}

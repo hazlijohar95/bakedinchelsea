@@ -22,7 +22,7 @@ import {
   updateWaitlist,
   waitlistOfEntry,
 } from "../db/waitlist.js";
-import { dateTime } from "../domain/dates.js";
+import { dateTime, todayInMalaysia } from "../domain/dates.js";
 import { earlyFrom, mytInstant, mytParts, opensAt } from "../domain/popup.js";
 import { BEEN, offerOf, opensBeforeWaitlistCloses, SOURCES, waitlistPhase } from "../domain/waitlist.js";
 import { inviteUrl } from "../emails/waitlist.js";
@@ -212,7 +212,9 @@ export async function loadWaitlist(c, query) {
       /** Who the next few are, in the order they'd be invited, and where among them an address isn't confirmed. */
       names: next.slice(0, NAMES).map((e) => e.name),
       unconfirmed: next.flatMap((e, i) => (e.confirmedAt ? [] : [i])),
-      shortlisted: next.filter((e) => e.pick === 1).length,
+      /** Everyone left, in the same order, so the page invites the people it named and nobody else. */
+      ids: next.map((e) => e.id),
+      shortlist: next.filter((e) => e.pick === 1).map((e) => e.id),
     },
   };
 }
@@ -334,7 +336,9 @@ export async function saveEntryNote(c, form) {
 }
 
 /**
- * Invite signups: the next `count` in ranking order, or the ones ticked (`ids`), or the shortlist (`which=shortlist`).
+ * Invite the signups the page showed her (`ids`): the ones she ticked, or with `which=next` the next few in ranking
+ * order or the shortlist, which skip anyone who has got a place some other way since. The page names them, rather than
+ * asking for "the next 10", so sending it again after a lost answer invites nobody new.
  * Refused while invitations would mean nothing (see inviteProblem). Once early access is open the first emails go at
  * once and the cron sends the rest; before that, the cron sends them when it opens.
  * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
@@ -346,29 +350,14 @@ export async function invite(c, form) {
   const problem = inviteProblem(live, c.now);
   if (problem || !live) return { error: problem ?? "Choose the pop-up first." };
   const ranked = rank(await entriesOf(c.env.DB, w, c.now));
-  const which = field(form, "which", 20);
-  const ticked = new Set(form.getAll("ids").filter((v) => typeof v === "string"));
-  /** @type {string[]} */
-  let ids;
-  if (ticked.size) ids = ranked.filter((e) => ticked.has(e.id) && invitable(e)).map((e) => e.id);
-  else if (which === "shortlist") ids = ranked.filter((e) => e.pick === 1 && nextUp(e)).map((e) => e.id);
-  else {
-    const count = Number(field(form, "count", 5));
-    if (!Number.isInteger(count) || count < 1 || count > 2000)
-      return { error: "Invite a whole number of people, from 1.", field: "count" };
-    ids = ranked
-      .filter(nextUp)
-      .slice(0, count)
-      .map((e) => e.id);
-  }
-  if (!ids.length)
-    return {
-      error: ticked.size
-        ? "Those people are already invited, set aside, or have pre-ordered."
-        : which === "shortlist"
-          ? "Nobody on the shortlist is waiting for an invitation."
-          : "Everyone is already invited, set aside, or has pre-ordered.",
-    };
+  const chosen = new Set(form.getAll("ids"));
+  if (!chosen.size) return { error: "Choose who to invite first." };
+  const people = ranked.filter((e) => chosen.has(e.id));
+  const ids = people.filter(field(form, "which", 5) === "next" ? nextUp : invitable).map((e) => e.id);
+  // Pressed again after an answer that never came: the page comes back as it now stands, and says so.
+  if (people.length && people.every((e) => e.inviteId))
+    return { to: withFlash(back(form, `/admin/waitlist?w=${w.id}`), "invited_already") };
+  if (!ids.length) return { error: "Those people are already invited, set aside, or have pre-ordered." };
   await inviteEntries(c.env.DB, w.id, ids, live.popup.id, c.now);
   c.waitUntil(sendInvitations(c.env, c.now));
   return { to: withFlash(back(form, `/admin/waitlist?w=${w.id}`), emailsFrom(live) ? "invited_later" : "invited") };
@@ -505,6 +494,12 @@ const cell = (v) => {
   return `"${safe.replaceAll('"', '""')}"`;
 };
 
+/** A moment as a spreadsheet reads it, in Malaysia: "2027-01-01 00:20". @param {string} iso */
+function mytCell(iso) {
+  const { date, time } = mytParts(iso);
+  return `${date} ${time}`;
+}
+
 /** Every signup, ranked, as CSV, with the answers and what the data knows. @param {Ranked[]} ranked */
 export function waitlistCsv(ranked) {
   const head = [
@@ -551,11 +546,11 @@ export function waitlistCsv(ranked) {
       e.customer ? "Yes" : "No",
       e.referrals,
       e.pick === 1 ? "Shortlisted" : e.pick === -1 ? "Not this time" : "",
-      e.invitedAt ?? "",
+      e.invitedAt ? mytCell(e.invitedAt) : "",
       passState(e) === "bought" ? "Yes" : passState(e) === "paying" ? "Paying" : "No",
       e.pass?.id ?? "",
       e.note,
-      e.createdAt,
+      mytCell(e.createdAt),
       e.landing,
     ]
       .map(cell)
@@ -572,7 +567,7 @@ async function exportCsv(c) {
   return new Response(body, {
     headers: {
       "content-type": "text/csv; charset=utf-8",
-      "content-disposition": `attachment; filename="${w.id}-${c.now.toISOString().slice(0, 10)}.csv"`,
+      "content-disposition": `attachment; filename="${w.id}-${todayInMalaysia(c.now)}.csv"`,
       "cache-control": "no-store",
     },
   });

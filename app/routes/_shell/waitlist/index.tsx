@@ -101,7 +101,7 @@ function Sending({ v }: { v: Ready }) {
 const BATCH = 10;
 
 /** Who the next `size` invitations go to, by name, and how many of them haven't confirmed their address. */
-function whoIsNext({ names, unconfirmed, left }: Ready["plan"], size: number) {
+function whoIsNext({ ids, names, unconfirmed, left }: Ready["plan"], size: number) {
   const n = Math.min(Math.max(0, Math.trunc(size) || 0), left);
   if (!n) return null;
   const said = names.slice(0, n);
@@ -113,12 +113,17 @@ function whoIsNext({ names, unconfirmed, left }: Ready["plan"], size: number) {
       : said[0];
   const unsure = unconfirmed.filter((i) => i < n).length;
   return {
+    ids: ids.slice(0, n),
     list,
     unsure: unsure
       ? `${unsure === n ? (n === 1 ? "They haven't" : "None of them have") : unsure === 1 ? "1 of them hasn't" : `${unsure} of them haven't`} confirmed their email.`
       : "",
   };
 }
+
+/** The people a button invites, sent by name so that pressing it twice can't reach anyone further down the list. */
+const Invitees = ({ ids }: { ids: string[] }) =>
+  ids.map((id) => <input type="hidden" name="ids" value={id} key={id} />);
 
 /** Whether anyone can be invited now, so the page has its Invite people button. */
 const canInvite = (v: Ready) => Boolean(v.popup && !v.plan.problem && v.plan.left);
@@ -158,7 +163,13 @@ function Plan({ v }: { v: Ready }) {
       <p>
         <strong>{count(popup.poolLeft, "slice")}</strong> left for them, up to {popup.perPersonMax} each
       </p>
-      <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, back }} className="stack" guard={false}>
+      <ActionForm
+        action={invite}
+        hidden={{ waitlistId: v.waitlist.id, which: "next", back }}
+        className="stack"
+        guard={false}
+      >
+        <Invitees ids={next?.ids ?? []} />
         <Field
           label="People to invite"
           name="count"
@@ -209,14 +220,15 @@ function Plan({ v }: { v: Ready }) {
           </A>
         </div>
       </ActionForm>
-      {plan.shortlisted ? (
-        <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, which: "shortlist", back }}>
+      {plan.shortlist.length ? (
+        <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, which: "next", back }}>
+          <Invitees ids={plan.shortlist} />
           <button
             type="submit"
             className="btn"
-            data-confirm={`Invite the ${plan.shortlisted} shortlisted? ${inviteEmails(plan.emailsFrom)}`}
+            data-confirm={`Invite the ${plan.shortlist.length} shortlisted? ${inviteEmails(plan.emailsFrom)}`}
           >
-            Invite the shortlist ({plan.shortlisted})
+            Invite the shortlist ({plan.shortlist.length})
           </button>
         </ActionForm>
       ) : null}

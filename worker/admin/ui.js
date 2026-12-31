@@ -118,6 +118,7 @@ export const FLASH = {
   email_test_sent: "Test sent to you, and nobody else.",
   invited: "Invited. Their emails go out over the next few minutes, a batch at a time.",
   invited_later: "Invited. Their emails go out when early access opens, so their links work straight away.",
+  invited_already: "They were already invited, so nobody was invited again.",
   shortlisted: "Shortlisted. They're at the top of the list now.",
   set_aside: "Set aside, and not emailed. They're under Not this time if you change your mind.",
   invite_revoked: "Invitation taken back. They can't pre-order early with it any more.",

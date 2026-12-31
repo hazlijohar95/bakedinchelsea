@@ -114,13 +114,18 @@ export async function priorityPlace(db, id, popupId, now) {
 /** @param {PriorityFields} f */
 const entryValues = (f) => [f.name, f.phone, f.email, f.email ? emailKey(f.email) : "", f.note];
 
-/** Add someone to the end of the hand-written list; invitations from the waitlist don't take a number. @param {Database} db @param {PriorityFields} f @param {Date} now */
-export async function insertPriorityEntry(db, f, now) {
-  const id = crypto.randomUUID();
+/**
+ * Add someone to the end of the hand-written list; invitations from the waitlist don't take a number. The form sends
+ * its own `id`, so sending it again after a lost answer adds nobody twice, and keeps anything corrected in between.
+ * @param {Database} db @param {PriorityFields} f @param {Date} now @param {string} [id]
+ */
+export async function insertPriorityEntry(db, f, now, id = crypto.randomUUID()) {
   await db
     .prepare(
       `INSERT INTO priority_list (id, position, name, phone, email, email_key, note, created_at)
-       SELECT ?1, COALESCE(MAX(position), 0) + 1, ?2, ?3, ?4, ?5, ?6, ?7 FROM priority_list WHERE waitlist_entry_id IS NULL`,
+       SELECT ?1, COALESCE(MAX(position), 0) + 1, ?2, ?3, ?4, ?5, ?6, ?7 FROM priority_list WHERE waitlist_entry_id IS NULL
+       ON CONFLICT (id) DO UPDATE SET name = excluded.name, phone = excluded.phone, email = excluded.email,
+         email_key = excluded.email_key, note = excluded.note WHERE priority_list.waitlist_entry_id IS NULL`,
     )
     .bind(id, ...entryValues(f), now.toISOString())
     .run();

@@ -161,7 +161,8 @@ export async function emailPriority(c, form) {
 export async function addPriority(c, form) {
   const parsed = priorityFields(draftFromForm(form));
   if (!parsed.ok) return parsed.error;
-  await insertPriorityEntry(c.env.DB, parsed.fields, c.now);
+  const id = field(form, "id", 36);
+  await insertPriorityEntry(c.env.DB, parsed.fields, c.now, ENTRY.test(id) ? id : undefined);
   return { to: withFlash("/admin/priority", "priority_added", "add") };
 }
 

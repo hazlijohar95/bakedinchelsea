@@ -13,7 +13,7 @@ The first one, `waitlist-01` "Pop-up №2", opens 25 December 2026 at 00:00 and 
 5. **Send it again by hand.** If someone says the email never came, their page has their link with **Copy link** and **Send on WhatsApp** (a message ready to go). The link is the invitation, so send it only to them: whoever opens it can use it. **Take back** the invitation there too, unless a pass already used it.
 6. **After it closes,** **Send "not this time"** emails everyone who wasn't invited and isn't on the priority list, saying when any slices left go on sale. Anyone can still be invited afterwards.
 7. **If the pop-up is cancelled,** invitees who hadn't paid get an email saying so within 10 minutes (`waitlist_off`). Those who paid get the refund email instead.
-8. **Download CSV** for a spreadsheet: ranked, with every answer and signal.
+8. **Download CSV** for a spreadsheet: ranked, with every answer and signal, and times in Malaysia time.
 
 ## The page
 

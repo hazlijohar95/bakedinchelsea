@@ -220,6 +220,16 @@ function Entries({ entries, query }: { entries: Entry[]; query: string }) {
   );
 }
 
+/** A form for one person. Its id is theirs, so pressing Add again after a lost answer doesn't add them twice. */
+function AddForm() {
+  const [id] = useState(() => crypto.randomUUID());
+  return (
+    <ActionForm action={addPriority} hidden={{ id }} className="card stack">
+      <EntryFields entry={{ name: "", phone: "", email: "", note: "" }} submit="Add to the list" />
+    </ActionForm>
+  );
+}
+
 function PriorityList() {
   const v = Route.useLoaderData();
   const { q = "" } = Route.useSearch();
@@ -240,9 +250,7 @@ function PriorityList() {
       </header>
       <section id="add" className="add-panel" aria-label="Add someone" hidden={!adding}>
         {/* A new form after each one added, so the boxes are empty for the next person. */}
-        <ActionForm action={addPriority} className="card stack" key={v.entries.map((e) => e.id).join()}>
-          <EntryFields entry={{ name: "", phone: "", email: "", note: "" }} submit="Add to the list" />
-        </ActionForm>
+        <AddForm key={v.entries.map((e) => e.id).join()} />
       </section>
       <EarlyNotice next={v.next} now={v.now} />
       {v.next ? <TellThem next={v.next} emails={v.emails} entries={v.entries} /> : null}

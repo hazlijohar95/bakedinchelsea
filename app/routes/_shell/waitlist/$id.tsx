@@ -229,7 +229,8 @@ function WaitlistEntry() {
             ) : null}
           </section>
 
-          <NoteForm id={e.id} waitlistId={v.waitlist.id} note={e.note} />
+          {/* A form for each person: a friend's page is this same screen, and would keep what was typed about this one. */}
+          <NoteForm key={e.id} id={e.id} waitlistId={v.waitlist.id} note={e.note} />
         </div>
       </div>
     </Page>

@@ -114,6 +114,20 @@ test("Marina keeps the list in the admin: add, check, correct and remove", async
   );
 });
 
+test("adding someone again after an answer that never came keeps one entry, as last typed", async () => {
+  const h = adminHarness();
+  const id = crypto.randomUUID();
+  const ben = { id, name: "Ben", phone: "0122222222", email: "", note: "" };
+  await addPriority(h.ctx(), form(ben));
+  landed(await addPriority(h.ctx(), form({ ...ben, name: "Ben Tan" })));
+  await addPriority(h.ctx(), form({ ...ben, id: crypto.randomUUID(), name: "Ben's sister" }));
+  assert.deepEqual(
+    (await listPriority(h.db, new Date())).map((e) => `${e.position}. ${e.name}`),
+    ["1. Ben Tan", "2. Ben's sister"],
+    "two people may still share a phone",
+  );
+});
+
 test("the list says when early access starts at the next pop-up, and skips a cancelled one", async () => {
   const h = adminHarness();
   assert.equal((await loadPriorityList(h.ctx())).next, null, "No pop-up is coming up");
