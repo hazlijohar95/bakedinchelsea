@@ -11,8 +11,15 @@ The site is open to the public. To close it while testing in production, set `PR
 `GET https://bakedinchelsea.com/api/health` runs a database query and reports the deployed version:
 
 ```json
-{ "ok": true, "db": "ok", "version": { "id": "…", "tag": "…", "timestamp": "…" } }
+{
+  "ok": true,
+  "db": "ok",
+  "migration": "0012_invited_now.sql",
+  "version": { "id": "…", "tag": "4f3f3d2…", "timestamp": "…" }
+}
 ```
+
+`tag` is the commit that is live, and `migration` the last file of `postgres/` the database has had. `npm run deploy` reads `migration`, and stops if the release needs a later one.
 
 A `503` with `"db": "error"` means the Worker is up but the database isn't answering. The check doesn't call CHIP or send email, so it can't catch those failures. The runbooks below cover them.
 

@@ -13,15 +13,17 @@ export const migrationFiles = () =>
     .sort()
     .map((name) => ({ name, sql: readFileSync(new URL(name, folder), "utf8") }));
 
+/** Where a database keeps which files it has had. */
+export const APPLIED_SQL =
+  "CREATE TABLE IF NOT EXISTS applied_migrations (name TEXT PRIMARY KEY, at TIMESTAMPTZ DEFAULT now());";
+
 /**
  * @param {{ script: (sql: string) => Promise<unknown>, query: (sql: string, values: unknown[]) => Promise<{ rows: { name: string }[] }> }} db
  *   `script` runs several statements as one transaction, as Postgres does with a script sent whole.
  * @returns {Promise<string[]>} The files it ran.
  */
 export async function migrate(db) {
-  await db.script(
-    "CREATE TABLE IF NOT EXISTS applied_migrations (name TEXT PRIMARY KEY, at TIMESTAMPTZ DEFAULT now())",
-  );
+  await db.script(APPLIED_SQL);
   const { rows } = await db.query("SELECT name FROM applied_migrations", []);
   const done = new Set(rows.map((r) => r.name));
   const due = migrationFiles().filter((m) => !done.has(m.name));

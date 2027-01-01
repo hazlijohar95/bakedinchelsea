@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { PGlite } from "@electric-sql/pglite";
 import { neonConfig } from "@neondatabase/serverless";
 import { database } from "../worker/database.js";
-import { migrate, migrationFiles } from "./migrate.mjs";
+import { APPLIED_SQL, migrate, migrationFiles } from "./migrate.mjs";
 
 const starter = () => readFileSync(new URL("./local-data.sql", import.meta.url), "utf8");
 
@@ -68,7 +68,9 @@ async function inMemory(_url, { body, headers }) {
   const schema = new URL(new Headers(headers).get("neon-connection-string")).pathname.slice(1);
   if (!schemas.has(schema)) {
     const setUp = `CREATE SCHEMA "${schema}"; SET LOCAL search_path TO "${schema}";`;
-    const all = [setUp, ...migrationFiles().map((m) => m.sql), starter()].join("\n");
+    const files = migrationFiles();
+    const applied = `${APPLIED_SQL} INSERT INTO applied_migrations (name) VALUES ${files.map((m) => `('${m.name}')`)};`;
+    const all = [setUp, ...files.map((m) => m.sql), applied, starter()].join("\n");
     schemas.set(
       schema,
       pg.transaction((tx) => tx.exec(all)),

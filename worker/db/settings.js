@@ -37,3 +37,9 @@ export async function ping(db) {
   const row = await db.prepare("SELECT COUNT(*) AS n FROM settings").first("n");
   if (typeof row !== "number") throw new Error("unexpected database result");
 }
+
+/** The last file of postgres/ this database has had (tools/migrate.mjs). @param {Database} db */
+export async function lastMigration(db) {
+  const name = await db.prepare("SELECT MAX(name) AS name FROM applied_migrations").first("name");
+  return typeof name === "string" ? name : null;
+}

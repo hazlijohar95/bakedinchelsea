@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
 import { localDb } from "../tools/local-db.mjs";
+import { migrationFiles } from "../tools/migrate.mjs";
 import { clientKeyOf, guard, limitKey, readCapped, SECURITY_HEADERS, verifyTurnstile } from "../worker/guard.js";
 import { healthRoute } from "../worker/security/health.js";
 import { sha256Hex } from "../worker/security/secrets.js";
@@ -439,6 +440,7 @@ test("GET /api/health checks the database and reports the deployed version", asy
   assert.deepEqual(await ok.json(), {
     ok: true,
     db: "ok",
+    migration: migrationFiles().at(-1)?.name,
     version: { id: "v-1", tag: "abc123", timestamp: "2026-12-05T00:00:00Z" },
   });
 
