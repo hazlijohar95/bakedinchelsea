@@ -9,9 +9,9 @@ import { getSettings } from "../db/settings.js";
 import { waitlistsForComingPopups } from "../db/waitlist.js";
 import { addDays, daysBetween, todayInMalaysia } from "../domain/dates.js";
 import { momentsAhead } from "../domain/launch.js";
+import { liveOf } from "../domain/live.js";
 import { CONFIRMED } from "../domain/order.js";
 import { eventDate } from "../domain/popup.js";
-import { liveOf } from "../popups/live.js";
 import { invitesToMake } from "../waitlist/plan.js";
 import { bakingList } from "./calendar.js";
 import { failedEmails, needsYou, newsOf, REQUESTS_SHOWN, refundsOwed, uncollectedFrom } from "./inbox.js";
@@ -19,7 +19,6 @@ import { failedEmails, needsYou, newsOf, REQUESTS_SHOWN, refundsOwed, uncollecte
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../db/orders.js").Order} Order */
 /** @typedef {Omit<Order, "events">} ListedOrder */
-/** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {import("./inbox.js").InboxItem} InboxItem */
 /** @typedef {import("../domain/popup.js").Live} Live */
 
@@ -27,17 +26,6 @@ import { failedEmails, needsYou, newsOf, REQUESTS_SHOWN, refundsOwed, uncollecte
 
 /** How many collection days with cakes to make come back: today, and the three Today lists under "Coming up". */
 const BAKE_DAYS = 4;
-
-/**
- * Today's collections in the order of the day: by the slots as settings list them, not by slot id.
- * @param {ListedOrder[]} orders @param {Settings} settings
- * @returns {{ label: string, orders: ListedOrder[] }[]}
- */
-export function timeline(orders, settings) {
-  const known = settings.slots.map((s) => ({ label: s.label, orders: orders.filter((o) => o.pickupSlot === s.id) }));
-  const other = orders.filter((o) => !settings.slots.some((s) => s.id === o.pickupSlot));
-  return [...known, { label: "Another time", orders: other }].filter((slot) => slot.orders.length);
-}
 
 /**
  * The next few days with cakes still to make. Ready and collected cakes are left out: they're baked.

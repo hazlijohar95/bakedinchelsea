@@ -22,11 +22,12 @@ import {
   returnCookie,
   sessionCookie,
   sessionKnown,
+  signinEmail,
   withRenewal,
 } from "./auth.js";
 import { crashRoutes } from "./crash.js";
+import { loadFrame } from "./frame.js";
 import { loadToday } from "./today.js";
-import { loadFrame, signinEmail } from "./ui.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../env.js").Env} Env */
@@ -78,7 +79,7 @@ import { loadFrame, signinEmail } from "./ui.js";
 
 /** A signed-in admin, as server functions and the section modules' loaders and actions take her. @typedef {Omit<Ctx, "url" | "params" | "form">} AdminCtx */
 
-/** A form field's complaint. @typedef {import("./ui.js").FormError} FormError */
+/** A form field's complaint. @typedef {import("./shared/ui.js").FormError} FormError */
 
 /**
  * What an action answers: where to go next (a redirect, with any `?m=` message on it), or what was wrong with the

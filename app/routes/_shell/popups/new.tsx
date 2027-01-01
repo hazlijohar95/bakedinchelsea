@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ActionForm } from "../../../components/forms";
 import { Page, title } from "../../../components/Page";
-import { PopupEditor, useEditorGuard } from "../../../components/popups";
+import { PopupEditor, useEditorGuard } from "../../../components/popup-editor";
 import { createPopup, duplicatePopup, getNewPopup } from "../../../server/popups";
 
 export const Route = createFileRoute("/_shell/popups/new")({

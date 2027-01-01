@@ -19,6 +19,7 @@ import { priorityFor, priorityPlace } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
 import { currentWaitlist, entryKeys, paidPassOf } from "../db/waitlist.js";
 import { shortMoment } from "../domain/dates.js";
+import { forList, liveWithout, publicView } from "../domain/live.js";
 import { HELD_TOO_LONG, holdEnd, MIN_HOLD_MS, newAccessKey, newOrderId, replacedCheckout } from "../domain/order.js";
 import {
   cutoffAt,
@@ -41,7 +42,7 @@ import { edgeCached, isEmail, json, jsonBody, page, sameOrigin, str } from "../h
 import { buyerOf, checkBuyer, openPayment } from "../orders/checkout.js";
 import { sameSecret } from "../security/secrets.js";
 import { shareImage, shell } from "../shop/layout.js";
-import { forList, livePopup, liveState, liveWithout, publicView } from "./live.js";
+import { livePopup, liveState } from "./live.js";
 import { hasBar, passPage, popupPage } from "./pages.js";
 
 /** @typedef {import("../database.js").Database} Database */

@@ -1,7 +1,7 @@
 // A customer's account, on their page: whether they use it, and what Marina can put right in it.
 
 import type { loadAccount } from "../../worker/admin/accounts.js";
-import { count } from "../../worker/admin/ui.js";
+import { count } from "../../worker/admin/shared/ui.js";
 import { saveCustomerDetails, signOutCustomer, stopCustomerUpdates } from "../server/customers";
 import { ActionForm, Field } from "./forms";
 

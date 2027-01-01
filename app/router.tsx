@@ -1,6 +1,6 @@
 import { createRouter } from "@tanstack/react-router";
 import { getGlobalStartContext } from "@tanstack/react-start";
-import type { Section } from "../worker/admin/ui.js";
+import type { Section } from "../worker/admin/shared/ui.js";
 import { ErrorPage, NotFoundPage } from "./components/Page";
 import { reportCrash, watchForCrashes } from "./lib/crash-watch.js";
 import { routeTree } from "./routeTree.gen";

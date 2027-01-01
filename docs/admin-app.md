@@ -21,6 +21,7 @@ Server functions are served under `/admin/_fn/…`, behind the same gate. They r
 | Path                                                          | What it is                                                                                                                                                                                                                                            |
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `worker/admin/*.js`, `worker/popups/{admin,priority,door}.js` | Each section's **loaders** (data for a screen) and **actions** (what a form does). Plain JS with JSDoc types, no markup, so `node --test` runs them against a real Postgres database (`tests/support/admin.js`).                                      |
+| `worker/admin/shared/`                                        | What a section's screens and its loaders and actions both use: labels, and its form's rules. It goes to the browser, so nothing here reads the database; `tests/architecture.test.js` checks.                                                         |
 | `app/server/<section>.ts`                                     | One `createServerFn` per loader (GET) and per action (POST). Each is a thin call into the section module.                                                                                                                                             |
 | `app/routes/`                                                 | File-based routes. `__root.tsx` is the document; `login.tsx` and `auth.tsx` are the sign-in pages; `_shell.tsx` is the signed-in frame (nav and sign-out) and everything under `_shell/` is a screen inside it.                                       |
 | `app/components/`                                             | Shared pieces: `forms.tsx` (ActionForm, Field, MoneyInput), `Page.tsx` (flash messages, titles, error and not-found pages), `list.tsx` (SearchBox, Matching, Pager), `ui.tsx` (Pill, Contact, A, Help), `Icon.tsx`, and one file per section's parts. |
@@ -47,13 +48,13 @@ Server functions are served under `/admin/_fn/…`, behind the same gate. They r
 - Every row that opens has the chevron, on a wide screen too, and so does every `<details>`.
 - Colours, text sizes and corners come from the tokens. After changing `admin.css`, run `node tools/asset-version.mjs`.
 
-The sidebar's groups, set apart by space, are `NAV_GROUPS` in `worker/admin/ui.js`.
+The sidebar's groups, set apart by space, are `NAV_GROUPS` in `worker/admin/shared/ui.js`.
 
 **Loaders** take the signed-in admin and return plain data: `loadOrder(c, id)`. Anything the screen needs that depends on data, such as the nav section an order page lights up, comes back in that data (`section: "today"`).
 
 **Actions** take the admin and the submitted form, and answer with an `ActionResult`:
 
-- `{ to: "/admin/orders/BIC-ABC234?m=moved" }`: where to go next. `?m=` names one of the messages in `FLASH` (`worker/admin/ui.js`), so a link can't make the admin say anything else.
+- `{ to: "/admin/orders/BIC-ABC234?m=moved" }`: where to go next. `?m=` names one of the messages in `FLASH` (`worker/admin/shared/ui.js`), so a link can't make the admin say anything else.
 - `{ error, field? }`: what was wrong with the form. It stays on screen beside the named field, with what she typed.
 
 An id an action works on comes from a hidden field, not from the URL. `ActionForm` sends the `hidden` fields with the form, and the pressed button's own `name`/`value` too. After a rejected form it focuses the field the error names (`#f-<field>`). A form with something typed and not saved asks before she leaves, and any other form's action on the page asks first too. While an action is on its way, saving a note first included, a second tap does nothing. `guard={false}` turns that off, for a form with nothing to lose or its own guard. An internal note saves itself instead of asking (`useSaveOnLeave`). A screen that opens another record of its own kind (`/waitlist/$id` to a friend's page, or only `?w=` changing) isn't drawn afresh, so a form there needs the record's id as its `key`, or it keeps the last one's typing. `noValidate` leaves checking to the server, which lists every problem at once.

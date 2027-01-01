@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { count } from "../../../../../worker/admin/ui.js";
+import { count } from "../../../../../worker/admin/shared/ui.js";
 import { rm } from "../../../../../worker/domain/money.js";
 import { ActionForm } from "../../../../components/forms";
 import { Page, title } from "../../../../components/Page";

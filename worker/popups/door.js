@@ -7,8 +7,7 @@
 import { isFake, isPaid, purchaseStatus } from "../chip.js";
 import { getPass, passesOf, redeemPass, tapAnswer, undoRedeem } from "../db/passes.js";
 import { addTally, getPopup, removeTally, tallyCounts } from "../db/popups.js";
-import { DOOR_GRACE_MS, windowsOf } from "../domain/popup.js";
-import { windowText } from "../emails/popups.js";
+import { DOOR_GRACE_MS, windowsOf, windowText } from "../domain/popup.js";
 import { field, json } from "../http.js";
 import { confirmPayment } from "../orders/commands.js";
 import { liveState } from "./live.js";

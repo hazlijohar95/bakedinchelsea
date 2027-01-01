@@ -12,7 +12,7 @@ import { clock, dateTime, dayMonthYear, monthName } from "../domain/dates.js";
 import { emailKey, mailbox } from "../domain/popup.js";
 import { field, normalisePhone } from "../http.js";
 import { FORM_LIMITS } from "../notify.js";
-import { withFlash } from "./ui.js";
+import { withFlash } from "./shared/ui.js";
 
 /** @typedef {import("./app.js").AdminCtx} AdminCtx */
 /** @typedef {import("./app.js").ActionResult} ActionResult */

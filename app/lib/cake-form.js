@@ -1,9 +1,9 @@
 // @ts-check
 // The cake form's logic without React.
 
-import { SIZE_IDS } from "../../worker/admin/menu.js";
+import { SIZE_IDS } from "../../worker/admin/shared/menu.js";
 
-/** @typedef {import("../../worker/admin/menu.js").ProductDraft} ProductDraft */
+/** @typedef {import("../../worker/admin/shared/menu.js").ProductDraft} ProductDraft */
 
 const TEXTS = /** @type {const} */ (["name", "tagline", "description", "inside", "allergens", "collection"]);
 

@@ -1,6 +1,6 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { pointsText, worthSen } from "../../../../site/js/shop/points.js";
-import { count } from "../../../../worker/admin/ui.js";
+import { count } from "../../../../worker/admin/shared/ui.js";
 import { dateTime, dayMonthYear } from "../../../../worker/domain/dates.js";
 import { rm } from "../../../../worker/domain/money.js";
 import { AccountPanel } from "../../../components/account";

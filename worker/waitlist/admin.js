@@ -2,7 +2,8 @@
 // The waitlist in the admin: the ranked list with what people want, Marina's picks, invitations, "not this time",
 // the settings and the export. Loaders and actions for app/routes/_shell/waitlist; see docs/waitlist.md.
 
-import { returnPath, withFlash } from "../admin/ui.js";
+import { returnPath, withFlash } from "../admin/shared/ui.js";
+import { PAGE_SIZE, SHOWS } from "../admin/shared/waitlist.js";
 import { getPopup, listPopups } from "../db/popups.js";
 import { emailsAndSales } from "../db/priority.js";
 import {
@@ -32,32 +33,20 @@ import { broughtOf, insightsOf, referrersOf, salesInsightsOf } from "./insights.
 import { runWaitlistSchedules, sendInvitations } from "./notify.js";
 import { emailsFrom, invitable, invitePlan, inviteProblem, nextUp, passState, rank, scheduled } from "./plan.js";
 
+/** @typedef {import("../admin/shared/waitlist.js").Show} Show */
 /** @typedef {import("../admin/app.js").AdminCtx} AdminCtx */
 /** @typedef {import("../admin/app.js").ActionResult} ActionResult */
 /** @typedef {import("../admin/app.js").Ctx} Ctx */
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("../db/waitlist.js").Entry} Entry */
 /** @typedef {import("./plan.js").Ranked} Ranked */
-/** @typedef {import("../popups/live.js").Live} Live */
+/** @typedef {import("../domain/popup.js").Live} Live */
 
 const ENTRY_ID = /^[0-9a-f-]{36}$/;
 const WAITLIST_ID = /^waitlist-[0-9]{2,4}$/;
-export const PAGE_SIZE = 50;
 /** How many of the next to be invited the plan names. */
 const NAMES = 10;
 
-/** Which signups a list shows. */
-export const SHOWS = /** @type {const} */ ({
-  all: "All",
-  review: "To review",
-  shortlist: "Shortlisted",
-  referrers: "Referrers",
-  scheduled: "Scheduled",
-  invited: "Invited",
-  bought: "Pre-ordered",
-  passed: "Excluded",
-});
-/** @typedef {keyof typeof SHOWS} Show */
 /** @param {string} v @returns {v is Show} */
 const isShow = (v) => Object.hasOwn(SHOWS, v);
 

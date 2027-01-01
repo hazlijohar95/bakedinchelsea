@@ -1,9 +1,9 @@
 import { createFileRoute, Link, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { count } from "../../../../worker/admin/ui.js";
+import { count } from "../../../../worker/admin/shared/ui.js";
+import { PAGE_SIZE, SHOWS, type Show } from "../../../../worker/admin/shared/waitlist.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import { BEEN } from "../../../../worker/domain/waitlist.js";
-import { PAGE_SIZE, SHOWS, type Show } from "../../../../worker/waitlist/admin.js";
 import type { Brought } from "../../../../worker/waitlist/insights.js";
 import { WhoWhen } from "../../../components/early";
 import { ActionForm, Field } from "../../../components/forms";

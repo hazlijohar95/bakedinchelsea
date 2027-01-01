@@ -3,7 +3,7 @@
 
 import { useRouter } from "@tanstack/react-router";
 import type { AnchorHTMLAttributes, FocusEvent, MouseEvent, TouchEvent } from "react";
-import { NAV, STATUS_LABEL, TONE, whatsapp } from "../../worker/admin/ui.js";
+import { NAV, STATUS_LABEL, TONE, whatsapp } from "../../worker/admin/shared/ui.js";
 import type { Standing } from "../../worker/domain/order.js";
 import { mailto } from "../../worker/http.js";
 import { Icon } from "./Icon";

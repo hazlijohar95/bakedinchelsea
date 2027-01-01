@@ -3,7 +3,7 @@
 // later pop-ups, before they go: each one drawn as it will be sent, Marina's own words in it, and a test copy to
 // herself. The last of them is sent from here too. For app/routes/_shell/popups/$id/emails.tsx.
 
-import { withFlash } from "../admin/ui.js";
+import { withFlash } from "../admin/shared/ui.js";
 import { emailNotes, saveEmailNote } from "../db/email-notes.js";
 import { newsCounts, startNews } from "../db/news.js";
 import { getPopup } from "../db/popups.js";

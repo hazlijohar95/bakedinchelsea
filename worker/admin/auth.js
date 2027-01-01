@@ -4,7 +4,7 @@
 
 import * as sessions from "../db/sessions.js";
 import { adminEmails } from "../env.js";
-import { parseCookies } from "../http.js";
+import { html, parseCookies } from "../http.js";
 import { newSecret, sha256Hex } from "../security/secrets.js";
 
 /** @typedef {import("../database.js").Database} Database */
@@ -266,3 +266,13 @@ export async function withRenewal(response, env, { sessionId, renew }, now) {
   renewed.headers.append("set-cookie", sessionCookie(env).set(sessionId));
   return renewed;
 }
+
+/** The sign-in email. @param {string} link */
+export const signinEmail = (link) => ({
+  subject: "Sign in to Baked in Chelsea admin",
+  text: `Sign in to the admin:\n\n${link}\n\nThis link can be used once and expires in 15 minutes. If you didn't request it, ignore this email.`,
+  html: html`<p>Sign in to the admin:</p>
+<p><a href="${link}" style="display:inline-block;background:#231b38;color:#fffaed;text-decoration:none;padding:14px 22px;border-radius:999px">Sign in</a></p>
+<p style="color:#5e564d">This link can be used once and expires in 15 minutes. If you didn't request it, ignore this email.</p>`
+    .value,
+});

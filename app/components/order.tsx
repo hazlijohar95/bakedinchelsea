@@ -3,13 +3,20 @@
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ListedOrder } from "../../worker/admin/orders.js";
-import { ARRIVED, BACK, dayName, FORWARD, itemSummary, nameOf } from "../../worker/admin/orders.js";
-import { count, STATUS_LABEL, whatsapp } from "../../worker/admin/ui.js";
+import {
+  ARRIVED,
+  BACK,
+  dayName,
+  FORWARD,
+  itemSummary,
+  nameOf,
+  whatsappText,
+} from "../../worker/admin/shared/orders.js";
+import { count, STATUS_LABEL, whatsapp } from "../../worker/admin/shared/ui.js";
 import { addDays, shortDate } from "../../worker/domain/dates.js";
 import { rm } from "../../worker/domain/money.js";
 import { type Standing, standingOf } from "../../worker/domain/order.js";
 import { type Settings, slotText } from "../../worker/domain/settings.js";
-import { whatsappText } from "../../worker/emails/messages.js";
 import { EMAIL_HOLD_MS } from "../../worker/result.js";
 import { moveOrder, startBaking } from "../server/orders";
 import { ActionForm } from "./forms";

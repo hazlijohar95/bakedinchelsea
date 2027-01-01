@@ -2,17 +2,14 @@
 // to add and move collection times without saving.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { loadSettings, saveSettingsForm, setCakeOrders, setOrdersOpen } from "../worker/admin/settings.js";
 import {
   editDraft,
-  loadSettings,
-  saveSettingsForm,
-  setCakeOrders,
-  setOrdersOpen,
   settingsDraft,
   settingsDraftFromForm,
   settingsFromDraft,
   settingsVersion,
-} from "../worker/admin/settings.js";
+} from "../worker/admin/shared/settings.js";
 import { insertOrderIfRoom, listOrders } from "../worker/db/orders.js";
 import { getSettings } from "../worker/db/settings.js";
 import { addDays, todayInMalaysia } from "../worker/domain/dates.js";

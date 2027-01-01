@@ -1,15 +1,11 @@
 // @ts-check
-// The admin's shared words and formats: the nav, flash messages, status labels, dates, and the sign-in email.
+// The admin's shared words and formats: the nav, flash messages and status labels.
 
-import { countNewRequests } from "../db/requests.js";
-import { websiteNow } from "../db/website.js";
-import { posterWords } from "../domain/posters.js";
-import { html } from "../http.js";
+import { posterWords } from "../../domain/posters.js";
 
-/** @typedef {import("../database.js").Database} Database */
-/** @typedef {import("../domain/order.js").Status} Status */
-/** @typedef {import("../domain/order.js").Standing} Standing */
-/** @typedef {import("../domain/settings.js").Settings} Settings */
+/** @typedef {import("../../domain/order.js").Status} Status */
+/** @typedef {import("../../domain/order.js").Standing} Standing */
+/** @typedef {import("../../domain/settings.js").Settings} Settings */
 /** @typedef {"today" | "orders" | "calendar" | "requests" | "customers" | "points" | "popups" | "waitlist" | "priority" | "menu" | "settings" | "more"} Section */
 /** @typedef {"Operations" | "Customers" | "Shop"} NavGroup */
 /** A rejected form: what to say, and the field to say it beside. @typedef {{ error: string, field?: string }} FormError */
@@ -79,17 +75,6 @@ export const navFor = (popupOnly) =>
     : NAV;
 
 /** Counts beside nav items, such as requests waiting for a quote. @typedef {Partial<Record<Section, number>>} Badges */
-
-/** What needs her in each section, shown beside the nav. One COUNT. @param {Database} db @returns {Promise<Badges>} */
-export const navBadges = async (db) => ({ requests: await countNewRequests(db) });
-
-/** What the frame around every screen shows: the counts, and which nav. @typedef {{ badges: Badges, popupOnly: boolean }} Frame */
-
-/** @param {Database} db @param {Date} now @returns {Promise<Frame>} */
-export async function loadFrame(db, now) {
-  const [badges, { popupOnly }] = await Promise.all([navBadges(db), websiteNow(db, now)]);
-  return { badges, popupOnly };
-}
 
 /** The field that sends back an email address a form was asked about, to keep it as it is. */
 export const KEEP_EMAIL = "keepEmail";
@@ -172,19 +157,7 @@ export const FLASH = {
 export const flashText = (key) =>
   key && Object.hasOwn(FLASH, key) ? FLASH[/** @type {keyof typeof FLASH} */ (key)] : null;
 
-/** @param {string} link */
-export const signinEmail = (link) => ({
-  subject: "Sign in to Baked in Chelsea admin",
-  text: `Sign in to the admin:\n\n${link}\n\nThis link can be used once and expires in 15 minutes. If you didn't request it, ignore this email.`,
-  html: html`<p>Sign in to the admin:</p>
-<p><a href="${link}" style="display:inline-block;background:#231b38;color:#fffaed;text-decoration:none;padding:14px 22px;border-radius:999px">Sign in</a></p>
-<p style="color:#5e564d">This link can be used once and expires in 15 minutes. If you didn't request it, ignore this email.</p>`
-    .value,
-});
-
-// ---- Shared bits ----
-
-/** Which people the Customers list shows. @type {Record<import("../db/customers.js").CustomerFilter, string>} */
+/** Which people the Customers list shows. @type {Record<import("../../db/customers.js").CustomerFilter, string>} */
 export const CUSTOMER_FILTERS = {
   all: "All",
   regulars: "Repeat customers",

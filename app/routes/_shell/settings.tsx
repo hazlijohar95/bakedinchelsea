@@ -1,16 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createContext, type MouseEvent, type ReactNode, useContext, useEffect, useState } from "react";
 import type { FormError } from "../../../worker/admin/app.js";
+import type { SettingsError } from "../../../worker/admin/settings.js";
 import {
   editDraft,
   type SettingsDraft,
-  type SettingsError,
   type SlotRow,
   settingsDraftFromForm,
   settingsVersion,
   WEEK,
-} from "../../../worker/admin/settings.js";
-import { count } from "../../../worker/admin/ui.js";
+} from "../../../worker/admin/shared/settings.js";
+import { count } from "../../../worker/admin/shared/ui.js";
 import { BOUNDS } from "../../../worker/domain/settings.js";
 import {
   type Action,

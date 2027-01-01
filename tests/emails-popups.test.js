@@ -1,6 +1,7 @@
 // Every pop-up email carries the shop's logo and home link, served from the site's own origin.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { liveOf } from "../worker/domain/live.js";
 import {
   cutoffTelegram,
   passConfirmed,
@@ -9,7 +10,6 @@ import {
   popupChanged,
   soldOutTelegram,
 } from "../worker/emails/popups.js";
-import { liveOf } from "../worker/popups/live.js";
 
 const SITE = "https://bakedinchelsea.com";
 

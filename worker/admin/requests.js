@@ -9,33 +9,20 @@ import { capacityOn } from "../domain/calendar.js";
 import { dateTime, daysBetween, isDate, longDate, shortDate, todayInMalaysia } from "../domain/dates.js";
 import { parseRm, rm } from "../domain/money.js";
 import { field, mailto } from "../http.js";
-import { CONFIRM_FIELD, dayLoad, dayLoadHint, overWarning } from "./orders.js";
-import { whatsapp, withFlash } from "./ui.js";
+import { dayLoad, dayLoadHint, overWarning } from "./orders.js";
+import { CONFIRM_FIELD } from "./shared/orders.js";
+import { QUOTE_STATE, quoteDraftFromForm, quoteKey } from "./shared/requests.js";
+import { whatsapp, withFlash } from "./shared/ui.js";
 
+/** @typedef {import("./shared/requests.js").QuoteDraft} QuoteDraft */
+/** @typedef {import("./shared/requests.js").QuoteState} QuoteState */
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("./app.js").AdminCtx} AdminCtx */
 /** @typedef {import("./app.js").ActionResult} ActionResult */
 /** @typedef {import("../db/requests.js").QuotedRequest} QuotedRequest */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
-/** @typedef {{ amount: string, pickupDate: string, pickupSlot: string, description: string }} QuoteDraft */
 /** @typedef {{ totalSen: number, pickupDate: string, pickupSlot: string, description: string }} Quote */
 /** @typedef {import("./orders.js").DayLoad} DayLoad */
-
-/**
- * Where a request stands, from its own status and its latest quote's order. Only "new", "quoted" and "declined" are
- * stored; whether a quote was paid or lapsed comes from the order.
- * @typedef {"to_quote" | "waiting" | "paid" | "lapsed" | "declined" | "cancelled"} QuoteState
- */
-
-/** @type {Record<QuoteState, { label: string, tone: string, canQuote: boolean, canDecline: boolean }>} */
-export const QUOTE_STATE = {
-  to_quote: { label: "Awaiting quote", tone: "go", canQuote: true, canDecline: true },
-  waiting: { label: "Awaiting payment", tone: "wait", canQuote: false, canDecline: false },
-  paid: { label: "Paid", tone: "done", canQuote: false, canDecline: false },
-  lapsed: { label: "Quote expired", tone: "off", canQuote: true, canDecline: true },
-  declined: { label: "Declined", tone: "off", canQuote: true, canDecline: false },
-  cancelled: { label: "Order cancelled", tone: "off", canQuote: false, canDecline: false },
-};
 
 /** @param {QuotedRequest} r @param {Date} now @returns {QuoteState} */
 export function quoteState(r, now) {
@@ -46,20 +33,6 @@ export function quoteState(r, now) {
   if (q.status === "pending_payment" && q.holdUntil && Date.parse(q.holdUntil) > now.getTime()) return "waiting";
   return "lapsed";
 }
-
-/** @param {{ get: (key: string) => unknown }} source @returns {QuoteDraft} */
-export const quoteDraftFromForm = (source) => {
-  const get = (/** @type {string} */ key, /** @type {number} */ max) => {
-    const v = source.get(key);
-    return typeof v === "string" ? v.trim().slice(0, max) : "";
-  };
-  return {
-    amount: get("amount", 20),
-    pickupDate: get("pickupDate", 10),
-    pickupSlot: get("pickupSlot", 20),
-    description: get("description", 200),
-  };
-};
 
 /**
  * @param {QuoteDraft} d @param {Settings} settings @param {string} today
@@ -239,15 +212,6 @@ export async function loadRequest(c, id) {
     dayHint: dayLoadHint(load, today),
   };
 }
-
-/**
- * What her yes to a quote covers: the price, day and time as typed. Changing one asks again.
- * @param {{ get: (key: string) => unknown }} source
- */
-export const quoteKey = (source) => {
-  const d = quoteDraftFromForm(source);
-  return `${d.amount} ${d.pickupDate} ${d.pickupSlot}`;
-};
 
 /**
  * Send a quote: a payable order and an email with its link. The request comes from the form's hidden `id`. The first

@@ -1,5 +1,5 @@
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
-import { NAV_GROUPS, navFor } from "../../../worker/admin/ui.js";
+import { NAV_GROUPS, navFor } from "../../../worker/admin/shared/ui.js";
 import { Icon } from "../../components/Icon";
 import { Page, title } from "../../components/Page";
 import { SignOut } from "../../components/sign-out";

@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { CONFIRM_FIELD } from "../../worker/admin/orders.js";
+import { CONFIRM_FIELD } from "../../worker/admin/shared/orders.js";
 import { FormAlert, useFormError } from "./forms";
 
 /**

@@ -1,4 +1,4 @@
-import { count } from "../../worker/admin/ui.js";
+import { count } from "../../worker/admin/shared/ui.js";
 import { dateTime } from "../../worker/domain/dates.js";
 
 /**

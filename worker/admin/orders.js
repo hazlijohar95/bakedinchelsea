@@ -8,7 +8,7 @@ import { getOrder, listOrders, orderCounts, searchOrders } from "../db/orders.js
 import { getPopup } from "../db/popups.js";
 import { getSettings } from "../db/settings.js";
 import { capacityOn } from "../domain/calendar.js";
-import { addDays, isDate, longDate, shortDate, todayInMalaysia } from "../domain/dates.js";
+import { addDays, isDate, longDate, todayInMalaysia } from "../domain/dates.js";
 import { parseRm } from "../domain/money.js";
 import {
   CONFIRMED,
@@ -22,12 +22,12 @@ import {
   standingOf,
 } from "../domain/order.js";
 import { slotText } from "../domain/settings.js";
-import { whatsappText } from "../emails/messages.js";
 import { field } from "../http.js";
-import { EMAIL_HOLD_MS } from "../result.js";
 import { FAILED, failedEmails } from "./inbox.js";
-import { count, returnPath, STATUS_LABEL, withFlash } from "./ui.js";
+import { CONFIRM_FIELD, nameOf, SHOWS, whatsappText } from "./shared/orders.js";
+import { count, returnPath, STATUS_LABEL, withFlash } from "./shared/ui.js";
 
+/** @typedef {import("./shared/orders.js").Show} Show */
 /** @typedef {import("./app.js").AdminCtx} AdminCtx */
 /** @typedef {import("./app.js").ActionResult} ActionResult */
 /** @typedef {import("../db/orders.js").Order} Order */
@@ -35,27 +35,8 @@ import { count, returnPath, STATUS_LABEL, withFlash } from "./ui.js";
 /** @typedef {Omit<Order, "events">} ListedOrder */
 /** @typedef {import("../domain/order.js").Standing} Standing */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
-/** @typedef {import("./ui.js").Section} Section */
+/** @typedef {import("./shared/ui.js").Section} Section */
 /** @typedef {import("../emails/messages.js").WatchedEmail} WatchedEmail */
-
-/** The lists on the Orders screen, in chip order, with their chip labels. */
-export const SHOWS = {
-  upcoming: "Upcoming",
-  new: "New",
-  waiting: "Unpaid",
-  past: "Past",
-  cancelled: "Cancelled",
-};
-/** @typedef {keyof typeof SHOWS} Show */
-
-/** What each list says when it is empty. @type {Record<Show, string>} */
-export const EMPTY = {
-  upcoming: "No upcoming orders.",
-  new: "No new orders in the last 24 hours.",
-  waiting: "No unpaid orders.",
-  past: "No past orders.",
-  cancelled: "No cancelled orders.",
-};
 
 /** Rows per page on the history lists, Past and Cancelled. */
 const PAGE = 100;
@@ -64,43 +45,6 @@ const SEARCH_LIMIT = 50;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** An order number, the only shape an order's address or an action's id can take. */
 const ORDER_ID = /^BIC-[A-Z0-9]{6}$/;
-
-/**
- * The hidden field that carries Marina's yes on a form that asks before it acts, and the field the action names when it
- * asks for that yes instead: to a full or closed day (`saveEdit`), or to what a quote says (`quoteRequest`).
- */
-export const CONFIRM_FIELD = "confirm";
-
-/** The one step forward from each standing, and its button: always a verb, so it can't read as the status beside it. @type {Partial<Record<Standing, { to: Standing, label: string }>>} */
-export const FORWARD = {
-  paid: { to: "baking", label: "Mark as baking" },
-  baking: { to: "ready", label: "Mark as ready" },
-  ready: { to: "collected", label: "Mark as collected" },
-};
-
-/** Where an undo takes each standing back to, and what the order page's undo button says. @type {Partial<Record<Standing, { to: Standing, label: string }>>} */
-export const BACK = {
-  baking: { to: "paid", label: "Revert to Confirmed" },
-  ready: { to: "baking", label: "Revert to Baking" },
-  collected: { to: "ready", label: "Revert to Ready" },
-  no_show: { to: "ready", label: "Revert to Ready" },
-};
-
-/** What the customer hears when an order arrives at a standing, once the time to undo it is up. @type {Partial<Record<Standing, string>>} */
-export const TELLS = {
-  ready: `The customer is notified by email after ${EMAIL_HOLD_MS / 1000} seconds. Undo to cancel.`,
-  collected: `A thank-you email is sent after ${EMAIL_HOLD_MS / 1000} seconds. Undo to cancel.`,
-};
-
-/** How the flash describes an order that has just arrived at a standing. @type {Partial<Record<Standing, string>>} */
-export const ARRIVED = {
-  paid: "confirmed",
-  baking: "baking",
-  ready: "ready for collection",
-  collected: "collected",
-  cancelled: "cancelled",
-  no_show: "marked as no-show",
-};
 
 /** How the order page introduces the collection day: before it, and once it has passed. @type {Record<Standing, [string, string]>} */
 const DATE_WORD = {
@@ -117,16 +61,6 @@ const DATE_WORD = {
 
 /** @param {ListedOrder} order @param {string} today */
 const dateWordOf = (order, today) => DATE_WORD[standingOf(order)][order.pickupDate < today ? 1 : 0];
-
-/** The retention job blanks old orders' names. @param {{ name: string }} o */
-export const nameOf = (o) => o.name || "Details removed";
-
-/** "Today", "Tomorrow" or "Sat 12 Dec". @param {string} date @param {string} today */
-export const dayName = (date, today) =>
-  date === today ? "Today" : date === addDays(today, 1) ? "Tomorrow" : shortDate(date);
-
-/** "1× Triple Chocolate 8", 2× Black Forest 9"". @param {ListedOrder["items"]} items */
-export const itemSummary = (items) => items.map((i) => `${i.qty}× ${i.name} ${i.sizeLabel}`).join(", ");
 
 /** The list an order belongs in, for the way back to it. @param {ListedOrder} o @param {string} today @returns {Show} */
 const homeList = (o, today) => {

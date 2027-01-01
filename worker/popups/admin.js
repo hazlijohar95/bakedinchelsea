@@ -4,7 +4,7 @@
 
 import { CAKES } from "../../site/content.js";
 import { timeRange } from "../../site/js/schedule.js";
-import { withFlash } from "../admin/ui.js";
+import { withFlash } from "../admin/shared/ui.js";
 import { listProducts } from "../db/menu.js";
 import { moveOrder } from "../db/orders.js";
 import { getPass, passesOf, setPassRefunded } from "../db/passes.js";
@@ -43,10 +43,11 @@ import {
   phaseOf,
   scheduleChanged,
   slugify,
+  whenText,
   windowsOf,
+  windowText,
 } from "../domain/popup.js";
 import { opensBeforeWaitlistCloses, waitlistPhase } from "../domain/waitlist.js";
-import { whenText, windowText } from "../emails/popups.js";
 import { field } from "../http.js";
 import { cancelUnpaid } from "../orders/checkout.js";
 import { refundPayment } from "../orders/commands.js";
@@ -55,13 +56,13 @@ import { sendCancellations, sendPassCancelled } from "./notify.js";
 
 /** @typedef {import("../admin/app.js").AdminCtx} AdminCtx */
 /** @typedef {import("../admin/app.js").ActionResult} ActionResult */
-/** @typedef {import("../admin/ui.js").FormError} FormError */
+/** @typedef {import("../admin/shared/ui.js").FormError} FormError */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("../domain/popup.js").PopupFields} PopupFields */
 /** @typedef {import("../domain/popup.js").Phase} Phase */
 /** @typedef {import("../../app/lib/popup-form.js").PopupDraft} PopupDraft */
 /** @typedef {import("../db/passes.js").Pass} Pass */
-/** @typedef {import("./live.js").Live} Live */
+/** @typedef {import("../domain/popup.js").Live} Live */
 /** @typedef {Awaited<ReturnType<typeof tallyCounts>>} Tally */
 
 /**

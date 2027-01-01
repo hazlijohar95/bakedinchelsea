@@ -1,7 +1,7 @@
 // The waitlist screens' shared parts: what a signup is known for, the pick buttons, and the ways to invite.
 
 import { useState } from "react";
-import { count, whatsapp } from "../../worker/admin/ui.js";
+import { count, whatsapp } from "../../worker/admin/shared/ui.js";
 import { dayMonth } from "../../worker/domain/dates.js";
 import { invite, pickEntry } from "../server/waitlist";
 import { inviteEmails } from "./early";

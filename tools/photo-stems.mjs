@@ -1,4 +1,4 @@
-// Writes worker/admin/photos.js: every photo in site/assets/img that has both sizes, for the admin's photo picker.
+// Writes worker/admin/shared/photos.js: every photo in site/assets/img that has both sizes, for the admin's photo picker.
 // Pop-up posters are left out: they aren't pictures of a cake on the menu. worker/domain/posters.js lists them.
 // The Worker can't list its assets, so the list is checked in. Run this after adding photos; npm test fails until you do.
 //   node tools/photo-stems.mjs
@@ -6,7 +6,7 @@ import { readdirSync, writeFileSync } from "node:fs";
 import { isPoster } from "../worker/domain/posters.js";
 
 const IMG = new URL("../site/assets/img/", import.meta.url);
-const OUT = new URL("../worker/admin/photos.js", import.meta.url);
+const OUT = new URL("../worker/admin/shared/photos.js", import.meta.url);
 
 /** Photo stems with both <stem>.webp and <stem>_s.webp, sorted. */
 export function photoStems() {
@@ -29,5 +29,5 @@ ${stems.map((s) => `  "${s}",`).join("\n")}
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   writeFileSync(OUT, photosModule(photoStems()));
-  console.log(`Wrote ${photoStems().length} photos to worker/admin/photos.js`);
+  console.log(`Wrote ${photoStems().length} photos to worker/admin/shared/photos.js`);
 }

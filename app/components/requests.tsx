@@ -1,4 +1,4 @@
-import { QUOTE_STATE, type QuoteState } from "../../worker/admin/requests.js";
+import { QUOTE_STATE, type QuoteState } from "../../worker/admin/shared/requests.js";
 
 /** Where a request stands, as a pill. */
 export function StatePill({ state }: { state: QuoteState }) {

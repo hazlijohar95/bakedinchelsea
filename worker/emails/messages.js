@@ -685,23 +685,3 @@ export function opsAlertTelegram(alert, siteUrl) {
     line`A visitor to ${alert.section} saw an error page. The logs have the details.`,
   ].join("\n");
 }
-
-// ---- WhatsApp, written by Marina from her own phone ----
-
-/**
- * The message a WhatsApp button starts with, so the chat doesn't open blank. Full names, as in every email: the first
- * word of a Malaysian Chinese name is the surname.
- * @param {Order} order @param {Settings} settings @param {string} today
- */
-export function whatsappText(order, settings, today) {
-  const slot = slotText(settings, order);
-  const day = order.pickupDate === today ? "today" : longDate(order.pickupDate);
-  const hello = `Hi ${order.name}, it's Marina from Baked in Chelsea.`;
-  if (order.status === "ready")
-    return `${hello} Your ${order.cakes > 1 ? "cakes are" : "cake is"} ready to collect ${day}, ${slot}, at ${settings.pickupAddress || settings.pickupArea}.`;
-  if (order.status === "paid" || order.status === "baking")
-    return `${hello} Your order ${order.id} is booked for ${day}, ${slot}.`;
-  if (order.status === "pending_payment" && order.paymentUrl)
-    return `${hello} Your order ${order.id} for ${day} isn't paid yet. You can pay here: ${order.paymentUrl}`;
-  return `${hello} It's about your order ${order.id}.`;
-}

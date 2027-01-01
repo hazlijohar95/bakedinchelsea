@@ -9,18 +9,25 @@ import { format, timeRange } from "../../site/js/schedule.js";
 import { nutsIn } from "../domain/catalog.js";
 import { clock, dayMonth, shortMoment } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
-import { BEARER_NOTE, DOOR_GRACE_MS, NO_SHOW_POLICY, passStage, sliceWord } from "../domain/popup.js";
+import {
+  BEARER_NOTE,
+  DOOR_GRACE_MS,
+  NO_SHOW_POLICY,
+  passStage,
+  sliceWord,
+  whenText,
+  windowText,
+} from "../domain/popup.js";
 import { isPoster, posterWords } from "../domain/posters.js";
 import { venueLogo } from "../domain/venues.js";
 import { drawingOf, listingOf } from "../domain/waitlist.js";
-import { whenText, windowText } from "../emails/popups.js";
 import { html, raw } from "../http.js";
 import { botCheckWidget, photo } from "../shop/layout.js";
 import { passportCard } from "../shop/member.js";
 import { COVERED, scene } from "../shop/scene.js";
 
 /** @typedef {import("../../site/js/icons.js").IconName} IconName */
-/** @typedef {import("./live.js").PublicPopup} PublicPopup */
+/** @typedef {import("../domain/live.js").PublicPopup} PublicPopup */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("../domain/waitlist.js").Listing} Listing */
 /** @typedef {import("../db/passes.js").Pass} Pass */

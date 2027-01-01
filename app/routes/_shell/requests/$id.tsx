@@ -1,7 +1,8 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import { CONFIRM_FIELD } from "../../../../worker/admin/orders.js";
-import { type loadRequest, quoteKey } from "../../../../worker/admin/requests.js";
+import type { loadRequest } from "../../../../worker/admin/requests.js";
+import { CONFIRM_FIELD } from "../../../../worker/admin/shared/orders.js";
+import { quoteKey } from "../../../../worker/admin/shared/requests.js";
 import { ConfirmAlert } from "../../../components/confirm";
 import { useDayHint } from "../../../components/day";
 import { ActionForm, Field, FieldError, useFormError } from "../../../components/forms";

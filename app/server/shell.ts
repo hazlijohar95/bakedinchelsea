@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { type Frame, loadFrame } from "../../worker/admin/ui.js";
+import { type Frame, loadFrame } from "../../worker/admin/frame.js";
 import { signedIn } from "./session";
 
 /** What needs her in each section and which nav to draw. A failure only hides the counts and keeps the usual nav. */

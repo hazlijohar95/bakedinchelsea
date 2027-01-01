@@ -2,7 +2,7 @@
 // answers they gave, and the friends someone brought.
 
 import { type KeyboardEvent, type ReactNode, useState } from "react";
-import { count } from "../../worker/admin/ui.js";
+import { count } from "../../worker/admin/shared/ui.js";
 import { clock, dayMonth, mytHour } from "../../worker/domain/dates.js";
 import { rm } from "../../worker/domain/money.js";
 import type { Bar, Brought, Column } from "../../worker/waitlist/insights.js";

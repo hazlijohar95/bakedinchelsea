@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { nameOf } from "../../../../../worker/admin/orders.js";
+import { nameOf } from "../../../../../worker/admin/shared/orders.js";
 import { rm } from "../../../../../worker/domain/money.js";
 import { ItemList, MoveForm } from "../../../../components/order";
 import { Page, title } from "../../../../components/Page";

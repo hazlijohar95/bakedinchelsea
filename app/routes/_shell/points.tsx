@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { pointsText, worthSen } from "../../../site/js/shop/points.js";
-import { percentBack, QUIET_MONTHS, SALES_MONTHS } from "../../../worker/admin/points.js";
-import { WEEK } from "../../../worker/admin/settings.js";
-import { count } from "../../../worker/admin/ui.js";
+import { percentBack, QUIET_MONTHS, SALES_MONTHS } from "../../../worker/admin/shared/points.js";
+import { WEEK } from "../../../worker/admin/shared/settings.js";
+import { count } from "../../../worker/admin/shared/ui.js";
 import { dayMonthYear } from "../../../worker/domain/dates.js";
 import { rm } from "../../../worker/domain/money.js";
 import { POINTS_BOUNDS } from "../../../worker/domain/settings.js";

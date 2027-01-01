@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { suggestEmail } from "../../site/js/shop/email-hint.js";
-import { KEEP_EMAIL } from "../../worker/admin/ui.js";
+import { KEEP_EMAIL } from "../../worker/admin/shared/ui.js";
 import type { PriorityFields } from "../../worker/db/priority.js";
 import { Field, useFormError } from "./forms";
 

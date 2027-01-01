@@ -1,5 +1,5 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
-import { versionOf } from "../../../../../worker/admin/menu.js";
+import { versionOf } from "../../../../../worker/admin/shared/menu.js";
 import { ProductForm } from "../../../../components/menu";
 import { title } from "../../../../components/Page";
 import { getCake, saveCake } from "../../../../server/menu";

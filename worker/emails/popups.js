@@ -2,7 +2,7 @@
 // The words of every pop-up message, as pure functions. worker/popups/notify.js decides when they go out.
 
 import { mapsUrl } from "../../site/js/maps.js";
-import { format, timeRange } from "../../site/js/schedule.js";
+import { timeRange } from "../../site/js/schedule.js";
 import { DRAWN } from "../domain/catalog.js";
 import { rm } from "../domain/money.js";
 import {
@@ -13,7 +13,9 @@ import {
   STAMPS_FOR_REWARD,
   slicesText,
   sliceWord,
+  whenText,
   windowsOf,
+  windowText,
 } from "../domain/popup.js";
 import { html } from "../http.js";
 import { FROM_MARINA, INSTAGRAM, ONE_QUESTION, renderEmail } from "./layout.js";
@@ -27,19 +29,6 @@ import { FROM_MARINA, INSTAGRAM, ONE_QUESTION, renderEmail } from "./layout.js";
 
 /** How anyone hears of the next one, for emails that end without a slice. */
 export const NEXT_POPUP = "The next pop-up goes on Instagram first, at @bakedinchelsea.";
-
-/** @param {string} iso */
-const at = (iso) => new Date(iso);
-
-/** "Saturday 9 January, 3–5pm". @param {Pick<Popup, "startsAt" | "endsAt">} p */
-export const whenText = (p) =>
-  `${format.weekday.format(at(p.startsAt))} ${format.dayOfMonth.format(at(p.startsAt))} ${format.month.format(at(p.startsAt))}, ${timeRange({ startAt: at(p.startsAt), endAt: at(p.endsAt) })}`;
-
-/** The pass's collection window as text, or null when the pop-up has none. @param {Pick<Popup, "startsAt" | "endsAt" | "windowMinutes">} p @param {string} windowId */
-export function windowText(p, windowId) {
-  const w = windowsOf(p).find((x) => x.id === windowId);
-  return w ? timeRange({ startAt: at(w.startsAt), endAt: at(w.endsAt) }) : null;
-}
 
 /** @param {string} siteUrl @param {Pick<Pass, "id" | "accessKey">} pass */
 export const passUrl = (siteUrl, pass) => `${siteUrl}/pass/${pass.id}?k=${pass.accessKey}`;
@@ -219,7 +208,7 @@ export function cutoffTelegram(live, siteUrl) {
   const windows = windowsOf(p)
     .map((w) => ({ w, n: live.usage.windows.get(w.id) ?? 0 }))
     .filter((x) => x.n > 0)
-    .map((x) => html`${timeRange({ startAt: at(x.w.startsAt), endAt: at(x.w.endsAt) })}: ${x.n}`);
+    .map((x) => html`${timeRange({ startAt: new Date(x.w.startsAt), endAt: new Date(x.w.endsAt) })}: ${x.n}`);
   return [
     html`<b>Pre-orders closed for ${p.title}</b>`,
     html`${whenText(p)} · ${p.venue}`,

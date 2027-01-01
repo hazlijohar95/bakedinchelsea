@@ -6,10 +6,10 @@
 
 import { mapsUrl } from "../../site/js/maps.js";
 import { rm } from "../domain/money.js";
-import { cutoffAt, opensAt, sliceWord } from "../domain/popup.js";
+import { cutoffAt, opensAt, sliceWord, whenText } from "../domain/popup.js";
 import { theWaitlist } from "../domain/waitlist.js";
 import { moment, ownWords, renderEmail } from "./layout.js";
-import { NEXT_POPUP, whenText } from "./popups.js";
+import { NEXT_POPUP } from "./popups.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */

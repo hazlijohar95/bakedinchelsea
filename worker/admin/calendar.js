@@ -11,7 +11,8 @@ import { addDays, isDate, todayInMalaysia, weekday } from "../domain/dates.js";
 import { CONFIRMED } from "../domain/order.js";
 import { eventDate } from "../domain/popup.js";
 import { field } from "../http.js";
-import { count, withFlash } from "./ui.js";
+import { WEEKS } from "./shared/calendar.js";
+import { count, withFlash } from "./shared/ui.js";
 
 /** @typedef {import("./app.js").AdminCtx} AdminCtx */
 /** @typedef {import("./app.js").ActionResult} ActionResult */
@@ -21,8 +22,6 @@ import { count, withFlash } from "./ui.js";
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {{ capacity: number | null, note: string }} Override */
 
-/** The calendar opens on four weeks, the stretch Marina plans in, and can show eight. */
-export const WEEKS = { short: 4, long: 8 };
 /** "Past week" reaches back this far, so yesterday's sheet is a tap away. */
 const PAST_DAYS = 7;
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

@@ -3,9 +3,8 @@
 // worker/popups/notify.js decides when they go out. The list was written by hand, so each carries a personal link that
 // uses the place whatever details they type.
 
-import { earlyFrom, opensAt, slicesText, sliceWord } from "../domain/popup.js";
+import { earlyFrom, opensAt, slicesText, sliceWord, whenText } from "../domain/popup.js";
 import { moment, ownWords, renderEmail } from "./layout.js";
-import { whenText } from "./popups.js";
 import { ART, popupFacts } from "./waitlist.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */

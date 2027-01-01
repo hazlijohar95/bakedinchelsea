@@ -6,19 +6,16 @@ import {
   addCake,
   autosaveCake,
   deleteCake,
-  draftFromForm,
   hideCake,
   loadCake,
   loadDeleteCake,
   loadMenu,
   loadNewCake,
   moveCake,
-  productFromDraft,
   saveCake,
   slugify,
-  versionOf,
-  versionOnceStored,
 } from "../worker/admin/menu.js";
+import { draftFromForm, productFromDraft, versionOf, versionOnceStored } from "../worker/admin/shared/menu.js";
 import { getProduct, listProducts, saveHiddenProduct } from "../worker/db/menu.js";
 import { insertOrderIfRoom } from "../worker/db/orders.js";
 import { addDays, todayInMalaysia } from "../worker/domain/dates.js";
@@ -147,7 +144,7 @@ test("adding a cake never overwrites an existing one", async () => {
 });
 
 test("the photo list matches site/assets/img, so a new photo can't be forgotten", async () => {
-  const { PHOTOS } = await import("../worker/admin/photos.js");
+  const { PHOTOS } = await import("../worker/admin/shared/photos.js");
   const { photoStems } = await import("../tools/photo-stems.mjs");
   assert.deepEqual(PHOTOS, photoStems(), "run node tools/photo-stems.mjs");
 });
@@ -318,7 +315,7 @@ test("unticking the cover takes that photo off the cake, even one missing from d
 });
 
 test("every seeded cake's photos are on file, so each can be saved as it is", async () => {
-  const { PHOTOS } = await import("../worker/admin/photos.js");
+  const { PHOTOS } = await import("../worker/admin/shared/photos.js");
   const h = adminHarness();
   for (const p of await listProducts(h.db, { includeHidden: true }))
     for (const stem of p.images) assert.ok(PHOTOS.includes(stem), stem);

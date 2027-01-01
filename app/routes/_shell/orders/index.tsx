@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import type { ListedOrder, OrdersView, Show } from "../../../../worker/admin/orders.js";
-import { EMPTY, SHOWS } from "../../../../worker/admin/orders.js";
+import type { ListedOrder, OrdersView } from "../../../../worker/admin/orders.js";
+import type { Show } from "../../../../worker/admin/shared/orders.js";
+import { EMPTY, SHOWS } from "../../../../worker/admin/shared/orders.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import type { Standing } from "../../../../worker/domain/order.js";
 import { Icon } from "../../../components/Icon";

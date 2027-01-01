@@ -2,7 +2,6 @@
 // The points page: whether customers come back, what the points cost, and the rules. Loaders and actions for the admin
 // app (app/routes/_shell/points.tsx). docs/points.md explains how points work.
 
-import { worthSen } from "../../site/js/shop/points.js";
 import { listProducts } from "../db/menu.js";
 import { loyalty } from "../db/points.js";
 import { getSettings, saveSettings } from "../db/settings.js";
@@ -10,14 +9,11 @@ import { todayInMalaysia } from "../domain/dates.js";
 import { parseRm } from "../domain/money.js";
 import { POINTS_BOUNDS, parseSettings } from "../domain/settings.js";
 import { field } from "../http.js";
-import { withFlash } from "./ui.js";
+import { QUIET_MONTHS, SALES_MONTHS } from "./shared/points.js";
+import { withFlash } from "./shared/ui.js";
 
 /** @typedef {import("./app.js").AdminCtx} AdminCtx */
-/** @typedef {import("./ui.js").FormError} FormError */
-
-/** The figures cover this long, and someone with no order for this long is worth a message. */
-export const SALES_MONTHS = 12;
-export const QUIET_MONTHS = 6;
+/** @typedef {import("./shared/ui.js").FormError} FormError */
 
 /** @param {Date} now @param {number} months */
 function monthsAgo(now, months) {
@@ -25,9 +21,6 @@ function monthsAgo(now, months) {
   then.setUTCMonth(then.getUTCMonth() - months);
   return then;
 }
-
-/** What Marina gives back, as a share of what people pay. @param {number} perTen */
-export const percentBack = (perTen) => worthSen(perTen) / 10;
 
 /** @param {AdminCtx} c */
 export async function loadPoints(c) {

@@ -2,7 +2,7 @@
 
 import { type ErrorComponentProps, useRouter, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { flashText, NAV } from "../../worker/admin/ui.js";
+import { flashText, NAV } from "../../worker/admin/shared/ui.js";
 import { A } from "./ui";
 
 /** The page's query string, read as it is: `?m=`, `?o=` and the like are plain words, not JSON. */

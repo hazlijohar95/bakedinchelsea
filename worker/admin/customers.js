@@ -15,10 +15,10 @@ import { theWaitlist } from "../domain/waitlist.js";
 import { field } from "../http.js";
 import { newSecret } from "../security/secrets.js";
 import { loadAccount, loadAccountsUse } from "./accounts.js";
-import { CUSTOMER_FILTERS, count, STATUS_LABEL, TONE, withFlash } from "./ui.js";
+import { CUSTOMER_FILTERS, count, STATUS_LABEL, TONE, withFlash } from "./shared/ui.js";
 
 /** @typedef {import("./app.js").AdminCtx} AdminCtx */
-/** @typedef {import("./ui.js").FormError} FormError */
+/** @typedef {import("./shared/ui.js").FormError} FormError */
 /** @typedef {import("../db/customers.js").Customer} Customer */
 /** @typedef {import("../db/customers.js").CustomerFilter} CustomerFilter */
 

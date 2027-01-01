@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import type { EditView } from "../../../../../worker/admin/orders.js";
-import { CONFIRM_FIELD, nameOf } from "../../../../../worker/admin/orders.js";
+import { CONFIRM_FIELD, nameOf } from "../../../../../worker/admin/shared/orders.js";
 import { MESSAGE_MAX } from "../../../../../worker/domain/catalog.js";
 import { ConfirmAlert } from "../../../../components/confirm";
 import { useDayHint } from "../../../../components/day";

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { test } from "node:test";
 
@@ -9,6 +9,8 @@ const LAYERS = [
   ["domain", /^worker\/domain\//],
   ["shared", /^worker\/(database|env|http|result)\.js$|^worker\/security\/(log|secrets)\.js$/],
   ["db", /^worker\/db\//],
+  // Named here for the types of what they describe; the browser test below keeps them from using a query.
+  ["admin words", /^worker\/admin\/shared\//],
   [
     "services",
     /^worker\/(chip|guard|resend)\.js$|^worker\/emails\/|^worker\/account\/session\.js$|^worker\/waitlist\/plan\.js$/,
@@ -37,13 +39,8 @@ const dependsOn = (file) => [...importsOf(file), ...resolved(file, /import\("(\.
 
 /** The section a routes module belongs to: worker/<section>/. @param {string} file */
 const sectionOf = (file) => file.split("/")[1];
-/** What one section may use from another: the admin's words and formats, the shop's page shell, and the account's parts. */
-const SHARED_MARKUP = new Set([
-  "worker/admin/ui.js",
-  "worker/shop/layout.js",
-  "worker/shop/member.js",
-  "worker/shop/scene.js",
-]);
+/** What one section may use from another: the shop's page shell and drawn scenes, and the account's parts. */
+const SHARED_MARKUP = new Set(["worker/shop/layout.js", "worker/shop/member.js", "worker/shop/scene.js"]);
 /** Dispatchers, which wire other sections' routes in. */
 const DISPATCHERS = new Set(["worker/admin/app.js", "worker/index.js", "worker/website.js"]);
 
@@ -79,7 +76,7 @@ test("the domain is pure: it imports only the domain and what the site shares wi
   assert.deepEqual(outside, []);
 });
 
-test("a section's routes use another section only through the shared admin words, the shop's page shell and its drawn scenes", () => {
+test("a section's routes use another section only through the shop's page shell, its drawn scenes and the account's parts", () => {
   const routes = LAYERS.findIndex(([name]) => name === "routes");
   const across = files
     .filter((f) => layerOf(f) === routes && !DISPATCHERS.has(f))
@@ -89,6 +86,40 @@ test("a section's routes use another section only through the shared admin words
         .map((to) => `${f} imports ${to}`),
     );
   assert.deepEqual(across, []);
+});
+
+test("nothing the admin's browser loads can reach the database, payments, emails or an order command", () => {
+  const server = new Set(["db", "services", "notify", "commands", "jobs", "entry"]);
+  const serverOnly = (/** @type {string} */ f) =>
+    f === "worker/database.js" || (f.startsWith("worker/") && server.has(LAYERS[layerOf(f)][0]));
+  /** Modules a file loads when it runs, types left out. @param {string} file */
+  const loads = (file) =>
+    [
+      ...readFileSync(new URL(file, root), "utf8").matchAll(
+        /^(?:import|export)\s+(?!type\b)(?:([^;"]*?)\sfrom\s+)?"(\.[^"]+)";/gms,
+      ),
+    ]
+      .filter(([, names = ""]) => !/^\{(?:\s*type\s[^,}]+,?)+\s*\}$/.test(names))
+      .map(([, , to]) => normalize(join(dirname(file), to)))
+      .map((to) => [to, `${to}.ts`, `${to}.tsx`].find((f) => /\.(?:js|tsx?)$/.test(f) && existsSync(new URL(f, root))))
+      .filter((to) => to !== undefined);
+  // app/server/ is where the browser stops: Start puts a call to the server in place of each function there.
+  const queue = ["app/components", "app/routes", "app/lib"].flatMap((folder) =>
+    readdirSync(new URL(`${folder}/`, root), { recursive: true })
+      .map((name) => join(folder, String(name)))
+      .filter((name) => /\.(?:js|tsx?)$/.test(name))
+      .map((file) => ({ file, path: file })),
+  );
+  const seen = new Set();
+  const reached = [];
+  for (const { file, path } of queue) {
+    if (seen.has(file) || file.startsWith("app/server/")) continue;
+    seen.add(file);
+    if (serverOnly(file)) reached.push(path);
+    else queue.push(...loads(file).map((to) => ({ file: to, path: `${path} -> ${to}` })));
+  }
+  assert.ok(seen.has("worker/admin/shared/ui.js"), "the walk reaches the Worker");
+  assert.deepEqual(reached, [], "move what the screen needs to worker/admin/shared/ or worker/domain/");
 });
 
 test("only worker/db/ runs queries, in the Worker and in the admin app's server functions", () => {

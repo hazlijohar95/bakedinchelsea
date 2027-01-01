@@ -4,11 +4,11 @@
 // form still draws: what is missing or can't be read yet gets a stand-in, and is named so the editor can say so.
 
 import { defaultCutoff } from "../../site/js/popup-rules.js";
-import { productFromDraft, SIZE_IDS } from "../../worker/admin/menu.js";
+import { productFromDraft, SIZE_IDS } from "../../worker/admin/shared/menu.js";
 import { sizesOf } from "../../worker/domain/catalog.js";
 import { addDays, todayInMalaysia } from "../../worker/domain/dates.js";
+import { publicView } from "../../worker/domain/live.js";
 import { inventory, keptForList, parsePopupForm, phaseOf } from "../../worker/domain/popup.js";
-import { publicView } from "../../worker/popups/live.js";
 import { popupPage } from "../../worker/popups/pages.js";
 import { cakePage } from "../../worker/shop/cake.js";
 import { stillShell } from "../../worker/shop/layout.js";
@@ -131,7 +131,7 @@ export function popupPreview(typed, { usage, publishedAt, now, waitlist = null, 
 
 /**
  * A cake's page as it will be once it's on the menu.
- * @param {import("../../worker/admin/menu.js").ProductDraft} typed @param {import("../../worker/domain/settings.js").Settings} settings
+ * @param {import("../../worker/admin/shared/menu.js").ProductDraft} typed @param {import("../../worker/domain/settings.js").Settings} settings
  * @returns {{ body: string, missing: string[] }}
  */
 export function cakePreview(typed, settings) {

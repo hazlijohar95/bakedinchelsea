@@ -4,7 +4,7 @@
 // priority list". Loaders and actions for the admin app's screens (app/routes/_shell/priority).
 
 import { suggestEmail } from "../../site/js/shop/email-hint.js";
-import { KEEP_EMAIL, withFlash } from "../admin/ui.js";
+import { KEEP_EMAIL, withFlash } from "../admin/shared/ui.js";
 import { popupsForList } from "../db/popups.js";
 import {
   deletePriorityEntry,
@@ -15,16 +15,16 @@ import {
   startPriorityEmails,
   updatePriorityEntry,
 } from "../db/priority.js";
+import { liveOf } from "../domain/live.js";
 import { earlyFrom } from "../domain/popup.js";
 import { placeMessage, placeUrl } from "../emails/priority.js";
 import { field, isEmail, normalisePhone } from "../http.js";
 import { errorName, logEvent } from "../security/log.js";
-import { liveOf } from "./live.js";
 import { sendPriorityEmail, sendPriorityEmails } from "./notify.js";
 
 /** @typedef {import("../admin/app.js").AdminCtx} AdminCtx */
 /** @typedef {import("../admin/app.js").ActionResult} ActionResult */
-/** @typedef {import("../admin/ui.js").FormError} FormError */
+/** @typedef {import("../admin/shared/ui.js").FormError} FormError */
 /** @typedef {import("../db/priority.js").PriorityEntry} PriorityEntry */
 /** @typedef {import("../db/priority.js").PriorityFields} PriorityFields */
 /** @typedef {import("../db/priority.js").PriorityTold} PriorityTold */

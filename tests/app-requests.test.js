@@ -1,16 +1,16 @@
 // Custom requests' loaders and actions: the list, a request's page, quoting and declining.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { CONFIRM_FIELD } from "../worker/admin/orders.js";
 import {
   declineRequest,
   loadDayLoad,
   loadRequest,
   loadRequests,
   quoteFromDraft,
-  quoteKey,
   quoteRequest,
 } from "../worker/admin/requests.js";
+import { CONFIRM_FIELD } from "../worker/admin/shared/orders.js";
+import { quoteKey } from "../worker/admin/shared/requests.js";
 import { setDayOverride } from "../worker/db/calendar.js";
 import { getRequest, insertRequest } from "../worker/db/requests.js";
 import { addDays, todayInMalaysia } from "../worker/domain/dates.js";

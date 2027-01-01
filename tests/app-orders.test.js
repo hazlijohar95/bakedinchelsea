@@ -11,7 +11,6 @@ import {
   loadOrders,
   markRefunded,
   moveOrder,
-  nameOf,
   refundOrder,
   reinstate,
   resend,
@@ -19,6 +18,7 @@ import {
   saveNote,
   startBaking,
 } from "../worker/admin/orders.js";
+import { nameOf } from "../worker/admin/shared/orders.js";
 import { setDayOverride } from "../worker/db/calendar.js";
 import { addEvent, getOrder, insertOrderIfRoom, moveOrder as setStatus } from "../worker/db/orders.js";
 import { insertPassIfRoom } from "../worker/db/passes.js";

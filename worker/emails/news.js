@@ -2,9 +2,8 @@
 // The words sent to people who asked to hear about later pop-ups: that one is coming, and that it's off.
 // worker/popups/news.js decides when they go out.
 
-import { offersPreorders, opensAt, sliceWord } from "../domain/popup.js";
+import { offersPreorders, opensAt, sliceWord, whenText } from "../domain/popup.js";
 import { FROM_MARINA, moment, ownWords, renderEmail } from "./layout.js";
-import { whenText } from "./popups.js";
 import { ART, popupFacts } from "./waitlist.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */

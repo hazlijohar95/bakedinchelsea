@@ -1,7 +1,7 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { type ReactNode, useRef, useState } from "react";
 import type { FormError } from "../../../../../worker/admin/app.js";
-import { count } from "../../../../../worker/admin/ui.js";
+import { count } from "../../../../../worker/admin/shared/ui.js";
 import { dateTime } from "../../../../../worker/domain/dates.js";
 import { rm } from "../../../../../worker/domain/money.js";
 import { earlyFrom, slicesText } from "../../../../../worker/domain/popup.js";
@@ -11,7 +11,10 @@ import { type Action, ActionForm, FormAlert } from "../../../../components/forms
 import { Icon } from "../../../../components/Icon";
 import { Matching, SearchBox } from "../../../../components/list";
 import { Page, title } from "../../../../components/Page";
-import { PassStatus, PhasePill, PopupEditor, TableScroll, useEditorGuard } from "../../../../components/popups";
+// A type of its own import: read off useEditorGuard, it would put the editor in every screen's bundle.
+import type { EditorGuard } from "../../../../components/popup-editor";
+import { PopupEditor, useEditorGuard } from "../../../../components/popup-editor";
+import { PassStatus, PhasePill, TableScroll } from "../../../../components/popups";
 import { A, Calm, Contact, Help, headingOf, Meter } from "../../../../components/ui";
 import {
   cancelPass,
@@ -45,7 +48,6 @@ export const Route = createFileRoute("/_shell/popups/$id/")({
 type View = NonNullable<Awaited<ReturnType<typeof loadPopup>>>;
 /** Shows a refused action at the top of the page, where the old admin said it. */
 type OnError = (error: FormError) => void;
-type Guard = ReturnType<typeof useEditorGuard>;
 
 /** A form that is only a button, acting on this pop-up. Its complaint goes to the top of the page. */
 function Button({
@@ -65,7 +67,7 @@ function Button({
   confirm?: string;
   order?: string;
   onError: OnError;
-  guard: Guard;
+  guard: EditorGuard;
 }) {
   return (
     <ActionForm action={guard.sent(action)} hidden={order ? { id, order } : { id }} alert={false} onError={onError}>
@@ -76,7 +78,7 @@ function Button({
   );
 }
 
-function Actions({ v, onError, guard, onEdit }: { v: View; onError: OnError; guard: Guard; onEdit: () => void }) {
+function Actions({ v, onError, guard, onEdit }: { v: View; onError: OnError; guard: EditorGuard; onEdit: () => void }) {
   const p = v.popup;
   return (
     <div className="row room-links">
@@ -300,7 +302,7 @@ function Groups({ v }: { v: View }) {
   );
 }
 
-function Refunds({ v, onError, guard }: { v: View; onError: OnError; guard: Guard }) {
+function Refunds({ v, onError, guard }: { v: View; onError: OnError; guard: EditorGuard }) {
   const r = v.refunds;
   if (!r) return null;
   const id = v.popup.id;
@@ -417,7 +419,7 @@ function Refunds({ v, onError, guard }: { v: View; onError: OnError; guard: Guar
 }
 
 /** Passes, with a search and "not collected yet". The search is the page's address, so it can be shared and kept. */
-function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard }) {
+function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: EditorGuard }) {
   const list = v.passes;
   if (!list) return null;
   const p = v.popup;
@@ -601,7 +603,7 @@ function Banner({ v, name, children }: { v: View; name: string; children: ReactN
 }
 
 /** The rarer, riskier buttons, at the foot of the page away from Publish. */
-function OtherActions({ v, onError, guard }: { v: View; onError: OnError; guard: Guard }) {
+function OtherActions({ v, onError, guard }: { v: View; onError: OnError; guard: EditorGuard }) {
   const p = v.popup;
   const open = p.status === "published" && v.phase !== "done";
   const unpublish = open && !v.holding;

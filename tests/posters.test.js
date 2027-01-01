@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { photoLabel } from "../worker/admin/ui.js";
+import { photoLabel } from "../worker/admin/shared/ui.js";
 import { isPoster, POSTERS, posterWords } from "../worker/domain/posters.js";
 import { photoSize, shareImage } from "../worker/shop/layout.js";
 

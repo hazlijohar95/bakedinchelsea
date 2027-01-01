@@ -20,7 +20,7 @@ Switching needs no deploy, deletes nothing and changes no cake, order or price. 
 
 Until pre-orders open, the home page also says **Slices only for this one. Whole cakes are coming soon.** After that, only the question **Can I order a whole cake?** says so. The page doesn't offer to add the shop to the home screen. The installed app's tabs are **Pop-up** and **Account**, since a pass is in the account and never on **My orders**.
 
-In the admin on a phone, **Pop-ups** and **Waitlist** take the places of **Orders** and **Calendar** in the bottom bar, which move under **More** (`navFor()` in `worker/admin/ui.js`). The sidebar on a computer stays as it is.
+In the admin on a phone, **Pop-ups** and **Waitlist** take the places of **Orders** and **Calendar** in the bottom bar, which move under **More** (`navFor()` in `worker/admin/shared/ui.js`). The sidebar on a computer stays as it is.
 
 ## Which pop-up
 

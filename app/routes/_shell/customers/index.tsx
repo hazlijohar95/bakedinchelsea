@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { CUSTOMER_FILTERS } from "../../../../worker/admin/ui.js";
+import { CUSTOMER_FILTERS } from "../../../../worker/admin/shared/ui.js";
 import { Icon } from "../../../components/Icon";
 import { Matching, Pager, SearchBox } from "../../../components/list";
 import { Page, title } from "../../../components/Page";

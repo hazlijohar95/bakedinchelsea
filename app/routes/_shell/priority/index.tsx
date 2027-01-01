@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { whatsapp } from "../../../../worker/admin/ui.js";
+import { whatsapp } from "../../../../worker/admin/shared/ui.js";
 import { WhoWhen } from "../../../components/early";
 import { ActionForm } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";

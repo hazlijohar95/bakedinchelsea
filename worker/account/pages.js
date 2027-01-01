@@ -5,16 +5,16 @@ import { icon } from "../../site/js/icons.js";
 import { qrSvg } from "../../site/js/qr.js";
 import { pointsText, worthSen } from "../../site/js/shop/points.js";
 import { dayMonthYear, fullMoment, isDate, longDate, shortMoment, todayInMalaysia } from "../domain/dates.js";
+import { forList } from "../domain/live.js";
 import { rm } from "../domain/money.js";
 import { CONFIRMED, orderAgain, STATUSES } from "../domain/order.js";
-import { BEARER_NOTE, passStage, sliceWord } from "../domain/popup.js";
+import { BEARER_NOTE, passStage, sliceWord, whenText, windowText } from "../domain/popup.js";
 import { slotText } from "../domain/settings.js";
 import { waitlistPhase } from "../domain/waitlist.js";
-import { passUrl, whenText, windowText } from "../emails/popups.js";
+import { passUrl } from "../emails/popups.js";
 import { placeUrl } from "../emails/priority.js";
 import { answersUrl, inviteUrl, shareOnWhatsApp, shareUrl } from "../emails/waitlist.js";
 import { html, raw } from "../http.js";
-import { forList } from "../popups/live.js";
 import { botCheckWidget } from "../shop/layout.js";
 import { codeForm, passportCard } from "../shop/member.js";
 import { datesCard } from "./dates.js";
@@ -26,7 +26,7 @@ import { datesCard } from "./dates.js";
 /** @typedef {import("../db/accounts.js").AccountSignup} AccountSignup */
 /** @typedef {import("../domain/catalog.js").Product} Product */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
-/** @typedef {import("../popups/live.js").PublicPopup} PublicPopup */
+/** @typedef {import("../domain/live.js").PublicPopup} PublicPopup */
 /** @typedef {AccountOrder & { popup: NonNullable<AccountOrder["popup"]> }} AccountPass */
 
 const DAY_MS = 24 * 60 * 60_000;

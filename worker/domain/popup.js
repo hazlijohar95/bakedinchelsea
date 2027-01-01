@@ -1,4 +1,5 @@
 // @ts-check
+
 import { isLink, isMapsLink } from "../../site/js/maps.js";
 import {
   cutoffFollowsDate,
@@ -13,6 +14,7 @@ import {
   slugify,
   windowsOf,
 } from "../../site/js/popup-rules.js";
+import { format, timeRange } from "../../site/js/schedule.js";
 import { shortMoment } from "./dates.js";
 
 export { cutoffFollowsDate, defaultCutoff, eveningBefore, ID, mytInstant, mytParts, newPopupId, slugify, windowsOf };
@@ -609,4 +611,22 @@ export function passStage(pass, popup, now) {
   if (pass.status === "expired") return "lapsed";
   if (now.getTime() > Date.parse(popup.endsAt) + DOOR_GRACE_MS) return "missed";
   return "ready";
+}
+
+// ---- In words ----
+
+/** "3–5pm". @param {string} startsAt @param {string} endsAt */
+const hours = (startsAt, endsAt) => timeRange({ startAt: new Date(startsAt), endAt: new Date(endsAt) });
+
+/** "Saturday 9 January, 3–5pm". @param {Pick<Popup, "startsAt" | "endsAt">} p */
+export function whenText(p) {
+  const start = new Date(p.startsAt);
+  const day = `${format.weekday.format(start)} ${format.dayOfMonth.format(start)} ${format.month.format(start)}`;
+  return `${day}, ${hours(p.startsAt, p.endsAt)}`;
+}
+
+/** The pass's collection window as text, or null when the pop-up has none. @param {Pick<Popup, "startsAt" | "endsAt" | "windowMinutes">} p @param {string} windowId */
+export function windowText(p, windowId) {
+  const w = windowsOf(p).find((x) => x.id === windowId);
+  return w ? hours(w.startsAt, w.endsAt) : null;
 }

@@ -3,17 +3,17 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { Fragment, type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { FormError } from "../../worker/admin/app.js";
+import type { Removable } from "../../worker/admin/menu.js";
 import {
   draftFromForm,
   ON_FILE,
   type ProductDraft,
-  type Removable,
   SIZE_IDS,
   versionOf,
   versionOnceStored,
-} from "../../worker/admin/menu.js";
-import { PHOTOS } from "../../worker/admin/photos.js";
-import { photoLabel } from "../../worker/admin/ui.js";
+} from "../../worker/admin/shared/menu.js";
+import { PHOTOS } from "../../worker/admin/shared/photos.js";
+import { photoLabel } from "../../worker/admin/shared/ui.js";
 import { COLLECTIONS, SIZES } from "../../worker/domain/catalog.js";
 import type { Settings } from "../../worker/domain/settings.js";
 import { keptCake, makeCover, tickPhoto } from "../lib/cake-form.js";

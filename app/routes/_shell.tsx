@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet, useMatches, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { type Badges, NAV, NAV_GROUPS, navFor, type Section } from "../../worker/admin/ui.js";
+import { type Badges, NAV, NAV_GROUPS, navFor, type Section } from "../../worker/admin/shared/ui.js";
 import { Icon } from "../components/Icon";
 import { SignOut } from "../components/sign-out";
 import { A, Brand, preloadSections } from "../components/ui";
