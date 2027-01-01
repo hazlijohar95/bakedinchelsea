@@ -10,21 +10,25 @@ import {
   getPriorityEntry,
   insertPriorityEntry,
   listPriority,
-  priorityEmails,
+  priorityTold,
   startPriorityEmails,
   updatePriorityEntry,
 } from "../db/priority.js";
 import { earlyFrom } from "../domain/popup.js";
 import { placeMessage, placeUrl } from "../emails/priority.js";
 import { field, isEmail, normalisePhone } from "../http.js";
-import { sendPriorityEmails } from "./notify.js";
+import { errorName, logEvent } from "../security/log.js";
+import { liveOf } from "./live.js";
+import { sendPriorityEmail, sendPriorityEmails } from "./notify.js";
 
 /** @typedef {import("../admin/app.js").AdminCtx} AdminCtx */
 /** @typedef {import("../admin/app.js").ActionResult} ActionResult */
 /** @typedef {import("../admin/ui.js").FormError} FormError */
 /** @typedef {import("../db/priority.js").PriorityEntry} PriorityEntry */
 /** @typedef {import("../db/priority.js").PriorityFields} PriorityFields */
+/** @typedef {import("../db/priority.js").PriorityTold} PriorityTold */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
+/** @typedef {import("../domain/popup.js").Live} Live */
 
 /** An entry's id: a UUID. */
 const ENTRY = /^[0-9a-f-]{36}$/;
@@ -65,19 +69,33 @@ const linkable = (p, now) =>
   p?.status === "published" && earlyFrom(p) && p.opensAt && now.getTime() < Date.parse(p.opensAt) ? p : null;
 
 /**
- * The pop-up the list is for: the next one its places would work at, or else the next on the website or in draft, so
- * the page can say what is missing.
- * @param {AdminCtx} c
+ * The pop-up the list is for, as it stands: the next one its places would work at, or else the next on the website or
+ * in draft, so the page can say what is missing.
+ * @param {AdminCtx} c @returns {Promise<Live | null>}
  */
 async function nextPopup(c) {
   const { current } = await popupsForList(c.env.DB, c.now, 0);
-  const popups = current.map((x) => x.popup);
-  return (
-    popups.find((p) => linkable(p, c.now)) ??
-    popups.find((p) => p.status === "published") ??
-    popups.find((p) => p.status === "draft") ??
-    null
-  );
+  const next =
+    current.find((x) => linkable(x.popup, c.now)) ??
+    current.find((x) => x.popup.status === "published") ??
+    current.find((x) => x.popup.status === "draft");
+  return next ? liveOf(next.popup, next.usage, c.now) : null;
+}
+
+/**
+ * How telling someone let in by email is going: it went to the address they have now, it failed, they have a pass
+ * already, no slice is free to choose, or it is waiting to go. Null when no email is due: they have no address, or
+ * Marina hasn't let them in.
+ * @typedef {"sent" | "failed" | "bought" | "no_slices" | "waiting"} Telling
+ * @param {PriorityEntry} e @param {PriorityTold | undefined} told @param {Live} live @returns {Telling | null}
+ */
+function tellingOf(e, told, live) {
+  if (!told || !e.email) return null;
+  if (told.sentAt) return "sent";
+  if (!told.letIn) return null;
+  if (told.bought) return "bought";
+  if (told.failed) return "failed";
+  return live.listPhase === "early" ? "waiting" : "no_slices";
 }
 
 /**
@@ -87,24 +105,25 @@ async function nextPopup(c) {
  * @param {AdminCtx} c
  */
 export async function loadPriorityList(c) {
-  const [list, next] = await Promise.all([listPriority(c.env.DB, c.now), nextPopup(c)]);
+  const [list, live] = await Promise.all([listPriority(c.env.DB, c.now), nextPopup(c)]);
+  const next = live?.popup ?? null;
   const reachable = linkable(next, c.now);
-  const { started, startedOne, told, failed } = reachable
-    ? await priorityEmails(c.env.DB, reachable.id)
-    : { started: false, startedOne: new Set(), told: new Set(), failed: new Set() };
-  const letIn = (/** @type {PriorityEntry} */ e) => started || startedOne.has(e.id);
-  const entries = list.map((e) => ({
-    ...e,
-    told: told.has(e.id),
-    letIn: letIn(e),
-    /** The last email to them failed, and the cron will try again. */
-    failed: failed.has(e.id) && !told.has(e.id) && !e.usedBy,
-    message:
-      reachable && !e.email && e.phone && !e.usedBy
-        ? placeMessage(e, reachable, c.env.SITE_URL, c.now, letIn(e))
-        : null,
-  }));
-  const byEmail = entries.filter((e) => e.email && (e.told || !e.usedBy));
+  /** @type {Map<string, PriorityTold>} */
+  const told = reachable ? await priorityTold(c.env.DB, reachable.id, c.now) : new Map();
+  const entries = list.map((e) => {
+    const its = told.get(e.id);
+    return {
+      ...e,
+      telling: live && tellingOf(e, its, live),
+      letIn: its?.letIn ?? false,
+      message:
+        reachable && !e.email && e.phone && !e.usedBy
+          ? placeMessage(e, reachable, c.env.SITE_URL, c.now, its?.letIn ?? false)
+          : null,
+    };
+  });
+  // Everyone emailed, or still to be: the people the button and the cron email.
+  const byEmail = entries.filter((e) => e.email && (e.telling === "sent" || !told.get(e.id)?.bought));
   return {
     now: c.now.toISOString(),
     entries,
@@ -120,24 +139,29 @@ export async function loadPriorityList(c) {
           listReserve: next.listReserve,
         }
       : null,
-    emails: reachable ? { started, told: byEmail.filter((e) => e.told).length, of: byEmail.length } : null,
+    emails: reachable
+      ? {
+          started: reachable.listOpen,
+          told: byEmail.filter((e) => e.telling === "sent").length,
+          of: byEmail.length,
+        }
+      : null,
   };
 }
 
 /**
- * One entry to edit, with their own link to the next pop-up while it would let them in early, and whether it does yet, or
- * null when there is no such entry.
+ * One entry to edit, with their own link to the next pop-up while it would let them in early, whether it does yet and
+ * how telling them is going, or null when there is no such entry.
  * @param {AdminCtx} c @param {string} id
  */
 export async function loadPriorityEntry(c, id) {
   if (!ENTRY.test(id)) return null;
-  const [entry, next] = await Promise.all([getPriorityEntry(c.env.DB, id, c.now), nextPopup(c)]);
+  const [entry, live] = await Promise.all([getPriorityEntry(c.env.DB, id, c.now), nextPopup(c)]);
   if (!entry) return null;
-  const popup = entry.usedBy ? null : linkable(next, c.now);
-  if (!popup) return { ...entry, link: null };
-  const emails = await priorityEmails(c.env.DB, popup.id);
-  const letIn = emails.started || emails.startedOne.has(id);
-  const told = emails.told.has(id);
+  const popup = entry.usedBy ? null : linkable(live?.popup ?? null, c.now);
+  if (!live || !popup) return { ...entry, link: null };
+  const told = (await priorityTold(c.env.DB, popup.id, c.now, id)).get(id);
+  const letIn = told?.letIn ?? false;
   return {
     ...entry,
     link: {
@@ -148,8 +172,10 @@ export async function loadPriorityEntry(c, id) {
       letIn,
       /** The link works, because she has or because early access is on. */
       works: letIn || c.now.getTime() >= Date.parse(earlyFrom(popup) ?? ""),
-      told,
-      failed: emails.failed.has(id) && !told,
+      telling: tellingOf(entry, told, live),
+      sentAt: told?.sentAt ?? null,
+      /** There are slices to choose, so an email can go. */
+      canSend: live.listPhase === "early",
     },
   };
 }
@@ -159,7 +185,7 @@ export async function loadPriorityEntry(c, id) {
  * @param {AdminCtx} c @param {FormData} form @returns {Promise<{ popup: Popup } | { error: string }>}
  */
 async function popupToTell(c, form) {
-  const next = await nextPopup(c);
+  const next = (await nextPopup(c))?.popup;
   if (!next || next.id !== field(form, "popupId", 40))
     return { error: "The next pop-up has changed. Refresh the page and check it first." };
   if (next.status !== "published")
@@ -167,6 +193,24 @@ async function popupToTell(c, form) {
   if (!linkable(next, c.now))
     return { error: `${next.title} has no early access left, so there's nothing to tell them.` };
   return { popup: next };
+}
+
+/**
+ * Email one person that they can pre-order, if Marina has let them in and they haven't heard, and say how it went:
+ * "sent", "failed", or null when nothing was due. What she saved first stands whatever happens here, so it never throws:
+ * the page shows how things stand, and the cron sends what this didn't.
+ * @param {AdminCtx} c @param {string} id @param {string} [again]  She asked for it: see sendPriorityEmail.
+ * @returns {Promise<"sent" | "failed" | null>}
+ */
+async function tellNow(c, id, again) {
+  try {
+    const popup = linkable((await nextPopup(c))?.popup ?? null, c.now);
+    if (!popup || !(await sendPriorityEmail(c.env, popup, id, c.now, again))) return null;
+    return (await priorityTold(c.env.DB, popup.id, c.now, id)).get(id)?.sentAt ? "sent" : "failed";
+  } catch (error) {
+    logEvent("email_failed", { ref: id, error: errorName(error) });
+    return null;
+  }
 }
 
 /**
@@ -183,7 +227,8 @@ export async function emailPriority(c, form) {
 }
 
 /**
- * The same for one person, named by the form's hidden `id`: they may pre-order from now on, and nobody else hears.
+ * The same for one person, named by the form's hidden `id`: they may pre-order from now on, and nobody else hears. Also
+ * how she emails someone again, or tries a failed one now: `sentAt` is when the page said the last one went, if it did.
  * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
  */
 export async function emailPriorityOne(c, form) {
@@ -194,21 +239,32 @@ export async function emailPriorityOne(c, form) {
   if (e.usedBy) return { error: `${e.name} has already used their early access.` };
   const next = await popupToTell(c, form);
   if ("error" in next) return next;
+  const sentAt = field(form, "sentAt", 40);
   await startPriorityEmails(c.env.DB, next.popup.id, c.now, id);
-  c.waitUntil(sendPriorityEmails(c.env, c.now));
-  return { to: withFlash(`/admin/priority/${id}`, e.email ? "priority_emailed_one" : "priority_let_in") };
+  const went = await tellNow(c, id, sentAt);
+  const page = `/admin/priority/${id}`;
+  if (went === "sent") return { to: withFlash(page, sentAt ? "resent" : "priority_emailed_one") };
+  if (went === "failed") return { to: withFlash(page, "priority_email_failed") };
+  // Nothing went. Without an email she sends the link; otherwise the page says why, or that it had gone already.
+  return { to: withFlash(page, e.email ? "priority_not_emailed" : "priority_let_in") };
 }
 
 /** @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>} */
 export async function addPriority(c, form) {
   const parsed = priorityFields(draftFromForm(form));
   if (!parsed.ok) return parsed.error;
-  const id = field(form, "id", 36);
-  await insertPriorityEntry(c.env.DB, parsed.fields, c.now, ENTRY.test(id) ? id : undefined);
-  return { to: withFlash("/admin/priority", "priority_added", "add") };
+  const given = field(form, "id", 36);
+  const id = await insertPriorityEntry(c.env.DB, parsed.fields, c.now, ENTRY.test(given) ? given : undefined);
+  const went = await tellNow(c, id);
+  if (went === "failed") return { to: withFlash(`/admin/priority/${id}`, "priority_added_unsent") };
+  return { to: withFlash("/admin/priority", went ? "priority_added_emailed" : "priority_added", "add") };
 }
 
-/** Save an entry, named by the form's hidden `id`. @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>} */
+/**
+ * Save an entry, named by the form's hidden `id`. A corrected address is emailed its own link at once, if Marina has let
+ * them in.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
+ */
 export async function savePriority(c, form) {
   const id = field(form, "id", 36);
   const e = ENTRY.test(id) ? await getPriorityEntry(c.env.DB, id, c.now) : null;
@@ -216,8 +272,10 @@ export async function savePriority(c, form) {
   if (!e) return { to: ENTRY.test(id) ? `/admin/priority/${id}` : "/admin/priority" };
   const parsed = priorityFields(draftFromForm(form));
   if (!parsed.ok) return parsed.error;
-  await updatePriorityEntry(c.env.DB, e, parsed.fields);
-  return { to: withFlash("/admin/priority", "saved") };
+  const now = await updatePriorityEntry(c.env.DB, e, parsed.fields);
+  const went = await tellNow(c, now);
+  if (went === "failed") return { to: withFlash(`/admin/priority/${now}`, "priority_saved_unsent") };
+  return { to: withFlash("/admin/priority", went ? "priority_saved_emailed" : "saved") };
 }
 
 /** @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>} */

@@ -1541,14 +1541,14 @@ test("an email that fails is shown to Marina and tried again", async () => {
   };
   await run(emailPriority, { popupId: "popup-02" });
   assert.deepEqual(
-    (await loadPriorityList(signedIn())).entries.map((e) => [e.told, e.failed]),
-    [[false, true]],
+    (await loadPriorityList(signedIn())).entries.map((e) => e.telling),
+    ["failed"],
   );
   env.EMAIL.send = send;
   await runWaitlistSchedules(env, new Date(Date.now() + 11 * MIN));
   assert.deepEqual(
-    (await loadPriorityList(signedIn())).entries.map((e) => [e.told, e.failed]),
-    [[true, false]],
+    (await loadPriorityList(signedIn())).entries.map((e) => e.telling),
+    ["sent"],
   );
 });
 

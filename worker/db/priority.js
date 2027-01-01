@@ -6,7 +6,6 @@ import { claim, sendable } from "./ledger.js";
 import { CONFIRMED_SQL, holding, num, text } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
-/** @typedef {import("./ledger.js").Kind} Kind */
 /** @typedef {import("../domain/order.js").Status} Status */
 
 /**
@@ -154,7 +153,8 @@ export async function insertPriorityEntry(db, f, now, id = crypto.randomUUID()) 
 /**
  * Correct an entry. Its id is the secret in its personal link, so when the address or number that link went to changes,
  * the entry gets a new id and the old link stops working: whoever had it may not be the person on the list. The pass
- * that used the place, and the record of its emails, move with it.
+ * that used the place, and the record of its emails, move with it, except the old address's failures, which would hold
+ * up the new one's email. Returns the entry's id as it is now.
  * @param {Database} db @param {Pick<PriorityEntry, "id" | "email" | "phone">} was @param {PriorityFields} f
  */
 export async function updatePriorityEntry(db, was, f) {
@@ -171,6 +171,9 @@ export async function updatePriorityEntry(db, was, f) {
       : [
           db.prepare("UPDATE orders SET priority_id = ? WHERE priority_id = ?").bind(id, was.id),
           db
+            .prepare(`DELETE FROM notifications WHERE kind = 'waitlist_failed' AND split_part(ref, '~', 1) = ?`)
+            .bind(was.id),
+          db
             .prepare(
               `UPDATE notifications SET ref = ?2 || substr(ref, length(?1::text) + 1)
                WHERE ${LIST_EMAIL} AND split_part(ref, '~', 1) = ?1`,
@@ -178,6 +181,7 @@ export async function updatePriorityEntry(db, was, f) {
             .bind(was.id, id),
         ]),
   ]);
+  return id;
 }
 
 /**
@@ -208,62 +212,93 @@ export const priorityRef = (entryId, popupId) => `${entryId}~${popupId}`;
 export const startPriorityEmails = (db, popupId, now, entryId) =>
   claim(db, { kind: "priority_start", ref: entryId ? priorityRef(entryId, popupId) : popupId, recipient: "list" }, now);
 
-/** Everyone on the hand-written list still to be told something about a pop-up, by email. `?1` now, `?2` the pop-up. */
-const TO_TELL = `FROM priority_list e WHERE e.waitlist_entry_id IS NULL AND e.email <> ''
-  AND ${STARTED("?2")}
-  AND NOT EXISTS (SELECT 1 FROM orders o WHERE ${holding("o")}
-    AND (o.priority_id = e.id OR (o.kind = 'popup' AND o.popup_id = ?2 AND o.email_key = e.email_key)))`;
+/**
+ * Whether an entry `e` has nothing left to hear: its place is used, or a pass for the pop-up has its email already.
+ * `?1` now, `?2` the pop-up.
+ */
+const BOUGHT = `EXISTS (SELECT 1 FROM orders o WHERE ${holding("o")} AND (o.priority_id = e.id
+  OR (e.email <> '' AND o.kind = 'popup' AND o.popup_id = ?2 AND o.email_key = e.email_key)))`;
 
-/** Whether this address was sent this email for this entry; a corrected address is sent its own. @param {string} kinds */
-const TOLD = (kinds) => `EXISTS (SELECT 1 FROM notifications n WHERE n.kind IN (${kinds})
-  AND n.ref = e.id || '~' || ?2 AND n.recipient = e.email)`;
+/** The record that this address was sent this email for this entry; a corrected address is sent its own. @param {string} kinds */
+const SENT = (kinds) => `FROM notifications n WHERE n.kind IN (${kinds})
+  AND n.ref = e.id || '~' || ?2 AND n.recipient = e.email`;
+
+/** @param {string} kinds */
+const TOLD = (kinds) => `EXISTS (SELECT 1 ${SENT(kinds)})`;
 
 /**
  * The next people to email about a pop-up, in the list's order, once Marina has started its emails. Whoever has
  * pre-ordered, or used their place, isn't told again. "priority_off", the cancellation, goes only to those told before.
  * "priority_soon" said when their turn was, from before telling them opened it to them. The ledger may still have some.
  * @param {Database} db @param {"priority_open" | "priority_off"} kind @param {string} popupId
- * @param {Date} now @param {number} limit
+ * @param {Date} now @param {number} limit @param {string} [only]  Just this entry, if it is due.
  */
-export async function priorityToTell(db, kind, popupId, now, limit) {
+export async function priorityToTell(db, kind, popupId, now, limit, only) {
   const { results } = await db
     .prepare(
-      `SELECT e.id, e.name, e.email ${TO_TELL} AND NOT ${TOLD(`'${kind}'`)}
+      `SELECT e.id, e.name, e.email FROM priority_list e
+       WHERE e.waitlist_entry_id IS NULL AND e.email <> '' AND (?4::text IS NULL OR e.id = ?4)
+         AND ${STARTED("?2")} AND NOT ${BOUGHT} AND NOT ${TOLD(`'${kind}'`)}
          ${kind === "priority_off" ? `AND ${TOLD("'priority_soon', 'priority_open'")}` : ""}
          AND ${sendable(kind, "e.id || '~' || ?2")}
        ORDER BY e.position, e.created_at LIMIT ?3`,
     )
-    .bind(now.toISOString(), popupId, limit)
+    .bind(now.toISOString(), popupId, limit, only ?? null)
     .all();
   return results.map((r) => ({ id: text(r.id), name: text(r.name), email: text(r.email) }));
 }
 
 /**
- * Whether Marina has started a pop-up's emails to the whole list, the entries she started on their own, those told they
- * can pre-order, and those it failed for, which the cron tries again.
- * @param {Database} db @param {string} popupId
+ * Where an entry stands with the email saying it can pre-order, by the same rules as `priorityToTell`, so what the
+ * admin says and what the cron does agree.
+ * @typedef {object} PriorityTold
+ * @property {boolean} letIn  Marina has told them, on their own or with the whole list, so they may pre-order.
+ * @property {string | null} sentAt  When it last went to the address the entry has now.
+ * @property {boolean} failed  It failed for that address, and the cron tries again.
+ * @property {boolean} bought  They have pre-ordered, so there is nothing to tell them.
  */
-export async function priorityEmails(db, popupId) {
-  const kind = "priority_open";
+
+/**
+ * That for everyone on the hand-written list, or just one entry, by id.
+ * @param {Database} db @param {string} popupId @param {Date} now @param {string} [only]
+ * @returns {Promise<Map<string, PriorityTold>>}
+ */
+export async function priorityTold(db, popupId, now, only) {
   const { results } = await db
     .prepare(
-      `SELECT DISTINCT kind, split_part(ref, '~', 1) AS entry FROM notifications
-       WHERE (kind = 'priority_start' AND ref = ?1)
-         OR (kind IN ('priority_start', ?2) AND split_part(ref, '~', 2) = ?1)
-         OR (kind = 'waitlist_failed' AND split_part(ref, '~', 2) = ?1 AND starts_with(recipient, ?2 || '~'))`,
+      `SELECT e.id, ${STARTED("?2")} AS let_in, (SELECT MAX(n.sent_at) ${SENT("'priority_open'")}) AS sent_at,
+         ${BOUGHT} AS bought, EXISTS (SELECT 1 FROM notifications f WHERE f.kind = 'waitlist_failed'
+           AND f.ref = e.id || '~' || ?2 AND starts_with(f.recipient, 'priority_open~')) AS failed
+       FROM priority_list e WHERE e.waitlist_entry_id IS NULL AND (?3::text IS NULL OR e.id = ?3)`,
     )
-    .bind(popupId, kind)
+    .bind(now.toISOString(), popupId, only ?? null)
     .all();
-  const entries = (/** @type {Kind | "waitlist_failed"} */ of) =>
-    new Set(results.filter((r) => r.kind === of).map((r) => text(r.entry)));
-  const started = entries("priority_start");
-  return {
-    // The whole list's names the pop-up alone.
-    started: started.has(popupId),
-    startedOne: started,
-    told: entries(kind),
-    failed: entries("waitlist_failed"),
-  };
+  return new Map(
+    results.map((r) => [
+      text(r.id),
+      {
+        letIn: r.let_in === 1,
+        sentAt: r.sent_at ? text(r.sent_at) : null,
+        failed: r.failed === 1,
+        bought: r.bought === 1,
+      },
+    ]),
+  );
+}
+
+/**
+ * Let one entry's email go again now: forget its failures, and the one sent at `sentAt`. Naming which one makes asking
+ * twice safe: the second time it names one already forgotten.
+ * @param {Database} db @param {string} id @param {string} popupId @param {string} sentAt  Or "", when none went.
+ */
+export async function tellPriorityAgain(db, id, popupId, sentAt) {
+  await db
+    .prepare(
+      `DELETE FROM notifications WHERE ref = ?1
+         AND ((kind = 'waitlist_failed' AND starts_with(recipient, 'priority_open~')) OR (kind = 'priority_open' AND sent_at = ?2))`,
+    )
+    .bind(priorityRef(id, popupId), sentAt)
+    .run();
 }
 
 /**

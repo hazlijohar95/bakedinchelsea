@@ -21,32 +21,75 @@ export const Route = createFileRoute("/_shell/priority/$id")({
 type Entry = Awaited<ReturnType<typeof getPriorityEntry>> & {};
 type PlaceLink = NonNullable<Entry["link"]>;
 
-/** Letting just this person pre-order, and telling them, or how that went. */
-function LetIn({ e, link }: { e: Entry; link: PlaceLink }) {
-  if (link.failed)
-    return (
-      <p className="alert" role="note">
-        We couldn't reach {e.email}. We keep trying, but check the address, or send their link yourself.
-      </p>
-    );
-  if (link.letIn || (link.works && !e.email))
-    return (
-      <p>
-        They can pre-order now.{" "}
-        {link.told ? "We've emailed them." : e.email ? "Their email is on its way." : "Send them the link."}
-      </p>
-    );
+/** Emails just this person their link, letting them in first if nobody has. */
+function EmailThem({ e, link, label, confirm }: { e: Entry; link: PlaceLink; label: string; confirm?: string }) {
   return (
-    <ActionForm action={emailPriorityOne} hidden={{ id: e.id, popupId: link.popup.id }}>
-      <button
-        type="submit"
-        className="btn primary"
-        data-confirm={`${e.email ? `Email ${e.name} about` : `Let ${e.name} into`} ${link.popup.title}? They can pre-order and pay straight away. Nobody else is told.`}
-      >
-        {e.email ? `Email ${e.name}` : `Let ${e.name} pre-order now`}
+    <ActionForm
+      action={emailPriorityOne}
+      hidden={{ id: e.id, popupId: link.popup.id, sentAt: link.sentAt ?? "" }}
+      confirm={confirm}
+    >
+      <button type="submit" className={link.telling === "sent" ? "btn" : "btn primary"}>
+        {label}
       </button>
     </ActionForm>
   );
+}
+
+/** Letting just this person pre-order, and telling them, or how that went and a way to email them again. */
+function LetIn({ e, link }: { e: Entry; link: PlaceLink }) {
+  const { title } = link.popup;
+  switch (link.telling) {
+    case "sent":
+      return (
+        <>
+          <p>
+            They can pre-order now. Emailed to {e.email}
+            {link.sentAt ? ` on ${dateTime(link.sentAt)}` : ""}.
+          </p>
+          {link.canSend ? (
+            <EmailThem e={e} link={link} label="Email them again" confirm={`Email ${e.email} their link again?`} />
+          ) : null}
+        </>
+      );
+    case "failed":
+      return (
+        <>
+          <p className="alert" role="note">
+            We couldn't reach {e.email}. We keep trying, but check the address, or send their link yourself.
+          </p>
+          <EmailThem e={e} link={link} label="Try again now" />
+        </>
+      );
+    case "waiting":
+      return (
+        <>
+          <p>They can pre-order now, but we haven't emailed them yet.</p>
+          <EmailThem e={e} link={link} label={`Email ${e.name} now`} />
+        </>
+      );
+    case "bought":
+      return <p>A pass for {title} already has this email, so we don't email them about it.</p>;
+    case "no_slices":
+      return <p>No slices are free right now. We'll email them if one is.</p>;
+  }
+  if (link.letIn || (link.works && !e.email)) return <p>They can pre-order now. Send them the link.</p>;
+  return (
+    <EmailThem
+      e={e}
+      link={link}
+      label={e.email ? `Email ${e.name}` : `Let ${e.name} pre-order now`}
+      confirm={`${e.email ? `Email ${e.name} about` : `Let ${e.name} into`} ${title}? They can pre-order and pay straight away. Nobody else is told.`}
+    />
+  );
+}
+
+/** What saving a new address sends, once they're let in and there's something to tell them. */
+function savingEmails({ email, link }: Entry): string | undefined {
+  if (!link?.letIn || link.telling === "bought" || link.telling === "no_slices") return undefined;
+  return email
+    ? "Change it and we email them a new link straight away. The old one stops working."
+    : "Add one and we email them their link straight away.";
 }
 
 function PriorityEntry() {
@@ -75,7 +118,7 @@ function PriorityEntry() {
       <div className="split">
         <div className="split-main">
           <ActionForm action={savePriority} hidden={{ id: e.id }} className="card stack">
-            <EntryFields entry={e} submit="Save" />
+            <EntryFields entry={e} submit="Save" emailed={savingEmails(e)} />
           </ActionForm>
         </div>
         <div className="split-side">

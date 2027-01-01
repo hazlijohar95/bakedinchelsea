@@ -27,6 +27,7 @@ import { orderApi } from "../worker/orders/routes.js";
 import { cancelPass, cancelPopup, loadPopup, savePopup, unpublishPopup } from "../worker/popups/admin.js";
 import { doorApiRoutes } from "../worker/popups/door.js";
 import {
+  addPriority,
   emailPriority,
   emailPriorityOne,
   loadPriorityEntry,
@@ -2038,7 +2039,7 @@ test("Marina can tell one person: only they hear and only they can order, and th
     "once, and nobody else",
   );
   const link = await linkOf(ben);
-  assert.deepEqual([link?.letIn, link?.works, link?.told], [true, true, true]);
+  assert.deepEqual([link?.letIn, link?.works, link?.telling], [true, true, "sent"]);
   const list = await loadPriorityList(signedIn());
   assert.deepEqual(list.emails, { started: false, told: 1, of: 2 }, "the button for everyone is still there");
   assert.equal(list.next?.listOpen, false);
@@ -2178,6 +2179,143 @@ test("the list isn't told to come while it's sold out, and a corrected address g
     emails.map((m) => m.to),
     ["cara@example.com"],
   );
+});
+
+test("once the list is told, whoever Marina adds or corrects hears at once, and the page says who was emailed where", async () => {
+  await createPopup("popup-02", { opensAt: myt(Date.now() + 2 * DAY), earlyHours: 24 });
+  const cara = { name: "Cara", phone: "", email: "cara@exmple.com", note: "" };
+  assert.match((await run(addPriority, cara)).to, /m=priority_added#/);
+  const [{ id }] = await listPriority(env.DB, new Date());
+  await run(savePriority, { ...cara, id, note: "Prefers mango" });
+  assert.deepEqual(emails, [], "nobody hears before she says so");
+  await run(emailPriority, { popupId: "popup-02" });
+  emails = [];
+
+  assert.match((await run(savePriority, { ...cara, id, note: "" })).to, /m=saved/);
+  assert.deepEqual(emails, [], "the address is the same");
+  assert.match((await run(savePriority, { ...cara, id, email: "cara@example.com" })).to, /m=priority_saved_emailed/);
+  assert.deepEqual(
+    emails.map((m) => m.to),
+    ["cara@example.com"],
+    "without waiting for the cron",
+  );
+  const [now] = await listPriority(env.DB, new Date());
+  assert.match(emails[0].text, new RegExp(`popup-02\\?p=${now.id}`), "with the link that works");
+
+  emails = [];
+  const ben = { name: "Ben", phone: "", email: "ben@example.com", note: "" };
+  assert.match((await run(addPriority, ben)).to, /m=priority_added_emailed#add/);
+  await run(addPriority, { name: "Dee", phone: "0144444444", email: "", note: "" });
+  await runWaitlistSchedules(env, new Date());
+  assert.deepEqual(
+    emails.map((m) => m.to),
+    ["ben@example.com"],
+  );
+  const list = await loadPriorityList(signedIn());
+  assert.deepEqual(
+    list.entries.map((e) => [e.name, e.telling, e.letIn]),
+    [
+      ["Cara", "sent", true],
+      ["Ben", "sent", true],
+      ["Dee", null, true],
+    ],
+  );
+  assert.deepEqual(list.emails, { started: true, told: 2, of: 2 });
+});
+
+test("a corrected address isn't said to be emailed until it is, or held up by the old one's failures", async () => {
+  await createPopup("popup-02", { opensAt: myt(Date.now() + 2 * DAY), earlyHours: 24 });
+  const send = env.EMAIL.send;
+  const down = async () => {
+    throw new Error("send failed");
+  };
+  const cara = { name: "Cara", phone: "", email: "cara@exmple.com", note: "" };
+  await run(addPriority, cara);
+  const entry = async () => {
+    const [{ id }] = await listPriority(env.DB, new Date());
+    return { id, link: (await loadPriorityEntry(signedIn(), id))?.link };
+  };
+  env.EMAIL.send = down;
+  const first = await entry();
+  assert.match((await run(emailPriorityOne, { id: first.id, popupId: "popup-02" })).to, /m=priority_email_failed/);
+  assert.equal((await entry()).link?.telling, "failed");
+  const saved = (await run(savePriority, { ...cara, id: first.id, email: "cara@exampl.com" })).to;
+  const second = await entry();
+  assert.equal(saved, `/admin/priority/${second.id}?m=priority_saved_unsent`, "to her page, under her new id");
+  assert.equal(second.link?.telling, "failed");
+
+  env.EMAIL.send = send;
+  assert.match(
+    (await run(savePriority, { ...cara, id: second.id, email: "cara@example.com" })).to,
+    /m=priority_saved_emailed/,
+    "the failures were the old address's",
+  );
+  assert.deepEqual(
+    emails.map((m) => m.to),
+    ["cara@example.com"],
+  );
+  assert.equal((await entry()).link?.telling, "sent");
+
+  // A failed address tried by hand goes now, not when the cron's wait is over.
+  env.EMAIL.send = down;
+  await run(addPriority, { name: "Ben", phone: "", email: "ben@example.com", note: "" });
+  const ben = (await listPriority(env.DB, new Date()))[1].id;
+  await run(emailPriorityOne, { id: ben, popupId: "popup-02" });
+  env.EMAIL.send = send;
+  emails = [];
+  await runWaitlistSchedules(env, new Date());
+  assert.deepEqual(emails, [], "the cron waits");
+  assert.match((await run(emailPriorityOne, { id: ben, popupId: "popup-02" })).to, /m=priority_emailed_one/);
+  assert.equal(emails.length, 1);
+});
+
+test("Marina can email someone again, once for each time she asks", async () => {
+  await createPopup("popup-02", {
+    opensAt: myt(Date.now() + 2 * DAY),
+    earlyHours: 24,
+    flavours: [{ slug: "mango", name: "Mango", stock: 1 }],
+  });
+  await run(addPriority, { name: "Ben", phone: "", email: "ben@example.com", note: "" });
+  const [{ id }] = await listPriority(env.DB, new Date());
+  const link = async () => (await loadPriorityEntry(signedIn(), id))?.link;
+  await run(emailPriorityOne, { id, popupId: "popup-02" });
+  const sentAt = (await link())?.sentAt ?? "";
+  assert.ok(sentAt, "the page says when");
+  await new Promise((done) => setTimeout(done, 5));
+  const again = { id, popupId: "popup-02", sentAt };
+  assert.match((await run(emailPriorityOne, again)).to, /m=resent/);
+  assert.equal(emails.length, 2);
+  assert.match((await run(emailPriorityOne, again)).to, /m=priority_not_emailed/, "the same press, sent twice");
+  await runWaitlistSchedules(env, new Date());
+  assert.equal(emails.length, 2);
+
+  // With the last slice gone nobody is told to come, and the page says so rather than "on its way".
+  await run(addPriority, { name: "Cara", phone: "", email: "cara@example.com", note: "" });
+  const bought = await buyByLink(id, { email: "ben@example.com", phone: "0122222222" });
+  await pay(bought.body.orderId);
+  await run(emailPriority, { popupId: "popup-02" });
+  const dan = await insertPriorityEntry(
+    env.DB,
+    { name: "Dan", phone: "", email: "dan@example.com", note: "" },
+    new Date(),
+  );
+  await env.DB.prepare("INSERT INTO notifications VALUES ('priority_open', ?, 'dan@example.com', '2027-01-01')")
+    .bind(`${dan}~popup-02`)
+    .run();
+  await run(emailPriorityOne, { id: dan, popupId: "popup-02", sentAt: "2027-01-01" });
+  await run(addPriority, { name: "Ben's sister", phone: "", email: "ben@example.com", note: "" });
+  const list = await loadPriorityList(signedIn());
+  assert.deepEqual(
+    list.entries.map((e) => [e.name, e.usedBy?.status ?? e.telling]),
+    [
+      ["Ben", "paid"],
+      ["Cara", "no_slices"],
+      ["Dan", "sent"],
+      ["Ben's sister", "bought"],
+    ],
+  );
+  assert.deepEqual(list.emails, { started: true, told: 2, of: 3 }, "nobody is counted who won't be emailed");
+  assert.equal(emails.length, 3, "only Ben's two and his pass");
 });
 
 test("correcting where a personal link went gives the place a new one, and the pass that used it moves along", async () => {

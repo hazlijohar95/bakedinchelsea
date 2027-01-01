@@ -3,8 +3,8 @@
 import type { PriorityFields } from "../../worker/db/priority.js";
 import { Field } from "./forms";
 
-/** Name, phone, email and a note to herself. Either a phone or an email is enough. */
-export function EntryFields({ entry, submit }: { entry: PriorityFields; submit: string }) {
+/** Name, phone, email and a note to herself. Either a phone or an email is enough. `emailed`: when saving emails them. */
+export function EntryFields({ entry, submit, emailed }: { entry: PriorityFields; submit: string; emailed?: string }) {
   return (
     <>
       <Field label="Name" name="name">
@@ -18,7 +18,7 @@ export function EntryFields({ entry, submit }: { entry: PriorityFields; submit: 
         >
           {(c) => <input type="tel" maxLength={30} autoComplete="off" {...c} defaultValue={entry.phone} />}
         </Field>
-        <Field label="Email" name="email">
+        <Field label="Email" name="email" help={emailed}>
           {(c) => <input type="email" maxLength={254} autoComplete="off" {...c} defaultValue={entry.email} />}
         </Field>
       </div>

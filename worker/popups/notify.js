@@ -6,7 +6,7 @@ import { emailNotes } from "../db/email-notes.js";
 import { moveOrder } from "../db/orders.js";
 import { getPass, passesOf } from "../db/passes.js";
 import { getPopup, listPopups } from "../db/popups.js";
-import { priorityRef, priorityToTell } from "../db/priority.js";
+import { priorityRef, priorityToTell, tellPriorityAgain } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
 import { CONFIRMED, PAID_AFTER_CANCEL } from "../domain/order.js";
 import { emailKey, eventDate } from "../domain/popup.js";
@@ -183,6 +183,23 @@ async function priorityNews(env, popup, now) {
 }
 
 /**
+ * Send people on the priority list this news of a pop-up. A failure is remembered, for the cron to try again.
+ * @param {Env} env @param {Popup} popup @param {"priority_open" | "priority_off"} news
+ * @param {Awaited<ReturnType<typeof priorityToTell>>} due
+ */
+async function tellPriority(env, popup, news, due) {
+  if (!due.length) return;
+  const note = (await emailNotes(env.DB, popup.id)).list;
+  await settle(
+    popup.id,
+    due.map((e) => {
+      const mail = news === "priority_open" ? yourTurnNow(e, popup, env.SITE_URL, note) : turnOff(popup, env.SITE_URL);
+      return waitlistEmail(env, news, { id: priorityRef(e.id, popup.id), email: e.email }, mail);
+    }),
+  );
+}
+
+/**
  * Emails to the priority list, up to `limit`, for each pop-up Marina has started them for. Called by the cron and
  * straight after she starts them. Returns how many it tried.
  * @param {Env} env @param {Date} now @param {number} [limit]
@@ -195,17 +212,23 @@ export async function sendPriorityEmails(env, now, limit) {
     const news = tried < most ? await priorityNews(env, popup, now) : null;
     if (!news) continue;
     const due = await priorityToTell(env.DB, news, popup.id, now, most - tried);
-    if (!due.length) continue;
     tried += due.length;
-    const note = (await emailNotes(env.DB, popup.id)).list;
-    await settle(
-      popup.id,
-      due.map((e) => {
-        const mail =
-          news === "priority_open" ? yourTurnNow(e, popup, env.SITE_URL, note) : turnOff(popup, env.SITE_URL);
-        return waitlistEmail(env, news, { id: priorityRef(e.id, popup.id), email: e.email }, mail);
-      }),
-    );
+    await tellPriority(env, popup, news, due);
   }
   return tried;
+}
+
+/**
+ * Tell one person on the list they can pre-order, now rather than at the cron's next run, if they are due to hear it.
+ * `again`: Marina asked for it, so a failure doesn't hold it up and neither does the one sent then ("" for none). Nothing
+ * is forgotten unless another can go: whoever was told must still hear if the pop-up is cancelled.
+ * Returns whether it tried; `priorityTold` says whether it went.
+ * @param {Env} env @param {Popup} popup @param {string} entryId @param {Date} now @param {string} [again]
+ */
+export async function sendPriorityEmail(env, popup, entryId, now, again) {
+  if ((await priorityNews(env, popup, now)) !== "priority_open" || !(await allowance(env, now))) return false;
+  if (again !== undefined) await tellPriorityAgain(env.DB, entryId, popup.id, again);
+  const due = await priorityToTell(env.DB, "priority_open", popup.id, now, 1, entryId);
+  await tellPriority(env, popup, "priority_open", due);
+  return due.length > 0;
 }

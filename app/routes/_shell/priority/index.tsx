@@ -66,7 +66,7 @@ function EarlyNotice({ next, now }: { next: Next; now: string }) {
  */
 function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & { next: NonNullable<Next> }) {
   const byHand = entries.filter((e) => e.message);
-  const failed = entries.filter((e) => e.failed);
+  const failed = entries.filter((e) => e.telling === "failed");
   if (!emails || !(emails.of || byHand.length)) return null;
   // Whoever she has emailed on their own already isn't emailed again.
   const left = emails.of - emails.told;
@@ -79,7 +79,7 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
           <Help id="help-tell" about="these emails">
             Each gets their own link, which lets them in whatever details they type.{" "}
             {emails.started
-              ? "They can pre-order now. Emails go in batches, every 10 minutes."
+              ? "They can pre-order now. Emails go in batches, every 10 minutes. Anyone you add or correct is emailed straight away."
               : "They can pre-order as soon as you press the button. To tell just one person, open their page."}
           </Help>
         </div>
@@ -117,7 +117,7 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
               <A href={`/admin/priority/${e.id}`}>{e.name}</A>
             </span>
           ))}
-          . We keep trying, but check the address, or send their link by WhatsApp from their page.
+          . We keep trying, but check the address on their page, or send their link by WhatsApp from there.
         </p>
       ) : null}
       {byHand.length ? (
@@ -143,15 +143,20 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
   );
 }
 
+const TELLING: Record<NonNullable<Entry["telling"]>, { text: string; waits?: boolean }> = {
+  sent: { text: "Emailed" },
+  failed: { text: "Email failed", waits: true },
+  bought: { text: "Has a pass" },
+  no_slices: { text: "Not emailed yet", waits: true },
+  waiting: { text: "Not emailed yet", waits: true },
+};
+
 function UsedPill({ entry }: { entry: Entry }) {
-  if (!entry.usedBy)
-    return entry.failed ? (
-      <span className="pill wait">Email failed</span>
-    ) : entry.told ? (
-      <span className="pill">Emailed</span>
-    ) : entry.letIn ? (
-      <span className="pill">Can pre-order</span>
-    ) : null;
+  if (!entry.usedBy) {
+    const telling = entry.telling && TELLING[entry.telling];
+    if (telling) return <span className={telling.waits ? "pill wait" : "pill"}>{telling.text}</span>;
+    return entry.letIn ? <span className="pill">Can pre-order</span> : null;
+  }
   return entry.usedBy.status === "pending_payment" ? (
     <span className="pill wait">Paying now</span>
   ) : (
@@ -224,11 +229,15 @@ function Entries({ entries, query }: { entries: Entry[]; query: string }) {
 }
 
 /** A form for one person. Its id is theirs, so pressing Add again after a lost answer doesn't add them twice. */
-function AddForm() {
+function AddForm({ emailed }: { emailed: boolean }) {
   const [id] = useState(() => crypto.randomUUID());
   return (
     <ActionForm action={addPriority} hidden={{ id }} className="card stack">
-      <EntryFields entry={{ name: "", phone: "", email: "", note: "" }} submit="Add to the list" />
+      <EntryFields
+        entry={{ name: "", phone: "", email: "", note: "" }}
+        submit="Add to the list"
+        emailed={emailed ? "We email them their link as soon as you add them." : undefined}
+      />
     </ActionForm>
   );
 }
@@ -253,7 +262,7 @@ function PriorityList() {
       </header>
       <section id="add" className="add-panel" aria-label="Add someone" hidden={!adding}>
         {/* A new form after each one added, so the boxes are empty for the next person. */}
-        <AddForm key={v.entries.map((e) => e.id).join()} />
+        <AddForm key={v.entries.map((e) => e.id).join()} emailed={v.emails?.started ?? false} />
       </section>
       <EarlyNotice next={v.next} now={v.now} />
       {v.next ? <TellThem next={v.next} emails={v.emails} entries={v.entries} /> : null}
