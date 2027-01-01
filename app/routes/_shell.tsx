@@ -10,10 +10,11 @@ import { getFrame } from "../server/shell";
 /** Sections whose lists change while her phone sits in a pocket: they refetch when she comes back to them. */
 const LIVE = new Set<Section>(["today", "orders", "calendar", "popups", "waitlist"]);
 /**
- * What a refetch would disturb: a form on its way or being typed in, people ticked on the waitlist, and door mode,
- * which syncs by itself and must never be swapped for an error page.
+ * What a refetch would disturb: a form on its way or being typed in, a question waiting for its answer, people ticked on
+ * the waitlist, and door mode, which syncs by itself and must never be swapped for an error page.
  */
-const LEAVE_BE = "form[aria-busy], .field input:focus, .field textarea:focus, input[name=ids]:checked, .door";
+const LEAVE_BE =
+  "form[aria-busy], dialog[open], .field input:focus, .field textarea:focus, input[name=ids]:checked, .door";
 /** How long she must have been away before a live page refetches. */
 const AWAY_MS = 60_000;
 

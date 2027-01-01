@@ -8,6 +8,7 @@
 
 import { useBlocker } from "@tanstack/react-router";
 import { memo, useEffect, useRef } from "react";
+import { ask } from "../lib/ask.js";
 import {
   CAMERA_FAILED,
   type Device,
@@ -722,6 +723,9 @@ export function Door({ id, title }: { id: string; title: string }) {
       door.stop();
     };
   }, [id]);
-  useBlocker({ shouldBlockFn: () => waiting.current() > 0 && !window.confirm(LEAVE), enableBeforeUnload: false });
+  useBlocker({
+    shouldBlockFn: async () => waiting.current() > 0 && !(await ask(LEAVE)),
+    enableBeforeUnload: false,
+  });
   return <Frame key={id} id={id} title={title} />;
 }

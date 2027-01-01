@@ -28,6 +28,11 @@
       }
     }
   },
-  "overrides": [{ "includes": ["app/**"], "linter": { "domains": { "react": "recommended" } } }],
+  "overrides": [
+    {
+      "includes": ["app/**"],
+      "linter": { "domains": { "react": "recommended" }, "rules": { "suspicious": { "noAlert": "error" } } }
+    }
+  ],
   "html": { "formatter": { "enabled": false } }
 }

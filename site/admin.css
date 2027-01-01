@@ -409,6 +409,39 @@ form[aria-busy] :is(button, .btn) {
   cursor: progress;
 }
 
+/* ---- A question before something happens (app/lib/ask.js) ---- */
+
+.ask {
+  width: min(400px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 24px;
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--color-background);
+  color: var(--color-foreground);
+  box-shadow: var(--shadow-lift);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ask::backdrop {
+  background: var(--color-scrim);
+}
+.ask h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ask p {
+  margin: 8px 0 0;
+  white-space: pre-line;
+}
+.ask__answers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 24px;
+}
+
 /* ---- Page furniture ---- */
 
 /* What just happened, and what is wrong. A flash confirms, .notice explains, .alert is something broken. */

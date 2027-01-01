@@ -17,6 +17,7 @@ import { photoLabel } from "../../worker/admin/shared/ui.js";
 import { ICONS, type Icon, mytParts, type Usage } from "../../worker/domain/popup.js";
 import { POSTERS } from "../../worker/domain/posters.js";
 import type { Listing, PopupWaitlist } from "../../worker/domain/waitlist.js";
+import { ask } from "../lib/ask.js";
 import { forget, keep, readKept } from "../lib/kept.js";
 import {
   beforePublishing,
@@ -78,7 +79,7 @@ export function useEditorGuard(loaded: unknown, onSubmit?: () => void) {
     shouldBlockFn: async () => {
       if (!dirty.current || sending.current) return false;
       if (await flush.current?.()) return false;
-      if (!window.confirm(LEAVE)) return true;
+      if (!(await ask(LEAVE))) return true;
       letGo.current?.();
       return false;
     },
@@ -112,20 +113,29 @@ export function useEditorGuard(loaded: unknown, onSubmit?: () => void) {
     }
   }, [loaded]);
 
-  // Capture on the document runs before the app's own submit handler, so a "no" stops the form being sent at all.
+  // Capture on the document runs before the app's own submit handler, so the form isn't sent while she is asked. A yes
+  // sends it again, with the same button.
   // A form the app doesn't handle (signing out) goes as soon as she says yes.
   useEffect(() => {
-    const ask = (event: SubmitEvent) => {
+    let again = false;
+    const check = (event: SubmitEvent) => {
       const form = event.target;
       if (!(form instanceof HTMLFormElement)) return;
-      asked.current = false;
-      if (!form.classList.contains("popup-editor") && dirty.current && !flush.current) {
-        if (!window.confirm(GO_ON)) {
-          event.preventDefault();
-          event.stopPropagation();
-          return;
-        }
-        asked.current = true;
+      asked.current = again;
+      if (!again && !form.classList.contains("popup-editor") && dirty.current && !flush.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        const { submitter } = event;
+        void ask(GO_ON).then((yes) => {
+          if (!yes) return;
+          again = true;
+          try {
+            form.requestSubmit(submitter);
+          } finally {
+            again = false;
+          }
+        });
+        return;
       }
       submitted.current?.();
     };
@@ -134,10 +144,10 @@ export function useEditorGuard(loaded: unknown, onSubmit?: () => void) {
       if (asked.current) letGo.current?.();
       going();
     };
-    document.addEventListener("submit", ask, true);
+    document.addEventListener("submit", check, true);
     window.addEventListener("submit", native);
     return () => {
-      document.removeEventListener("submit", ask, true);
+      document.removeEventListener("submit", check, true);
       window.removeEventListener("submit", native);
     };
   }, [going]);
@@ -166,7 +176,7 @@ export function useEditorGuard(loaded: unknown, onSubmit?: () => void) {
     (action: Action): Action =>
       async (opts) => {
         if (dirty.current && flush.current && !(await flush.current())) {
-          if (!window.confirm(GO_ON)) return { error: "You have unsaved changes to the details. Review them below." };
+          if (!(await ask(GO_ON))) return { error: "You have unsaved changes to the details. Review them below." };
           asked.current = true;
         }
         going();

@@ -15,6 +15,7 @@ import {
   useState,
 } from "react";
 import type { ActionResult, FormError } from "../../worker/admin/app.js";
+import { ask } from "../lib/ask.js";
 import { Help, preloadSections } from "./ui";
 
 /** A server function that takes a form, as every action does. */
@@ -176,7 +177,7 @@ export function ActionForm({
   useBlocker({
     shouldBlockFn: async () => {
       if (!dirty.current || (await flush?.())) return false;
-      if (!window.confirm(LEAVE)) return true;
+      if (!(await ask(LEAVE))) return true;
       onLetGo?.();
       return false;
     },
@@ -208,15 +209,16 @@ export function ActionForm({
     const submitter =
       native instanceof SubmitEvent && native.submitter instanceof HTMLElement ? native.submitter : null;
     const question = submitter?.dataset.confirm ?? confirm;
-    if (question && !window.confirm(question)) return;
+    // Read before asking, so what goes is what she was asked about, even if the page refreshes meanwhile.
     const data = new FormData(event.currentTarget, submitter);
-    const others = [...unsavedForms].filter(([key]) => key !== self.current).map(([, form]) => form);
     for (const [name, value] of Object.entries(hidden ?? {})) data.set(name, value);
+    if (question && !(await ask(question))) return;
+    const others = [...unsavedForms].filter(([key]) => key !== self.current).map(([, form]) => form);
     // Busy from here, not from when the action goes: saving a note first takes a moment, and a second tap in it would
     // send the action twice.
     setBusy(true);
     try {
-      for (const other of others) if (!(await other.flush?.()) && !window.confirm(LEAVE)) return;
+      for (const other of others) if (!(await other.flush?.()) && !(await ask(LEAVE))) return;
       const result = await action({ data });
       if ("to" in result) {
         forget();
