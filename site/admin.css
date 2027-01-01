@@ -3481,9 +3481,15 @@ body:has(.door) .main {
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
 }
-/* Signups over time: a column each, with the referral links' share at its foot and the numbers written above. */
+.wl-next-part {
+  margin-top: 24px;
+}
+/* A column each, two colours to a column, and the numbers written above. */
 .wl-chart {
   margin: 0;
+}
+.wl-say + .wl-chart {
+  margin-top: 16px;
 }
 .wl-chart__head {
   display: flex;
@@ -3498,7 +3504,7 @@ body:has(.door) .main {
   padding: 0;
   border: 0;
 }
-.wl-chart__now {
+.wl-big {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -3507,7 +3513,10 @@ body:has(.door) .main {
   line-height: var(--leading-sm);
   font-variant-numeric: tabular-nums;
 }
-.wl-chart__now strong {
+.wl-big + .meter {
+  margin-top: 8px;
+}
+.wl-big strong {
   font: 400 var(--text-display-md) / var(--leading-display-md) var(--font-display);
 }
 .wl-cols {
@@ -3557,7 +3566,7 @@ body:has(.door) .main {
   flex-basis: 0;
   background: var(--color-yolk);
 }
-.wl-cols__bar .is-link {
+.wl-cols__bar .is-foot {
   background: var(--color-raspberry-ink);
 }
 .wl-cols__n {
@@ -3599,7 +3608,7 @@ body:has(.door) .main {
   border-radius: 3px;
   background: var(--color-yolk);
 }
-.wl-key .is-link::before {
+.wl-key .is-foot::before {
   background: var(--color-raspberry-ink);
 }
 .wl-key.is-dots {

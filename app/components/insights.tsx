@@ -1,8 +1,10 @@
-// What a waitlist adds up to, drawn: signups over time, the answers people gave, and the friends someone brought.
+// What a waitlist adds up to, drawn: signups and revenue over time, how soon people bought after their email, the
+// answers they gave, and the friends someone brought.
 
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { count } from "../../worker/admin/ui.js";
 import { clock, dayMonth, mytHour } from "../../worker/domain/dates.js";
+import { rm } from "../../worker/domain/money.js";
 import type { Bar, Brought, Column } from "../../worker/waitlist/insights.js";
 
 /** A labelled bar per answer, widest first. Shares are of everyone who joined. */
@@ -47,8 +49,124 @@ export const broughtText = (b: Brought) =>
 /** Said from this many friends on one network: an office or a household, or one person signing up as several. */
 export const SAME_NETWORK = 5;
 
-const HOUR = 60 * 60_000;
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+
+/** How long something took: "under a minute", "26 min", "3 hr 5 min" or "2 days 4 hr". */
+export function took(ms: number) {
+  const mins = Math.floor(ms / MIN);
+  const hours = Math.floor(mins / 60);
+  const days = Math.floor(hours / 24);
+  const and = (n: number, unit: string) => (n ? ` ${n} ${unit}` : "");
+  if (days) return `${count(days, "day")}${and(hours % 24, "hr")}`;
+  if (hours) return `${hours} hr${and(mins % 60, "min")}`;
+  return mins ? `${mins} min` : "under a minute";
+}
+
+/** A column as drawn: what it covers, in words, and the label under it, if it has one. */
+type Drawn = Column & { covers: string; tick: string | null };
+
+/** How one chart's numbers read. Each colour has its name: the part at a column's foot, then the rest. */
+type Words = {
+  label: string;
+  parts: [foot: string, rest: string];
+  /** The number above the chart and over its tallest column. */
+  figure: (total: number) => string;
+  /** The same with its unit, for a screen reader, when the number alone doesn't say. */
+  spoken?: (total: number) => string;
+  /** The line under the number, about the part at the foot. */
+  detail: (part: number) => string;
+};
+
+/**
+ * A column each, two colours to a column. The numbers above are the whole chart's until she points at a column, taps
+ * it or moves to it with the arrow keys.
+ */
+function ColumnChart({
+  columns,
+  whole,
+  words,
+  children,
+}: {
+  columns: Drawn[];
+  whole: string;
+  words: Words;
+  children?: ReactNode;
+}) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const most = Math.max(...columns.map((c) => c.total));
+  const peak = most ? columns.findIndex((c) => c.total === most) : -1;
+  const at = columns.find((c) => c.at === picked);
+  const sum = (of: "total" | "part") => columns.reduce((n, c) => n + c[of], 0);
+  const spoken = words.spoken ?? words.figure;
+  const [foot, rest] = words.parts;
+
+  function move(event: KeyboardEvent<HTMLButtonElement>, i: number) {
+    const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: columns.length - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    const button = event.currentTarget.closest("ol")?.querySelectorAll("button")[to];
+    button?.focus();
+  }
+
+  return (
+    <figure className="wl-chart">
+      <div className="wl-chart__head">
+        <p className="wl-big">
+          <strong>{words.figure(at ? at.total : sum("total"))}</strong>
+          <span>
+            {at ? at.covers : whole}
+            <br />
+            <span className="muted">{words.detail(at ? at.part : sum("part"))}</span>
+          </span>
+        </p>
+        {children}
+      </div>
+      <ol
+        className="wl-cols"
+        aria-label={`${words.label}, ${whole}`}
+        // A finger lifting leaves too, and what it tapped should stay.
+        onPointerLeave={(event) => (event.pointerType === "mouse" ? setPicked(null) : undefined)}
+      >
+        {columns.map((c, i) => (
+          <li key={c.at}>
+            <button
+              type="button"
+              aria-label={`${c.covers}: ${spoken(c.total)}, ${words.detail(c.part)}`}
+              className={c === at ? "is-picked" : undefined}
+              // One stop for the Tab key; the arrows move along the columns.
+              tabIndex={c === (at ?? columns.at(-1)) ? 0 : -1}
+              onPointerEnter={() => setPicked(c.at)}
+              onFocus={() => setPicked(c.at)}
+              onClick={() => setPicked(c.at)}
+              onKeyDown={(event) => move(event, i)}
+            >
+              {i === peak ? <span className="wl-cols__n">{words.figure(c.total)}</span> : null}
+              {c.total ? (
+                <span className="wl-cols__bar" style={{ height: `${(c.total / most) * 100}%` }}>
+                  {c.total > c.part ? <span style={{ flexGrow: c.total - c.part }} /> : null}
+                  {c.part ? <span className="is-foot" style={{ flexGrow: c.part }} /> : null}
+                </span>
+              ) : null}
+            </button>
+            {c.tick ? (
+              <span className="wl-cols__tick" aria-hidden="true">
+                {c.tick}
+              </span>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+      <figcaption className="wl-key">
+        <span className="is-foot">{foot}</span>
+        <span>{rest}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
 type View = "hours" | "days";
+type Times = { hours: Column[]; days: Column[]; open: boolean };
 
 /** What a column covers: "1 Jan, 8pm to 9pm", or "1 Jan". */
 function spanOf(view: View, at: string) {
@@ -62,107 +180,68 @@ function tickOf(view: View, at: string, i: number, of: number) {
   return (of - 1 - i) % Math.ceil(of / 6) === 0 ? spanOf(view, at) : null;
 }
 
-/**
- * How many joined, by the hour over a day or by the day, and how many of them by a friend's link. The numbers above it
- * are the whole chart's until she points at a column, taps it or moves to it with the arrow keys.
- */
-export function SignupChart({ hours, days, open }: { hours: Column[]; days: Column[]; open: boolean }) {
-  const [view, setView] = useState<View>(open ? "hours" : "days");
-  const [picked, setPicked] = useState<number | null>(null);
+/** A chart over time: by the hour over a day, or by the day. `open` while it's still adding up. */
+function TimeChart({ hours, days, open, words }: Times & { words: Words }) {
+  const [view, setView] = useState<View>(open && hours.some((c) => c.total) ? "hours" : "days");
   const columns = view === "hours" ? hours : days;
-  const most = Math.max(...columns.map((c) => c.joined));
-  const peak = most ? columns.findIndex((c) => c.joined === most) : -1;
   const names = { hours: open ? "Last 24 hours" : "Final 24 hours", days: "By day" };
-  const at = picked === null ? undefined : columns[picked];
-  /** The last column is still filling while people can join. */
-  const soFar = open && picked === columns.length - 1 ? ", so far" : "";
-  const sum = (of: "joined" | "byLink") => columns.reduce((n, c) => n + c[of], 0);
-  const joined = at ? at.joined : sum("joined");
-  const byLink = at ? at.byLink : sum("byLink");
-  const whole =
-    view === "hours"
-      ? names.hours
-      : `${spanOf(view, columns[0]?.at ?? "")} to ${spanOf(view, columns.at(-1)?.at ?? "")}`;
-
-  function move(event: KeyboardEvent<HTMLButtonElement>, i: number) {
-    const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: columns.length - 1 }[event.key];
-    if (to === undefined) return;
-    event.preventDefault();
-    const button = event.currentTarget.closest("ol")?.querySelectorAll("button")[to];
-    button?.focus();
-  }
-
+  const [first, last] = [spanOf(view, columns[0]?.at ?? ""), spanOf(view, columns.at(-1)?.at ?? "")];
+  const range = first === last ? first : `${first} to ${last}`;
   return (
-    <figure className="wl-chart">
-      <div className="wl-chart__head">
-        <p className="wl-chart__now">
-          <strong>{joined}</strong>
-          <span>
-            {at ? `${spanOf(view, at.at)}${soFar}` : whole}
-            <br />
-            <span className="muted">{byLink} by referral link</span>
-          </span>
-        </p>
-        <fieldset className="row">
-          <legend className="sr-only">Period</legend>
-          {(["hours", "days"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              className="btn small"
-              aria-pressed={v === view}
-              onClick={() => {
-                setView(v);
-                setPicked(null);
-              }}
-            >
-              {names[v]}
-            </button>
-          ))}
-        </fieldset>
-      </div>
-      <ol
-        className="wl-cols"
-        aria-label={`Signups, ${whole}`}
-        // A finger lifting leaves too, and what it tapped should stay.
-        onPointerLeave={(event) => (event.pointerType === "mouse" ? setPicked(null) : undefined)}
-      >
-        {columns.map((c, i) => {
-          const tick = tickOf(view, c.at, i, columns.length);
-          return (
-            <li key={c.at}>
-              <button
-                type="button"
-                aria-label={`${spanOf(view, c.at)}: ${count(c.joined, "signup")}, ${c.byLink} by referral link`}
-                className={i === picked ? "is-picked" : undefined}
-                // One stop for the Tab key; the arrows move along the columns.
-                tabIndex={i === (picked ?? columns.length - 1) ? 0 : -1}
-                onPointerEnter={() => setPicked(i)}
-                onFocus={() => setPicked(i)}
-                onClick={() => setPicked(i)}
-                onKeyDown={(event) => move(event, i)}
-              >
-                {i === peak ? <span className="wl-cols__n">{c.joined}</span> : null}
-                {c.joined ? (
-                  <span className="wl-cols__bar" style={{ height: `${(c.joined / most) * 100}%` }}>
-                    {c.joined > c.byLink ? <span style={{ flexGrow: c.joined - c.byLink }} /> : null}
-                    {c.byLink ? <span className="is-link" style={{ flexGrow: c.byLink }} /> : null}
-                  </span>
-                ) : null}
-              </button>
-              {tick ? (
-                <span className="wl-cols__tick" aria-hidden="true">
-                  {tick}
-                </span>
-              ) : null}
-            </li>
-          );
-        })}
-      </ol>
-      <figcaption className="wl-key">
-        <span className="is-link">Referral link</span>
-        <span>Other signups</span>
-      </figcaption>
-    </figure>
+    <ColumnChart
+      words={words}
+      whole={view === "hours" ? names.hours : range}
+      columns={columns.map((c, i) => ({
+        ...c,
+        covers: `${spanOf(view, c.at)}${open && i === columns.length - 1 ? ", so far" : ""}`,
+        tick: tickOf(view, c.at, i, columns.length),
+      }))}
+    >
+      <fieldset className="row">
+        <legend className="sr-only">{words.label} period</legend>
+        {(["hours", "days"] as const).map((v) => (
+          <button key={v} type="button" className="btn small" aria-pressed={v === view} onClick={() => setView(v)}>
+            {names[v]}
+          </button>
+        ))}
+      </fieldset>
+    </ColumnChart>
   );
 }
+
+const SIGNUPS: Words = {
+  label: "Signups",
+  parts: ["Referral link", "Other signups"],
+  figure: String,
+  spoken: (n) => count(n, "signup"),
+  detail: (n) => `${n} by referral link`,
+};
+/** How many joined, and how many of them by a friend's link. */
+export const SignupChart = (times: Times) => <TimeChart {...times} words={SIGNUPS} />;
+
+const REVENUE: Words = {
+  label: "Revenue",
+  parts: ["Waitlist invitations", "Other pre-orders"],
+  figure: rm,
+  detail: (sen) => `${rm(sen)} from waitlist invitations`,
+};
+/** What pre-orders brought in, when they were paid. */
+export const RevenueChart = (times: Times) => <TimeChart {...times} words={REVENUE} />;
+
+/** Under the columns, in the order the server sends them: too little room for "15 minutes to 1 hour". */
+const WAIT_TICKS = ["15 min", "1 hr", "3 hr", "6 hr", "12 hr", "24 hr", "Later"];
+const WAITS: Words = {
+  label: "Time from email to pre-order",
+  parts: ["Waitlist invitations", "Priority list"],
+  figure: String,
+  spoken: (n) => count(n, "pre-order"),
+  detail: (n) => `${n} by waitlist invitation`,
+};
+/** How long after the email people pre-ordered. */
+export const WaitChart = ({ waits }: { waits: Column[] }) => (
+  <ColumnChart
+    words={WAITS}
+    whole="Pre-ordered after the email"
+    columns={waits.map((c, i) => ({ ...c, covers: c.at, tick: WAIT_TICKS[i] ?? null }))}
+  />
+);

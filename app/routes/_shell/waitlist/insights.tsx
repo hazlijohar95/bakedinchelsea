@@ -1,7 +1,17 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { count } from "../../../../worker/admin/ui.js";
+import { dateTime } from "../../../../worker/domain/dates.js";
+import { rm } from "../../../../worker/domain/money.js";
 import { Icon } from "../../../components/Icon";
-import { Bars, broughtText, FriendDots, SignupChart } from "../../../components/insights";
+import {
+  Bars,
+  broughtText,
+  FriendDots,
+  RevenueChart,
+  SignupChart,
+  took,
+  WaitChart,
+} from "../../../components/insights";
 import { Page, title } from "../../../components/Page";
 import { A, Calm } from "../../../components/ui";
 import { getWaitlistInsights } from "../../../server/waitlist";
@@ -20,6 +30,90 @@ export const Route = createFileRoute("/_shell/waitlist/insights")({
 });
 
 type View = Awaited<ReturnType<typeof getWaitlistInsights>>;
+
+/** How many pre-ordered after the email saying they could, and how soon. */
+function Emails({ v }: { v: View }) {
+  if (!v.sales) return null;
+  const { otherWays, emails } = v.sales;
+  const { ways, waits } = emails;
+  return (
+    <section className="card" aria-labelledby="emails">
+      <h2 id="emails">Invitations</h2>
+      {ways.length ? (
+        <>
+          <div className="wl-demand">
+            {ways.map((w) => (
+              <div key={w.name}>
+                <h3 className="wl-h3">{w.name}</h3>
+                <p className="wl-big">
+                  <strong>{w.share}%</strong>
+                  <span>
+                    {w.bought} of {w.sent} emailed have pre-ordered
+                    <br />
+                    <span className="muted">
+                      {w.fastestMs === null ? "" : `Fastest ${took(w.fastestMs)}`}
+                      {w.typicalMs === null ? "" : `, typical ${took(w.typicalMs)}`}
+                    </span>
+                  </span>
+                </p>
+                <div className="meter" aria-hidden="true">
+                  <span style={{ width: `${w.share}%` }} />
+                </div>
+                <p className="muted wl-note">
+                  Last emailed {dateTime(w.lastSentAt)}.
+                  {w.unsent ? ` ${w.unsent} more pre-ordered without the email, such as by WhatsApp.` : ""}
+                </p>
+              </div>
+            ))}
+          </div>
+          {waits.some((c) => c.total) ? (
+            <>
+              <h3 className="wl-h3 wl-next-part">Time from email to pre-order</h3>
+              <WaitChart waits={waits} />
+            </>
+          ) : null}
+        </>
+      ) : (
+        <p className="muted">No invitations sent yet.</p>
+      )}
+      {otherWays ? (
+        <p className="muted wl-note">
+          {count(otherWays, "other person", "other people")} on the waitlist pre-ordered without a waitlist invitation,
+          such as from the priority list.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** What the pop-up's pre-orders have brought in. */
+function Revenue({ v }: { v: View }) {
+  if (!v.sales) return null;
+  const { popup, revenue: r } = v.sales;
+  return (
+    <section className="card" aria-labelledby="revenue">
+      <h2 id="revenue">Revenue</h2>
+      {r.passes ? (
+        <>
+          <p className="wl-say">
+            <strong>{rm(r.totalSen)}</strong> from <strong>{count(r.passes, "pre-order")}</strong> for{" "}
+            <A href={`/admin/popups/${popup.id}`}>{popup.title}</A>, {count(r.slices, "slice")} in total.
+          </p>
+          <RevenueChart hours={r.hours} days={r.days} open={r.open} />
+          {r.ways.length > 1 ? (
+            <>
+              <h3 className="wl-h3 wl-next-part">Revenue by group</h3>
+              <Bars items={r.ways} label="Revenue by group" />
+            </>
+          ) : null}
+          <p className="muted wl-note">Paid pre-orders only. Walk-in sales aren't included.</p>
+        </>
+      ) : (
+        <p className="muted">No paid pre-orders yet.</p>
+      )}
+    </section>
+  );
+}
 
 /** Who brings friends, and whether those friends are as keen as everyone else. */
 function Referrals({ v }: { v: View }) {
@@ -107,6 +201,8 @@ function Insights() {
             <h2 id="signups">Signups</h2>
             <SignupChart hours={v.hours} days={v.days} open={v.open} key={v.waitlist.id} />
           </section>
+          <Emails v={v} />
+          <Revenue v={v} key={`revenue-${v.waitlist.id}`} />
           <Referrals v={v} />
           <section className="card" aria-labelledby="responses">
             <h2 id="responses">Responses</h2>

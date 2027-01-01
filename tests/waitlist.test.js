@@ -45,7 +45,7 @@ import {
   waitlistCsv,
   waitlistRawRoutes,
 } from "../worker/waitlist/admin.js";
-import { insightsOf } from "../worker/waitlist/insights.js";
+import { insightsOf, salesInsightsOf } from "../worker/waitlist/insights.js";
 import { runWaitlistSchedules } from "../worker/waitlist/notify.js";
 import { waitlistRoutes } from "../worker/waitlist/public.js";
 import { accountCookie } from "./support/account.js";
@@ -931,18 +931,18 @@ test("signups are counted by the hour and the day in Malaysia, and stop at the c
   assert.equal(morning.open, true);
   assert.equal(morning.hours.length, 24);
   assert.deepEqual(morning.hours.slice(-2), [
-    { at: "2027-01-02T01:00:00.000Z", joined: 1, byLink: 1 },
-    { at: "2027-01-02T02:00:00.000Z", joined: 1, byLink: 0 },
+    { at: "2027-01-02T01:00:00.000Z", total: 1, part: 1 },
+    { at: "2027-01-02T02:00:00.000Z", total: 1, part: 0 },
   ]);
   assert.equal(
-    morning.hours.reduce((n, h) => n + h.joined, 0),
+    morning.hours.reduce((n, h) => n + h.total, 0),
     3,
     "the one from New Year's Eve is more than a day ago",
   );
   assert.deepEqual(morning.days, [
-    { at: "2026-12-31", joined: 1, byLink: 0 },
-    { at: "2027-01-01", joined: 0, byLink: 0 },
-    { at: "2027-01-02", joined: 3, byLink: 1 },
+    { at: "2026-12-31", total: 1, part: 0 },
+    { at: "2027-01-01", total: 0, part: 0 },
+    { at: "2027-01-02", total: 3, part: 1 },
   ]);
 
   const later = insightsOf(entries, { closesAt }, new Date("2027-02-20T12:00:00+08:00"));
@@ -954,8 +954,143 @@ test("signups are counted by the hour and the day in Malaysia, and stop at the c
   assert.deepEqual(tagged.campaigns, [{ label: "threads / launch", count: 1, share: 100 }]);
 
   const none = insightsOf([], { closesAt }, new Date("2027-01-02T10:20:00+08:00"));
-  assert.deepEqual(none.days, [{ at: "2027-01-02", joined: 0, byLink: 0 }]);
+  assert.deepEqual(none.days, [{ at: "2027-01-02", total: 0, part: 0 }]);
   assert.equal(none.referrals.share, 0);
+});
+
+test("sales are counted by when they were paid and how long after the email, for each way in", () => {
+  const popup = /** @type {import("../worker/domain/popup.js").Popup} */ ({
+    status: "published",
+    startsAt: "2027-01-17T14:00:00+08:00",
+    cutoffAt: "2027-01-16T20:00:00+08:00",
+  });
+  const at = (/** @type {string} */ t) => new Date(`${t}+08:00`).toISOString();
+  const [night, evening] = [at("2027-01-01T05:00:00"), at("2027-01-01T21:50:00")];
+  /** @param {"list" | "waitlist" | "open"} way @param {string} paidAt @param {string | null} emailedAt */
+  const sale = (way, paidAt, emailedAt, slices = 1) => ({
+    way,
+    paidAt: at(paidAt),
+    sen: 3000 * slices,
+    slices,
+    emailedAt,
+  });
+  const from = {
+    emailed: [
+      ...Array.from({ length: 4 }, () => ({ way: /** @type {const} */ ("list"), emailedAt: night })),
+      ...Array.from({ length: 10 }, () => ({ way: /** @type {const} */ ("waitlist"), emailedAt: evening })),
+    ],
+    sales: [
+      sale("list", "2027-01-01T05:02:00", night),
+      sale("list", "2027-01-01T17:30:00", night, 2),
+      sale("list", "2027-01-01T18:00:00", null),
+      sale("waitlist", "2027-01-01T21:56:00", evening),
+      sale("waitlist", "2027-01-01T22:05:00", evening),
+      sale("open", "2027-01-02T09:00:00", null),
+    ],
+  };
+  const v = salesInsightsOf(from, popup, new Date("2027-01-02T09:30:00+08:00"));
+  const { revenue, emails: told } = v;
+  assert.deepEqual([revenue.totalSen, revenue.passes, revenue.slices, revenue.open], [21000, 6, 7, true]);
+  assert.deepEqual(revenue.days, [
+    { at: "2027-01-01", total: 18000, part: 6000 },
+    { at: "2027-01-02", total: 3000, part: 0 },
+  ]);
+  assert.deepEqual(revenue.hours.at(-1), { at: "2027-01-02T01:00:00.000Z", total: 3000, part: 0 });
+  assert.deepEqual(
+    revenue.ways.map((w) => [w.label, w.count, w.share]),
+    [
+      ["Waitlist invitations", "RM60", 29],
+      ["Priority list", "RM120", 57],
+      ["General sale", "RM30", 14],
+    ],
+  );
+  const [invited, list] = told.ways;
+  assert.deepEqual([invited.sent, invited.bought, invited.share, invited.unsent], [10, 2, 20, 0]);
+  assert.deepEqual([invited.fastestMs, invited.typicalMs], [6 * MIN, 10.5 * MIN]);
+  assert.deepEqual([list.sent, list.bought, list.share, list.unsent], [4, 2, 50, 1], "one came without the email");
+  assert.deepEqual(
+    told.waits.filter((c) => c.total).map((c) => [c.at, c.total, c.part]),
+    [
+      ["Within 15 minutes", 2, 1],
+      ["15 minutes to 1 hour", 1, 1],
+      ["12 to 24 hours", 1, 0],
+    ],
+  );
+
+  // Long after: the charts stop where pre-orders did, and still add up to everything when one was paid just after.
+  from.sales.push(sale("open", "2027-01-16T20:04:00", null));
+  const after = salesInsightsOf(from, popup, new Date("2027-03-01T12:00:00+08:00"));
+  assert.equal(after.revenue.open, false);
+  assert.equal(after.revenue.days.at(-1)?.at, "2027-01-16");
+  assert.equal(
+    after.revenue.days.reduce((n, d) => n + d.total, 0),
+    after.revenue.totalSen,
+  );
+
+  const none = salesInsightsOf({ emailed: [], sales: [] }, popup, new Date("2027-01-02T09:30:00+08:00"));
+  assert.deepEqual([none.revenue.passes, none.revenue.ways, none.emails.ways], [0, [], []]);
+});
+
+test("insights join each payment to the email that led to it", async () => {
+  await earlyPopup();
+  await openWaitlist({ popupId: "popup-02" });
+  await threeSignups();
+  const before = await loadWaitlistInsights(signedIn());
+  assert.ok(before?.sales);
+  assert.deepEqual([before.sales.revenue.totalSen, before.sales.emails.ways], [0, []]);
+
+  await run(emailPriority, { popupId: "popup-02" });
+  const [cara, first] = [await entryOf("cara@example.com"), await entryOf("first@example.com")];
+  await run(invite, { waitlistId: "waitlist-01", ids: [cara.id, first.id] });
+  const ago = (/** @type {number} */ ms) => new Date(Date.now() - ms).toISOString();
+  await sql()
+    .prepare("UPDATE notifications SET sent_at = ? WHERE kind = 'waitlist_invite'")
+    .bind(ago(20 * MIN))
+    .run();
+  await sql()
+    .prepare("UPDATE notifications SET sent_at = ? WHERE kind = 'priority_open'")
+    .bind(ago(5 * HOUR))
+    .run();
+
+  const place = await sql().prepare("SELECT id FROM priority_list WHERE waitlist_entry_id IS NULL").first();
+  const caras = { name: "Cara", email: "cara@example.com", phone: "018 888 8888" };
+  const nadias = { name: "Nadia Z", email: "nadia@example.com", phone: "011-1111 1111" };
+  const bought = await buy({ ...caras, invite: { w: cara.id, k: cara.access_key } });
+  await pay(bought.body.orderId);
+  await pay((await buy({ ...nadias, invite: { p: place.id } })).body.orderId);
+  const unpaid = await buy({
+    name: "First In",
+    email: "first@example.com",
+    phone: "011 1000 0001",
+    invite: { w: first.id, k: first.access_key },
+  });
+  assert.equal(unpaid.status, 200, "still paying, so not sold yet");
+
+  const v = (await loadWaitlistInsights(signedIn()))?.sales;
+  assert.ok(v);
+  assert.deepEqual([v.popup.title, v.revenue.totalSen, v.revenue.passes, v.revenue.slices], ["Pop-up №2", 12000, 2, 4]);
+  assert.deepEqual(
+    v.emails.ways.map((w) => [w.name, w.sent, w.bought, w.share, w.unsent]),
+    [
+      ["Waitlist invitations", 2, 1, 50, 0],
+      ["Priority list", 1, 1, 100, 0],
+    ],
+  );
+  assert.deepEqual(
+    v.emails.waits.filter((c) => c.total).map((c) => [c.at, c.total, c.part]),
+    [
+      ["15 minutes to 1 hour", 1, 1],
+      ["3 to 6 hours", 1, 0],
+    ],
+  );
+  assert.equal(v.otherWays, 1, "Nadia is on the waitlist too, and came in by her place on the list");
+
+  // A refunded pass is no longer revenue, as on the pop-up's own page.
+  await sql().prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?").bind(bought.body.orderId).run();
+  assert.equal((await loadWaitlistInsights(signedIn()))?.sales?.revenue.totalSen, 6000);
+
+  await openWaitlist({ popupId: null });
+  assert.equal((await loadWaitlistInsights(signedIn()))?.sales, null);
 });
 
 test("after it closes nothing more lands", async () => {

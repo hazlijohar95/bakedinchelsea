@@ -8,12 +8,13 @@ import { issueCode, SESSION_TTL_MS } from "../worker/account/session.js";
 import { database } from "../worker/database.js";
 import { insertSession, saveDetails } from "../worker/db/accounts.js";
 import { setDayOverride } from "../worker/db/calendar.js";
+import { claim } from "../worker/db/ledger.js";
 import { listProducts } from "../worker/db/menu.js";
 import { addOccasion } from "../worker/db/occasions.js";
 import { addEvent, insertOrderIfRoom, moveOrder } from "../worker/db/orders.js";
 import { insertPassIfRoom } from "../worker/db/passes.js";
 import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
-import { insertPriorityEntry } from "../worker/db/priority.js";
+import { insertPriorityEntry, priorityRef } from "../worker/db/priority.js";
 import { insertRequest } from "../worker/db/requests.js";
 import { saveSettings } from "../worker/db/settings.js";
 import { confirmEntry, insertWaitlist, inviteEntries, joinWaitlist, setPick } from "../worker/db/waitlist.js";
@@ -284,6 +285,52 @@ async function seedPopups(db, now) {
   }
 }
 
+/** People on the priority list emailed yesterday and waitlist invitees emailed this morning, and those who then bought. */
+async function seedSales(db, now) {
+  const ago = (minutes) => new Date(now.getTime() - minutes * 60_000);
+  const places = [];
+  for (let i = 0; i < 20; i++) {
+    const email = `listed${i}@example.com`;
+    const id = await insertPriorityEntry(db, { name: `Listed ${i + 1}`, phone: "", email, note: "" }, ago(1500));
+    await claim(db, { kind: "priority_open", ref: priorityRef(id, "popup-02"), recipient: email }, ago(1440));
+    places.push({ id, email });
+  }
+  const invited = await db
+    .prepare("SELECT id, email, waitlist_entry_id FROM priority_list WHERE popup_id = ?")
+    .bind("popup-02")
+    .all();
+  for (const r of invited.results)
+    await claim(db, { kind: "waitlist_invite", ref: r.waitlist_entry_id, recipient: r.email }, ago(180));
+  // Who bought, and how many minutes ago: most within a few hours of the email, and some the next day.
+  const bought = [1436, 1420, 1395, 1350, 1290, 1200, 900, 620, 300].map((minutes, i) => ({ ...places[i], minutes }));
+  bought.push({ ...invited.results[0], minutes: 172 });
+  for (const [i, b] of bought.entries()) {
+    const id = `BIC-S${String(i).padStart(2, "0")}TST`;
+    const pass = {
+      id,
+      accessKey: `key-${id}`,
+      popupId: "popup-02",
+      name: `Buyer ${i + 1}`,
+      email: b.email,
+      emailKey: emailKey(b.email),
+      phone: `+6013${5550000 + i}`,
+      pickupDate: todayInMalaysia(now),
+      windowId: "any",
+      lines: [{ slug: "black-forest", name: "Black Forest", qty: 1 + (i % 2) }],
+      slices: 1 + (i % 2),
+      unitPriceSen: 3000,
+      holdUntil: new Date(now.getTime() + 3_600_000).toISOString(),
+      clientKey: null,
+      priorityId: b.id,
+    };
+    if (!(await insertPassIfRoom(db, pass, now))) throw new Error(`no room for the sample pass ${id}`);
+    await db
+      .prepare("UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ?")
+      .bind(ago(b.minutes).toISOString(), id)
+      .run();
+  }
+}
+
 /**
  * The waitlist, open now, inviting to a pop-up whose early access is open: 36 signups with a spread of answers, a few
  * confirmed, shortlisted or set aside, one from the priority list, two already invited, and two who brought friends.
@@ -392,6 +439,7 @@ async function seedWaitlist(db, now) {
   await setPick(db, "waitlist-01", ids[4], 1, now);
   await setPick(db, "waitlist-01", ids[13], -1, now);
   await inviteEntries(db, "waitlist-01", [ids[5], ids[1]], "popup-02", now);
+  await seedSales(db, now);
 
   // People who use their account: one with things saved, one who has only looked in, and one who has done nothing else.
   const days = (n) => new Date(now.getTime() - n * 24 * hour);

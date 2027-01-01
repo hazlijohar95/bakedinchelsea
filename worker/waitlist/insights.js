@@ -1,17 +1,23 @@
 // @ts-check
-// What a waitlist's signups add up to: when they came, what they want, how they heard, who brought friends, and how far
-// everyone has got. Worked out from the signups the admin has already read, so it always agrees with the list.
+// What a waitlist adds up to: when people joined, what they want, how they heard, who brought friends, how far everyone
+// has got, and what its pop-up has sold and how soon after the email. The signups are those the admin has already read,
+// so it always agrees with the list, and the sales are the passes the pop-up's own page counts.
 
 import { addDays, todayInMalaysia } from "../domain/dates.js";
+import { rm } from "../domain/money.js";
+import { cutoffAt } from "../domain/popup.js";
 import { BEEN, SOURCES } from "../domain/waitlist.js";
 import { passState } from "./plan.js";
 
 /** @typedef {import("./plan.js").Ranked} Ranked */
+/** @typedef {import("../db/priority.js").Emailed} Emailed */
+/** @typedef {import("../db/priority.js").Sale} Sale */
+/** @typedef {import("../domain/popup.js").Popup} Popup */
 /** A bar: what it is, the number beside it, and how full it is in a hundred. @typedef {{ label: string, count: number | string, share: number }} Bar */
 
 const HOUR = 60 * 60_000;
-/** The days the chart shows, up to the last. A waitlist is open for about two weeks. */
-const DAYS = 14;
+/** The most days a chart shows, up to the last. */
+const DAYS = 31;
 /** How many of the people who brought the most friends the page names. The rest are in the list. */
 const TOP = 5;
 
@@ -63,43 +69,125 @@ export function referrersOf(ranked) {
     .sort((a, b) => b.brought.confirmed - a.brought.confirmed || b.brought.joined - a.brought.joined);
 }
 
-// ---- Signups over time ----
+// ---- Over time ----
 
 /**
- * A column of the chart: the hour it starts at or its day, how many joined, and how many of them by a friend's link.
- * @typedef {{ at: string, joined: number, byLink: number }} Column
+ * A column of a chart: the hour it starts at, its day or its name, what it adds up to, and the part of that drawn at
+ * its foot: the signups by a friend's link, or what waitlist invitations brought in.
+ * @typedef {{ at: string, total: number, part: number }} Column
  */
+/** One thing a chart counts: when it happened or how long it took, how much it adds, and whether to the foot. @typedef {{ at: number, adds: number, part: boolean }} Moment */
 
 /**
- * One column for each of `keys`, in order, those with no signups included.
- * @param {Ranked[]} entries @param {string[]} keys @param {(at: string) => string} keyOf  The column a moment falls in.
+ * One column for each of `keys`, in order, the empty ones included.
+ * @param {Moment[]} moments @param {string[]} keys @param {(at: number) => string} keyOf  The column a moment falls in.
  * @returns {Column[]}
  */
-function columns(entries, keys, keyOf) {
-  const byKey = new Map(keys.map((at) => [at, { at, joined: 0, byLink: 0 }]));
-  for (const e of entries) {
-    const column = byKey.get(keyOf(e.createdAt));
+function columns(moments, keys, keyOf) {
+  const byKey = new Map(keys.map((at) => [at, { at, total: 0, part: 0 }]));
+  for (const m of moments) {
+    const column = byKey.get(keyOf(m.at));
     if (!column) continue;
-    column.joined++;
-    if (e.referredBy) column.byLink++;
+    column.total += m.adds;
+    if (m.part) column.part += m.adds;
   }
   return [...byKey.values()];
 }
 
-/** The 24 hours up to `end`, by the hour. Malaysia is a whole number of hours from UTC. @param {Ranked[]} entries @param {number} end */
-function hourly(entries, end) {
+/** The 24 hours up to `end`, by the hour. Malaysia is a whole number of hours from UTC. @param {Moment[]} moments @param {number} end */
+function hourly(moments, end) {
   const hourOf = (/** @type {number} */ t) => new Date(Math.floor(t / HOUR) * HOUR).toISOString();
   const keys = Array.from({ length: 24 }, (_, i) => hourOf(end - (23 - i) * HOUR));
-  return columns(entries, keys, (at) => hourOf(Date.parse(at)));
+  return columns(moments, keys, hourOf);
 }
 
-/** The days up to `end`, from the first with a signup, by the day in Malaysia. @param {Ranked[]} entries @param {number} end */
-function daily(entries, end) {
+/** The days up to `end`, from the first with anything in it, by the day in Malaysia. @param {Moment[]} moments @param {number} end */
+function daily(moments, end) {
   const dayOf = (/** @type {number} */ t) => todayInMalaysia(new Date(t));
   const last = dayOf(end);
-  const first = dayOf(Math.min(end, ...entries.map((e) => Date.parse(e.createdAt))));
+  const first = dayOf(Math.min(end, ...moments.map((m) => m.at)));
   const keys = Array.from({ length: DAYS }, (_, i) => addDays(last, i - DAYS + 1)).filter((day) => day >= first);
-  return columns(entries, keys, (at) => dayOf(Date.parse(at)));
+  return columns(moments, keys, dayOf);
+}
+
+// ---- Emails and sales ----
+
+/** The ways in to a pop-up's pre-orders. @type {Record<Sale["way"], string>} */
+const WAYS = { waitlist: "Waitlist invitations", list: "Priority list", open: "General sale" };
+
+/** How long after their email people pre-ordered, a column each: up to how long, and what that is called. */
+const WAITS = /** @type {const} */ ([
+  [HOUR / 4, "Within 15 minutes"],
+  [HOUR, "15 minutes to 1 hour"],
+  [3 * HOUR, "1 to 3 hours"],
+  [6 * HOUR, "3 to 6 hours"],
+  [12 * HOUR, "6 to 12 hours"],
+  [24 * HOUR, "12 to 24 hours"],
+  [Number.POSITIVE_INFINITY, "After 24 hours"],
+]);
+
+/** The middle one of some numbers in order, or halfway between the middle two. @param {number[]} sorted */
+const middle = (sorted) =>
+  ((sorted[Math.floor((sorted.length - 1) / 2)] ?? 0) + (sorted[Math.floor(sorted.length / 2)] ?? 0)) / 2;
+
+/**
+ * What a pop-up's pre-orders have brought in, and what came of the emails saying people could pre-order.
+ * @param {{ emailed: Emailed[], sales: Sale[] }} from @param {Popup} popup @param {Date} now
+ */
+export function salesInsightsOf({ emailed, sales }, popup, now) {
+  const closes = Date.parse(cutoffAt(popup));
+  const open = popup.status === "published" && now.getTime() < closes;
+  const moments = sales.map((s) => ({ at: Date.parse(s.paidAt), adds: s.sen, part: s.way === "waitlist" }));
+  // Once pre-orders have closed the charts stop there, or at a payment that came through just after.
+  const end = open ? now.getTime() : Math.min(now.getTime(), Math.max(closes - 1, ...moments.map((m) => m.at)));
+  const sumOf = (/** @type {Sale[]} */ some) => some.reduce((n, s) => n + s.sen, 0);
+  const totalSen = sumOf(sales);
+  /** Passes bought by someone we had emailed, and how long after. Someone let in without an email has no wait. */
+  const answers = sales.flatMap((s) => {
+    const wait = s.emailedAt ? Date.parse(s.paidAt) - Date.parse(s.emailedAt) : -1;
+    return wait >= 0 ? [{ way: s.way, wait }] : [];
+  });
+  const waitOf = (/** @type {number} */ wait) => WAITS.find(([upTo]) => wait < upTo)?.[1] ?? "";
+  return {
+    revenue: {
+      open,
+      hours: hourly(moments, end),
+      days: daily(moments, end),
+      totalSen,
+      passes: sales.length,
+      slices: sales.reduce((n, s) => n + s.slices, 0),
+      ways: /** @type {const} */ (["waitlist", "list", "open"]).flatMap((way) => {
+        const sen = sumOf(sales.filter((s) => s.way === way));
+        return sen ? [{ label: WAYS[way], count: rm(sen), share: percent(sen, totalSen) }] : [];
+      }),
+    },
+    emails: {
+      ways: /** @type {const} */ (["waitlist", "list"]).flatMap((way) => {
+        const sent = emailed.filter((e) => e.way === way).map((e) => e.emailedAt);
+        if (!sent.length) return [];
+        const waits = answers.filter((a) => a.way === way).map((a) => a.wait);
+        waits.sort((a, b) => a - b);
+        return [
+          {
+            name: WAYS[way],
+            sent: sent.length,
+            bought: waits.length,
+            share: percent(waits.length, sent.length),
+            fastestMs: waits[0] ?? null,
+            typicalMs: waits.length > 1 ? middle(waits) : null,
+            lastSentAt: sent.sort().at(-1) ?? "",
+            /** Pre-ordered by this way without the email, such as by a link she sent on WhatsApp. */
+            unsent: sales.filter((s) => s.way === way).length - waits.length,
+          },
+        ];
+      }),
+      waits: columns(
+        answers.map((a) => ({ at: a.wait, adds: 1, part: a.way === "waitlist" })),
+        WAITS.map(([, name]) => name),
+        waitOf,
+      ),
+    },
+  };
 }
 
 // ---- The page ----
@@ -125,13 +213,14 @@ export function insightsOf(ranked, waitlist, now) {
   const open = now.getTime() < closes;
   // Once it has closed, the charts stop there. The closing moment itself belongs to the hour before.
   const end = open ? now.getTime() : closes - 1;
+  const moments = ranked.map((e) => ({ at: Date.parse(e.createdAt), adds: 1, part: Boolean(e.referredBy) }));
   const byLink = ranked.filter((e) => e.referredBy);
   const others = ranked.filter((e) => !e.referredBy);
   const referrers = referrersOf(ranked);
   return {
     open,
-    hours: hourly(ranked, end),
-    days: daily(ranked, end),
+    hours: hourly(moments, end),
+    days: daily(moments, end),
     slices: ranked.reduce((n, e) => n + e.slices, 0),
     /** How far people have got. Someone on the priority list can pre-order without being invited from here. */
     steps: [

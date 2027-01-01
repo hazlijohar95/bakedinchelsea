@@ -4,6 +4,7 @@
 
 import { returnPath, withFlash } from "../admin/ui.js";
 import { getPopup, listPopups } from "../db/popups.js";
+import { emailsAndSales } from "../db/priority.js";
 import {
   currentWaitlist,
   declineUninvited,
@@ -27,7 +28,7 @@ import { BEEN, offerOf, opensBeforeWaitlistCloses, SOURCES, waitlistPhase } from
 import { inviteUrl } from "../emails/waitlist.js";
 import { field } from "../http.js";
 import { livePopup } from "../popups/live.js";
-import { broughtOf, insightsOf, referrersOf } from "./insights.js";
+import { broughtOf, insightsOf, referrersOf, salesInsightsOf } from "./insights.js";
 import { runWaitlistSchedules, sendInvitations } from "./notify.js";
 import { emailsFrom, invitable, invitePlan, inviteProblem, nextUp, passState, rank, scheduled } from "./plan.js";
 
@@ -234,16 +235,33 @@ export async function loadWaitlist(c, query) {
   };
 }
 
-/** The Insights screen: what everyone on a waitlist adds up to. @param {AdminCtx} c @param {string} [id] */
+/** The Insights screen: what everyone on a waitlist adds up to, and what its pop-up has sold. @param {AdminCtx} c @param {string} [id] */
 export async function loadWaitlistInsights(c, id) {
   const { w } = await chosenWaitlist(c, id);
   if (!w) return null;
-  const ranked = rank(await entriesOf(c.env.DB, w, c.now));
+  const [entries, popup, from] = await Promise.all([
+    entriesOf(c.env.DB, w, c.now),
+    w.popupId ? getPopup(c.env.DB, w.popupId) : null,
+    w.popupId ? emailsAndSales(c.env.DB, w.popupId) : null,
+  ]);
+  const ranked = rank(entries);
   return {
     section: /** @type {const} */ ("waitlist"),
     waitlist: { id: w.id, title: w.title },
     joined: ranked.length,
     ...insightsOf(ranked, w, c.now),
+    /** Null until the waitlist has a pop-up. */
+    sales: popup &&
+      from && {
+        popup: { id: popup.id, title: popup.title },
+        ...salesInsightsOf(from, popup, c.now),
+        /** People here who pre-ordered some other way, such as by a place on the priority list. */
+        otherWays: Math.max(
+          0,
+          ranked.filter((e) => passState(e) === "bought").length -
+            from.sales.filter((s) => s.way === "waitlist").length,
+        ),
+      },
   };
 }
 

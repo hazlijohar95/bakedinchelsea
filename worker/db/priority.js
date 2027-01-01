@@ -366,3 +366,56 @@ export async function waysIn(db, popupId) {
     open: way("open"),
   };
 }
+
+/**
+ * Someone told they can pre-order at a pop-up: by a place on the list, or a waitlist invitation. `emailedAt` is when
+ * the email saying so last went to the address they have now.
+ * @typedef {{ way: "list" | "waitlist", emailedAt: string }} Emailed
+ */
+/**
+ * A paid pass: what it brought in, which way in it used, and when that way's email went. `open` is the general sale.
+ * @typedef {{ way: "list" | "waitlist" | "open", paidAt: string, sen: number, slices: number, emailedAt: string | null }} Sale
+ */
+
+/**
+ * Everyone emailed that they can pre-order at a pop-up, and every pass paid for since. The ways in are `waysIn`'s.
+ * @param {Database} db @param {string} popupId @returns {Promise<{ emailed: Emailed[], sales: Sale[] }>}
+ */
+export async function emailsAndSales(db, popupId) {
+  const [places, passes] = await db.batch([
+    db
+      .prepare(
+        `SELECT e.id, e.waitlist_entry_id IS NOT NULL AS invited, MAX(n.sent_at) AS emailed_at FROM priority_list e
+         LEFT JOIN notifications n ON n.kind = CASE WHEN e.waitlist_entry_id IS NULL THEN 'priority_open' ELSE 'waitlist_invite' END
+           AND n.ref = COALESCE(e.waitlist_entry_id, e.id || '~' || ?1)
+           AND (e.waitlist_entry_id IS NOT NULL OR n.recipient = e.email)
+         WHERE e.waitlist_entry_id IS NULL OR e.popup_id = ?1 GROUP BY e.id`,
+      )
+      .bind(popupId),
+    db
+      .prepare(
+        `SELECT COALESCE(o.paid_at, o.created_at) AS paid_at, o.total_sen, o.cakes, o.priority_id FROM orders o
+         WHERE o.kind = 'popup' AND o.popup_id = ?1 AND o.status IN (${CONFIRMED_SQL}) ORDER BY 1`,
+      )
+      .bind(popupId),
+  ]);
+  /** @type {Map<string, { way: "list" | "waitlist", emailedAt: string | null }>} */
+  const byId = new Map(
+    places.results.map((r) => [
+      text(r.id),
+      { way: r.invited === 1 ? "waitlist" : "list", emailedAt: r.emailed_at ? text(r.emailed_at) : null },
+    ]),
+  );
+  return {
+    emailed: [...byId.values()].flatMap(({ way, emailedAt }) => (emailedAt ? [{ way, emailedAt }] : [])),
+    sales: passes.results.map((r) => ({
+      paidAt: text(r.paid_at),
+      sen: num(r.total_sen),
+      slices: num(r.cakes),
+      // A place removed since still counts as the list's.
+      ...(r.priority_id
+        ? (byId.get(text(r.priority_id)) ?? { way: /** @type {const} */ ("list"), emailedAt: null })
+        : { way: /** @type {const} */ ("open"), emailedAt: null }),
+    })),
+  };
+}

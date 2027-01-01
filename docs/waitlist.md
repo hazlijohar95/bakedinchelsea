@@ -80,10 +80,12 @@ Everyone who confirms their email gets a referral link (`/waitlist?ref=CODE`). W
 
 ## Insights
 
-**Insights**, on the Waitlist page, is what everyone adds up to (`worker/waitlist/insights.js`, from the same signups as the list):
+**Insights**, on the Waitlist page, is what everyone adds up to (`worker/waitlist/insights.js`, from the same signups as the list, and from the payments of the pop-up it invites to):
 
 - How many joined, confirmed, were invited and pre-ordered. Someone on the priority list can pre-order without being invited from here.
-- Signups by the hour over the last 24, or by the day over the last 14, with the share that came by a referral link. By the hour shows what a post did; on launch day nearly everyone joins within hours, and days would be a single column. Once the waitlist closes, both stop there.
+- Signups by the hour over the last 24, or by the day over the last 31, with the share that came by a referral link. By the hour shows what a post did; on launch day nearly everyone joins within hours, and days would be a single column. Once the waitlist closes, both stop there.
+- **Invitations**: of everyone emailed that they can pre-order, how many have, and how long it took them, for waitlist invitations and the priority list side by side. "Typical" is the middle one: half were faster. The time runs from the email to the payment, so an invitation still waiting for early access isn't counted until its email goes, and an email sent again starts its clock again. Someone who pre-orders without the email, by a link Marina sent on WhatsApp, is counted apart.
+- **Revenue**: what paid pre-orders brought in, by the hour or the day, and how much came by each way in. The ways in and the total are those of the pop-up's own page: a cancelled pass drops out, and walk-ins aren't in it. `emailsAndSales` in `worker/db/priority.js` reads both, and nothing extra is stored.
 - The top five referrers, and whether referred friends confirm their email as often as everyone else.
 - Flavours, slices, how they heard, and **Campaign links**: a link such as `/waitlist?utm_source=threads&utm_campaign=launch` is counted under its tags. That section shows once someone has joined by one.
 
@@ -146,8 +148,8 @@ These and the sign-in codes go through [Resend](https://resend.com) (`BY_RESEND`
 | `worker/waitlist/public.js`, `pages.js`                  | `/waitlist`, `/waitlist/confirm`, `/api/waitlist` (the home page's callout) |
 | `worker/waitlist/plan.js`                                | Who to invite next and how many, for the admin and the morning digest       |
 | `worker/waitlist/admin.js`                               | The admin's loaders and actions, and the CSV export                         |
-| `worker/waitlist/insights.js`                            | What the signups add up to: over time, answers and referrals                |
-| `app/components/insights.tsx`                            | The signup chart, the answer bars and the friends' dots                     |
+| `worker/waitlist/insights.js`                            | What the signups and sales add up to: over time, answers and referrals      |
+| `app/components/insights.tsx`                            | The charts, the answer bars and the friends' dots                           |
 | `worker/waitlist/notify.js`, `worker/emails/waitlist.js` | When emails go, and their words                                             |
 | `app/routes/_shell/waitlist/`                            | The admin screens                                                           |
 | `site/waitlist.css`, `site/js/shop/waitlist.js`          | The page's look and its questions                                           |
