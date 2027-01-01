@@ -74,17 +74,18 @@ function leftText(v, f, off) {
 /** Only the slices kept for the priority list are left. @param {PublicPopup} v */
 const onlyListLeft = (v) => v.flavours.some((f) => f.left > 0) && v.flavours.every((f) => f.forOthers === 0);
 
-/** The photos of slices, in two sizes: one for every cake we've drawn. */
-const SLICES = "/assets/slices";
+/** Photos of the cakes sold only by the slice, which the menu has none of, by their drawing. @type {Record<string, string>} */
+const OFF_MENU = { "the-vamp": "the-vamp_studio" };
 
 /**
- * A slice of a flavour, photographed on its own colour. One we have no photo of stays under its cover.
+ * The whole cake a flavour's slices come from: the photo that leads its page on the menu. One we have no photo of stays
+ * under its cover.
  * @param {{ slug: string, name: string }} flavour @param {Listing[]} menu @param {string} sizes
  */
 function flavourPhoto(flavour, menu, sizes) {
-  const cake = drawingOf(flavour, menu);
-  return cake
-    ? html`<span class="pop-cake"><img src="${SLICES}/${cake}_s.webp" srcset="${SLICES}/${cake}_s.webp 360w, ${SLICES}/${cake}.webp 720w" sizes="${sizes}" width="720" height="900" alt="" loading="lazy" decoding="async"></span>`
+  const cover = listingOf(flavour, menu)?.images[0] ?? OFF_MENU[drawingOf(flavour, menu)];
+  return cover
+    ? html`<span class="pop-cake">${photo(cover, "", sizes)}</span>`
     : html`<span class="pop-cake pop-cake--covered"><img src="${COVERED}" width="310" height="326" alt="" loading="lazy" decoding="async"></span>`;
 }
 

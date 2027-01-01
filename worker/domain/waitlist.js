@@ -126,7 +126,7 @@ function named(name, cakes) {
   return longer.length === 1 ? longer[0] : undefined;
 }
 
-/** A cake on the menu, or hidden from it, with what Marina wrote about it. @typedef {Pick<import("./catalog.js").Product, "slug" | "name" | "description" | "inside" | "allergens" | "active">} Listing */
+/** A cake on the menu, or hidden from it, with its photos and what Marina wrote about it. @typedef {Pick<import("./catalog.js").Product, "slug" | "name" | "images" | "description" | "inside" | "allergens" | "active">} Listing */
 
 /**
  * What the menu says about a flavour, or null when it says nothing. A cake on sale comes before a hidden one, which

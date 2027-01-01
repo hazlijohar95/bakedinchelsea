@@ -31,4 +31,5 @@ export const PHOTOS = [
   "12_november17_editorial",
   "12_november17_studio",
   "18_october27",
+  "the-vamp_studio",
 ];

@@ -135,10 +135,14 @@ test("with just the pop-up, the home page is the pop-up and the shop's pages lea
   assert.match(home.text, /<link rel="canonical" href="https:\/\/bakedinchelsea\.com\/">/);
   assert.match(home.text, /Slices only for this one\.<\/strong> Whole cakes are coming soon\./);
   assert.match(home.text, /Can I order a whole cake\?/);
-  assert.match(home.text, /class="pop-cake"><img src="\/assets\/slices\/black-forest_s\.webp/, "photographed");
   assert.match(
     home.text,
-    /class="pop-cake"><img src="\/assets\/slices\/the-vamp_s\.webp/,
+    /class="pop-cake"><img src="\/assets\/img\/08_november17_studio_s\.webp/,
+    "its cover on the menu",
+  );
+  assert.match(
+    home.text,
+    /class="pop-cake"><img src="\/assets\/img\/the-vamp_studio_s\.webp/,
     "one that isn't on the menu",
   );
   assert.equal(home.headers.get("cache-control"), "no-cache");
@@ -156,13 +160,11 @@ test("a flavour we have no photo of stays under its cover", async () => {
   assert.match(text, /pop-cake--covered"><img src="\/assets\/art\/cakes\/covered\.svg/);
 });
 
-test("every drawn cake has its drawings and its slice's photo", () => {
+test("every drawn cake has its drawings", () => {
   const files = DRAWN.flatMap((cake) => [
     `art/cakes/${cake}.svg`,
     `art/cakes/${cake}-table.svg`,
     `art/pieces/${cake}.svg`,
-    `slices/${cake}.webp`,
-    `slices/${cake}_s.webp`,
   ]);
   for (const file of files) assert.ok(existsSync(new URL(`assets/${file}`, SITE)), file);
 });

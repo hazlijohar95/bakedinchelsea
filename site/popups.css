@@ -459,7 +459,7 @@
   font-weight: 400;
   line-height: var(--leading-caption);
 }
-/* A flavour's slice, photographed on its own colour: a small tile in the pre-order form, a large one before it opens. */
+/* The cake a flavour is cut from: a small tile in the pre-order form, a large one before it opens. */
 .pop-cake {
   display: grid;
   place-items: center;
@@ -470,7 +470,6 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 70%;
 }
 .pop-cake--covered {
   background: var(--color-room-butter);
@@ -517,7 +516,7 @@
 .pop-cakes__slice .pop-cake {
   margin-bottom: 10px;
 }
-/* The mark on a slice's photo that says there's more to read. */
+/* The mark on a cake's photo that says there's more to read. */
 .pop-cakes__slice {
   position: relative;
 }
@@ -564,9 +563,9 @@
   height: min(36dvh, 420px);
   border-radius: var(--radius-lg);
 }
-/* Shorter than the photo, so it keeps the slice and lets the wall behind go. */
+/* Shorter than the photo, so it keeps the cake and its stand and lets the wall behind go. */
 .pop-slice .pop-cake img {
-  object-position: 50% 84%;
+  object-position: 50% 75%;
 }
 .pop-slice__allergens {
   display: grid;

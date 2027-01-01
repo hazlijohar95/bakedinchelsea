@@ -36,10 +36,6 @@
 /assets/art/*
   Cache-Control: public, max-age=86400
 
-# The photos of slices on a pop-up's page, kept a day for the same reason.
-/assets/slices/*
-  Cache-Control: public, max-age=86400
-
 # The pictures in emails (tools/art/email.mjs). Mail apps ask for them each time a message is opened.
 /assets/email/*
   Cache-Control: public, max-age=86400
