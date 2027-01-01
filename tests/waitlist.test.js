@@ -20,7 +20,7 @@ import {
   waitlistPhase,
 } from "../worker/domain/waitlist.js";
 import { morningDigest, morningDigestTelegram } from "../worker/emails/messages.js";
-import { sendEmail } from "../worker/notify.js";
+import { FORM_LIMITS, SHARES, sendEmail } from "../worker/notify.js";
 import * as orders from "../worker/orders/commands.js";
 import { reconcilePayments, runSchedules } from "../worker/orders/jobs.js";
 import { publishPopup } from "../worker/popups/admin.js";
@@ -719,15 +719,15 @@ test("confirmation emails: a few at once per network, the rest by the cron, and 
 
   await sql()
     .prepare(
-      "INSERT INTO notifications (kind, ref, recipient, sent_at) SELECT 'waitlist_joined', 'x' || n, 'x' || n, ? FROM generate_series(1, 400) AS n",
+      "INSERT INTO notifications (kind, ref, recipient, sent_at) SELECT 'waitlist_joined', 'x' || n, 'x' || n, ? FROM generate_series(1, ?::int) AS n",
     )
-    .bind(new Date().toISOString())
+    .bind(new Date().toISOString(), FORM_LIMITS.joined.total)
     .run();
   emails = [];
   const full = await join({ email: "full@example.com", phone: "011 5000 0000" });
   assert.equal(full.status, 200);
   assert.ok(await entryOf("full@example.com"), "stored all the same");
-  assert.equal(emails.length, 0, "the rest of the day's emails are kept for orders");
+  assert.equal(emails.length, 0, "the day's have run out");
   assert.match(full.body.html, /may take a little while/, "and it doesn't say one has gone");
 });
 
@@ -1064,19 +1064,20 @@ test("an invitee buys in early access with their link; nobody else can, and the 
 test("the cron sends invitations in batches, reminds in the last hours, and sends 'not this time' once closed", async () => {
   await earlyPopup("popup-02", { opensAt: myt(hourFrom(Date.now() + 6 * HOUR)) });
   await openWaitlist({ popupId: "popup-02" });
-  for (let i = 0; i < 45; i++)
+  const { batch } = SHARES.waitlist;
+  for (let i = 0; i < batch + 5; i++)
     await join({ email: `p${i}@example.com`, phone: `011 2000 ${String(i).padStart(4, "0")}`, name: `Person ${i}` });
   emails = [];
 
-  // Invite 42 of 45: the button sends a first batch, the cron the rest, and nobody hears twice.
-  const result = await inviteNext(42);
+  // Invite all but three: the button sends a first batch, the cron the rest, and nobody hears twice.
+  const result = await inviteNext(batch + 2);
   assert.ok("to" in result, JSON.stringify(result));
   const invitations = () => emails.filter((m) => /invit/i.test(m.subject)).length;
-  assert.equal(invitations(), 40, "one batch from the button");
+  assert.equal(invitations(), batch, "one batch from the button");
   await runWaitlistSchedules(env, new Date());
-  assert.equal(invitations(), 42);
+  assert.equal(invitations(), batch + 2);
   await runWaitlistSchedules(env, new Date());
-  assert.equal(invitations(), 42, "a second run sends nothing again");
+  assert.equal(invitations(), batch + 2, "a second run sends nothing again");
 
   // Three hours on, early access ends within 12 hours: the invitees who haven't bought get one reminder.
   const later = new Date(Date.now() + 3 * HOUR + MIN);
@@ -1084,8 +1085,8 @@ test("the cron sends invitations in batches, reminds in the last hours, and send
   await runWaitlistSchedules(env, later);
   await runWaitlistSchedules(env, new Date(later.getTime() + 10 * MIN));
   const reminded = new Set(emails.map((m) => m.to));
-  assert.equal(emails.length, 42, "one reminder each, across runs");
-  assert.equal(reminded.size, 42);
+  assert.equal(emails.length, batch + 2, "one reminder each, across runs");
+  assert.equal(reminded.size, batch + 2);
 
   // "Not this time" only after the close, and only to the three not invited.
   const early = await run(declineRest, { waitlistId: "waitlist-01" });
@@ -1115,11 +1116,12 @@ test("invited before early access opens: the email waits until its link works, t
   const opens = hourFrom(Date.now() + 30 * HOUR);
   await earlyPopup("popup-02", { opensAt: myt(opens), earlyHours: 12 });
   await openWaitlist({ popupId: "popup-02" });
-  for (let i = 0; i < 45; i++)
+  const { batch } = SHARES.waitlist;
+  for (let i = 0; i < batch + 5; i++)
     await join({ email: `p${i}@example.com`, phone: `011 2000 ${String(i).padStart(4, "0")}`, name: `Person ${i}` });
   emails = [];
 
-  const result = await inviteNext(40);
+  const result = await inviteNext(batch);
   assert.match(result.to ?? "", /m=invited_later/);
   await runWaitlistSchedules(env, new Date());
   assert.deepEqual(emails, [], "nobody is sent a link that doesn't work yet");
@@ -1144,13 +1146,13 @@ test("invited before early access opens: the email waits until its link works, t
   assert.equal(emails.length, 0);
   await sendInvitesAt(from);
   await sendInvitesAt(new Date(from.getTime() + 10 * MIN));
-  assert.equal(emails.length, 40, "every invitation, and no reminder on its heels");
+  assert.equal(emails.length, batch, "every invitation, and no reminder on its heels");
   assert.ok(emails.every((m) => /^You're invited/.test(m.subject) && /open now, until/.test(m.text)));
 
   // The reminder counts from the email, not from when Marina invited them.
   emails = [];
   await runWaitlistSchedules(env, new Date(from.getTime() + 3 * HOUR + 11 * MIN));
-  assert.equal(emails.filter((m) => /ends/.test(m.subject)).length, 40);
+  assert.equal(emails.filter((m) => /ends/.test(m.subject)).length, batch);
 });
 
 test("an invitation not used within a day stops counting as spoken for, and the morning digest says who to invite", async () => {
@@ -1592,11 +1594,12 @@ test("setting aside someone invited is refused, so an open invitation never hide
 test("an invitation email that goes late promises no head start, and none goes after pre-orders close", async () => {
   await earlyPopup("popup-02", { opensAt: myt(hourFrom(Date.now() + HOUR)) });
   await openWaitlist({ popupId: "popup-02" });
-  for (let i = 0; i < 42; i++)
+  const { batch } = SHARES.waitlist;
+  for (let i = 0; i < batch + 2; i++)
     await join({ email: `q${i}@example.com`, phone: `011 3000 ${String(i).padStart(4, "0")}`, name: `Q ${i}` });
   emails = [];
-  await inviteNext(42);
-  assert.equal(emails.length, 40);
+  await inviteNext(batch + 2);
+  assert.equal(emails.length, batch);
   emails = [];
   await runWaitlistSchedules(env, new Date(Date.now() + 3 * HOUR));
   assert.equal(emails.length, 2);

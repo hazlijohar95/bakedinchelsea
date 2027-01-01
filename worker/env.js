@@ -12,7 +12,7 @@
  * @property {Fetcher} ASSETS
  * @property {SendEmail} EMAIL
  * @property {string} SITE_URL  "https://bakedinchelsea.com", no trailing slash. Links in emails and CHIP redirects use it.
- * @property {string} MAIL_FROM  Sender on bakedinchelsea.com, onboarded for Cloudflare Email Sending.
+ * @property {string} MAIL_FROM  Sender on bakedinchelsea.com, onboarded for Cloudflare Email Sending and for Resend.
  * @property {string} REPLY_TO  Secret. Where customer replies go; bakedinchelsea.com receives no mail.
  * @property {string} NEWS_FROM  Who emails about later pop-ups are from, sent by Resend. Not MAIL_FROM, so someone who
  *   blocks these still gets their passes and receipts.

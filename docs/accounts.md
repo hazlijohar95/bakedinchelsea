@@ -38,7 +38,7 @@ While points are on, the account shows the balance with what it's worth, when it
 
 **Dates to remember** (`/account/dates`) saves birthdays and anniversaries: a name, a day and a month, never a year (`occasions` in `postgres/0007_occasions.sql`). It is offered while the website shows the whole shop.
 
-- **One email a year for each**, 14 days before, or a week more than the notice Marina needs if that is longer. A missed run catches up until it's too late to order (`reminderDays` in `worker/domain/occasions.js`). They go between 10am and 8pm, and share the waitlist's daily email limit.
+- **One email a year for each**, 14 days before, or a week more than the notice Marina needs if that is longer. A missed run catches up until it's too late to order (`reminderDays` in `worker/domain/occasions.js`). They go between 10am and 8pm, and share the priority list's daily email limit.
 - **None** to someone who saved the day after its reminder was due, who already has a cake booked within a week of it, or while cakes can't be ordered.
 - **Stopping needs no sign-in.** The email's link opens a page with one button, which deletes the date. Opening the link alone changes nothing, because mail apps open links too.
 - **The same date saved twice**, by a double tap, is kept once.
@@ -59,7 +59,7 @@ A request shows from the moment it's sent, until its day has passed: waiting for
 - **A minute between codes** to one address from one network, and 30 minutes after the fifth in a day. The waits are each network's own, so a stranger asking for codes to someone's address doesn't make its owner wait. An address gets 12 a day from all networks together, and a network that has had one stops when 8 have gone, so the last few are there for the owner. Asking too soon in the browser that has the last code brings its box back; anywhere else the page says how long to wait (`codeWait`).
 - **A code that has run out isn't asked for.** After five tries or 15 minutes the page offers a new one, with the email filled in.
 - **Back to where they were going.** Opening a receipt, **My details** or **Dates to remember** signed out asks for a code, then opens that page. `?next=` carries it, and takes only those pages, `checkout` and a pop-up (`popups/<id>`, for early access), so a link can't send anyone elsewhere.
-- **300 codes a day** in all ([operations.md](operations.md), "Limits"). A network that has asked for 30 can use only the first half of them. The last 60 go only to addresses with something to sign in to; anyone else sees the same page and gets no email (`codeRoom`). When they run out the page says to try tomorrow, and `code_limit_reached` is logged.
+- **3,000 codes a day** in all ([operations.md](operations.md), "Limits"). A network that has asked for 30 can use only the first half of them. The last 300 go only to addresses with something to sign in to; anyone else sees the same page and gets no email (`codeRoom`). When they run out the page says to try tomorrow, and `code_limit_reached` is logged.
 - **To the mailbox itself.** `emailKey` ignores a "+tag", so the code goes to the address without it.
 - **180 days** on a device from its last visit, which is written down once a day at most. **Sign out** is on the account and clears what the site kept on the device, and **Forget this device** under My orders signs out too.
 - **The same answer for every address**, known or not, so the page doesn't tell who is a customer. Only once signed in does an account with nothing in it say so, name the email and suggest trying another.

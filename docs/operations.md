@@ -122,16 +122,16 @@ Cloudflare counts these per data centre, and the counts are approximate, so a bu
 
 One network can also hold only so much without paying: two unpaid cake checkouts at once, 12 unpaid pop-up checkouts with a third of the pre-order slices between them (not counting places on the priority list and invitations, which hold one each; see [popups.md](popups.md)), and five unpaid cakes for one day, or one fewer than the day takes if that is less (`unpaidCakesMax()` in `worker/domain/order.js`). Changing a checkout keeps the earlier one until the new one can be paid, and the changes together last at most two holds, so cakes can't be kept for free. A bigger order goes through the custom request form. Checkout knows the day's limit too, and closes every day to a box that is over it.
 
-**Emails.** The account can send 1,000 a day, and order emails share that. So the emails a stranger can set off by filling in a form are capped over 24 hours (`FORM_LIMITS` in `worker/notify.js`):
+**Emails.** Cloudflare sends at most 1,000 a day for us, orders and passes included. The waitlist's emails and sign-in codes go by Resend instead, which has no daily limit on our plan but 50,000 emails a month for its whole account. The emails a stranger can set off by filling in a form are capped over 24 hours (`FORM_LIMITS` in `worker/notify.js`):
 
 | Emails                                   | In all | To one address |
 | ---------------------------------------- | ------ | -------------- |
 | Custom request received                  | 100    | 2              |
 | Custom request, to Marina                | 100    | 50             |
-| The first email after joining a waitlist | 400    | 6              |
-| Codes to sign in to an account           | 300    | 12             |
+| The first email after joining a waitlist | 4,000  | 6              |
+| Codes to sign in to an account           | 3,000  | 12             |
 
-All waitlist and priority-list emails together, invitations included, stop at 600 a day (`EMAILS_PER_DAY` in `worker/notify.js`) and carry on the next day. So the two at their most leave 100 for everything else. "One address" is one mailbox: `+tags` and Gmail's dots don't make another. Sign-in codes have limits per network too ([accounts.md](accounts.md), "Signing in"). Marina's own sign-in links wait a minute between each, 10 minutes on a busy day and an hour after 40 (`worker/admin/auth.js`). Custom requests alert Telegram one by one for the first 30 in a day, then once to say there are more (`REQUEST_ALERTS`). Nothing is lost when an email doesn't go: the request is in the admin and Marina's Telegram alert still arrives, and the cron sends waitlist confirmations when there is room.
+All waitlist emails together, invitations included, stop at 6,000 a day, and the priority list's and the reminders of people's days at 600 (`SHARES` in `worker/notify.js`). Both carry on the next day. So Cloudflare's 1,000 always has 200 left for everything else. "One address" is one mailbox: `+tags` and Gmail's dots don't make another. Sign-in codes have limits per network too ([accounts.md](accounts.md), "Signing in"). Marina's own sign-in links wait a minute between each, 10 minutes on a busy day and an hour after 40 (`worker/admin/auth.js`). Custom requests alert Telegram one by one for the first 30 in a day, then once to say there are more (`REQUEST_ALERTS`). Nothing is lost when an email doesn't go: the request is in the admin and Marina's Telegram alert still arrives, and the cron sends waitlist confirmations when there is room.
 
 Methods other than GET, HEAD and POST get a `405`. So does a GET to a POST-only endpoint.
 
@@ -261,7 +261,7 @@ Cloudflare Email Sending sends only from a domain that has been onboarded:
 3. Make a test order in development and check the email arrives.
 4. Reply by hand to the customers who missed emails. The admin lists their orders.
 
-The emails about later pop-ups are the exception: Resend sends them. "A scheduled job failed" with `job` "pop-up news" in the logs means it refused or didn't answer: check the domain, the key and the month's quota at resend.com. To replace the key, make one there with **Sending access** for `bakedinchelsea.com` only, and store it with `npx cf workers secrets update RESEND_API_KEY`.
+Resend sends the waitlist's emails, sign-in codes and the emails about later pop-ups. `email_failed` with `ResendError…` in the logs, or "A scheduled job failed" with `job` "pop-up news", means it refused or didn't answer: check the domain, the key, the month's quota and whether sending is paused at resend.com. It pauses the whole account, other sites' emails included, when bounces pass 4% or complaints 0.08%. The domain shows "Partially Failed" there only because we don't receive email through it. To replace the key, make one there with **Sending access** for `bakedinchelsea.com` only, and store it with `npx cf workers secrets update RESEND_API_KEY`.
 
 The sender address is `orders@bakedinchelsea.com`. It's set in `cloudflare.config.ts` and must match the `EMAIL` binding's allowed sender.
 

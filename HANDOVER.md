@@ -22,7 +22,7 @@ This repository doesn't answer these, and the steps depend on them:
 - **CHIP:** whose account takes the payments, and does it settle to Marina's business bank account? [docs/chip-onboarding.md](docs/chip-onboarding.md) has what CHIP asks for. A different account means new values for both CHIP secrets.
 - **Telegram:** who owns the bot, and who is in the chat?
 - **Workers plan:** which plan does the site need in Marina's account, with its rate limits, ten-minute cron and Email Sending? Check before adding the card.
-- **Email limit:** how many emails a day may a new account send? The site counts on 1,000 ([docs/operations.md](docs/operations.md), "Limits").
+- **Email limit:** how many emails a day may a new account send? The site counts on 1,000 from Cloudflare, and on Resend's paid plan for the waitlist and sign-in codes ([docs/operations.md](docs/operations.md), "Limits").
 - **Secrets on the first deploy:** does it go through before the secrets are set, or do they have to be there first?
 
 ## Steps

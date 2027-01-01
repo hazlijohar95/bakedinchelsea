@@ -8,6 +8,7 @@ import { insertPriorityEntry } from "../worker/db/priority.js";
 import { getSettings, saveSettings } from "../worker/db/settings.js";
 import { insertWaitlist } from "../worker/db/waitlist.js";
 import { emailKey } from "../worker/domain/popup.js";
+import { email } from "../worker/notify.js";
 import { loadPopupEmails, saveNote, sendNews, sendTest } from "../worker/popups/emails.js";
 import { sendPopupNews } from "../worker/popups/news.js";
 import { removePersonalData } from "../worker/retention.js";
@@ -299,4 +300,33 @@ test("a deleted draft's id starts afresh, and the record of these emails goes wi
   await removePersonalData(h.db, new Date());
   assert.equal(await rows(), 0);
   assert.equal(await h.db.prepare("SELECT COUNT(*) AS n FROM news_links").first("n"), 0);
+});
+
+test("the waitlist's emails and sign-in codes go by Resend too, an order's don't, and a busy Resend is asked again", async () => {
+  const mail = { subject: "Your code", html: "<p>1</p>", text: "1" };
+  /** @type {string[]} */
+  const byCloudflare = [];
+  const env = {
+    ...h.env,
+    MAIL_FROM: "orders@bakedinchelsea.com",
+    EMAIL: { send: async (/** @type {{ to: string }} */ m) => void byCloudflare.push(m.to) },
+  };
+  let busy = 1;
+  answer = () => (busy-- > 0 ? 429 : 200);
+  assert.ok(await email(env, "waitlist_joined", "w1", "aisha@example.com", mail));
+  assert.ok(await email(env, "account_code", "c1", "ben@example.com", mail));
+  assert.ok(await email(env, "confirmed", "BIC-1", "cara@example.com", mail));
+  assert.deepEqual(
+    sent.map((m) => [m.mail.to[0], m.mail.from, m.mail.headers]),
+    [
+      ["aisha@example.com", "Baked in Chelsea <orders@bakedinchelsea.com>", undefined],
+      ["ben@example.com", "Baked in Chelsea <orders@bakedinchelsea.com>", undefined],
+    ],
+  );
+  assert.deepEqual(byCloudflare, ["cara@example.com"]);
+
+  answer = () => 500;
+  await assert.rejects(email(env, "account_code", "c2", "dina@example.com", mail));
+  answer = () => 200;
+  assert.ok(await email(env, "account_code", "c2", "dina@example.com", mail), "one that failed can go again");
 });

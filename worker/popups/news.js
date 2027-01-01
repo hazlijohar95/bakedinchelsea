@@ -36,7 +36,7 @@ async function send(env, kind, reader, popup, mail) {
   const delivery = { kind, ref, recipient: reader.email };
   if (!(await claim(env.DB, delivery, new Date()))) return;
   try {
-    await sendWithResend(env, { to: reader.email, ...mail }, `${kind}/${ref}`);
+    await sendWithResend(env, { from: env.NEWS_FROM, to: reader.email, ...mail }, `${kind}/${ref}`);
   } catch (error) {
     await release(env.DB, delivery);
     if (!(error instanceof ResendError && error.status === 422)) throw error;

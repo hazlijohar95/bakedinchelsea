@@ -3,20 +3,11 @@
 // it is recorded in the sent ledger before sending, and released if the send fails so a later run can retry.
 // A failed notification is logged, never fatal to the order.
 
-import {
-  alertsSent,
-  claim,
-  claimWithin,
-  emailsSent,
-  recordFailure,
-  release,
-  sentAt,
-  waitlistEmailsSent,
-  wasSent,
-} from "./db/ledger.js";
+import { alertsSent, claim, claimWithin, emailsSent, recordFailure, release, sentAt, wasSent } from "./db/ledger.js";
 import { addDays, todayInMalaysia } from "./domain/dates.js";
 import * as messages from "./emails/messages.js";
 import { adminEmails } from "./env.js";
+import { sendWithResend } from "./resend.js";
 import { errorName, logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */
@@ -28,14 +19,26 @@ import { errorName, logEvent } from "./security/log.js";
 /** @typedef {import("./emails/digest.js").DigestDay} DigestDay */
 /** @typedef {{ to: string } & Rendered} Mail */
 
-/** @param {Env} env @param {Mail} mail */
+const SENDER_NAME = "Baked in Chelsea";
+
+/** @type {Kind[]} */
+const WAITLIST_KINDS = ["waitlist_joined", "waitlist_invite", "waitlist_nudge", "waitlist_off", "waitlist_regret"];
+
+/**
+ * Resend sends these, which can come by the thousand in a day, and Cloudflare the rest. Cloudflare takes 1,000 a day
+ * from us, so a busy waitlist can't use up the emails for orders and passes.
+ * @type {Set<Kind>}
+ */
+const BY_RESEND = new Set([...WAITLIST_KINDS, "account_code"]);
+
+/** By Cloudflare. @param {Env} env @param {Mail} mail */
 export async function sendEmail(env, mail) {
   if (env.DEV === "1") {
     console.log(`\n[email] to ${mail.to}: ${mail.subject}\n${mail.text}\n`);
     return;
   }
   await env.EMAIL.send({
-    from: { email: env.MAIL_FROM, name: mail.fromName ?? "Baked in Chelsea" },
+    from: { email: env.MAIL_FROM, name: mail.fromName ?? SENDER_NAME },
     to: mail.to,
     subject: mail.subject,
     replyTo: env.REPLY_TO || undefined,
@@ -43,6 +46,15 @@ export async function sendEmail(env, mail) {
     text: mail.text,
   });
 }
+
+/**
+ * By whichever of the two sends this kind. Without Resend's key, as in tests, that is always Cloudflare.
+ * @param {Env} env @param {Kind} kind @param {Mail} mail
+ */
+export const sendKind = (env, kind, mail) =>
+  BY_RESEND.has(kind) && env.RESEND_API_KEY
+    ? sendWithResend(env, { ...mail, from: env.MAIL_FROM, fromName: mail.fromName ?? SENDER_NAME })
+    : sendEmail(env, mail);
 
 /** @param {Env} env @param {string} text  Telegram HTML, from messages.js, which escapes every value. */
 async function telegram(env, text) {
@@ -61,16 +73,16 @@ async function telegram(env, text) {
 /** @typedef {{ kinds: Kind[], total: number, each: number }} Limit  Emails in 24 hours: of these kinds in all, and to one address. */
 
 /**
- * The emails a stranger can set off by filling in a form, and how many may go in a day. The account's limit is 1,000 a
- * day and order emails share it, so these leave room for them. What doesn't go is still stored: Marina sees the request
- * in the admin, and the cron sends a waitlist confirmation when there is room. Someone who can't get a sign-in code
- * still has the links in their emails.
+ * The emails a stranger can set off by filling in a form, and how many may go in a day. Requests share Cloudflare's 1,000
+ * a day with order emails, so they leave room for them. The others share Resend's month. What doesn't go is still
+ * stored: Marina sees the request in the admin, and the cron sends a waitlist confirmation when there is room. Someone
+ * who can't get a sign-in code still has the links in their emails.
  */
 export const FORM_LIMITS = /** @satisfies {Record<string, Limit>} */ ({
   request_received: { kinds: ["request_received"], total: 100, each: 2 },
   new_request: { kinds: ["new_request"], total: 100, each: 50 },
-  joined: { kinds: ["waitlist_joined"], total: 400, each: 6 },
-  account_code: { kinds: ["account_code"], total: 300, each: 12 },
+  joined: { kinds: ["waitlist_joined"], total: 4000, each: 6 },
+  account_code: { kinds: ["account_code"], total: 3000, each: 12 },
 });
 
 /** Whether today's emails of these kinds still have room. @param {Env} env @param {Limit} limit @param {Date} now */
@@ -102,7 +114,7 @@ async function once(env, delivery, send, limit) {
  * @param {Limit} [limit]
  */
 export const email = async (env, kind, ref, to, rendered, limit) =>
-  to !== "" && once(env, { kind, ref, recipient: to }, () => sendEmail(env, { to, ...rendered }), limit);
+  to !== "" && once(env, { kind, ref, recipient: to }, () => sendKind(env, kind, { to, ...rendered }), limit);
 
 /**
  * A waitlist or priority-list email, whose failure is remembered so the next run tries other people first.
@@ -115,20 +127,21 @@ export const waitlistEmail = (env, kind, to, rendered, limit) =>
     throw error;
   });
 
-/**
- * Emails per run, across every kind. Each costs a ledger write and a send; at one run every 10 minutes this is 240 an
- * hour. The account's daily limit is in docs/waitlist.md.
- */
-export const EMAIL_BATCH = 40;
-/**
- * Waitlist and priority-list emails in 24 hours, invitations included. The account sends 1,000 a day at most, and the
- * rest are for orders, passes and signing in. A wave bigger than this carries on the next day by itself.
- */
-export const EMAILS_PER_DAY = 600;
+/** @typedef {{ kinds: Kind[], total: number, batch: number }} Share  Emails in 24 hours of these kinds in all, and in one run. */
 
-/** How many of those may go now: a batch, or what is left of the day's. @param {Env} env @param {Date} now */
-export const allowance = async (env, now) =>
-  Math.max(0, Math.min(EMAIL_BATCH, EMAILS_PER_DAY - (await waitlistEmailsSent(env.DB, now))));
+/**
+ * What the cron may send, at one run every 10 minutes. More than a day's carries on the next day by itself. The
+ * waitlist's go by Resend, a batch in about 10 seconds: a batch sent from a button has 30. The priority list and the
+ * reminders of people's days go by Cloudflare, and leave room in its 1,000 a day for orders and passes.
+ */
+export const SHARES = /** @satisfies {Record<string, Share>} */ ({
+  waitlist: { kinds: WAITLIST_KINDS, total: 6000, batch: 80 },
+  list: { kinds: ["priority_open", "priority_off", "occasion"], total: 600, batch: 40 },
+});
+
+/** How many of those may go now: a batch, or what is left of the day's. @param {Env} env @param {Share} share @param {Date} now */
+export const allowance = async (env, { kinds, total, batch }, now) =>
+  Math.max(0, Math.min(batch, total - (await emailsSent(env.DB, kinds, now))));
 
 /** @param {Env} env @param {Kind} kind @param {string} ref @param {string} text */
 export const alert = (env, kind, ref, text) =>

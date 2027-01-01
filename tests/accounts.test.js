@@ -25,6 +25,7 @@ import { insertPriorityEntry } from "../worker/db/priority.js";
 import { getSettings, saveSettings } from "../worker/db/settings.js";
 import { currentWaitlist } from "../worker/db/waitlist.js";
 import { emailKey, mailbox } from "../worker/domain/popup.js";
+import { FORM_LIMITS } from "../worker/notify.js";
 import { reconcilePayments } from "../worker/orders/jobs.js";
 import { popupRoutes } from "../worker/popups/public.js";
 import { shopRoutes } from "../worker/shop/routes.js";
@@ -376,10 +377,11 @@ test("the last of the day's codes are kept for people we know, and one busy netw
       )
       .bind(now.toISOString(), from, to)
       .run();
-  await sent(1, 150);
+  const { total } = FORM_LIMITS.account_code;
+  await sent(1, total / 2);
   for (let i = 0; i < CODES_PER_NETWORK; i++) await issueCode(env.DB, `n${i}@example.com`, now, { clientKey: "busy" });
   assert.deepEqual([await codeRoom(env.DB, "busy", now), await codeRoom(env.DB, "quiet", now)], ["full", "open"]);
-  await sent(151, 300 - CODES_KEPT);
+  await sent(total / 2 + 1, total - CODES_KEPT);
   assert.equal(await codeRoom(env.DB, "quiet", now), "kept");
 
   await sql()
@@ -395,7 +397,7 @@ test("the last of the day's codes are kept for people we know, and one busy netw
     emails.map((m) => m.to),
     ["ben@example.com"],
   );
-  await sent(301 - CODES_KEPT, 300);
+  await sent(total + 1 - CODES_KEPT, total);
   assert.equal(await codeRoom(env.DB, "quiet", now), "full");
 });
 
@@ -460,9 +462,9 @@ test("signing in leads back to the page they wanted, and only ever to one of our
 test("when the day's codes have run out it says so, not to try again in a few minutes", async () => {
   await sql()
     .prepare(
-      "INSERT INTO notifications (kind, ref, recipient, sent_at) SELECT 'account_code', 'x' || n, 'x' || n, ? FROM generate_series(1, 300) AS n",
+      "INSERT INTO notifications (kind, ref, recipient, sent_at) SELECT 'account_code', 'x' || n, 'x' || n, ? FROM generate_series(1, ?::int) AS n",
     )
-    .bind(new Date().toISOString())
+    .bind(new Date().toISOString(), FORM_LIMITS.account_code.total)
     .run();
   const refused = await browser().post("/account/sign-in", { email: "aisha@example.com" });
   assert.equal(refused.status, 503);

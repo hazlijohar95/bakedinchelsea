@@ -16,7 +16,7 @@ import {
 } from "../db/waitlist.js";
 import { leftForOthers, opensAt, selling } from "../domain/popup.js";
 import * as words from "../emails/waitlist.js";
-import { allowance, FORM_LIMITS, settle, waitlistEmail } from "../notify.js";
+import { allowance, FORM_LIMITS, SHARES, settle, waitlistEmail } from "../notify.js";
 import { liveState } from "../popups/live.js";
 import { sendPriorityEmails } from "../popups/notify.js";
 
@@ -44,7 +44,7 @@ export const sendJoined = (env, e, w, { to, code }) =>
     FORM_LIMITS.joined,
   );
 
-/** Lookups shared across one run, so a batch of 40 reads each pop-up and waitlist once. @param {Env} env @param {Date} now */
+/** Lookups shared across one run, so a batch reads each pop-up and waitlist once. @param {Env} env @param {Date} now */
 function cache(env, now) {
   /** @type {Map<string, Promise<Popup | null>>} */
   const popups = new Map();
@@ -92,7 +92,7 @@ const canChoose = (live) => selling(live.phase) && leftForOthers(live) > 0;
  * @param {Env} env @param {Date} now @param {number} [limit]
  */
 export async function sendInvitations(env, now, limit, c = cache(env, now)) {
-  const most = limit ?? (await allowance(env, now));
+  const most = limit ?? (await allowance(env, SHARES.waitlist, now));
   let tried = 0;
   for (const p of await c.current()) {
     if (tried >= most) break;
@@ -111,18 +111,17 @@ export async function sendInvitations(env, now, limit, c = cache(env, now)) {
 }
 
 /**
- * The cron's emails to the priority list and the waitlist. They share an allowance, and the priority list comes first.
+ * The cron's emails to the priority list, then the waitlist. Each has its own allowance.
  * Safe to repeat: every email goes through the ledger.
  * @param {Env} env @param {Date} now
  */
 export async function runWaitlistSchedules(env, now) {
-  let budget = await allowance(env, now);
+  await sendPriorityEmails(env, now);
+  let budget = await allowance(env, SHARES.waitlist, now);
   if (!budget) return;
-  budget -= await sendPriorityEmails(env, now, budget);
-  if (budget <= 0) return;
   const c = cache(env, now);
 
-  const retries = await confirmationsToRetry(env.DB, now, Math.min(10, budget));
+  const retries = await confirmationsToRetry(env.DB, now, Math.min(50, budget));
   budget -= retries.length;
   await settle(
     "waitlist_joined",

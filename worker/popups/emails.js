@@ -16,7 +16,7 @@ import { nextPopup } from "../emails/news.js";
 import { yourTurnNow } from "../emails/priority.js";
 import { invitation, lastCall } from "../emails/waitlist.js";
 import { field } from "../http.js";
-import { sendEmail } from "../notify.js";
+import { sendKind } from "../notify.js";
 import { sendWithResend } from "../resend.js";
 import { errorName, logEvent } from "../security/log.js";
 import { NUDGE_BEFORE_MS } from "../waitlist/notify.js";
@@ -43,7 +43,7 @@ const SAMPLE = {
 };
 
 /**
- * @typedef {{ kind: string, audience: Audience, name: string, when: string, mail: Rendered, stopUrl?: string }} Preview
+ * @typedef {{ kind: import("../db/ledger.js").Kind, audience: Audience, name: string, when: string, mail: Rendered, stopUrl?: string }} Preview
  *   By the ledger kind it is sent under. `stopUrl` is on those Resend sends.
  */
 
@@ -93,7 +93,7 @@ async function earlyEmails(c, p, notes) {
     ...(waitlist
       ? [
           {
-            kind: "waitlist_invite",
+            kind: /** @type {const} */ ("waitlist_invite"),
             audience: invited,
             name: "You're invited",
             when: `When you invite people on the Waitlist page, from ${dateTime(from)}. Anyone you invite before then gets it then.`,
@@ -108,7 +108,7 @@ async function earlyEmails(c, p, notes) {
             ),
           },
           {
-            kind: "waitlist_nudge",
+            kind: /** @type {const} */ ("waitlist_nudge"),
             audience: invited,
             name: "Last call",
             when: `By itself from ${dateTime(new Date(Date.parse(until) - NUDGE_BEFORE_MS).toISOString())}, to anyone invited who hasn't pre-ordered.`,
@@ -194,8 +194,9 @@ export async function sendTest(c, form) {
   try {
     const mail = { ...email.mail, to: c.admin, subject: `Test: ${email.mail.subject}` };
     // The way the real one goes, so a test shows that way works.
-    if (email.stopUrl) await sendWithResend(c.env, { ...mail, fromName: FROM_MARINA, stopUrl: email.stopUrl });
-    else await sendEmail(c.env, mail);
+    if (email.stopUrl)
+      await sendWithResend(c.env, { ...mail, from: c.env.NEWS_FROM, fromName: FROM_MARINA, stopUrl: email.stopUrl });
+    else await sendKind(c.env, email.kind, mail);
   } catch (error) {
     logEvent("email_failed", { ref: `test:${kind}`, error: errorName(error) });
     return { error: "The test couldn't be sent. Nobody else was emailed. Try again in a few minutes." };

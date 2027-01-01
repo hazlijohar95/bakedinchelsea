@@ -13,7 +13,17 @@ import { emailKey, eventDate } from "../domain/popup.js";
 import * as words from "../emails/popups.js";
 import { turnOff, yourTurnNow } from "../emails/priority.js";
 import { getsReminder } from "../emails/schedule.js";
-import { alert, allowance, email, notifyPaidAfterCancel, passEmail, remind, settle, waitlistEmail } from "../notify.js";
+import {
+  alert,
+  allowance,
+  email,
+  notifyPaidAfterCancel,
+  passEmail,
+  remind,
+  SHARES,
+  settle,
+  waitlistEmail,
+} from "../notify.js";
 import { liveState } from "./live.js";
 
 /** @typedef {import("../env.js").Env} Env */
@@ -200,12 +210,12 @@ async function tellPriority(env, popup, news, due) {
 }
 
 /**
- * Emails to the priority list, up to `limit`, for each pop-up Marina has started them for. Called by the cron and
- * straight after she starts them. Returns how many it tried.
- * @param {Env} env @param {Date} now @param {number} [limit]
+ * Emails to the priority list, a batch at a time, for each pop-up Marina has started them for. Called by the cron and
+ * straight after she starts them.
+ * @param {Env} env @param {Date} now
  */
-export async function sendPriorityEmails(env, now, limit) {
-  const most = limit ?? (await allowance(env, now));
+export async function sendPriorityEmails(env, now) {
+  const most = await allowance(env, SHARES.list, now);
   const popups = await listPopups(env.DB, { statuses: ["published", "cancelled"], endedAfter: now.toISOString() });
   let tried = 0;
   for (const popup of popups) {
@@ -215,7 +225,6 @@ export async function sendPriorityEmails(env, now, limit) {
     tried += due.length;
     await tellPriority(env, popup, news, due);
   }
-  return tried;
 }
 
 /**
@@ -226,7 +235,8 @@ export async function sendPriorityEmails(env, now, limit) {
  * @param {Env} env @param {Popup} popup @param {string} entryId @param {Date} now @param {string} [again]
  */
 export async function sendPriorityEmail(env, popup, entryId, now, again) {
-  if ((await priorityNews(env, popup, now)) !== "priority_open" || !(await allowance(env, now))) return false;
+  if ((await priorityNews(env, popup, now)) !== "priority_open" || !(await allowance(env, SHARES.list, now)))
+    return false;
   if (again !== undefined) await tellPriorityAgain(env.DB, entryId, popup.id, again);
   const due = await priorityToTell(env.DB, "priority_open", popup.id, now, 1, entryId);
   await tellPriority(env, popup, "priority_open", due);

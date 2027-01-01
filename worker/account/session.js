@@ -39,7 +39,7 @@ export const CODES_PER_ADDRESS_AGAIN = 8;
  */
 export const CODES_PER_NETWORK = 30;
 /** The last of the day's codes, kept for addresses that have something to sign in to. */
-export const CODES_KEPT = 60;
+export const CODES_KEPT = 300;
 /**
  * A device stays signed in this long after its last visit. A visit is written down once a day at most, so reading a
  * page rarely has to write.

@@ -7,7 +7,7 @@ import { websiteNow } from "../db/website.js";
 import { hourInMalaysia, todayInMalaysia } from "../domain/dates.js";
 import { reminderDays } from "../domain/occasions.js";
 import { occasionReminder } from "../emails/account.js";
-import { allowance, settle, waitlistEmail } from "../notify.js";
+import { allowance, SHARES, settle, waitlistEmail } from "../notify.js";
 
 /** @typedef {import("../env.js").Env} Env */
 
@@ -23,7 +23,7 @@ export async function sendOccasionReminders(env, now) {
   const due = await dueReminders(
     env.DB,
     reminderDays(todayInMalaysia(now), settings.leadDays),
-    await allowance(env, now),
+    await allowance(env, SHARES.list, now),
     now,
   );
   for (const o of due) {

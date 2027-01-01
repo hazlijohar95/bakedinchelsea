@@ -56,8 +56,8 @@ const dayBefore = (now) => new Date(now.getTime() - 24 * 60 * 60_000).toISOStrin
 /**
  * Record a delivery like `claim`, but only while its limits for the last 24 hours have room: `total` emails of these
  * `kinds` to anyone, and `each` to one mailbox, however its address was written: "+tags" and Gmail's dots don't make
- * another. The account may send 1,000 emails a day, order emails included, so what a stranger can set off with a form
- * must never use them up. Returns false when it must not be sent.
+ * another. The day's emails are limited, so what a stranger can set off with a form must never use them up. Returns
+ * false when it must not be sent.
  * @param {Database} db @param {Delivery} d @param {{ kinds: Kind[], total: number, each: number }} limit @param {Date} now
  */
 export async function claimWithin(db, d, limit, now) {
@@ -101,18 +101,6 @@ export async function alertsSent(db, kind, now) {
   const row = await db
     .prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind = ? AND recipient = 'telegram' AND sent_at > ?")
     .bind(kind, dayBefore(now))
-    .first();
-  return typeof row?.n === "number" ? row.n : 0;
-}
-
-/** Waitlist, priority-list and occasion emails sent in the last 24 hours. @param {Database} db @param {Date} now */
-export async function waitlistEmailsSent(db, now) {
-  const row = await db
-    .prepare(
-      `SELECT COUNT(*) AS n FROM notifications WHERE (kind LIKE 'waitlist_%' OR kind LIKE 'priority_%' OR kind = 'occasion')
-         AND kind NOT IN ('waitlist_failed', 'priority_start') AND sent_at > ?`,
-    )
-    .bind(dayBefore(now))
     .first();
   return typeof row?.n === "number" ? row.n : 0;
 }
