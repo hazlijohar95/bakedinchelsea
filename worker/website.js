@@ -15,7 +15,7 @@ import { withoutShop } from "./shop/layout.js";
 /** @typedef {import("./db/website.js").Website} Website */
 
 /** Never the website: answers for scripts, the admin and its files, and the payment page used in development. */
-const NOT_PAGES = /^\/(?:api|admin|admin-assets|dev)(?:\/|$)/;
+const NOT_PAGES = /^\/(?:admin\.css$|(?:api|admin|admin-assets|dev)(?:\/|$))/;
 /** The shop's own pages, which lead home while it's put away. */
 const SHOP_PAGES = /^\/(?:shop(?:\/.*)?|checkout|custom)$/;
 /** What the shop's pages post to. */

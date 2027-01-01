@@ -24,6 +24,7 @@ import { runPopupSchedules } from "./popups/schedule.js";
 import { enforceRetention } from "./retention.js";
 import { healthRoute } from "./security/health.js";
 import { errorFrames, errorName, logEvent } from "./security/log.js";
+import { sha256Hex } from "./security/secrets.js";
 import { shopRoutes } from "./shop/routes.js";
 import { runWaitlistSchedules } from "./waitlist/notify.js";
 import { waitlistRoutes } from "./waitlist/public.js";
@@ -48,16 +49,27 @@ const ROUTES = [
 ];
 
 /**
- * A file from site/ or the admin's bundles. One that isn't there is never kept: while a release spreads, a page from the
- * new one can ask for a file a moment before it is there, and `_headers` would have the browser keep that 404 for a year.
+ * Whether a file asked for by the hash of its content (/admin.css?v=, from tools/asset-version.mjs) is another release's.
+ * @param {Request} request @param {Response} file
+ */
+async function isAnotherRelease(request, file) {
+  const version = new URL(request.url).searchParams.get("v");
+  if (!version || file.status !== 200) return false;
+  return !(await sha256Hex(await file.clone().arrayBuffer())).startsWith(version);
+}
+
+/**
+ * A file from site/ or the admin's bundles. While a release spreads, a page from the new one can ask for a file a moment
+ * before it is there, and get a 404 or the last release's. `_headers` would have the browser keep that for a year, so it
+ * is never kept.
  * @param {Request} request @param {GuardEnv} env
  */
 async function staticFile(request, env) {
   const file = await env.ASSETS.fetch(request);
-  if (file.status !== 404) return file;
-  const missing = new Response(file.body, file);
-  missing.headers.set("cache-control", "no-store");
-  return missing;
+  if (file.status !== 404 && !(await isAnotherRelease(request, file))) return file;
+  const passing = new Response(file.body, file);
+  passing.headers.set("cache-control", "no-store");
+  return passing;
 }
 
 /** The guard turns a thrown error into a generic page and logs it; this tells Marina, once an hour per section. @param {Request} request @param {GuardEnv} env @param {ExecutionContext} ctx */

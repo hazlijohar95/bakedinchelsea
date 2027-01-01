@@ -126,6 +126,6 @@ node tools/admin-seed.mjs      # sample orders, requests and pop-ups, while npm 
 
 Sign in with an address listed in `ADMIN_EMAILS` in `.dev.vars`. In development, emails aren't sent; the sign-in link prints in the dev server's output.
 
-`npm run build` makes the production build: the Worker, and the browser bundles in `/admin-assets/`, which are cached for a year because their names carry a hash of their content.
+`npm run build` makes the production build: the Worker, and the browser bundles in `/admin-assets/`, which are cached for a year because their names carry a hash of their content. `admin.css` is too, by its `?v=`. While a release spreads, a new page can ask for a file the last release answers for; `staticFile` in `worker/index.js` sees that a bundle isn't there, or that the stylesheet's hash is another's, and has the browser not keep it.
 
 `npm run check` runs lint, the type checks (Worker, admin app, site scripts) and the tests. The tests run the loaders and actions directly. Nothing checks the React screens automatically, so try a changed screen in the browser.

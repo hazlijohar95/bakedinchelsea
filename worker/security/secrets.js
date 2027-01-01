@@ -13,8 +13,9 @@ export function newSecret() {
 /** @param {ArrayBuffer} bytes */
 const hex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 
-/** @param {string} value */
-export const sha256Hex = async (value) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+/** @param {string | ArrayBuffer} value */
+export const sha256Hex = async (value) =>
+  hex(await crypto.subtle.digest("SHA-256", typeof value === "string" ? new TextEncoder().encode(value) : value));
 
 /** A hash only someone with `secret` can make, so a short value can't be found by trying them all. @param {string} secret @param {string} value */
 export async function hmacHex(secret, value) {

@@ -3481,7 +3481,7 @@ body:has(.door) .main {
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
 }
-/* Signups over time: a column each, the friends' share of it at the foot, and what one holds written above. */
+/* Signups over time: a column each, with the referral links' share at its foot and the numbers written above. */
 .wl-chart {
   margin: 0;
 }

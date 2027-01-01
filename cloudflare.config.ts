@@ -39,8 +39,9 @@ const WORKER_PATHS = [
   "/api/*",
   "/admin",
   "/admin/*",
-  // So a bundle that isn't there yet answers with a 404 no browser keeps (staticFile in worker/index.js).
+  // So a bundle that isn't there yet, or the last release's stylesheet, is never kept (staticFile in worker/index.js).
   "/admin-assets/*",
+  "/admin.css",
   "/shop",
   "/shop/*",
   "/checkout",

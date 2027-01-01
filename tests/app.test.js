@@ -655,6 +655,32 @@ test("admin files are kept for a year and asked for by their content hash", () =
   assert.equal(lines[lines.indexOf("/assets/brand/*") + 1], "  Cache-Control: public, max-age=86400");
 });
 
+test("the last release's stylesheet is never kept under the next one's address", async () => {
+  const year = "public, max-age=31536000, immutable";
+  const css = read("admin.css");
+  const env = {
+    SITE_URL: ORIGIN,
+    PREVIEW_LOCK: "",
+    ASSETS: {
+      fetch: async (/** @type {Request} */ request) =>
+        request.headers.has("if-none-match")
+          ? new Response(null, { status: 304, headers: { "cache-control": year } })
+          : new Response(css, { headers: { "cache-control": year, "content-type": "text/css" } }),
+    },
+  };
+  const get = (/** @type {string} */ href, headers = {}) =>
+    worker.fetch(new Request(`${ORIGIN}${href}`, { headers }), env, { waitUntil() {} });
+  const stamped = /\/admin\.css\?v=[0-9a-f]{10}/.exec(documentRoute)?.[0] ?? "";
+  const right = await get(stamped);
+  assert.equal(right.headers.get("cache-control"), year);
+  assert.equal(await right.text(), css);
+  const early = await get("/admin.css?v=0123456789");
+  assert.deepEqual([early.status, early.headers.get("cache-control")], [200, "no-store"]);
+  assert.equal(await early.text(), css, "it still draws the page, until the next load");
+  assert.equal((await get(stamped, { "if-none-match": '"x"' })).status, 304);
+  assert.match(config, /WORKER_PATHS = \[[^\]]*"\/admin\.css"/);
+});
+
 test("a bundle that isn't there yet is never kept, though the ones that are last a year", async () => {
   const year = "public, max-age=31536000, immutable";
   const env = {
