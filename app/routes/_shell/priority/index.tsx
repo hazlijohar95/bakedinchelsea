@@ -56,7 +56,14 @@ function EarlyNotice({ next, now }: { next: Next; now: string }) {
   return (
     <section className="notice stack" aria-labelledby="next-h">
       <h2 id="next-h">{link}</h2>
-      <WhoWhen from={next.earlyFrom} until={next.opensAt} kept={next.listReserve} listOpen={next.listOpen} now={now} />
+      <WhoWhen
+        from={next.earlyFrom}
+        until={next.opensAt}
+        kept={next.listReserve}
+        listOpen={next.listOpen}
+        invitesOpen={next.invitesOpen}
+        now={now}
+      />
       {next.listReserve ? null : (
         <p className="with-help">
           <A className="tap" href={`/admin/popups/${next.id}`}>

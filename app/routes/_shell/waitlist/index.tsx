@@ -4,13 +4,13 @@ import { count } from "../../../../worker/admin/ui.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import { BEEN } from "../../../../worker/domain/waitlist.js";
 import { SHOWS, type Show } from "../../../../worker/waitlist/admin.js";
-import { inviteEmails, WhoWhen } from "../../../components/early";
+import { WhoWhen } from "../../../components/early";
 import { ActionForm, Field } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
 import { Matching, Pager, SearchBox } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
 import { A, Calm, Help, headingOf, Meter } from "../../../components/ui";
-import { Bars, Known, recordOf } from "../../../components/waitlist";
+import { Bars, InviteButtons, Invitees, InviteNow, Known, recordOf } from "../../../components/waitlist";
 import { actOnTicked, declineRest, getWaitlist, invite } from "../../../server/waitlist";
 
 type Search = { w?: string; show?: string; q?: string; page?: string };
@@ -67,17 +67,35 @@ function PhaseLine({ v }: { v: Ready }) {
   );
 }
 
+/** The invitations waiting for early access to open, and the way to send them now instead. */
+function Scheduled({ v }: { v: Ready }) {
+  const { emailsFrom, scheduled, problem } = v.plan;
+  if (!v.stats.scheduled || !emailsFrom) return null;
+  const people = count(scheduled.length, "person", "people");
+  return (
+    <div className="notice sending" role="note">
+      <p>
+        <strong>{count(v.stats.scheduled, "invitation")}</strong> scheduled for {dateTime(emailsFrom)}, when early
+        access opens. Invitations can be revoked until then.
+      </p>
+      {scheduled.length && !problem ? (
+        <InviteNow
+          ids={scheduled}
+          waitlistId={v.waitlist.id}
+          back={href(v, {})}
+          label={scheduled.length === 1 ? "Invite now" : `Invite all ${scheduled.length} now`}
+          ask={`Invite ${people} now instead?`}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 /** How far the invitation emails have got, until they have all gone. */
 function Sending({ v }: { v: Ready }) {
   const s = v.stats;
-  if (s.inviteSent >= s.invited) return null;
-  if (v.plan.emailsFrom)
-    return (
-      <p className="notice" role="note">
-        {count(s.invited - s.inviteSent, "invitation email")} scheduled for {dateTime(v.plan.emailsFrom)}. You can
-        revoke them until then.
-      </p>
-    );
+  const due = s.invited - s.scheduled;
+  if (s.inviteSent >= due) return null;
   const stuck = s.inviteFailed.length
     ? `Delivery failed for ${s.inviteFailed.slice(0, 5).join(", ")}${s.inviteFailed.length > 5 ? ` and ${s.inviteFailed.length - 5} more` : ""}. Retrying automatically. Check the address, or share the link via WhatsApp from their entry.`
     : v.popup?.kept && !v.popup.poolLeft
@@ -87,11 +105,11 @@ function Sending({ v }: { v: Ready }) {
     <div className="notice sending" role="note">
       <p>
         <strong>
-          {s.inviteSent} of {s.invited}
+          {s.inviteSent} of {due}
         </strong>{" "}
         invitation emails sent
       </p>
-      <Meter of={s.invited} parts={[{ n: s.inviteSent, tone: "sold" }]} />
+      <Meter of={due} parts={[{ n: s.inviteSent, tone: "sold" }]} />
       {stuck ? <p>{stuck}</p> : null}
     </div>
   );
@@ -118,10 +136,6 @@ function whoIsNext({ ids, names, unconfirmed, left }: Ready["plan"], size: numbe
     unsure: unsure ? `Unconfirmed emails: ${unsure} of ${n}.` : "",
   };
 }
-
-/** The people a button invites, sent by name so that pressing it twice can't reach anyone further down the list. */
-const Invitees = ({ ids }: { ids: string[] }) =>
-  ids.map((id) => <input type="hidden" name="ids" value={id} key={id} />);
 
 /** Whether anyone can be invited now, so the page has its Invite people button. */
 const canInvite = (v: Ready) => Boolean(v.popup && !v.plan.problem && v.plan.left);
@@ -207,31 +221,36 @@ function Plan({ v }: { v: Ready }) {
           </p>
         ) : null}
         <div className="row">
-          <button
-            type="submit"
-            className="btn primary"
-            data-confirm={`Send ${size === "1" ? "1 invitation" : `${size} invitations`}? ${inviteEmails(plan.emailsFrom)}${next?.unsure ? ` ${next.unsure}` : ""}`}
-          >
-            Invite next {size || "…"}
-          </button>
+          <InviteButtons
+            from={plan.emailsFrom}
+            label={`Invite next ${size || "…"}`}
+            ask={`Send ${size === "1" ? "1 invitation" : `${size} invitations`}?`}
+            note={next?.unsure}
+            primary
+          />
           <A className="tap" href={`/admin/popups/${popup.id}/emails`}>
             Preview email
           </A>
         </div>
       </ActionForm>
       {plan.shortlist.length ? (
-        <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, which: "next", back }}>
+        <ActionForm action={invite} hidden={{ waitlistId: v.waitlist.id, which: "next", back }} className="row">
           <Invitees ids={plan.shortlist} />
-          <button
-            type="submit"
-            className="btn"
-            data-confirm={`Invite all shortlisted (${plan.shortlist.length})? ${inviteEmails(plan.emailsFrom)}`}
-          >
-            Invite shortlisted ({plan.shortlist.length})
-          </button>
+          <InviteButtons
+            from={plan.emailsFrom}
+            label={`Invite shortlisted (${plan.shortlist.length})`}
+            ask={`Invite all shortlisted (${plan.shortlist.length})?`}
+          />
         </ActionForm>
       ) : null}
-      <WhoWhen from={popup.earlyFrom} until={popup.opensAt} kept={popup.kept} listOpen={popup.listOpen} now={v.now} />
+      <WhoWhen
+        from={popup.earlyFrom}
+        until={popup.opensAt}
+        kept={popup.kept}
+        listOpen={popup.listOpen}
+        invitesOpen={popup.invitesOpen}
+        now={v.now}
+      />
     </div>
   );
 }
@@ -278,9 +297,16 @@ function Demand({ v }: { v: Ready }) {
 function EntryRow({ e }: { e: Row }) {
   return (
     <li className={`wl-row${e.pick === 1 ? " is-picked" : ""}${e.pick === -1 ? " is-passed" : ""}`}>
-      {e.canInvite ? (
+      {e.canInvite || e.canOpen ? (
         <label className="wl-row__tick">
-          <input type="checkbox" name="ids" value={e.id} form="wl-ticked" aria-label={`Select ${e.name}`} />
+          <input
+            type="checkbox"
+            name="ids"
+            value={e.id}
+            form="wl-ticked"
+            aria-label={`Select ${e.name}`}
+            data-invited={e.canInvite ? undefined : ""}
+          />
         </label>
       ) : (
         <span className="wl-row__tick" />
@@ -316,16 +342,23 @@ function Entries({ v }: { v: Ready }) {
   const back = href(v, {});
   const list = useRef<HTMLOListElement>(null);
   const [ticked, setTicked] = useState(0);
-  const recount = () => setTicked(list.current?.querySelectorAll("input[name=ids]:checked").length ?? 0);
+  /** Those of them not invited yet. The others are invited for when early access opens, and can only be invited now. */
+  const [fresh, setFresh] = useState(0);
+  const recount = () => {
+    const boxes = [...(list.current?.querySelectorAll<HTMLInputElement>("input[name=ids]:checked") ?? [])];
+    setTicked(boxes.length);
+    setFresh(boxes.filter((box) => box.dataset.invited === undefined).length);
+  };
   // Fresh rows (after shortlisting or inviting, or another page) start with nothing ticked, so the bar never acts on
   // people from before.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the effect runs because the rows changed, not to read them
   useEffect(() => {
     for (const box of list.current?.querySelectorAll<HTMLInputElement>("input[name=ids]") ?? []) box.checked = false;
     setTicked(0);
+    setFresh(0);
   }, [v.rows]);
   if (!v.rows.length) return v.query ? null : <Calm>No entries.</Calm>;
-  const tickable = v.rows.some((r) => r.canInvite);
+  const tickable = v.rows.some((r) => r.canInvite || r.canOpen);
   return (
     <>
       <ol className="wl-rows" ref={list} onChange={recount}>
@@ -345,20 +378,16 @@ function Entries({ v }: { v: Ready }) {
             <Icon name="star" />
             Shortlist
           </button>
-          <button type="submit" name="do" value="pass" className="btn" disabled={!ticked}>
+          <button type="submit" name="do" value="pass" className="btn" disabled={!fresh}>
             Exclude
           </button>
           {v.plan.problem ? null : (
-            <button
-              type="submit"
-              name="do"
-              value="invite"
-              className="btn"
+            <InviteButtons
+              from={v.plan.emailsFrom}
+              ask="Invite the selected entries?"
               disabled={!ticked}
-              data-confirm={`Send ${count(ticked, "invitation")}? ${inviteEmails(v.plan.emailsFrom)}`}
-            >
-              Invite
-            </button>
+              later={fresh > 0}
+            />
           )}
         </ActionForm>
       ) : null}
@@ -456,6 +485,7 @@ function Waitlist() {
         </nav>
       ) : null}
       <Standing v={v} />
+      <Scheduled v={v} />
       <Sending v={v} />
       {canInvite(v) ? (
         <section id="invite" className="wl-invite" aria-label="Send invitations" hidden={!inviting}>
@@ -486,7 +516,7 @@ function Waitlist() {
               <Matching query={v.query} found={v.rows.length > 0} />
             ) : (
               <nav className="chips" aria-label="Entry filters">
-                {SHOW_IDS.map((id) => (
+                {SHOW_IDS.filter((id) => id !== "scheduled" || v.counts[id] || id === v.show).map((id) => (
                   <A
                     key={id}
                     href={href(v, { show: id, page: "1" })}

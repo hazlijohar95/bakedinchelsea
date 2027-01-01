@@ -58,8 +58,10 @@ export { cutoffFollowsDate, defaultCutoff, eveningBefore, ID, mytInstant, mytPar
  *
  * @typedef {PopupFields & {
  *   id: string, status: PopupStatus, publishedAt: string | null, cancelledAt: string | null,
- *   changedAt: string | null, revision: number, createdAt: string, updatedAt: string, listOpen: boolean
+ *   changedAt: string | null, revision: number, createdAt: string, updatedAt: string, listOpen: boolean,
+ *   invitesOpen: boolean
  * }} Popup  `listOpen`: Marina has told the whole priority list, so all of it may pre-order from then on.
+ *   `invitesOpen`: she has invited someone from the waitlist to pre-order now, before early access.
  *
  * @typedef {object} Usage  What passes and the tally already hold, from the store.
  * @property {Map<string, { held: number, tally: number }>} flavours  Per flavour slug.
@@ -199,14 +201,15 @@ export function usageWithout(usage, passes) {
 
 /**
  * A pop-up as it stands right now: its record, what is held, what is left, how much of that is `kept` for the priority
- * list (see keptForList), and its phase, for everyone and for someone on the priority list who has been told. popups/live.js builds it.
+ * list (see keptForList), and its phase, for everyone and for someone Marina has let in already. popups/live.js builds it.
  * @typedef {{ popup: Popup, usage: Usage, inv: Inventory, kept: number, phase: Phase, listPhase: Phase }} Live
  */
 
 /**
  * Where the pop-up stands now. Only draft and cancelled are stored; the rest follows from the clock and the stock.
- * `list`: as it stands for someone on the priority list once Marina has told them, whose early access starts there and
- * then, without waiting for everyone else's. Whether she has is `listOpen`, or for one person db/priority.js's STARTED.
+ * `list`: as it stands for someone Marina has let in already, whose early access starts there and then, without waiting
+ * for everyone else's. On the priority list that is `listOpen`, or for one person db/priority.js's STARTED; for someone
+ * from the waitlist it is their invitation's `opened_at`.
  * @param {Popup} p @param {Inventory} inv @param {Date} now @param {{ list?: boolean }} [who]
  * @returns {Phase}
  */

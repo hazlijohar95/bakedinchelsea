@@ -29,7 +29,7 @@ import { inviteUrl } from "../emails/waitlist.js";
 import { field } from "../http.js";
 import { livePopup } from "../popups/live.js";
 import { runWaitlistSchedules, sendInvitations } from "./notify.js";
-import { emailsFrom, invitable, invitePlan, inviteProblem, nextUp, passState, rank } from "./plan.js";
+import { emailsFrom, invitable, invitePlan, inviteProblem, nextUp, passState, rank, scheduled } from "./plan.js";
 
 /** @typedef {import("../admin/app.js").AdminCtx} AdminCtx */
 /** @typedef {import("../admin/app.js").ActionResult} ActionResult */
@@ -50,6 +50,7 @@ export const SHOWS = /** @type {const} */ ({
   all: "All",
   review: "To review",
   shortlist: "Shortlisted",
+  scheduled: "Scheduled",
   invited: "Invited",
   bought: "Pre-ordered",
   passed: "Excluded",
@@ -58,8 +59,8 @@ export const SHOWS = /** @type {const} */ ({
 /** @param {string} v @returns {v is Show} */
 const isShow = (v) => Object.hasOwn(SHOWS, v);
 
-/** @param {Entry} e @param {Show} show */
-function shows(e, show) {
+/** @param {Entry} e @param {Show} show @param {Live | null} live */
+function shows(e, show, live) {
   const state = passState(e);
   switch (show) {
     case "all":
@@ -68,14 +69,19 @@ function shows(e, show) {
       return e.pick === 0 && !e.inviteId && !state && !e.declinedAt;
     case "shortlist":
       return e.pick === 1 && !e.inviteId;
+    case "scheduled":
+      return scheduled(e, live) && state !== "bought";
     case "invited":
-      return Boolean(e.inviteId) && state !== "bought";
+      return Boolean(e.inviteId) && !scheduled(e, live) && state !== "bought";
     case "bought":
       return state === "bought";
     case "passed":
       return e.pick === -1 || Boolean(e.declinedAt);
   }
 }
+
+/** Whether someone invited for early access can be invited to order now instead. @param {Entry} e @param {Live | null} live */
+const canOpen = (e, live) => scheduled(e, live) && !passState(e);
 
 /** @param {string} q @param {Entry} e */
 function matches(q, e) {
@@ -131,16 +137,20 @@ export async function loadWaitlist(c, query) {
   const ranked = rank(entries);
   const show = query.show && isShow(query.show) ? query.show : "all";
   const q = (query.q ?? "").trim().slice(0, 100);
-  const listed = ranked.filter((e) => (q ? matches(q, e) : shows(e, show)));
+  const listed = ranked.filter((e) => (q ? matches(q, e) : shows(e, show, live)));
   const pages = Math.max(1, Math.ceil(listed.length / PAGE_SIZE));
   const page = Math.min(pages, Math.max(1, Number.parseInt(query.page ?? "1", 10) || 1));
 
   const { next, poolLeft, ...plan } = invitePlan(ranked, live, c.now);
+  const waiting = ranked.filter((e) => scheduled(e, live));
+  /** Those whose invitation works now, or will as soon as the email arrives. */
+  const open = ranked.filter((e) => e.inviteId && !scheduled(e, live));
   const now = c.now.getTime();
 
   /** @type {Record<Show, number>} */
-  const counts = { all: 0, review: 0, shortlist: 0, invited: 0, bought: 0, passed: 0 };
-  for (const e of ranked) for (const s of /** @type {Show[]} */ (Object.keys(SHOWS))) if (shows(e, s)) counts[s]++;
+  const counts = { all: 0, review: 0, shortlist: 0, scheduled: 0, invited: 0, bought: 0, passed: 0 };
+  for (const e of ranked)
+    for (const s of /** @type {Show[]} */ (Object.keys(SHOWS))) if (shows(e, s, live)) counts[s]++;
 
   return {
     section: /** @type {const} */ ("waitlist"),
@@ -174,18 +184,23 @@ export async function loadWaitlist(c, query) {
       referrals: e.referrals,
       invited: e.inviteId !== null,
       inviteSent: e.inviteSentAt !== null,
+      scheduled: scheduled(e, live),
       declined: e.declinedAt !== null,
       pass: e.pass ? { id: e.pass.id, state: passState(e) } : null,
       canInvite: invitable(e),
+      canOpen: !plan.problem && canOpen(e, live),
     })),
     stats: {
       joined: ranked.length,
       today: ranked.filter((e) => now - Date.parse(e.createdAt) < 24 * 60 * 60_000).length,
       confirmed: ranked.filter((e) => e.confirmedAt).length,
-      invited: ranked.filter((e) => e.inviteId).length,
-      inviteSent: ranked.filter((e) => e.inviteId && e.inviteSentAt).length,
+      invited: waiting.length + open.length,
+      /** How many of those wait for early access to open, their emails too. */
+      scheduled: waiting.length,
+      /** Of the rest, how many have been emailed. */
+      inviteSent: open.filter((e) => e.inviteSentAt).length,
       /** Their invitation email failed. The cron tries again, less and less often. */
-      inviteFailed: ranked.filter((e) => e.inviteId && !e.inviteSentAt && e.inviteFailed).map((e) => e.name),
+      inviteFailed: open.filter((e) => !e.inviteSentAt && e.inviteFailed).map((e) => e.name),
       bought: ranked.filter((e) => passState(e) === "bought").length,
       declined: ranked.filter((e) => e.declinedAt).length,
       declineSent: ranked.filter((e) => e.declinedAt && e.declineSent).length,
@@ -202,6 +217,7 @@ export async function loadWaitlist(c, query) {
           earlyFrom: earlyFrom(live.popup),
           opensAt: opensAt(live.popup),
           listOpen: live.popup.listOpen,
+          invitesOpen: live.popup.invitesOpen,
           poolLeft,
           kept: live.kept,
           perPersonMax: live.popup.perPersonMax,
@@ -216,6 +232,8 @@ export async function loadWaitlist(c, query) {
       /** Everyone left, in the same order, so the page invites the people it named and nobody else. */
       ids: next.map((e) => e.id),
       shortlist: next.filter((e) => e.pick === 1).map((e) => e.id),
+      /** Invited for when early access opens, whom she can invite to order now instead. */
+      scheduled: waiting.filter((e) => canOpen(e, live)).map((e) => e.id),
     },
   };
 }
@@ -246,7 +264,9 @@ export async function loadWaitlistEntry(c, id) {
       beenLabel: e.been && BEEN[e.been],
       sourceLabel: e.source ? (SOURCES[/** @type {keyof typeof SOURCES} */ (e.source)] ?? e.source) : "",
       passState: passState(e),
+      scheduled: scheduled(e, live),
       canInvite: invitable(e),
+      canOpen: canOpen(e, live),
     },
     friends,
     referrer: referrer ? { id: referrer.id, name: referrer.name } : null,
@@ -340,8 +360,9 @@ export async function saveEntryNote(c, form) {
  * Invite the signups the page showed her (`ids`): the ones she ticked, or with `which=next` the next few in ranking
  * order or the shortlist, which skip anyone who has got a place some other way since. The page names them, rather than
  * asking for "the next 10", so sending it again after a lost answer invites nobody new.
- * Refused while invitations would mean nothing (see inviteProblem). Once early access is open the first emails go at
- * once and the cron sends the rest; before that, the cron sends them when it opens.
+ * Refused while invitations would mean nothing (see inviteProblem).
+ * `do=invite_now` lets them order without waiting for early access, and lets in anyone here invited to wait for it. The
+ * first emails go at once and the cron sends the rest. Otherwise that happens when early access opens.
  * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
  */
 export async function invite(c, form) {
@@ -354,19 +375,21 @@ export async function invite(c, form) {
   const chosen = new Set(form.getAll("ids"));
   if (!chosen.size) return { error: "Select at least one entry to invite." };
   const people = ranked.filter((e) => chosen.has(e.id));
-  const ids = people.filter(field(form, "which", 5) === "next" ? nextUp : invitable).map((e) => e.id);
+  const open = field(form, "do", 10) === "invite_now";
+  const fresh = field(form, "which", 5) === "next" ? nextUp : invitable;
+  const ids = people.filter((e) => fresh(e) || (open && canOpen(e, live))).map((e) => e.id);
+  const to = back(form, `/admin/waitlist?w=${w.id}`);
   // Pressed again after an answer that never came: the page comes back as it now stands, and says so.
-  if (people.length && people.every((e) => e.inviteId))
-    return { to: withFlash(back(form, `/admin/waitlist?w=${w.id}`), "invited_already") };
+  if (!ids.length && people.length && people.every((e) => e.inviteId)) return { to: withFlash(to, "invited_already") };
   if (!ids.length) return { error: "The selected entries are already invited, excluded or pre-ordered." };
-  await inviteEntries(c.env.DB, w.id, ids, live.popup.id, c.now);
+  await inviteEntries(c.env.DB, w.id, ids, live.popup.id, c.now, { open });
   c.waitUntil(sendInvitations(c.env, c.now));
-  return { to: withFlash(back(form, `/admin/waitlist?w=${w.id}`), emailsFrom(live) ? "invited_later" : "invited") };
+  return { to: withFlash(to, !emailsFrom(live) ? "invited" : open ? "invited_now" : "invited_later") };
 }
 
 /**
- * The people ticked in the list: invite them (`do=invite`, the default), shortlist them (`do=shortlist`) or set them
- * aside (`do=pass`), so a busy evening's reading can be triaged in one pass.
+ * The people ticked in the list: invite them (`do=invite`, the default, or `do=invite_now`), shortlist them
+ * (`do=shortlist`) or set them aside (`do=pass`), so a busy evening's reading can be triaged in one pass.
  * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
  */
 export async function actOnTicked(c, form) {
@@ -376,8 +399,9 @@ export async function actOnTicked(c, form) {
   if (!w) return { to: "/admin/waitlist" };
   const ids = [...new Set(form.getAll("ids").filter((v) => typeof v === "string"))].filter((id) => ENTRY_ID.test(id));
   if (!ids.length) return { error: "Select at least one entry." };
-  // Someone invited since the page was drawn stays as they are: they could still buy.
-  await Promise.all(ids.map((id) => setPick(c.env.DB, w.id, id, what === "pass" ? -1 : 1, c.now)));
+  // Someone holding an invitation isn't set aside: they could still buy.
+  const done = await Promise.all(ids.map((id) => setPick(c.env.DB, w.id, id, what === "pass" ? -1 : 1, c.now)));
+  if (!done.some(Boolean)) return { error: "The selected entries have active invitations. Revoke them first." };
   return { to: withFlash(back(form, `/admin/waitlist?w=${w.id}`), what === "pass" ? "set_aside" : "shortlisted") };
 }
 

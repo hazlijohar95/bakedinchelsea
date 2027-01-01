@@ -23,7 +23,7 @@ async function refresh(card) {
   } catch {
     return;
   }
-  // Someone on the priority list who has been told is choosing already, before it opens to anyone else.
+  // Someone Marina has let in already is choosing now, before it opens to anyone else.
   if ((card.hasAttribute("data-for-list") ? live.listPhase : live.phase) !== card.dataset.phase) {
     location.reload();
     return;

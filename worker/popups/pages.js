@@ -302,7 +302,7 @@ function windowPicker(v) {
 
 /**
  * `link`: their personal link's values, which checkout asks for. `onList`: it's a place on the priority list, not a
- * waitlist invitation. `told`: Marina has told them, so they may choose already. `pass`: their paid pass's link, once
+ * waitlist invitation. `told`: Marina has let them in already, so they may choose before early access. `pass`: their paid pass's link, once
  * they've pre-ordered.
  * @typedef {{ name: string, email: string, phone: string, link: { w: string, k: string } | { p: string }, onList: boolean, told: boolean, pass: string | null }} Invitee
  */

@@ -292,6 +292,7 @@ function Groups({ v }: { v: View }) {
           until={v.popup.opensAt}
           kept={v.sales?.kept?.list ?? 0}
           listOpen={v.popup.listOpen}
+          invitesOpen={v.popup.invitesOpen}
           now={v.now}
         />
       ) : null}

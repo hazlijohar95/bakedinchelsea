@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
 import { localDb } from "../tools/local-db.mjs";
+import { accountRoutes } from "../worker/account/public.js";
 import { getOrder } from "../worker/db/orders.js";
 import { insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { insertPriorityEntry, listPriority } from "../worker/db/priority.js";
@@ -45,6 +46,7 @@ import {
 } from "../worker/waitlist/admin.js";
 import { runWaitlistSchedules } from "../worker/waitlist/notify.js";
 import { waitlistRoutes } from "../worker/waitlist/public.js";
+import { accountCookie } from "./support/account.js";
 
 const ORIGIN = "https://bakedinchelsea.com";
 const ADMIN = "marina@example.com";
@@ -1315,6 +1317,148 @@ test("inviting the next few again, after an answer that never came, invites nobo
     (await run(invite, { waitlistId: "waitlist-01", which: "next" })).error ?? "",
     /Select at least one entry to invite/,
   );
+});
+
+// ---- Inviting someone to order now, before early access ----
+
+/** An invitee's own page of the pop-up, their checkout, and what the page asks as they type. */
+const withInvite = async (/** @type {string} */ email) => {
+  const e = await entryOf(email);
+  const who = { name: e.name, email: e.email, phone: e.phone, invite: { w: e.id, k: e.access_key } };
+  return {
+    id: e.id,
+    page: () => popupHtml(`/popups/popup-02?w=${e.id}&k=${e.access_key}`),
+    buy: () => buy({ ...who, lines: [{ slug: "black-forest", qty: 1 }] }),
+    early: async () => {
+      const url = new URL(`${ORIGIN}/api/popup-early`);
+      const body = JSON.stringify({ popupId: "popup-02", ...who });
+      const headers = { origin: ORIGIN, "content-type": "application/json" };
+      return (await popupRoutes(new Request(url, { method: "POST", body, headers }), env, ctx, url))?.json();
+    },
+  };
+};
+/** @param {string[]} emails @param {string} how @param {Date} [now] */
+const inviteBy = async (emails, how, now) => {
+  const ids = await Promise.all(emails.map(async (email) => (await entryOf(email)).id));
+  return run(actOnTicked, { waitlistId: "waitlist-01", ids, do: how }, now);
+};
+const people = async (/** @type {string[]} */ ...names) => {
+  for (const [i, name] of names.entries())
+    await join({ email: `${name.toLowerCase()}@example.com`, phone: `011 2000 000${i}`, name });
+  emails = [];
+};
+const accountOf = async (/** @type {string} */ email) => {
+  const url = new URL(`${ORIGIN}/account`);
+  const headers = { cookie: await accountCookie(env.DB, email) };
+  return (await (await accountRoutes(new Request(url, { headers }), env, ctx, url))?.text()) ?? "";
+};
+
+test("invited now: emailed at once and can order days before early access, while the others invited wait", async () => {
+  await announced();
+  await openWaitlist({ popupId: "popup-02" });
+  await people("Ben", "Cara", "Dee");
+
+  assert.match((await inviteBy(["cara@example.com"], "invite")).to ?? "", /m=invited_later/);
+  assert.match((await inviteBy(["ben@example.com"], "invite_now")).to ?? "", /m=invited_now/);
+  assert.deepEqual(
+    emails.map((m) => m.to),
+    ["ben@example.com"],
+    "only Ben hears",
+  );
+  assert.match(emails[0].text, /Your early access is open now, until/);
+  assert.match(emails[0].text, /invited 1 of the 3 people/, "Cara's can still be revoked, so it isn't counted");
+  await runWaitlistSchedules(env, new Date());
+  assert.equal(emails.length, 1, "and only once");
+
+  const [ben, cara, dee] = await Promise.all(["ben", "cara", "dee"].map((name) => withInvite(`${name}@example.com`)));
+  const his = await ben.page();
+  assert.match(his, /You’re invited, Ben/);
+  assert.match(his, /data-phase="early" data-for-list/, "his page stays put as it refreshes its counts");
+  assert.match(his, /id="pop-form"/);
+  assert.match(await accountOf("ben@example.com"), /You’re invited[\s\S]*Choose slices/);
+  assert.equal((await ben.early())?.early, true);
+
+  // Nothing changes for Cara, who isn't told, or for anyone else.
+  assert.doesNotMatch(await cara.page(), /id="pop-form"/);
+  assert.doesNotMatch(await accountOf("cara@example.com"), /You’re invited/);
+  assert.equal((await cara.early())?.early, false);
+  assert.deepEqual([(await cara.buy()).status, (await dee.buy()).status], [409, 409]);
+  assert.match(await popupHtml("/popups/popup-02"), /data-phase="upcoming"[\s\S]*Join the waitlist/);
+  assert.equal((await popupState("popup-02")).listOnly, false);
+
+  const bought = await ben.buy();
+  assert.equal(bought.status, 200, bought.body.error);
+  await pay(bought.body.orderId);
+  assert.match(await ben.page(), /Pre-order confirmed/);
+
+  const v = await loadWaitlist(signedIn(), {});
+  assert.ok("plan" in v && v.plan);
+  assert.deepEqual([v.stats.invited, v.stats.scheduled, v.stats.inviteSent, v.stats.bought], [2, 1, 1, 1]);
+  assert.deepEqual([v.counts.scheduled, v.counts.invited, v.counts.bought], [1, 0, 1]);
+  assert.deepEqual(v.plan.scheduled, [cara.id]);
+  assert.equal(v.popup?.invitesOpen, true);
+});
+
+test("someone invited for early access can be invited now instead, and is emailed once", async () => {
+  await announced();
+  await openWaitlist({ popupId: "popup-02" });
+  await people("Ben", "Cara", "Dee");
+  await inviteBy(["ben@example.com", "cara@example.com"], "invite");
+  const ben = await withInvite("ben@example.com");
+  const before = await loadWaitlistEntry(signedIn(), ben.id);
+  assert.deepEqual([before?.entry.scheduled, before?.entry.canOpen, before?.entry.canInvite], [true, true, false]);
+
+  // Ticked with someone not invited yet: both can order now.
+  assert.match((await inviteBy(["ben@example.com", "dee@example.com"], "invite_now")).to ?? "", /m=invited_now/);
+  assert.deepEqual(emails.map((m) => m.to).sort(), ["ben@example.com", "dee@example.com"]);
+  assert.match((await inviteBy(["ben@example.com", "dee@example.com"], "invite_now")).to ?? "", /m=invited_already/);
+  assert.match((await inviteBy(["ben@example.com"], "invite")).to ?? "", /m=invited_already/, "nor put back to wait");
+  const after = await loadWaitlistEntry(signedIn(), ben.id);
+  assert.deepEqual([after?.entry.scheduled, after?.entry.canOpen], [false, false]);
+  assert.equal((await ben.buy()).status, 200);
+
+  // When early access opens, Cara hears, and nobody hears again.
+  emails = [];
+  const from = new Date(Date.parse((await popupState("popup-02")).earlyFrom));
+  await sendInvitesAt(from);
+  assert.deepEqual(
+    emails.map((m) => m.to),
+    ["cara@example.com"],
+  );
+});
+
+test("an invitation to order now can be revoked, and takes none of the slices reserved for the priority list", async () => {
+  await announced({
+    flavours: [{ slug: "black-forest", name: "Black Forest", stock: 2 }],
+    perPersonMax: 1,
+    listReserve: 1,
+  });
+  await openWaitlist({ popupId: "popup-02" });
+  await people("Ben", "Cara", "Dee");
+  await inviteBy(["ben@example.com", "cara@example.com", "dee@example.com"], "invite_now");
+  const [ben, cara, dee] = await Promise.all(["ben", "cara", "dee"].map((name) => withInvite(`${name}@example.com`)));
+
+  assert.match((await run(revoke, { id: ben.id })).to ?? "", /m=invite_revoked/);
+  assert.equal((await ben.buy()).status, 409);
+  assert.doesNotMatch(await ben.page(), /You’re invited|id="pop-form"/);
+
+  assert.equal((await cara.buy()).status, 200);
+  const refused = await dee.buy();
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error, /reserved for the priority list/);
+  assert.match((await inviteBy(["ben@example.com"], "invite_now")).error ?? "", /reserved for the priority list/);
+});
+
+test("nobody is invited once the slices have gone before early access opens, and an invitee isn't excluded", async () => {
+  await announced({ flavours: [{ slug: "black-forest", name: "Black Forest", stock: 1 }], perPersonMax: 1 });
+  await openWaitlist({ popupId: "popup-02" });
+  await people("Ben", "Cara");
+  await inviteBy(["ben@example.com"], "invite_now");
+  assert.match((await inviteBy(["ben@example.com"], "pass")).error ?? "", /active invitations/);
+  const bought = await (await withInvite("ben@example.com")).buy();
+  await pay(bought.body.orderId);
+  for (const how of ["invite", "invite_now"])
+    assert.match((await inviteBy(["cara@example.com"], how)).error ?? "", /is sold out/);
 });
 
 test("signups go twelve months after their waitlist closed, with their emails' ledger rows", async () => {

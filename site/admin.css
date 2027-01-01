@@ -3635,6 +3635,10 @@ span.wl-row__tick {
   .wl-ticked .btn svg {
     display: none;
   }
+  /* With both ways to invite, two rows of two. */
+  .wl-ticked:has([value="invite"]) .btn {
+    flex-basis: 40%;
+  }
 }
 .wl-parts {
   list-style: none;

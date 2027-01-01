@@ -3,7 +3,7 @@ import { dateTime } from "../../../../worker/domain/dates.js";
 import { ActionForm, Field, useSaveOnLeave } from "../../../components/forms";
 import { Page, title } from "../../../components/Page";
 import { A, Contact } from "../../../components/ui";
-import { InviteOne, Known, PickButtons, SendInvite } from "../../../components/waitlist";
+import { InviteNow, InviteOne, Known, PickButtons, SendInvite } from "../../../components/waitlist";
 import { getWaitlistEntry, revokeInvite, saveEntryNote } from "../../../server/waitlist";
 
 export const Route = createFileRoute("/_shell/waitlist/$id")({
@@ -74,13 +74,24 @@ function WaitlistEntry() {
               <>
                 <p>
                   Invited {e.invitedAt ? dateTime(e.invitedAt) : ""}.{" "}
-                  {e.inviteSentAt
-                    ? "Email sent."
-                    : v.emailsFrom
-                      ? `Email scheduled for ${dateTime(v.emailsFrom)}, when early access opens.`
-                      : "The email will be sent within a few minutes."}
+                  {e.scheduled && v.emailsFrom
+                    ? `${e.inviteSentAt ? "Early access opens" : "Email scheduled for"} ${dateTime(v.emailsFrom)}${e.inviteSentAt ? "" : ", when early access opens"}.`
+                    : e.inviteSentAt
+                      ? `Email sent ${dateTime(e.inviteSentAt)}.`
+                      : "The email will be sent within a few minutes."}{" "}
+                  {e.openedAt && v.emailsFrom && !e.passState ? "Can pre-order now, before early access opens." : null}
                 </p>
-                {v.invite && !e.passState && !v.emailsFrom ? (
+                {e.canOpen && !v.inviteProblem ? (
+                  <InviteNow
+                    ids={[e.id]}
+                    waitlistId={v.waitlist.id}
+                    back={back}
+                    label="Invite now"
+                    ask="Invite now instead?"
+                    who="This person"
+                  />
+                ) : null}
+                {v.invite && !e.passState && !e.scheduled ? (
                   <SendInvite url={v.invite.url} message={v.invite.message} phone={e.phone} />
                 ) : null}
                 {e.passState ? null : (

@@ -26,6 +26,11 @@ export const passState = (e) =>
 /** Whether Marina can invite this signup: not invited, not set aside, hasn't bought. @param {Entry} e */
 export const invitable = (e) => !e.inviteId && e.pick !== -1 && !passState(e);
 /**
+ * Whether this signup's invitation still waits for early access to open, its email too. Marina can invite them to order
+ * now instead. @param {Entry} e @param {Live | null} live
+ */
+export const scheduled = (e, live) => Boolean(e.inviteId && !e.openedAt && live && emailsFrom(live));
+/**
  * Whether they come up when she invites the next few. Someone told "not this time" does only when she picks them
  * herself, and so does someone on the priority list: they already have a place, and an invitation would use up a slice
  * meant for someone who hasn't.
@@ -69,7 +74,8 @@ export function inviteProblem(live, now) {
   if (!from || !until)
     return `Early access isn't configured for ${p.title}. Set the pre-order opening time and early access hours.`;
   if (now.getTime() >= Date.parse(until)) return `Pre-orders for ${p.title} are already open to everyone.`;
-  if (live.phase === "sold_out") return `${p.title} is sold out.`;
+  // For someone let in already, which is the first an invitation could be used.
+  if (live.listPhase === "sold_out") return `${p.title} is sold out.`;
   if (live.kept && !leftForOthers(live))
     return `The remaining ${live.kept} slices are reserved for the priority list. Add stock or reduce the priority list reserve to send more invitations.`;
   if (["closed", "live", "done", "cancelled"].includes(live.phase)) return `${p.title} isn't accepting pre-orders.`;
@@ -78,7 +84,7 @@ export function inviteProblem(live, now) {
 
 /**
  * When invitations made now would be emailed, or null for straight away. They wait for early access to open, so the
- * link in the email always works and the priority list has its turn first.
+ * link in the email always works and the priority list has its turn first, unless Marina invites them to order now.
  * @param {Live} live
  */
 export const emailsFrom = (live) => (live.phase === "upcoming" ? earlyFrom(live.popup) : null);

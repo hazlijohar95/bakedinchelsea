@@ -111,8 +111,7 @@ export function accountPage({
   for (const popup of popups) {
     if (bought.has(popup.id)) continue;
     const way = wayIn(popup, records, passport);
-    const told = popup.listOnly || records.toldOf.includes(popup.id);
-    const v = way?.onList && told ? forList(popup) : popup;
+    const v = way?.now ? forList(popup) : popup;
     // Once pre-orders have opened to everyone, or gone, no more invitations go out, so the pop-up's own card takes over.
     const invitesOver = v.phase !== "upcoming" && v.phase !== "early";
     if (!way && v.phase !== "open" && !(invitesOver && joined.has(v.id))) continue;
@@ -201,19 +200,35 @@ function pointsCard(p, rules) {
 
 /**
  * How this person may order before everyone else, and the page that lets them: their invitation, their place on the
- * priority list, or a full passport. In the order checkout uses them. An invitation stays unsaid until early access
- * opens, as its email does: until then Marina can take it back and they never hear of it.
- * @typedef {{ label: string, link: string, onList: boolean, once: string, stamps?: boolean }} WayIn  `stamps`: by the passport.
+ * priority list, or a full passport. In the order checkout uses them. An invitation that waits for early access stays
+ * unsaid until it opens, as its email does: until then Marina can take it back and they never hear of it.
+ * @typedef {{ label: string, link: string, onList: boolean, once: string, now: boolean, stamps?: boolean }} WayIn
+ *   `now`: Marina has let them in already, before early access opens. `stamps`: by the passport.
  * @param {PublicPopup} v @param {AccountRecords} records @param {import("../shop/member.js").Passport} passport
  * @returns {WayIn | null}
  */
-function wayIn(v, { signups, placeId }, passport) {
-  const signup = v.phase === "upcoming" ? null : signups.find((s) => s.invitedTo === v.id);
-  if (signup) return { label: "You’re invited", link: inviteUrl("", signup, v.id), onList: false, once: "invitation" };
+function wayIn(v, { signups, placeId, toldOf }, passport) {
+  const signup = signups.find(
+    (s) => s.invitedTo === v.id && (v.phase !== "upcoming" || (s.inviteOpen && v.earlyFrom !== null)),
+  );
+  if (signup) {
+    const link = inviteUrl("", signup, v.id);
+    return { label: "You’re invited", link, onList: false, once: "invitation", now: signup.inviteOpen };
+  }
   if (!v.earlyFrom) return null;
-  if (placeId) return { label: "Priority list", link: placeUrl("", placeId, v.id), onList: true, once: "place" };
+  if (placeId) {
+    const now = v.listOnly || toldOf.includes(v.id);
+    return { label: "Priority list", link: placeUrl("", placeId, v.id), onList: true, once: "place", now };
+  }
   if (passport.rewards > 0)
-    return { label: "Five stamps", link: `${v.url}?early`, onList: false, once: "early access", stamps: true };
+    return {
+      label: "Five stamps",
+      link: `${v.url}?early`,
+      onList: false,
+      once: "early access",
+      now: false,
+      stamps: true,
+    };
   return null;
 }
 

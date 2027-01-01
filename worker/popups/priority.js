@@ -149,6 +149,7 @@ export async function loadPriorityList(c) {
           earlyFrom: earlyFrom(next),
           opensAt: next.opensAt,
           listOpen: next.listOpen,
+          invitesOpen: next.invitesOpen,
           /** Slices kept for the list until then. */
           listReserve: next.listReserve,
         }

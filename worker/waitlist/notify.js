@@ -70,21 +70,22 @@ function cache(env, now) {
     live: (/** @type {Popup} */ p) => get(lives, p.id, () => liveState(env.DB, p, now)),
     note: (/** @type {string} */ id) => get(notes, id, async () => (await emailNotes(env.DB, id)).waitlist),
     waitlist: (/** @type {string} */ id) => get(waitlists, id, () => getWaitlist(env.DB, id)),
-    counts: (/** @type {string} */ id) => get(counts, id, () => waitlistCounts(env.DB, id)),
+    counts: (/** @type {string} */ id, /** @type {{ openOnly: boolean }} */ who) =>
+      get(counts, `${id}~${who.openOnly}`, () => waitlistCounts(env.DB, id, who)),
   };
 }
 
 /**
- * Whether an invitee could choose a slice now: early access is open, or pre-orders are, and something is left besides
- * the slices kept for the priority list, which an invitation can't take.
- * @param {Live} live
+ * Whether an invitee could choose a slice in this phase: early access is open to them, or pre-orders are, and something
+ * is left besides the slices kept for the priority list, which an invitation can't take.
+ * @param {Live} live @param {Live["phase"]} phase
  */
-const canChoose = (live) => selling(live.phase) && leftForOthers(live) > 0;
+const canChoose = (live, phase) => selling(phase) && leftForOthers(live) > 0;
 
 /**
  * Send waiting invitations, up to `limit`. Called by the cron and straight after Marina invites, so a small wave goes
- * at once. An invitation waits until its link can be used: for early access to open, or for an unpaid checkout to let
- * its slices go. Returns how many it tried.
+ * at once. An invitation waits until its link can be used: for early access to open, unless Marina invited them to order
+ * now, or for an unpaid checkout to let its slices go. Returns how many it tried.
  * @param {Env} env @param {Date} now @param {number} [limit]
  */
 export async function sendInvitations(env, now, limit, c = cache(env, now)) {
@@ -92,13 +93,16 @@ export async function sendInvitations(env, now, limit, c = cache(env, now)) {
   let tried = 0;
   for (const p of await c.current()) {
     if (tried >= most) break;
-    if (!canChoose(await c.live(p))) continue;
-    const due = await invitesToSend(env.DB, p.id, now, most - tried);
+    const live = await c.live(p);
+    // The phase for someone let in already. Once early access is open it is everyone's, so it covers both.
+    if (!canChoose(live, live.listPhase)) continue;
+    const who = { openOnly: !selling(live.phase) };
+    const due = await invitesToSend(env.DB, p.id, now, most - tried, who);
     tried += due.length;
     await settle(
       "waitlist_invite",
       due.map(async (e) => {
-        const [counts, note] = await Promise.all([c.counts(e.waitlistId), c.note(p.id)]);
+        const [counts, note] = await Promise.all([c.counts(e.waitlistId, who), c.note(p.id)]);
         await waitlistEmail(env, "waitlist_invite", e, words.invitation(e, p, counts, env.SITE_URL, now, note));
       }),
     );
@@ -144,7 +148,7 @@ export async function runWaitlistSchedules(env, now) {
   for (const p of await c.current()) {
     if (budget <= 0) break;
     const live = await c.live(p);
-    if (live.phase !== "early" || !canChoose(live)) continue;
+    if (live.phase !== "early" || !canChoose(live, live.phase)) continue;
     if (!lastHours(p, now)) continue;
     const due = await nudgesToSend(env.DB, p.id, now, LAST_CALL_AGE_MS, budget);
     budget -= due.length;

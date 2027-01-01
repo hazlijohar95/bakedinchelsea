@@ -23,11 +23,13 @@ const iconOr = (v, fallback) => {
 };
 
 /**
- * A pop-up's row, and whether Marina has started its emails to the priority list, which opens it to them
- * (startPriorityEmails in db/priority.js). @param {string} alias  The popups table, as the query names it.
+ * A pop-up's row, and who Marina has let in ahead of early access: the priority list, by starting its emails
+ * (startPriorityEmails in db/priority.js), and anyone she invited from the waitlist to order now (inviteEntries in
+ * db/waitlist.js). @param {string} alias  The popups table, as the query names it.
  */
 const POPUP = (alias) => `${alias}.*, EXISTS (SELECT 1 FROM notifications n
-  WHERE n.kind = 'priority_start' AND n.ref = ${alias}.id) AS list_open`;
+  WHERE n.kind = 'priority_start' AND n.ref = ${alias}.id) AS list_open,
+  EXISTS (SELECT 1 FROM priority_list i WHERE i.popup_id = ${alias}.id AND i.opened_at IS NOT NULL) AS invites_open`;
 
 /** @param {Record<string, unknown>} r @param {Record<string, unknown>[]} flavours @returns {Popup} */
 function toPopup(r, flavours) {
@@ -75,6 +77,7 @@ function toPopup(r, flavours) {
     createdAt: text(r.created_at),
     updatedAt: text(r.updated_at),
     listOpen: r.list_open === 1,
+    invitesOpen: r.invites_open === 1,
   };
 }
 

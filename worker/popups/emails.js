@@ -103,14 +103,16 @@ async function earlyEmails(c, p, notes) {
             kind: /** @type {const} */ ("waitlist_invite"),
             audience: invited,
             name: "Invitation",
-            when: `Sent when you invite entries from the Waitlist page. Invitations made before ${dateTime(from)} are sent at that time.`,
+            when:
+              c.now.getTime() < Date.parse(from)
+                ? `Sent from the Waitlist page. Invite now sends it immediately and enables pre-orders. Other invitations are sent on ${dateTime(from)}.`
+                : "Sent when you invite entries from the Waitlist page.",
             mail: invitation(
               SAMPLE,
               p,
-              await waitlistCounts(c.env.DB, waitlist.id),
+              await waitlistCounts(c.env.DB, waitlist.id, { openOnly: c.now.getTime() < Date.parse(from) }),
               site,
-              // As it will read when it goes, which is never before early access opens.
-              new Date(Math.max(c.now.getTime(), Date.parse(from))),
+              c.now,
               notes.waitlist,
             ),
           },

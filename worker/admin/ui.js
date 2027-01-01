@@ -130,6 +130,7 @@ export const FLASH = {
   email_test_sent: "Test email sent to your address.",
   invited: "Invitations queued. Emails are sent in batches over the next few minutes.",
   invited_later: "Invitations scheduled. Emails are sent when early access opens.",
+  invited_now: "Pre-order access enabled. Invitation emails are sent within a few minutes.",
   invited_already: "Already invited. No new invitations sent.",
   shortlisted: "Added to shortlist.",
   set_aside: "Excluded. No email sent. View under Excluded to restore.",

@@ -3,44 +3,65 @@ import { dateTime } from "../../worker/domain/dates.js";
 
 /**
  * What a confirmation says happens to the people invited. `from`: when their emails go, if they wait for early access
- * to open.
+ * to open. Otherwise the link works as soon as they have it.
  */
 export const inviteEmails = (from: string | null, who = "Each person") =>
-  `${who} will be emailed a unique link${from ? ` on ${dateTime(from)}, when early access opens` : " now"}.`;
+  `${who} will be emailed a unique link ${from ? `on ${dateTime(from)}, when early access opens` : "now and can pre-order immediately"}.`;
+
+/** Those of these there are, in one line that starts with a capital. */
+function sentence(parts: string[], between = ", ") {
+  const line = parts.filter(Boolean).join(between);
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
 
 /**
- * Who can pre-order a pop-up when, as steps on a line with those happening now marked. The priority list has a step of its
- * own once Marina has told them (`listOpen`), if that was before early access opened. Said the same way wherever
- * it matters: its own page, the waitlist and the priority list. `kept`: slices only the priority list can take until
- * everyone can. Nothing without an early window.
+ * Who can pre-order a pop-up when, as steps on a line with those happening now marked. Whoever Marina has let in before
+ * early access opened has a step of their own: the priority list once she has told them (`listOpen`), and anyone she
+ * invited from the waitlist to order now (`invitesOpen`). Said the same way wherever it matters: its own page, the
+ * waitlist and the priority list. `kept`: slices only the priority list can take until everyone can. Nothing without an
+ * early window.
  */
 export function WhoWhen({
   from,
   until,
   kept,
   listOpen,
+  invitesOpen,
   now,
 }: {
   from: string | null;
   until: string | null;
   kept: number;
   listOpen: boolean;
+  invitesOpen: boolean;
   /** The server's time, so the page it draws and the browser's agree. */
   now: string;
 }) {
   if (!from || !until) return null;
   const at = Date.parse(now);
-  const listOnly = listOpen && at < Date.parse(from);
+  const before = at < Date.parse(from);
+  const [listNow, invitesNow] = [before && listOpen, before && invitesOpen];
   const list = `Priority list${kept ? ` (${count(kept, "slice")} reserved)` : ""}`;
   const steps = [
-    ...(listOnly ? [{ when: "", on: true, who: list, detail: "Via their invitation link" }] : []),
+    ...(listNow || invitesNow
+      ? [
+          {
+            when: "",
+            on: true,
+            who: sentence([listNow ? list : "", invitesNow ? "waitlist entries invited now" : ""], " and "),
+            detail: "Via their invitation link",
+          },
+        ]
+      : []),
     {
       when: from,
       on: at >= Date.parse(from) && at < Date.parse(until),
       who: "Early access",
-      detail: listOnly
-        ? "Waitlist invitations, five-stamp customers"
-        : `${list}, waitlist invitations, five-stamp customers`,
+      detail: sentence([
+        listNow ? "" : list,
+        invitesNow ? "other waitlist invitations" : "waitlist invitations",
+        "five-stamp customers",
+      ]),
     },
     { when: until, on: at >= Date.parse(until), who: "Everyone", detail: "" },
   ];

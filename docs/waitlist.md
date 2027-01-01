@@ -9,7 +9,7 @@ The first one, `waitlist-01` "Pop-up №2", opens 25 December 2026 at 00:00 and 
 1. **Settings.** Set the name, when it opens and closes, and **Linked pop-up**: the pop-up invitees pre-order at. The cake question offers what that pop-up sells once it's published, and the menu until then. List flavours here only to ask about something else. "Surprise me" is always added.
 2. **The pop-up.** In **Pop-ups**, set **Pre-orders open** and **Early access** hours, then publish. It can go up while the waitlist is open: its page asks people to join, and nobody can order yet ([popups.md](popups.md), "Announcing it first"). Pre-orders have to open after the waitlist closes. An invitation is early access, so the admin refuses to invite until the pop-up is published, has an early window, and hasn't opened to everyone or sold out. Invitations and reminders not yet sent wait while it is sold out. It says which of these is missing.
 3. **Read the list.** **Waitlist** ranks everyone, best first, with each person's answers and the reasons for their rank. Open someone, or tick a few in the list, then tap **Shortlist** to put them first, or **Exclude** to put them last. She keeps her place in the list, and a note says what happened, with **Undo**. Tick several to shortlist them in one go. Tap a name to see the details, add a note, or see who else used the same phone.
-4. **Invite.** The page is the list of people. **Send invitations** at the top opens the panel for it, and a line there says why when nobody can be invited yet. Three ways: the next N in ranking order, skipping anyone already on the priority list (the box starts at 10 at most, names who they are and says how many haven't confirmed their email; beside it is the number that would cover the slices left, from what each person said they'd want), the shortlist, or the people ticked in the list, who can be shortlisted or excluded together too. **The email goes only once its link works**: anyone invited before early access opens gets it when it does, after the priority list's emails, and until then she can take an invitation back and they never hear of it: their account doesn't mention it either. Once early access is open, the first 40 emails go at once and the 10-minute cron sends the rest, 40 a run. A line at the top says how many emails have gone until they all have, and the **Pre-ordered** tab counts who has paid. Inviting a few more than the slices cover is safe: slices go to whoever pays first, and nobody can buy more than the per-person limit. For a second wave, an invitation emailed over a day ago and not used stops counting as spoken for (`ANSWER_MS`), so the number beside the box covers what the first wave leaves. The invitation still works.
+4. **Invite.** The page is the list of people. **Send invitations** at the top opens the panel for it, and a line there says why when nobody can be invited yet. Three ways: the next N in ranking order, skipping anyone already on the priority list (the box starts at 10 at most, names who they are and says how many haven't confirmed their email; beside it is the number that would cover the slices left, from what each person said they'd want), the shortlist, or the people ticked in the list, who can be shortlisted or excluded together too. Until early access opens, each way has two buttons: **Invite for** that day, and **Invite now** (see "Two kinds of invitation" below). **The email goes only once its link works**: anyone invited for early access gets it when that opens, after the priority list's emails, and until then she can take an invitation back and they never hear of it: their account doesn't mention it either. Anyone invited now gets it at once. Once early access is open there is one button, and the first 40 emails go at once and the 10-minute cron sends the rest, 40 a run. A line at the top says how many emails have gone until they all have, and the **Pre-ordered** tab counts who has paid. Inviting a few more than the slices cover is safe: slices go to whoever pays first, and nobody can buy more than the per-person limit. For a second wave, an invitation emailed over a day ago and not used stops counting as spoken for (`ANSWER_MS`), so the number beside the box covers what the first wave leaves. The invitation still works.
 5. **Send it again by hand.** If someone says the email never came, their page has their link with **Copy link** and **Send on WhatsApp** (a message ready to go). The link is the invitation, so send it only to them: whoever opens it can use it. **Revoke invitation** is there too, unless a pass already used it.
 6. **After it closes,** **Send “not selected” email** emails everyone who wasn't invited and isn't on the priority list, saying when any slices left go on sale. Anyone can still be invited afterwards.
 7. **If the pop-up is cancelled,** invitees who hadn't paid get an email saying so within 10 minutes (`waitlist_off`). Those who paid get the refund email instead.
@@ -71,10 +71,26 @@ The first three count only once the email is confirmed, and match by that email,
 
 The priority list outweighs everything else together (at most 85), as promised at the last pop-up. The weights are in `WEIGHTS` in `worker/domain/waitlist.js`.
 
+## Two kinds of invitation
+
+Until early access opens, Marina chooses for each person:
+
+| Button             | The email goes          | They can pre-order      |
+| ------------------ | ----------------------- | ----------------------- |
+| **Invite for** day | When early access opens | When early access opens |
+| **Invite now**     | At once                 | At once, by their link  |
+
+- It is the same invitation either way: one pre-order at this pop-up, by the link, whoever pays first. `opened_at` on its row says she let it in early; null waits. It isn't a place on the priority list, which would carry on to the next pop-up and count as the list's in the numbers.
+- Someone invited for early access can be invited now instead: from the notice at the top (everyone), by ticking them under **Scheduled**, or from their own page. They are emailed once. It doesn't go the other way: revoke the invitation and make a new one.
+- **Invite now** works while the waitlist is still open, and changes nothing for the public: the pop-up's page still asks people to join.
+- It gives the time, not the slices reserved for the priority list, which an invitation never takes.
+- The email's "we've invited 5 of the 80 people" leaves out invitations still waiting for early access.
+
 ## How an invitation works
 
 An invitation is a `priority_list` row with `popup_id` (it counts only at that pop-up) and `waitlist_entry_id` (the signup). So the invitee buys through the pop-up's ordinary checkout, and the single guarded insert that already enforces stock, the per-person limit and one early pre-order per place enforces the invitation too. Nothing about payment, passes, the door or refunds is new.
 
+- Before early access opens, checkout lets in only who Marina has let in already (`letInOnly` in `priorityFor`): a place on the priority list she has told, or an invitation with `opened_at`. Their page is drawn as it will be in early access (`forList()`).
 - The invitation link is `/popups/<id>?w=<signup>&k=<key>`. It fills in their name, email and phone, shows a welcome and lets them in: the key proves the email reached them. Typing an invitee's email or phone without the link doesn't, and says nothing about whether they were invited. Each invitation makes one pre-order, so a forwarded link gives the place away, like giving away a pass.
 - Invitations are hidden from **Pop-ups → Priority list** and its numbering.
 - Someone on both the hand-written list and invited uses the invitation first, keeping their hand-written place for a later pop-up.
@@ -91,7 +107,7 @@ All go through the `notifications` ledger, so each person gets each one once, wh
 | ----------------- | ------------------------------------------------------------------------------------------------------------ |
 | `waitlist_joined` | On joining, with the code and share links. If it failed, the cron sends one with a confirm link, for 2 days. |
 | `account_code`    | Each time a code is asked for, or someone joins again ([accounts.md](accounts.md)).                          |
-| `waitlist_invite` | When invited, or when early access opens if that's later: 80 at once, the rest by the cron.                  |
+| `waitlist_invite` | When invited now, or when early access opens: 80 at once, the rest by the cron.                              |
 | `waitlist_nudge`  | Once, in the last 12 hours of early access, to invitees who haven't paid, emailed 3+ hours before.           |
 | `waitlist_regret` | When Marina sends "not this time" after the close.                                                           |
 

@@ -307,7 +307,7 @@ export async function entryKeys(db, id) {
   const row = await db
     .prepare(
       `SELECT e.id, e.waitlist_id, e.code, e.access_key, e.name, e.email, e.phone, e.confirmed_at,
-         i.popup_id AS invite_popup_id
+         i.popup_id AS invite_popup_id, i.opened_at AS invite_opened_at
        FROM waitlist_entries e LEFT JOIN priority_list i ON i.waitlist_entry_id = e.id WHERE e.id = ?`,
     )
     .bind(id)
@@ -323,6 +323,8 @@ export async function entryKeys(db, id) {
     phone: text(row.phone),
     confirmed: row.confirmed_at !== null,
     invitePopupId: nullable(row.invite_popup_id),
+    /** They may order already, without waiting for early access. */
+    inviteOpen: row.invite_opened_at !== null,
   };
 }
 
@@ -387,6 +389,7 @@ export async function confirmEntry(db, id, now) {
  * @property {string | null} invitedAt
  * @property {string | null} inviteId  The priority_list row that is their invitation.
  * @property {string | null} invitePopupId  The pop-up their invitation is for.
+ * @property {string | null} openedAt  When Marina let them order without waiting for early access, or null.
  * @property {{ id: string, status: Status } | null} pass  Their holding pass for the waitlist's pop-up, if any.
  * @property {string | null} inviteSentAt  When its email went.
  * @property {boolean} inviteFailed  Its email has failed at least once.
@@ -428,6 +431,7 @@ function toEntry(r) {
     invitedAt: nullable(r.invited_at),
     inviteId: nullable(r.invite_id),
     invitePopupId: nullable(r.invite_popup_id),
+    openedAt: nullable(r.opened_at),
     pass: r.pass_id ? { id: text(r.pass_id), status: /** @type {Status} */ (text(r.pass_status)) } : null,
     inviteSentAt: nullable(r.invite_sent_at),
     inviteFailed: num(r.invite_failed) > 0,
@@ -469,7 +473,7 @@ const ENTRY_SELECT = `SELECT e.*,
     EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = ?2 AND ${holding("o")}
       AND (o.email_key = e.email_key OR o.phone = e.phone)) AS maybe_pass,
     (SELECT COUNT(*) FROM waitlist_entries r WHERE r.referred_by = e.id AND r.confirmed_at IS NOT NULL) AS referrals,
-    i.id AS invite_id, i.created_at AS invited_at, i.popup_id AS invite_popup_id,
+    i.id AS invite_id, i.created_at AS invited_at, i.popup_id AS invite_popup_id, i.opened_at,
     po.id AS pass_id, po.status AS pass_status,
     (SELECT MAX(n.sent_at) FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id) AS invite_sent_at,
     EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_failed' AND n.ref = e.id
@@ -537,15 +541,17 @@ const INVITE_KINDS = "('waitlist_invite', 'waitlist_nudge', 'waitlist_off')";
  * Invite signups to a pop-up: each gets a priority-list place that counts only at that pop-up. A signup already
  * invited to it is left as it is, so a double tap invites nobody twice; an invitation to an earlier pop-up is
  * replaced, and a "not this time" that hasn't gone yet is dropped, or it would go once the waitlist moves to its next
- * pop-up. The link in their email is what uses it, so their phone, which nobody has checked, isn't copied. Four
- * statements however many people. Returns how many were invited.
+ * pop-up. The link in their email is what uses it, so their phone, which nobody has checked, isn't copied. At most five
+ * statements however many people.
+ * `open`: they may order now, without waiting for early access. That includes anyone here already invited.
  * @param {Database} db @param {string} waitlistId @param {string[]} ids @param {string} popupId @param {Date} now
+ * @param {{ open?: boolean }} [how]
  */
-export async function inviteEntries(db, waitlistId, ids, popupId, now) {
-  if (!ids.length) return 0;
+export async function inviteEntries(db, waitlistId, ids, popupId, now, { open = false } = {}) {
+  if (!ids.length) return;
   const rows = JSON.stringify([...new Set(ids)].map((entry) => ({ entry, id: crypto.randomUUID() })));
   const chosen = `SELECT e.id FROM jsonb_array_elements(?1::jsonb) AS j (invite) JOIN waitlist_entries e ON e.id = j.invite ->> 'entry' WHERE e.waitlist_id = ?2`;
-  const [, , invited] = await db.batch([
+  await db.batch([
     db
       .prepare(`DELETE FROM priority_list WHERE waitlist_entry_id IN (${chosen}) AND popup_id IS DISTINCT FROM ?3`)
       .bind(rows, waitlistId, popupId),
@@ -563,6 +569,15 @@ export async function inviteEntries(db, waitlistId, ids, popupId, now) {
          WHERE e.waitlist_id = ?2 AND NOT EXISTS (SELECT 1 FROM priority_list p WHERE p.waitlist_entry_id = e.id)`,
       )
       .bind(rows, waitlistId, now.toISOString(), popupId),
+    ...(open
+      ? [
+          db
+            .prepare(
+              `UPDATE priority_list SET opened_at = ?3 WHERE opened_at IS NULL AND waitlist_entry_id IN (${chosen})`,
+            )
+            .bind(rows, waitlistId, now.toISOString()),
+        ]
+      : []),
     db
       .prepare(
         `UPDATE waitlist_entries SET declined_at = NULL WHERE declined_at IS NOT NULL AND id IN (${chosen})
@@ -570,7 +585,6 @@ export async function inviteEntries(db, waitlistId, ids, popupId, now) {
       )
       .bind(rows, waitlistId),
   ]);
-  return invited?.meta.changes ?? 0;
 }
 
 /**
@@ -665,14 +679,15 @@ const toOutgoing = (r) => ({
 
 /**
  * Invitations to a pop-up whose email hasn't gone, oldest first. The caller decides whether they can be used yet.
- * @param {Database} db @param {string} popupId @param {Date} now @param {number} limit
+ * `openOnly`: early access hasn't opened, so only those who may order already.
+ * @param {Database} db @param {string} popupId @param {Date} now @param {number} limit @param {{ openOnly: boolean }} who
  */
-export async function invitesToSend(db, popupId, now, limit) {
+export async function invitesToSend(db, popupId, now, limit, { openOnly }) {
   const { results } = await db
     .prepare(
       `SELECT e.id, e.waitlist_id, e.access_key, e.code, e.name, e.email, i.popup_id
        FROM priority_list i JOIN waitlist_entries e ON e.id = i.waitlist_entry_id
-       WHERE i.popup_id = ?2 AND e.email <> ''
+       WHERE i.popup_id = ?2 AND e.email <> '' ${openOnly ? "AND i.opened_at IS NOT NULL" : ""}
          AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id)
          AND ${sendable("waitlist_invite", "e.id")}
        ORDER BY i.created_at, e.id LIMIT ?3`,
@@ -779,13 +794,18 @@ export async function confirmationsToRetry(db, now, limit) {
   return results.map(toOutgoing);
 }
 
-/** Totals for an email: invited and paid passes, for the invitation's words. @param {Database} db @param {string} waitlistId */
-export async function waitlistCounts(db, waitlistId) {
+/**
+ * How many are on a waitlist and how many of them are invited, for the invitation's words. `openOnly`: early access
+ * hasn't opened, so only those who may order already count. Nobody else has been told, and Marina can still revoke it.
+ * @param {Database} db @param {string} waitlistId @param {{ openOnly: boolean }} who
+ */
+export async function waitlistCounts(db, waitlistId, { openOnly }) {
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS total,
          (SELECT COUNT(*) FROM waitlist_entries e JOIN waitlists w ON w.id = e.waitlist_id
-           JOIN priority_list i ON i.waitlist_entry_id = e.id AND i.popup_id = w.popup_id WHERE e.waitlist_id = ?1) AS invited
+           JOIN priority_list i ON i.waitlist_entry_id = e.id AND i.popup_id = w.popup_id
+           WHERE e.waitlist_id = ?1 ${openOnly ? "AND i.opened_at IS NOT NULL" : ""}) AS invited
        FROM waitlist_entries WHERE waitlist_id = ?1`,
     )
     .bind(waitlistId)

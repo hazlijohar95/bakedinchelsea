@@ -117,6 +117,7 @@ export function popupPreview(typed, { usage, publishedAt, now, waitlist = null, 
     createdAt: at,
     updatedAt: at,
     listOpen: false,
+    invitesOpen: false,
   };
   const held = usage ?? { flavours: new Map(), held: 0, listHeld: 0, passes: 0, windows: new Map() };
   const inv = inventory(popup, held);

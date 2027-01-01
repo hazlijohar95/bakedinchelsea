@@ -83,11 +83,11 @@ export function publicView({ popup: p, usage, inv, kept, phase, listPhase }, wai
     cover: p.cover,
     url: `/popups/${p.id}`,
     phase,
-    /** The phase for someone on the priority list whom Marina has told. See forList. */
+    /** The phase for someone Marina has let in already. See forList. */
     listPhase,
     /** The whole priority list has been told and may choose, and nobody else yet. */
     listOnly: p.listOpen && phase === "upcoming" && listPhase !== "upcoming",
-    /** Seen as someone on the priority list sees it. */
+    /** Seen as someone Marina has let in already sees it. */
     asList: false,
     waitlist: phase === "upcoming" || phase === "early" ? waitlist : null,
     preorders: offersPreorders(p),
@@ -119,7 +119,8 @@ export function publicView({ popup: p, usage, inv, kept, phase, listPhase }, wai
 /** @typedef {ReturnType<typeof publicView>} PublicPopup */
 
 /**
- * The same, as someone on the priority list sees it once Marina has told them. site/js/shop/popup.js and account.js read the counts the same way.
+ * The same, as someone Marina has let in already sees it: told on the priority list, or invited from the waitlist to
+ * order now. site/js/shop/popup.js and account.js read the counts the same way.
  * @param {PublicPopup} v @returns {PublicPopup}
  */
 export const forList = (v) => ({ ...v, phase: v.listPhase, selling: selling(v.listPhase), asList: true });

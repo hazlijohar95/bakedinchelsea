@@ -1072,7 +1072,7 @@ export function PopupEditor(props: EditorProps) {
           label="Early access (hours)"
           name="earlyHours"
           className="narrow"
-          help="How long before general opening waitlist invitees and five-stamp customers can pre-order. Priority list customers can pre-order as soon as they're invited. Enter 0 to disable early access."
+          help="How long before general opening waitlist invitees and five-stamp customers can pre-order. Priority list customers can pre-order as soon as they're invited, and so can waitlist entries you invite now. Enter 0 to disable early access."
           errors={errors}
         >
           {(c) => (

@@ -356,6 +356,7 @@ export async function accountCounts(db, since) {
  * @property {boolean} declined  The "not this time" email has gone. Until it does, Marina can still change her mind.
  * @property {boolean} confirmed  Its owner proved it is theirs. Otherwise anyone could have typed this email.
  * @property {string | null} invitedTo  The pop-up they're invited to.
+ * @property {boolean} inviteOpen  They may order already, without waiting for early access.
  * @property {{ id: string, title: string, opensAt: string, closesAt: string, popupId: string | null,
  *   popupOver: boolean }} waitlist  `popupOver`: its pop-up was cancelled, or has been.
  *
@@ -400,7 +401,7 @@ export async function recordsOfAccount(db, emailKey, now) {
   const [signups, orders, requests, places] = await db.batch([
     db
       .prepare(
-        `SELECT e.id, e.code, e.access_key, e.name, e.phone, e.confirmed_at, i.popup_id AS invited_to,
+        `SELECT e.id, e.code, e.access_key, e.name, e.phone, e.confirmed_at, i.popup_id AS invited_to, i.opened_at,
            EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_regret' AND n.ref = e.id) AS declined,
            w.id AS waitlist_id, w.title, w.opens_at, w.closes_at, w.popup_id, p.status AS popup_status, p.ends_at
          FROM waitlist_entries e JOIN waitlists w ON w.id = e.waitlist_id LEFT JOIN popups p ON p.id = w.popup_id
@@ -452,6 +453,7 @@ export async function recordsOfAccount(db, emailKey, now) {
       declined: r.declined === 1,
       confirmed: r.confirmed_at !== null,
       invitedTo: nullable(r.invited_to),
+      inviteOpen: r.opened_at !== null,
       waitlist: {
         id: text(r.waitlist_id),
         title: text(r.title),

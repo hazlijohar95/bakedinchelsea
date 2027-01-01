@@ -50,6 +50,7 @@ const popup = (over = {}) => ({
   cancelledAt: null,
   changedAt: null,
   listOpen: false,
+  invitesOpen: false,
   revision: 0,
   createdAt: "2027-01-01T08:00:00+08:00",
   updatedAt: "2027-01-01T08:00:00+08:00",
