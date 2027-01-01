@@ -88,5 +88,8 @@ export const dayMonthYear = (iso) => DAY_MONTH_YEAR.format(new Date(iso));
 /** "9 Jan": an instant's day in Malaysia. @param {string} iso */
 export const dayMonth = (iso) => DAY_MONTH.format(new Date(iso));
 
+/** The hour of a moment in Malaysia, 0 to 23. @param {string} iso */
+export const mytHour = (iso) => hourInMalaysia(new Date(iso));
+
 /** "2pm". @param {string} iso */
 export const clock = (iso) => tidy(CLOCK.format(new Date(iso)));

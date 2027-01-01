@@ -6,6 +6,7 @@ import {
   invite as inviteAction,
   loadWaitlist,
   loadWaitlistEntry,
+  loadWaitlistInsights,
   loadWaitlistSettings,
   saveEntryNote as note,
   pickEntry as pick,
@@ -31,6 +32,14 @@ export const getWaitlistEntry = createServerFn({ method: "GET" })
   .validator((d: { id: string }) => d)
   .handler(async ({ data, context }) => {
     const view = await loadWaitlistEntry(signedIn(context), data.id);
+    if (!view) throw notFound();
+    return view;
+  });
+
+export const getWaitlistInsights = createServerFn({ method: "GET" })
+  .validator((d: { w?: string }) => ({ w: maybe(d.w) }))
+  .handler(async ({ data, context }) => {
+    const view = await loadWaitlistInsights(signedIn(context), data.w);
     if (!view) throw notFound();
     return view;
   });

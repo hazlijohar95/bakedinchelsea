@@ -3,14 +3,16 @@ import { useEffect, useRef, useState } from "react";
 import { count } from "../../../../worker/admin/ui.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import { BEEN } from "../../../../worker/domain/waitlist.js";
-import { SHOWS, type Show } from "../../../../worker/waitlist/admin.js";
+import { PAGE_SIZE, SHOWS, type Show } from "../../../../worker/waitlist/admin.js";
+import type { Brought } from "../../../../worker/waitlist/insights.js";
 import { WhoWhen } from "../../../components/early";
 import { ActionForm, Field } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
+import { broughtText, FriendDots, SAME_NETWORK } from "../../../components/insights";
 import { Matching, Pager, SearchBox } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
 import { A, Calm, Help, headingOf, Meter } from "../../../components/ui";
-import { Bars, InviteButtons, Invitees, InviteNow, Known, recordOf } from "../../../components/waitlist";
+import { InviteButtons, Invitees, InviteNow, Known, recordOf } from "../../../components/waitlist";
 import { actOnTicked, declineRest, getWaitlist, invite } from "../../../server/waitlist";
 
 type Search = { w?: string; show?: string; q?: string; page?: string };
@@ -35,6 +37,8 @@ type Ready = Extract<View, { phase: string }>;
 type Row = Ready["rows"][number];
 
 const SHOW_IDS = Object.keys(SHOWS) as Show[];
+/** Tabs that only show once someone is in them. */
+const QUIET = new Set<Show>(["referrers", "scheduled"]);
 
 /** The list's own address with these changes, for chips, pages and landing back after a tap. */
 function href(v: Ready, change: Partial<Search>) {
@@ -255,46 +259,43 @@ function Plan({ v }: { v: Ready }) {
   );
 }
 
-/** Everyone's answers added up, folded to one line. */
-function Demand({ v }: { v: Ready }) {
-  const { joined, confirmed } = v.stats;
-  const top = v.demand.flavours[0];
+/** The way to what everyone adds up to, with what is new. */
+function InsightsLink({ v }: { v: Ready }) {
+  const { joined, today, byLink } = v.stats;
   return (
-    <details className="wl-more">
-      <summary>
-        <h2>Demand</h2>
-        <span className="muted">
-          {count(v.demand.slices, "slice")}
-          {top ? `, top flavour: ${top.label}` : ""}
-        </span>
-      </summary>
-      <div className="wl-demand">
-        <div>
-          <h3 className="wl-h3">Flavours</h3>
-          <Bars items={v.demand.flavours} label="Flavours chosen" />
-        </div>
-        {v.demand.been.length ? (
-          <div>
-            <h3 className="wl-h3">Previous customers</h3>
-            <Bars items={v.demand.been} label="Previous customers" />
-          </div>
-        ) : null}
-        <div>
-          <h3 className="wl-h3">Source</h3>
-          <Bars items={v.demand.sources} label="Signup source" />
-        </div>
-      </div>
-      <p>
-        {confirmed} of {joined} emails confirmed{" "}
-        <a className="tap" href={`/admin/waitlist/${v.waitlist.id}/export.csv`} download>
-          Export CSV
-        </a>
-      </p>
-    </details>
+    <ul className="rows wl-insights">
+      <li>
+        <A className="row-link" href={`/admin/waitlist/insights?w=${v.waitlist.id}`}>
+          <span className="row-text">
+            <strong>Insights</strong>
+            <span className="muted">
+              {v.phase === "open" ? `${count(today, "signup")} in the last 24 hours` : count(joined, "signup")}
+              {byLink ? `, ${count(byLink, "friend")} referred in total` : ""}
+            </span>
+          </span>
+          <Icon name="chevron" />
+        </A>
+      </li>
+    </ul>
   );
 }
 
-function EntryRow({ e }: { e: Row }) {
+/** What someone's link has brought, in place of their answers on the tab about that. */
+function Referrer({ e, brought }: { e: Row; brought: Brought }) {
+  return (
+    <>
+      <FriendDots brought={brought} />
+      <span className="wl-row__meta spaced muted">
+        <span>{broughtText(brought)}</span>
+        <span>Waitlist rank {e.rank}</span>
+        {brought.network >= SAME_NETWORK ? <span>{brought.network} on the same network</span> : null}
+      </span>
+    </>
+  );
+}
+
+/** `place`: the number in front, their rank unless the tab has an order of its own. */
+function EntryRow({ e, place }: { e: Row; place: number }) {
   return (
     <li className={`wl-row${e.pick === 1 ? " is-picked" : ""}${e.pick === -1 ? " is-passed" : ""}`}>
       {e.canInvite || e.canOpen ? (
@@ -313,7 +314,7 @@ function EntryRow({ e }: { e: Row }) {
       )}
       <A className="wl-row__open" href={`/admin/waitlist/${e.id}`}>
         <span className="wl-row__rank" title={`Score ${e.score}`}>
-          {e.rank}
+          {place}
         </span>
         <span className="wl-row__body">
           <span className="wl-row__who">
@@ -322,15 +323,21 @@ function EntryRow({ e }: { e: Row }) {
             <Known e={e} />
             {e.been && e.been !== BEEN.new ? <span className="pill">Previous customer</span> : null}
           </span>
-          {e.why ? <span className="wl-row__why">{e.why}</span> : null}
-          <span className="wl-row__meta spaced muted">
-            <span>
-              {e.slices === 4 ? "4 or more slices" : count(e.slices, "slice")}, {e.flavours.join(", ")}
-            </span>
-            {recordOf(e).map((fact) => (
-              <span key={fact}>{fact}</span>
-            ))}
-          </span>
+          {e.brought ? (
+            <Referrer e={e} brought={e.brought} />
+          ) : (
+            <>
+              {e.why ? <span className="wl-row__why">{e.why}</span> : null}
+              <span className="wl-row__meta spaced muted">
+                <span>
+                  {e.slices === 4 ? "4 or more slices" : count(e.slices, "slice")}, {e.flavours.join(", ")}
+                </span>
+                {recordOf(e).map((fact) => (
+                  <span key={fact}>{fact}</span>
+                ))}
+              </span>
+            </>
+          )}
         </span>
         <Icon name="chevron" />
       </A>
@@ -358,12 +365,14 @@ function Entries({ v }: { v: Ready }) {
     setFresh(0);
   }, [v.rows]);
   if (!v.rows.length) return v.query ? null : <Calm>No entries.</Calm>;
+  // Referrers are in order of the friends they brought, so they are numbered by that.
+  const placeOf = (e: Row, i: number) => (e.brought ? (v.page - 1) * PAGE_SIZE + i + 1 : e.rank);
   const tickable = v.rows.some((r) => r.canInvite || r.canOpen);
   return (
     <>
       <ol className="wl-rows" ref={list} onChange={recount}>
-        {v.rows.map((e) => (
-          <EntryRow key={e.id} e={e} />
+        {v.rows.map((e, i) => (
+          <EntryRow key={e.id} e={e} place={placeOf(e, i)} />
         ))}
       </ol>
       {tickable ? (
@@ -495,14 +504,14 @@ function Waitlist() {
       <Decline v={v} />
       {v.stats.joined ? (
         <>
-          <Demand v={v} />
+          <InsightsLink v={v} />
           <section className="wl-people" aria-labelledby="people">
             <div className="section-bar">
               <div className="with-help">
                 <h2 id="people">Entries</h2>
                 <Help id="help-people" about="ranking">
-                  Ranked by shortlist, then score, then join date. Open an entry to view its score, or select several to
-                  shortlist, exclude or invite in bulk.
+                  Ranked by shortlist, then score, then join date. Referrers are sorted by confirmed friends instead.
+                  Open an entry to view its score, or select several to shortlist, exclude or invite in bulk.
                 </Help>
               </div>
               <SearchBox
@@ -516,7 +525,7 @@ function Waitlist() {
               <Matching query={v.query} found={v.rows.length > 0} />
             ) : (
               <nav className="chips" aria-label="Entry filters">
-                {SHOW_IDS.filter((id) => id !== "scheduled" || v.counts[id] || id === v.show).map((id) => (
+                {SHOW_IDS.filter((id) => !QUIET.has(id) || v.counts[id] || id === v.show).map((id) => (
                   <A
                     key={id}
                     href={href(v, { show: id, page: "1" })}
@@ -534,6 +543,12 @@ function Waitlist() {
                 ))}
               </nav>
             )}
+            {v.show === "referrers" && !v.query ? (
+              <p className="wl-key is-dots">
+                <span className="is-in">Friend confirmed their email</span>
+                <span>Not confirmed yet</span>
+              </p>
+            ) : null}
             <Entries v={v} />
           </section>
         </>

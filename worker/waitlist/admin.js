@@ -15,7 +15,6 @@ import {
   listWaitlists,
   menuCakes,
   openInvitations,
-  referredBy,
   revokeInvite,
   setNote,
   setPick,
@@ -28,6 +27,7 @@ import { BEEN, offerOf, opensBeforeWaitlistCloses, SOURCES, waitlistPhase } from
 import { inviteUrl } from "../emails/waitlist.js";
 import { field } from "../http.js";
 import { livePopup } from "../popups/live.js";
+import { broughtOf, insightsOf, referrersOf } from "./insights.js";
 import { runWaitlistSchedules, sendInvitations } from "./notify.js";
 import { emailsFrom, invitable, invitePlan, inviteProblem, nextUp, passState, rank, scheduled } from "./plan.js";
 
@@ -50,6 +50,7 @@ export const SHOWS = /** @type {const} */ ({
   all: "All",
   review: "To review",
   shortlist: "Shortlisted",
+  referrers: "Referrers",
   scheduled: "Scheduled",
   invited: "Invited",
   bought: "Pre-ordered",
@@ -59,7 +60,7 @@ export const SHOWS = /** @type {const} */ ({
 /** @param {string} v @returns {v is Show} */
 const isShow = (v) => Object.hasOwn(SHOWS, v);
 
-/** @param {Entry} e @param {Show} show @param {Live | null} live */
+/** Whether a tab lists this signup. Referrers has an order of its own, from referrersOf. @param {Entry} e @param {Exclude<Show, "referrers">} show @param {Live | null} live */
 function shows(e, show, live) {
   const state = passState(e);
   switch (show) {
@@ -95,40 +96,19 @@ function matches(q, e) {
   );
 }
 
-/** @param {Map<string, number>} m @param {string} k */
-const bump = (m, k) => m.set(k, (m.get(k) ?? 0) + 1);
-
-/** What everyone together said: flavours wanted, slices, who they are and how they found us. @param {Entry[]} entries */
-function demandOf(entries) {
-  const flavours = new Map();
-  const been = new Map();
-  const sources = new Map();
-  for (const e of entries) {
-    for (const f of e.flavours) bump(flavours, f);
-    if (e.been) bump(been, e.been);
-    if (e.source) bump(sources, e.source);
-  }
-  const share = (/** @type {number} */ n) => (entries.length ? Math.round((n / entries.length) * 100) : 0);
-  const listOf = (/** @type {Map<string, number>} */ m, /** @type {(k: string) => string} */ label) =>
-    [...m]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([k, n]) => ({ label: label(k), count: n, share: share(n) }));
-  return {
-    flavours: listOf(flavours, (k) => k),
-    been: listOf(been, (k) => BEEN[/** @type {keyof typeof BEEN} */ (k)] ?? k),
-    sources: listOf(sources, (k) => SOURCES[/** @type {keyof typeof SOURCES} */ (k)] ?? k),
-    slices: entries.reduce((n, e) => n + e.slices, 0),
-  };
+/** The waitlist asked for, or the one running now, or the newest. @param {AdminCtx} c @param {string} [id] */
+async function chosenWaitlist(c, id) {
+  const all = await listWaitlists(c.env.DB);
+  const w = (id && all.find((x) => x.id === id)) || (await currentWaitlist(c.env.DB, c.now)) || all[0] || null;
+  return { all, w };
 }
 
 /**
- * The waitlist screen: the ranked signups (one page of a filter or search), what they want, and the invitation plan.
+ * The waitlist screen: the ranked signups (one page of a filter or search), and the invitation plan.
  * @param {AdminCtx} c @param {{ w?: string, show?: string, q?: string, page?: string }} query
  */
 export async function loadWaitlist(c, query) {
-  const all = await listWaitlists(c.env.DB);
-  const w =
-    (query.w && all.find((x) => x.id === query.w)) || (await currentWaitlist(c.env.DB, c.now)) || all[0] || null;
+  const { all, w } = await chosenWaitlist(c, query.w);
   if (!w) return { section: /** @type {const} */ ("waitlist"), waitlist: null, waitlists: [] };
   const [entries, live] = await Promise.all([
     entriesOf(c.env.DB, w, c.now),
@@ -137,7 +117,14 @@ export async function loadWaitlist(c, query) {
   const ranked = rank(entries);
   const show = query.show && isShow(query.show) ? query.show : "all";
   const q = (query.q ?? "").trim().slice(0, 100);
-  const listed = ranked.filter((e) => (q ? matches(q, e) : shows(e, show, live)));
+  const referrers = referrersOf(ranked);
+  const listed = q
+    ? ranked.filter((e) => matches(q, e))
+    : show === "referrers"
+      ? referrers.map((r) => r.entry)
+      : ranked.filter((e) => shows(e, show, live));
+  /** What each one's link has brought, for the tab about that. */
+  const brought = new Map(show === "referrers" && !q ? referrers.map((r) => [r.entry.id, r.brought]) : []);
   const pages = Math.max(1, Math.ceil(listed.length / PAGE_SIZE));
   const page = Math.min(pages, Math.max(1, Number.parseInt(query.page ?? "1", 10) || 1));
 
@@ -148,9 +135,18 @@ export async function loadWaitlist(c, query) {
   const now = c.now.getTime();
 
   /** @type {Record<Show, number>} */
-  const counts = { all: 0, review: 0, shortlist: 0, scheduled: 0, invited: 0, bought: 0, passed: 0 };
-  for (const e of ranked)
-    for (const s of /** @type {Show[]} */ (Object.keys(SHOWS))) if (shows(e, s, live)) counts[s]++;
+  const counts = {
+    all: 0,
+    review: 0,
+    shortlist: 0,
+    referrers: referrers.length,
+    scheduled: 0,
+    invited: 0,
+    bought: 0,
+    passed: 0,
+  };
+  for (const s of /** @type {Show[]} */ (Object.keys(SHOWS)))
+    if (s !== "referrers") counts[s] = ranked.filter((e) => shows(e, s, live)).length;
 
   return {
     section: /** @type {const} */ ("waitlist"),
@@ -182,6 +178,7 @@ export async function loadWaitlist(c, query) {
       hints: e.hints,
       confirmed: e.confirmedAt !== null,
       referrals: e.referrals,
+      brought: brought.get(e.id) ?? null,
       invited: e.inviteId !== null,
       inviteSent: e.inviteSentAt !== null,
       scheduled: scheduled(e, live),
@@ -193,7 +190,7 @@ export async function loadWaitlist(c, query) {
     stats: {
       joined: ranked.length,
       today: ranked.filter((e) => now - Date.parse(e.createdAt) < 24 * 60 * 60_000).length,
-      confirmed: ranked.filter((e) => e.confirmedAt).length,
+      byLink: ranked.filter((e) => e.referredBy).length,
       invited: waiting.length + open.length,
       /** How many of those wait for early access to open, their emails too. */
       scheduled: waiting.length,
@@ -207,7 +204,6 @@ export async function loadWaitlist(c, query) {
       /** Who "not this time" would go to now. */
       undecided: ranked.filter((e) => !e.inviteId && !passState(e) && !e.declinedAt && !e.priority).length,
     },
-    demand: demandOf(ranked),
     popup: live
       ? {
           id: live.popup.id,
@@ -238,20 +234,33 @@ export async function loadWaitlist(c, query) {
   };
 }
 
+/** The Insights screen: what everyone on a waitlist adds up to. @param {AdminCtx} c @param {string} [id] */
+export async function loadWaitlistInsights(c, id) {
+  const { w } = await chosenWaitlist(c, id);
+  if (!w) return null;
+  const ranked = rank(await entriesOf(c.env.DB, w, c.now));
+  return {
+    section: /** @type {const} */ ("waitlist"),
+    waitlist: { id: w.id, title: w.title },
+    joined: ranked.length,
+    ...insightsOf(ranked, w, c.now),
+  };
+}
+
 /** One signup, with why it ranks where it does and who it brought. @param {AdminCtx} c @param {string} id */
 export async function loadWaitlistEntry(c, id) {
   if (!ENTRY_ID.test(id)) return null;
   const waitlistId = await waitlistOfEntry(c.env.DB, id);
   const w = waitlistId ? await getWaitlist(c.env.DB, waitlistId) : null;
   if (!w) return null;
-  const [entries, friends, live] = await Promise.all([
+  const [entries, live] = await Promise.all([
     entriesOf(c.env.DB, w, c.now),
-    referredBy(c.env.DB, id),
     w.popupId ? livePopup(c.env.DB, w.popupId, c.now) : null,
   ]);
   const ranked = rank(entries);
   const e = ranked.find((x) => x.id === id);
   if (!e) return null;
+  const friends = ranked.filter((x) => x.referredBy === id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const referrer = e.referredBy ? ranked.find((x) => x.id === e.referredBy) : undefined;
   const keys = e.invitePopupId ? await entryKeys(c.env.DB, e.id) : null;
   const link = keys && e.invitePopupId ? inviteUrl(c.env.SITE_URL, keys, e.invitePopupId) : null;
@@ -268,7 +277,9 @@ export async function loadWaitlistEntry(c, id) {
       canInvite: invitable(e),
       canOpen: canOpen(e, live),
     },
-    friends,
+    /** Who joined by their link, in the order they did. */
+    friends: friends.map((f) => ({ id: f.id, name: f.name, confirmed: f.confirmedAt !== null })),
+    brought: friends.length ? broughtOf(friends) : null,
     referrer: referrer ? { id: referrer.id, name: referrer.name } : null,
     /** Other signups on this phone: a family sharing one, or one person trying twice. */
     samePhone: ranked.filter((x) => x.id !== e.id && x.phone === e.phone).map((x) => ({ id: x.id, name: x.name })),
@@ -530,6 +541,8 @@ function mytCell(iso) {
 
 /** Every signup, ranked, as CSV, with the answers and what the data knows. @param {Ranked[]} ranked */
 export function waitlistCsv(ranked) {
+  const names = new Map(ranked.map((e) => [e.id, e.name]));
+  const brought = new Map(referrersOf(ranked).map((r) => [r.entry.id, r.brought]));
   const head = [
     "Rank",
     "Score",
@@ -554,6 +567,9 @@ export function waitlistCsv(ranked) {
     "Note",
     "Joined",
     "Campaign",
+    "Referred by",
+    "Friends joined",
+    "Friends pre-ordered",
   ];
   const rows = ranked.map((e) =>
     [
@@ -581,6 +597,9 @@ export function waitlistCsv(ranked) {
       e.note,
       mytCell(e.createdAt),
       e.landing,
+      e.referredBy ? (names.get(e.referredBy) ?? "") : "",
+      brought.get(e.id)?.joined ?? 0,
+      brought.get(e.id)?.bought ?? 0,
     ]
       .map(cell)
       .join(","),

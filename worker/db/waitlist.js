@@ -499,15 +499,6 @@ export async function entriesOf(db, w, now) {
   return results.map(toEntry);
 }
 
-/** Names of the signups who joined by this one's link. @param {Database} db @param {string} id */
-export async function referredBy(db, id) {
-  const { results } = await db
-    .prepare("SELECT id, name, confirmed_at FROM waitlist_entries WHERE referred_by = ? ORDER BY created_at")
-    .bind(id)
-    .all();
-  return results.map((r) => ({ id: text(r.id), name: text(r.name), confirmed: r.confirmed_at !== null }));
-}
-
 /**
  * Shortlist, set aside or clear a signup. Returns false when it's gone, or when it would set aside someone holding an
  * invitation to the waitlist's pop-up: they could still buy, from the bottom of her list.

@@ -71,6 +71,22 @@ The first three count only once the email is confirmed, and match by that email,
 
 The priority list outweighs everything else together (at most 85), as promised at the last pop-up. The weights are in `WEIGHTS` in `worker/domain/waitlist.js`.
 
+## Who brought whom
+
+Everyone who confirms their email gets a referral link (`/waitlist?ref=CODE`). Whoever joins by it is kept against them (`referred_by`), unless it's their own email or phone. Someone who was already on the list, or who heard from a friend and came without the link, isn't counted.
+
+- **Referrers**, a tab on the Waitlist page, lists everyone whose link brought someone: most confirmed friends first, then most friends. Each friend is a dot, filled in once they confirm. It says the person's rank in the whole list, how many of their friends have pre-ordered, and when 5 or more of them joined from one network, which is an office or a household, or one person signing up as several. They can be ticked and invited there like anyone else. The order of this tab is its own: in the ranking, friends still add 5 points each, up to 3.
+- Their own page names their friends and who referred them, and the export has both.
+
+## Insights
+
+**Insights**, on the Waitlist page, is what everyone adds up to (`worker/waitlist/insights.js`, from the same signups as the list):
+
+- How many joined, confirmed, were invited and pre-ordered. Someone on the priority list can pre-order without being invited from here.
+- Signups by the hour over the last 24, or by the day over the last 14, with the share that came by a referral link. By the hour shows what a post did; on launch day nearly everyone joins within hours, and days would be a single column. Once the waitlist closes, both stop there.
+- The top five referrers, and whether referred friends confirm their email as often as everyone else.
+- Flavours, slices, how they heard, and **Campaign links**: a link such as `/waitlist?utm_source=threads&utm_campaign=launch` is counted under its tags. That section shows once someone has joined by one.
+
 ## Two kinds of invitation
 
 Until early access opens, Marina chooses for each person:
@@ -130,6 +146,8 @@ These and the sign-in codes go through [Resend](https://resend.com) (`BY_RESEND`
 | `worker/waitlist/public.js`, `pages.js`                  | `/waitlist`, `/waitlist/confirm`, `/api/waitlist` (the home page's callout) |
 | `worker/waitlist/plan.js`                                | Who to invite next and how many, for the admin and the morning digest       |
 | `worker/waitlist/admin.js`                               | The admin's loaders and actions, and the CSV export                         |
+| `worker/waitlist/insights.js`                            | What the signups add up to: over time, answers and referrals                |
+| `app/components/insights.tsx`                            | The signup chart, the answer bars and the friends' dots                     |
 | `worker/waitlist/notify.js`, `worker/emails/waitlist.js` | When emails go, and their words                                             |
 | `app/routes/_shell/waitlist/`                            | The admin screens                                                           |
 | `site/waitlist.css`, `site/js/shop/waitlist.js`          | The page's look and its questions                                           |

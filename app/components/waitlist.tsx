@@ -1,4 +1,4 @@
-// The waitlist screens' shared parts: what a signup is known for, the demand bars, and the pick buttons.
+// The waitlist screens' shared parts: what a signup is known for, the pick buttons, and the ways to invite.
 
 import { useState } from "react";
 import { count, whatsapp } from "../../worker/admin/ui.js";
@@ -50,24 +50,6 @@ export const recordOf = (e: Known) =>
     e.referrals ? count(e.referrals, "referral") : "",
     ...e.hints,
   ].filter(Boolean);
-
-/** A labelled bar per answer, widest first. Shares are of everyone who joined. */
-export function Bars({ items, label }: { items: { label: string; count: number; share: number }[]; label: string }) {
-  if (!items.length) return <p className="muted">No responses yet.</p>;
-  return (
-    <ul className="wl-bars" aria-label={label}>
-      {items.map((i) => (
-        <li key={i.label}>
-          <span className="wl-bars__label">{i.label}</span>
-          <span className="wl-bars__n">{i.count}</span>
-          <span className="meter" aria-hidden="true">
-            <span style={{ width: `${Math.max(2, i.share)}%` }} />
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 type Pick = -1 | 0 | 1;
 

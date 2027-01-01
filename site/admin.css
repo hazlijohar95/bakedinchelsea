@@ -1639,15 +1639,15 @@ mark {
   margin: 0;
 }
 /* A line that opens to show more, with an arrow that turns. */
-:is(.fold, .wl-more, .setup-library, .popup-more, .refunded, .door-swap) > summary {
+:is(.fold, .setup-library, .popup-more, .refunded, .door-swap) > summary {
   display: flex;
   align-items: center;
   list-style: none;
 }
-:is(.fold, .wl-more, .setup-library, .popup-more, .refunded, .door-swap) > summary::-webkit-details-marker {
+:is(.fold, .setup-library, .popup-more, .refunded, .door-swap) > summary::-webkit-details-marker {
   display: none;
 }
-:is(.fold, .wl-more, .setup-library, .popup-more, .refunded, .door-swap) > summary::before {
+:is(.fold, .setup-library, .popup-more, .refunded, .door-swap) > summary::before {
   content: "";
   flex: none;
   width: 7px;
@@ -1657,7 +1657,7 @@ mark {
   border-width: 0 2px 2px 0;
   transform: rotate(-45deg);
 }
-:is(.fold, .wl-more, .setup-library, .popup-more, .refunded, .door-swap)[open] > summary::before {
+:is(.fold, .setup-library, .popup-more, .refunded, .door-swap)[open] > summary::before {
   transform: rotate(45deg);
 }
 .fold {
@@ -3434,18 +3434,6 @@ body:has(.door) .main {
 
 /* ---- Waitlist: inviting, what people want, and the ranked list with one-tap picks. ---- */
 
-.wl-more summary {
-  min-height: 44px;
-  flex-wrap: wrap;
-  cursor: pointer;
-}
-.wl-more summary h2 {
-  margin: 0 8px 0 0;
-}
-.wl-more {
-  border-block: 1px solid var(--color-border);
-  padding-block: 4px;
-}
 .wl-demand {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
@@ -3480,6 +3468,162 @@ body:has(.door) .main {
 }
 .wl-bars__n {
   font-variant-numeric: tabular-nums;
+}
+/* The way to Insights, with air before the list. */
+.wl-insights {
+  margin-bottom: 24px;
+}
+.wl-say {
+  font-size: var(--text-md);
+}
+.wl-note {
+  margin-top: 16px;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+/* Signups over time: a column each, the friends' share of it at the foot, and what one holds written above. */
+.wl-chart {
+  margin: 0;
+}
+.wl-chart__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 12px;
+}
+.wl-chart__head fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.wl-chart__now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-variant-numeric: tabular-nums;
+}
+.wl-chart__now strong {
+  font: 400 var(--text-display-md) / var(--leading-display-md) var(--font-display);
+}
+.wl-cols {
+  display: flex;
+  height: 180px;
+  margin: 0;
+  /* Room above for the busiest column's number, and below for the times. */
+  padding: 24px 0;
+  list-style: none;
+}
+.wl-cols li {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-bottom: 1px solid var(--color-border-strong);
+}
+.wl-cols button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  height: 100%;
+  padding: 0 1px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.wl-cols button.is-picked {
+  background: var(--color-surface);
+}
+.wl-cols button:focus-visible {
+  outline-offset: -2px;
+}
+.wl-cols__bar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  max-width: 24px;
+  min-height: 3px;
+  overflow: hidden;
+  border-radius: 4px 4px 0 0;
+}
+.wl-cols__bar span {
+  flex-basis: 0;
+  background: var(--color-yolk);
+}
+.wl-cols__bar .is-link {
+  background: var(--color-raspberry-ink);
+}
+.wl-cols__n {
+  flex: none;
+  margin-top: -24px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 24px;
+}
+.wl-cols__tick {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  color: var(--color-muted);
+  font-size: var(--text-caption);
+  line-height: 20px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+/* What the chart's colours, and the dots, stand for. */
+.wl-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 12px 0 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.wl-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.wl-key span::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--color-yolk);
+}
+.wl-key .is-link::before {
+  background: var(--color-raspberry-ink);
+}
+.wl-key.is-dots {
+  margin-bottom: 8px;
+}
+/* The friends someone brought: a dot each, filled in once they confirm. */
+.wl-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-block: 4px;
+}
+.wl-dots span,
+.wl-key.is-dots span::before {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--color-raspberry-ink);
+  border-radius: 50%;
+  background: none;
+}
+.wl-dots .is-in,
+.wl-key.is-dots .is-in::before {
+  background: var(--color-raspberry-ink);
 }
 .wl-known {
   display: flex;

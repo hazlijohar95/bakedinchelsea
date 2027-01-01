@@ -32,6 +32,7 @@ import { Route as ShellRequestsIndexRouteImport } from './routes/_shell/requests
 import { Route as ShellRequestsIdRouteImport } from './routes/_shell/requests/$id'
 import { Route as ShellWaitlistIndexRouteImport } from './routes/_shell/waitlist/index'
 import { Route as ShellWaitlistIdRouteImport } from './routes/_shell/waitlist/$id'
+import { Route as ShellWaitlistInsightsRouteImport } from './routes/_shell/waitlist/insights'
 import { Route as ShellWaitlistSettingsRouteImport } from './routes/_shell/waitlist/settings'
 import { Route as ShellMenuSlugIndexRouteImport } from './routes/_shell/menu/$slug/index'
 import { Route as ShellMenuSlugDeleteRouteImport } from './routes/_shell/menu/$slug/delete'
@@ -158,6 +159,11 @@ const ShellWaitlistIdRoute = ShellWaitlistIdRouteImport.update({
   path: '/waitlist/$id',
   getParentRoute: () => ShellRoute,
 } as any)
+const ShellWaitlistInsightsRoute = ShellWaitlistInsightsRouteImport.update({
+  id: '/waitlist/insights',
+  path: '/waitlist/insights',
+  getParentRoute: () => ShellRoute,
+} as any)
 const ShellWaitlistSettingsRoute = ShellWaitlistSettingsRouteImport.update({
   id: '/waitlist/settings',
   path: '/waitlist/settings',
@@ -229,6 +235,7 @@ export interface FileRoutesByFullPath {
   '/priority/$id': typeof ShellPriorityIdRoute
   '/requests/$id': typeof ShellRequestsIdRoute
   '/waitlist/$id': typeof ShellWaitlistIdRoute
+  '/waitlist/insights': typeof ShellWaitlistInsightsRoute
   '/waitlist/settings': typeof ShellWaitlistSettingsRoute
   '/calendar/': typeof ShellCalendarIndexRoute
   '/customers/': typeof ShellCustomersIndexRoute
@@ -264,6 +271,7 @@ export interface FileRoutesByTo {
   '/priority/$id': typeof ShellPriorityIdRoute
   '/requests/$id': typeof ShellRequestsIdRoute
   '/waitlist/$id': typeof ShellWaitlistIdRoute
+  '/waitlist/insights': typeof ShellWaitlistInsightsRoute
   '/waitlist/settings': typeof ShellWaitlistSettingsRoute
   '/calendar': typeof ShellCalendarIndexRoute
   '/customers': typeof ShellCustomersIndexRoute
@@ -301,6 +309,7 @@ export interface FileRoutesById {
   '/_shell/priority/$id': typeof ShellPriorityIdRoute
   '/_shell/requests/$id': typeof ShellRequestsIdRoute
   '/_shell/waitlist/$id': typeof ShellWaitlistIdRoute
+  '/_shell/waitlist/insights': typeof ShellWaitlistInsightsRoute
   '/_shell/waitlist/settings': typeof ShellWaitlistSettingsRoute
   '/_shell/calendar/': typeof ShellCalendarIndexRoute
   '/_shell/customers/': typeof ShellCustomersIndexRoute
@@ -338,6 +347,7 @@ export interface FileRouteTypes {
     | '/priority/$id'
     | '/requests/$id'
     | '/waitlist/$id'
+    | '/waitlist/insights'
     | '/waitlist/settings'
     | '/calendar/'
     | '/customers/'
@@ -373,6 +383,7 @@ export interface FileRouteTypes {
     | '/priority/$id'
     | '/requests/$id'
     | '/waitlist/$id'
+    | '/waitlist/insights'
     | '/waitlist/settings'
     | '/calendar'
     | '/customers'
@@ -409,6 +420,7 @@ export interface FileRouteTypes {
     | '/_shell/priority/$id'
     | '/_shell/requests/$id'
     | '/_shell/waitlist/$id'
+    | '/_shell/waitlist/insights'
     | '/_shell/waitlist/settings'
     | '/_shell/calendar/'
     | '/_shell/customers/'
@@ -599,6 +611,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellWaitlistIdRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/_shell/waitlist/insights': {
+      id: '/_shell/waitlist/insights'
+      path: '/waitlist/insights'
+      fullPath: '/waitlist/insights'
+      preLoaderRoute: typeof ShellWaitlistInsightsRouteImport
+      parentRoute: typeof ShellRoute
+    }
     '/_shell/waitlist/settings': {
       id: '/_shell/waitlist/settings'
       path: '/waitlist/settings'
@@ -692,6 +711,7 @@ interface ShellRouteChildren {
   ShellPriorityIdRoute: typeof ShellPriorityIdRoute
   ShellRequestsIdRoute: typeof ShellRequestsIdRoute
   ShellWaitlistIdRoute: typeof ShellWaitlistIdRoute
+  ShellWaitlistInsightsRoute: typeof ShellWaitlistInsightsRoute
   ShellWaitlistSettingsRoute: typeof ShellWaitlistSettingsRoute
   ShellCalendarIndexRoute: typeof ShellCalendarIndexRoute
   ShellCustomersIndexRoute: typeof ShellCustomersIndexRoute
@@ -726,6 +746,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellPriorityIdRoute: ShellPriorityIdRoute,
   ShellRequestsIdRoute: ShellRequestsIdRoute,
   ShellWaitlistIdRoute: ShellWaitlistIdRoute,
+  ShellWaitlistInsightsRoute: ShellWaitlistInsightsRoute,
   ShellWaitlistSettingsRoute: ShellWaitlistSettingsRoute,
   ShellCalendarIndexRoute: ShellCalendarIndexRoute,
   ShellCustomersIndexRoute: ShellCustomersIndexRoute,

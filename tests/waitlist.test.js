@@ -36,6 +36,7 @@ import {
   invite,
   loadWaitlist,
   loadWaitlistEntry,
+  loadWaitlistInsights,
   loadWaitlistSettings,
   pickEntry,
   revoke,
@@ -44,6 +45,7 @@ import {
   waitlistCsv,
   waitlistRawRoutes,
 } from "../worker/waitlist/admin.js";
+import { insightsOf } from "../worker/waitlist/insights.js";
 import { runWaitlistSchedules } from "../worker/waitlist/notify.js";
 import { waitlistRoutes } from "../worker/waitlist/public.js";
 import { accountCookie } from "./support/account.js";
@@ -826,6 +828,136 @@ test("a friend's link counts once they confirm, and your own link never counts",
   assert.equal(wrong.status, 404);
 });
 
+/** A signup with nothing to say, for counting. */
+const blank = {
+  id: "",
+  flavours: [],
+  slices: 1,
+  been: "",
+  source: "",
+  landing: "",
+  confirmedAt: null,
+  inviteId: null,
+  pass: null,
+  clientKey: null,
+};
+
+/** Signs up friends by someone's link, confirming the first few. @param {string} code @param {string[]} names */
+async function bringFriends(code, names, confirmed = names.length, from = "") {
+  for (const [i, name] of names.entries()) {
+    const email = `${name.toLowerCase()}@example.com`;
+    const phone = `019${String(ip).padStart(7, "0")}`;
+    await join({ name, email, phone, ref: code, source: "friend" }, from ? { from } : {});
+    const e = await entryOf(email);
+    if (i < confirmed) await get(`/waitlist/confirm?w=${e.id}&k=${e.access_key}`);
+  }
+}
+
+test("referrers are listed by the friends who confirmed, with what each link brought", async () => {
+  await openWaitlist();
+  await join();
+  await join({ name: "Ben", email: "ben@example.com", phone: "012 222 2222" });
+  await join({ name: "Cara", email: "cara@example.com", phone: "012 333 3333", source: "friend" });
+  const [aisha, ben] = [await entryOf("aisha@example.com"), await entryOf("ben@example.com")];
+  // Aisha brought more, but Ben's have confirmed.
+  await bringFriends(aisha.code, ["Dan", "Eve", "Fay", "Gil", "Hana"], 1, "10.9.9.9");
+  await bringFriends(ben.code, ["Ina", "Jo"]);
+
+  const v = await loadWaitlist(signedIn(), { show: "referrers" });
+  assert.ok("rows" in v && v.rows);
+  assert.deepEqual(
+    v.rows.map((r) => [r.name, r.brought]),
+    [
+      ["Ben", { joined: 2, confirmed: 2, bought: 0, network: 1 }],
+      ["Aisha Rahman", { joined: 5, confirmed: 1, bought: 0, network: 5 }],
+    ],
+  );
+  assert.equal(v.counts.referrers, 2);
+  assert.equal(v.stats.byLink, 7);
+  const everyone = await loadWaitlist(signedIn(), {});
+  assert.ok("rows" in everyone && everyone.rows);
+  assert.equal(everyone.rows.length, 10);
+  assert.ok(
+    everyone.rows.every((r) => r.brought === null),
+    "the other tabs show their answers",
+  );
+
+  const r = (await loadWaitlistInsights(signedIn()))?.referrals;
+  assert.deepEqual(r && { ...r, top: r.top.map((e) => e.name) }, {
+    joined: 7,
+    share: 70,
+    bought: 0,
+    confirmed: 43,
+    othersConfirmed: 0,
+    withoutLink: 1,
+    referrers: 2,
+    top: ["Ben", "Aisha Rahman"],
+  });
+
+  const page = await loadWaitlistEntry(signedIn(), ben.id);
+  assert.deepEqual(
+    page?.friends.map((f) => [f.name, f.confirmed]),
+    [
+      ["Ina", true],
+      ["Jo", true],
+    ],
+  );
+  assert.equal((await loadWaitlistEntry(signedIn(), (await entryOf("ina@example.com")).id))?.referrer?.name, "Ben");
+
+  const [route] = waitlistRawRoutes;
+  const csv = await (await route.handle({ env, now: new Date(), params: ["waitlist-01"] })).text();
+  const lines = csv.split("\r\n");
+  assert.match(lines[0], /"Referred by","Friends joined","Friends pre-ordered"$/);
+  assert.match(lines.find((l) => l.includes("ben@")) ?? "", /"","2","0"$/);
+  assert.match(lines.find((l) => l.includes("ina@")) ?? "", /"Ben","0","0"$/);
+});
+
+test("signups are counted by the hour and the day in Malaysia, and stop at the close", async () => {
+  const closesAt = "2027-01-07T23:59:00+08:00";
+  /** @param {string} createdAt @param {string | null} [referredBy] */
+  const at = (createdAt, referredBy = null) =>
+    /** @type {import("../worker/waitlist/plan.js").Ranked} */ ({
+      ...blank,
+      createdAt: new Date(createdAt).toISOString(),
+      referredBy,
+    });
+  const entries = [
+    at("2026-12-31T23:30:00+08:00"),
+    at("2027-01-02T00:10:00+08:00"),
+    at("2027-01-02T09:59:59+08:00", "a friend"),
+    at("2027-01-02T10:00:00+08:00"),
+  ];
+  const morning = insightsOf(entries, { closesAt }, new Date("2027-01-02T10:20:00+08:00"));
+  assert.equal(morning.open, true);
+  assert.equal(morning.hours.length, 24);
+  assert.deepEqual(morning.hours.slice(-2), [
+    { at: "2027-01-02T01:00:00.000Z", joined: 1, byLink: 1 },
+    { at: "2027-01-02T02:00:00.000Z", joined: 1, byLink: 0 },
+  ]);
+  assert.equal(
+    morning.hours.reduce((n, h) => n + h.joined, 0),
+    3,
+    "the one from New Year's Eve is more than a day ago",
+  );
+  assert.deepEqual(morning.days, [
+    { at: "2026-12-31", joined: 1, byLink: 0 },
+    { at: "2027-01-01", joined: 0, byLink: 0 },
+    { at: "2027-01-02", joined: 3, byLink: 1 },
+  ]);
+
+  const later = insightsOf(entries, { closesAt }, new Date("2027-02-20T12:00:00+08:00"));
+  assert.equal(later.open, false);
+  assert.equal(later.days.at(-1)?.at, "2027-01-07");
+  assert.equal(later.hours.at(-1)?.at, "2027-01-07T15:00:00.000Z", "11pm, the hour it closed in");
+
+  const tagged = insightsOf([{ ...entries[0], landing: "threads /  / launch" }], { closesAt }, new Date(closesAt));
+  assert.deepEqual(tagged.campaigns, [{ label: "threads / launch", count: 1, share: 100 }]);
+
+  const none = insightsOf([], { closesAt }, new Date("2027-01-02T10:20:00+08:00"));
+  assert.deepEqual(none.days, [{ at: "2027-01-02", joined: 0, byLink: 0 }]);
+  assert.equal(none.referrals.share, 0);
+});
+
 test("after it closes nothing more lands", async () => {
   await openWaitlist({ opensIn: -5 * DAY, closesIn: -MIN });
   const closed = await join();
@@ -875,10 +1007,8 @@ test("the list ranks the priority list first, then a considered answer, then who
   assert.deepEqual(v.plan.unconfirmed, [0, 1], "neither has confirmed their address");
   assert.equal(v.plan.suggestion, 2, "twelve left: both of those without a place on the priority list already");
   assert.equal(v.plan.spare, true, "and slices left over after them");
-  assert.deepEqual(
-    v.demand.flavours.map((f) => [f.label, f.count]),
-    [["Black Forest", 3]],
-  );
+  const insights = await loadWaitlistInsights(signedIn());
+  assert.deepEqual(insights?.flavours, [{ label: "Black Forest", count: 3, share: 100 }]);
 
   // Marina's shortlist puts First In at the top; "not this time" puts Nadia at the bottom.
   const first = await entryOf("first@example.com");

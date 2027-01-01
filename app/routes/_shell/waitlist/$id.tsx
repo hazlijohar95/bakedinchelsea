@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import { ActionForm, Field, useSaveOnLeave } from "../../../components/forms";
+import { broughtText, FriendDots, SAME_NETWORK } from "../../../components/insights";
 import { Page, title } from "../../../components/Page";
 import { A, Contact } from "../../../components/ui";
 import { InviteNow, InviteOne, Known, PickButtons, SendInvite } from "../../../components/waitlist";
@@ -27,6 +28,22 @@ function NoteForm({ id, waitlistId, note }: { id: string; waitlistId: string; no
         </button>
       </div>
     </ActionForm>
+  );
+}
+
+/** Friends who joined by this person's link, each leading to their own page. */
+function FriendNames({ label, friends }: { label: string; friends: { id: string; name: string }[] }) {
+  if (!friends.length) return null;
+  return (
+    <p>
+      <span className="muted">{label}:</span>{" "}
+      {friends.map((f, i) => (
+        <span key={f.id}>
+          {i ? ", " : ""}
+          <A href={`/admin/waitlist/${f.id}`}>{f.name}</A>
+        </span>
+      ))}
+    </p>
   );
 }
 
@@ -202,23 +219,6 @@ function WaitlistEntry() {
                 included in the score.
               </p>
             ) : null}
-            {v.referrer ? (
-              <p>
-                Referred by <A href={`/admin/waitlist/${v.referrer.id}`}>{v.referrer.name}</A>
-              </p>
-            ) : null}
-            {v.friends.length ? (
-              <p>
-                Referrals:{" "}
-                {v.friends.map((f, i) => (
-                  <span key={f.id}>
-                    {i ? ", " : ""}
-                    <A href={`/admin/waitlist/${f.id}`}>{f.name}</A>
-                    {f.confirmed ? "" : " (unconfirmed, not counted)"}
-                  </span>
-                ))}
-              </p>
-            ) : null}
             {v.samePhone.length ? (
               <p className="alert" role="note">
                 Duplicate phone number:{" "}
@@ -237,6 +237,33 @@ function WaitlistEntry() {
               </p>
             ) : null}
           </section>
+
+          {v.referrer || v.brought ? (
+            <section className="card stack" aria-labelledby="referrals-h">
+              <h2 id="referrals-h">Referrals</h2>
+              {v.referrer ? (
+                <p>
+                  Referred by <A href={`/admin/waitlist/${v.referrer.id}`}>{v.referrer.name}</A>
+                </p>
+              ) : null}
+              {v.brought ? (
+                <>
+                  <div>
+                    <FriendDots brought={v.brought} />
+                    <p>{broughtText(v.brought)}</p>
+                  </div>
+                  <FriendNames label="Confirmed" friends={v.friends.filter((f) => f.confirmed)} />
+                  <FriendNames label="Not confirmed yet" friends={v.friends.filter((f) => !f.confirmed)} />
+                  {v.brought.network >= SAME_NETWORK ? (
+                    <p className="muted">
+                      {v.brought.network} of them joined from the same network. This may be a shared office or
+                      household.
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
+            </section>
+          ) : null}
 
           {/* A form for each person: a friend's page is this same screen, and would keep what was typed about this one. */}
           <NoteForm key={e.id} id={e.id} waitlistId={v.waitlist.id} note={e.note} />

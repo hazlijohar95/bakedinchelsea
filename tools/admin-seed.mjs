@@ -286,7 +286,7 @@ async function seedPopups(db, now) {
 
 /**
  * The waitlist, open now, inviting to a pop-up whose early access is open: 36 signups with a spread of answers, a few
- * confirmed, shortlisted or set aside, one from the priority list and two already invited.
+ * confirmed, shortlisted or set aside, one from the priority list, two already invited, and two who brought friends.
  */
 async function seedWaitlist(db, now) {
   const hour = 3_600_000;
@@ -357,6 +357,8 @@ async function seedWaitlist(db, now) {
   const flavours = [["Black Forest"], ["Mango & Cream", "Black Forest"], ["Pistachio Rose"], ["Surprise me"]];
   const sources = ["instagram", "threads", "friend", "popup", ""];
   const ids = [];
+  /** In their referral links. */
+  const codes = [];
   for (let i = 0; i < 36; i++) {
     const name = i === 5 ? "Nadia Zain" : `${first[i % 12]} ${last[Math.floor(i / 12)]}`;
     const phone = i === 5 ? "+60111111111" : `+6012${String(3400000 + i).padStart(7, "0")}`;
@@ -375,7 +377,7 @@ async function seedWaitlist(db, now) {
         why: why[i % 7],
         source: sources[i % 5],
         updates: i % 3 !== 0,
-        ref: "",
+        ref: i < 6 ? "" : i % 3 === 0 ? codes[0] : i % 8 === 0 ? codes[2] : "",
         landing: i % 6 === 0 ? "ig / story / popup2" : "",
       },
       null,
@@ -383,6 +385,7 @@ async function seedWaitlist(db, now) {
     );
     if (!joined) throw new Error("the sample waitlist isn't open");
     ids.push(joined.id);
+    codes.push(joined.code);
     if (i % 3 !== 2) await confirmEntry(db, joined.id, now);
   }
   await setPick(db, "waitlist-01", ids[1], 1, now);
