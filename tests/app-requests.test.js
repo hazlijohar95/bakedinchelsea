@@ -307,7 +307,7 @@ test("requests: the quote form shows what is booked on the collection day, and f
       .bind(`BIC-DAY22${i + 2}`, collectDay(), cakes, new Date().toISOString(), new Date().toISOString())
       .run();
   assert.match((await loadRequest(h.ctx(), "REQ-DAY234"))?.dayHint ?? "", /^3 of \d+ cakes booked$/);
-  const other = new Date(Date.now() + 11 * DAY + 8 * HOUR).toISOString().slice(0, 10);
+  const other = addDays(collectDay(), 1);
   const checked = await loadDayLoad(h.ctx(), other);
   assert.match(checked.hint ?? "", /0 (of \d+ )?cakes booked$/);
   assert.equal(checked.load?.booked, 0);
