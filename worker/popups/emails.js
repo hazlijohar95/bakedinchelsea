@@ -10,16 +10,15 @@ import { getPopup } from "../db/popups.js";
 import { getSettings } from "../db/settings.js";
 import { waitlistCounts, waitlistForPopup } from "../db/waitlist.js";
 import { dateTime } from "../domain/dates.js";
-import { earlyFrom, ID, opensAt } from "../domain/popup.js";
+import { earlyFrom, ID, LAST_CALL_MS, opensAt } from "../domain/popup.js";
 import { FROM_MARINA } from "../emails/layout.js";
 import { nextPopup } from "../emails/news.js";
-import { yourTurnNow } from "../emails/priority.js";
+import { lastTurn, yourTurnNow } from "../emails/priority.js";
 import { invitation, lastCall } from "../emails/waitlist.js";
 import { field } from "../http.js";
 import { sendKind } from "../notify.js";
 import { sendWithResend } from "../resend.js";
 import { errorName, logEvent } from "../security/log.js";
-import { NUDGE_BEFORE_MS } from "../waitlist/notify.js";
 import { liveState } from "./live.js";
 import { worthTelling } from "./news.js";
 
@@ -82,6 +81,7 @@ async function earlyEmails(c, p, notes) {
   const site = c.env.SITE_URL;
   const list = /** @type {const} */ ("list");
   const invited = /** @type {const} */ ("waitlist");
+  const lastCallFrom = dateTime(new Date(Date.parse(until) - LAST_CALL_MS).toISOString());
   return [
     {
       kind: "priority_open",
@@ -89,6 +89,13 @@ async function earlyEmails(c, p, notes) {
       name: "It's your turn",
       when: "When you press Email on the Priority list page, or on one person's. They can pre-order from then on.",
       mail: yourTurnNow(SAMPLE, p, site, notes.list),
+    },
+    {
+      kind: "priority_last",
+      audience: list,
+      name: "Last call",
+      when: `By itself from ${lastCallFrom}, to anyone emailed who hasn't pre-ordered.`,
+      mail: lastTurn(SAMPLE, p, site),
     },
     ...(waitlist
       ? [
@@ -111,7 +118,7 @@ async function earlyEmails(c, p, notes) {
             kind: /** @type {const} */ ("waitlist_nudge"),
             audience: invited,
             name: "Last call",
-            when: `By itself from ${dateTime(new Date(Date.parse(until) - NUDGE_BEFORE_MS).toISOString())}, to anyone invited who hasn't pre-ordered.`,
+            when: `By itself from ${lastCallFrom}, to anyone invited who hasn't pre-ordered.`,
             mail: lastCall(SAMPLE, p, site),
           },
         ]

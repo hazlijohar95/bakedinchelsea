@@ -11,6 +11,7 @@ import { getSettings } from "../db/settings.js";
 import { dayMonthYear, longDate } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
 import { emailKey } from "../domain/popup.js";
+import { theWaitlist } from "../domain/waitlist.js";
 import { field } from "../http.js";
 import { newSecret } from "../security/secrets.js";
 import { loadAccount, loadAccountsUse } from "./accounts.js";
@@ -132,7 +133,7 @@ export async function loadCustomer(c, id) {
       id: s.id,
       href: `/admin/waitlist/${s.id}`,
       at: s.at,
-      title: `Joined the ${s.waitlist} waitlist`,
+      title: `Joined ${theWaitlist(s.waitlist)}`,
       detail: "",
       note: s.note,
       pill: signupPill(s),

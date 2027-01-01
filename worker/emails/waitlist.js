@@ -7,6 +7,7 @@
 import { mapsUrl } from "../../site/js/maps.js";
 import { rm } from "../domain/money.js";
 import { cutoffAt, opensAt, sliceWord } from "../domain/popup.js";
+import { theWaitlist } from "../domain/waitlist.js";
 import { moment, ownWords, renderEmail } from "./layout.js";
 import { NEXT_POPUP, whenText } from "./popups.js";
 
@@ -43,8 +44,8 @@ export function joined(e, w, siteUrl, code) {
   return renderEmail({
     siteUrl,
     subject: code
-      ? `${code} is your code for the ${w.title} waitlist`
-      : `Confirm your email for the ${w.title} waitlist`,
+      ? `${code} is your code for ${theWaitlist(w.title)}`
+      : `Confirm your email for ${theWaitlist(w.title)}`,
     preheader: code
       ? "You're on the list. Enter this code to open your account."
       : "You're on the list. One tap, so we know an invitation will reach you.",
@@ -200,10 +201,10 @@ export function notThisTime(e, w, p, siteUrl, now) {
   const chance = stillAChance(p, now);
   return renderEmail({
     siteUrl,
-    subject: `Not this time: the ${w.title} waitlist`,
+    subject: `Not this time: ${theWaitlist(w.title)}`,
     preheader: chance ? "We couldn't invite everyone, but you may still get a slice." : "We couldn't invite everyone.",
     heading: `Not this time, ${e.name}.`,
-    lede: `We couldn't invite everyone on the ${w.title} waitlist. Thank you for wanting a slice. It means a lot to us.`,
+    lede: `We couldn't invite everyone on ${theWaitlist(w.title)}. Thank you for wanting a slice. It means a lot to us.`,
     blocks: [
       ...(p && chance
         ? /** @type {Block[]} */ ([

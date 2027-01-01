@@ -29,7 +29,7 @@ const AUDIENCES = [
     audience: "list",
     heading: "To the priority list",
     words: "Your own words to the priority list",
-    help: "They go near the top of both emails.",
+    help: "They go near the top of the first email, not the last call.",
     sent: { to: "/priority", label: "Priority list" },
   },
   {

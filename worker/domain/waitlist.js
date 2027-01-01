@@ -67,6 +67,12 @@ export function waitlistPhase(w, now) {
   return t < ms(w.closesAt) ? "open" : "closed";
 }
 
+/**
+ * A waitlist in the middle of a sentence: "the Pop-up №2 waitlist", but "The Secret Pop Up waitlist", whose title brings
+ * its own "the". @param {string} title
+ */
+export const theWaitlist = (title) => `${/^the\s/i.test(title) ? "" : "the "}${title} waitlist`;
+
 /** Where a button that says "Join the waitlist" leads: straight to the questions, once there are any to answer. @param {WaitlistPhase} phase */
 export const joinUrl = (phase) => (phase === "open" ? "/waitlist#join" : "/waitlist");
 

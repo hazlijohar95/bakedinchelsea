@@ -9,9 +9,9 @@ import { getPopup, listPopups } from "../db/popups.js";
 import { priorityRef, priorityToTell, tellPriorityAgain } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
 import { CONFIRMED, PAID_AFTER_CANCEL } from "../domain/order.js";
-import { emailKey, eventDate } from "../domain/popup.js";
+import { emailKey, eventDate, lastHours } from "../domain/popup.js";
 import * as words from "../emails/popups.js";
-import { turnOff, yourTurnNow } from "../emails/priority.js";
+import { lastTurn, turnOff, yourTurnNow } from "../emails/priority.js";
 import { getsReminder } from "../emails/schedule.js";
 import {
   alert,
@@ -182,19 +182,23 @@ export async function sendCutoffSummary(env, popup, now) {
   await settle(popup.id, [alert(env, "popup_cutoff", popup.id, words.cutoffTelegram(live, env.SITE_URL))]);
 }
 
+/** @typedef {"priority_open" | "priority_last" | "priority_off"} PriorityNews */
+
 /**
- * What the priority list should hear about a pop-up now, if anything: that they can pre-order, or that the pop-up is
- * off. While it is sold out they wait, in case an unpaid checkout lets its slices go.
- * @param {Env} env @param {Popup} popup @param {Date} now
+ * What the priority list should hear about a pop-up now, if anything: that they can pre-order and, in the last hours
+ * before everyone can, a last call; or that the pop-up is off. While it is sold out they wait, in case an unpaid
+ * checkout lets its slices go.
+ * @param {Env} env @param {Popup} popup @param {Date} now @returns {Promise<PriorityNews[]>}
  */
 async function priorityNews(env, popup, now) {
-  if (popup.status === "cancelled") return "priority_off";
-  return (await liveState(env.DB, popup, now)).listPhase === "early" ? "priority_open" : null;
+  if (popup.status === "cancelled") return ["priority_off"];
+  if ((await liveState(env.DB, popup, now)).listPhase !== "early") return [];
+  return lastHours(popup, now) ? ["priority_open", "priority_last"] : ["priority_open"];
 }
 
 /**
  * Send people on the priority list this news of a pop-up. A failure is remembered, for the cron to try again.
- * @param {Env} env @param {Popup} popup @param {"priority_open" | "priority_off"} news
+ * @param {Env} env @param {Popup} popup @param {PriorityNews} news
  * @param {Awaited<ReturnType<typeof priorityToTell>>} due
  */
 async function tellPriority(env, popup, news, due) {
@@ -203,7 +207,11 @@ async function tellPriority(env, popup, news, due) {
   await settle(
     popup.id,
     due.map((e) => {
-      const mail = news === "priority_open" ? yourTurnNow(e, popup, env.SITE_URL, note) : turnOff(popup, env.SITE_URL);
+      const mail = {
+        priority_open: () => yourTurnNow(e, popup, env.SITE_URL, note),
+        priority_last: () => lastTurn(e, popup, env.SITE_URL),
+        priority_off: () => turnOff(popup, env.SITE_URL),
+      }[news]();
       return waitlistEmail(env, news, { id: priorityRef(e.id, popup.id), email: e.email }, mail);
     }),
   );
@@ -219,11 +227,12 @@ export async function sendPriorityEmails(env, now) {
   const popups = await listPopups(env.DB, { statuses: ["published", "cancelled"], endedAfter: now.toISOString() });
   let tried = 0;
   for (const popup of popups) {
-    const news = tried < most ? await priorityNews(env, popup, now) : null;
-    if (!news) continue;
-    const due = await priorityToTell(env.DB, news, popup.id, now, most - tried);
-    tried += due.length;
-    await tellPriority(env, popup, news, due);
+    if (tried >= most) break;
+    for (const news of await priorityNews(env, popup, now)) {
+      const due = tried < most ? await priorityToTell(env.DB, news, popup.id, now, most - tried) : [];
+      tried += due.length;
+      await tellPriority(env, popup, news, due);
+    }
   }
 }
 
@@ -235,8 +244,8 @@ export async function sendPriorityEmails(env, now) {
  * @param {Env} env @param {Popup} popup @param {string} entryId @param {Date} now @param {string} [again]
  */
 export async function sendPriorityEmail(env, popup, entryId, now, again) {
-  if ((await priorityNews(env, popup, now)) !== "priority_open" || !(await allowance(env, SHARES.list, now)))
-    return false;
+  if (!(await priorityNews(env, popup, now)).includes("priority_open")) return false;
+  if (!(await allowance(env, SHARES.list, now))) return false;
   if (again !== undefined) await tellPriorityAgain(env.DB, entryId, popup.id, again);
   const due = await priorityToTell(env.DB, "priority_open", popup.id, now, 1, entryId);
   await tellPriority(env, popup, "priority_open", due);

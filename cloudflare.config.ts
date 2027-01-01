@@ -7,6 +7,8 @@ const ACCOUNT_ID = "9c006d850453ab5c068f5688d138521b";
 const SENDER = "orders@bakedinchelsea.com";
 // For emails about later pop-ups, which Resend sends (worker/resend.js).
 const NEWS_SENDER = "hello@bakedinchelsea.com";
+// Where Cloudflare tells us about emails that bounced. It and its subscription are made once by hand (docs/operations.md).
+const EMAIL_EVENTS = "bakedinchelsea-email-events";
 
 // false means the site is open to the public. true closes it for testing in production: every page then asks for a
 // password first. This repository is public, so the password is never written here: deploy with it in the environment,
@@ -90,7 +92,12 @@ export default defineConfig(({ mode }) => {
       },
       // One trigger runs everything timed: hold expiry, and worker/emails/schedule.js's Malaysia-time windows for the
       // 7am digest and 10am reminders. A separate daily cron would land on a minute this one already fires.
-      triggers: [triggers.scheduled({ schedule: "*/10 * * * *" })],
+      // The queue brings the emails that bounced (worker/popups/bounces.js). One that can't be written down is tried again
+      // every 10 minutes for most of a day.
+      triggers: [
+        triggers.scheduled({ schedule: "*/10 * * * *" }),
+        triggers.queue({ name: EMAIL_EVENTS, maxBatchSize: 100, maxRetries: 100, retryDelay: 600 }),
+      ],
       env: {
         ASSETS: bindings.assets(),
         EMAIL: bindings.sendEmail({ allowedSenderAddresses: [SENDER] }),

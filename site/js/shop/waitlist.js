@@ -7,15 +7,8 @@
 import { botCheck, newBotCheck } from "./bot-check.js";
 import { browserStorage } from "./box.js";
 import "./code.js";
-import {
-  detailsError,
-  forgetDetails,
-  isEmail,
-  loadDetails,
-  saveDetails,
-  sessionStore,
-  suggestEmail,
-} from "./details.js";
+import { detailsError, forgetDetails, isEmail, loadDetails, saveDetails, sessionStore } from "./details.js";
+import { suggestEmail } from "./email-hint.js";
 import { COVER, cameraOn, createRoom, ENTER, hurry, play, REVEAL, STATE } from "./waitlist-room.js";
 
 const $ = (/** @type {string} */ id) => document.getElementById(id);

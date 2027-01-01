@@ -8,7 +8,7 @@
  *   | "quote" | "quote_reminder" | "reminder" | "digest" | "paid_after_cancel" | "ops" | "pass" | "popup_reminder"
  *   | "popup_changed" | "popup_cancelled" | "popup_thanks" | "pass_cancelled" | "popup_soldout" | "popup_cutoff" | "popup_late" | "popup_alike" | "order_changed"
  *   | "waitlist_joined" | "waitlist_invite" | "waitlist_nudge" | "waitlist_off" | "waitlist_regret"
- *   | "account_code" | "occasion" | "priority_start" | "priority_open" | "priority_off"
+ *   | "account_code" | "occasion" | "priority_start" | "priority_open" | "priority_last" | "priority_off"
  *   | "news_start" | "popup_news" | "popup_news_off"} Kind
  * `ref` starts with the order id for messages about an order (a change notice adds "~revision", a reminder "~<the day it
  * is for>"); retention relies on it.

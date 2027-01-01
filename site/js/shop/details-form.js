@@ -4,15 +4,8 @@
 // from the last order on this device. Each page keeps its own steps and says what comes next through `missing`.
 
 import { browserStorage } from "./box.js";
-import {
-  detailsError,
-  forgetDetails,
-  forgetTyped,
-  loadDetails,
-  saveDetails,
-  sessionStore,
-  suggestEmail,
-} from "./details.js";
+import { detailsError, forgetDetails, forgetTyped, loadDetails, saveDetails, sessionStore } from "./details.js";
+import { suggestEmail } from "./email-hint.js";
 
 /** @typedef {import("./details.js").Details} Details */
 /** @typedef {keyof Details} DetailId */

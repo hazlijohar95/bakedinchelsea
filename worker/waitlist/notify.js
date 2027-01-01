@@ -14,7 +14,7 @@ import {
   nudgesToSend,
   waitlistCounts,
 } from "../db/waitlist.js";
-import { leftForOthers, opensAt, selling } from "../domain/popup.js";
+import { LAST_CALL_AGE_MS, lastHours, leftForOthers, selling } from "../domain/popup.js";
 import * as words from "../emails/waitlist.js";
 import { allowance, FORM_LIMITS, SHARES, settle, waitlistEmail } from "../notify.js";
 import { liveState } from "../popups/live.js";
@@ -25,10 +25,6 @@ import { sendPriorityEmails } from "../popups/notify.js";
 /** @typedef {import("../domain/popup.js").Live} Live */
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("../db/waitlist.js").Outgoing} Outgoing */
-
-/** The reminder goes in the last hours of early access, to invitees told at least a few hours before. */
-export const NUDGE_BEFORE_MS = 12 * 60 * 60_000;
-export const NUDGE_MIN_AGE_MS = 3 * 60 * 60_000;
 
 /**
  * The first email to someone who has just joined, with the code for the page they are on. It goes to `to`, the address
@@ -149,8 +145,8 @@ export async function runWaitlistSchedules(env, now) {
     if (budget <= 0) break;
     const live = await c.live(p);
     if (live.phase !== "early" || !canChoose(live)) continue;
-    if (Date.parse(opensAt(p) ?? p.startsAt) - now.getTime() > NUDGE_BEFORE_MS) continue;
-    const due = await nudgesToSend(env.DB, p.id, now, NUDGE_MIN_AGE_MS, budget);
+    if (!lastHours(p, now)) continue;
+    const due = await nudgesToSend(env.DB, p.id, now, LAST_CALL_AGE_MS, budget);
     budget -= due.length;
     await settle(
       p.id,

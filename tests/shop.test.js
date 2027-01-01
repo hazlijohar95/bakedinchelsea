@@ -33,8 +33,8 @@ import {
   saveDraft,
   savePaying,
   savePreorder,
-  suggestEmail,
 } from "../site/js/shop/details.js";
+import { suggestEmail } from "../site/js/shop/email-hint.js";
 import { localDb } from "../tools/local-db.mjs";
 import { getOrder, insertOrderIfRoom, moveOrder } from "../worker/db/orders.js";
 import { saveSettings } from "../worker/db/settings.js";

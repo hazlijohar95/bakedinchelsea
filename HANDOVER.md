@@ -37,7 +37,7 @@ Each step names who does it.
    1. Dump the database with `pg_dump` first ([docs/operations.md](docs/operations.md), "Backups and restore").
    2. Have the live value of every secret named in `.dev.vars.example` ready, from wherever each was made: Cloudflare doesn't show a secret again once it's set.
    3. In Marina's account, make a Turnstile widget for `bakedinchelsea.com`. Put its site key in `TURNSTILE_SITE_KEY` in `cloudflare.config.ts`; its secret is `TURNSTILE_SECRET`.
-   4. In `cloudflare.config.ts`, set `ACCOUNT_ID` to her account ID and `DATABASE_CLOSED` to `true`, so pages that need the database ask people to come back in a few minutes. Commit, then run:
+   4. In `cloudflare.config.ts`, set `ACCOUNT_ID` to her account ID and `DATABASE_CLOSED` to `true`, so pages that need the database ask people to come back in a few minutes. Make the queue for bounced emails ([docs/operations.md](docs/operations.md), "Emails that bounce"). Commit, then run:
 
       ```bash
       npm run deploy
@@ -45,7 +45,7 @@ Each step names who does it.
 
       This creates the `bakedinchelsea` Worker in her account and attaches both domains.
    5. Set each secret with `npx cf workers secrets update`: `DATABASE_URL`, `ADMIN_EMAILS`, `REPLY_TO`, `RESEND_API_KEY`, `CHIP_BRAND_ID`, `CHIP_SECRET_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `TURNSTILE_SECRET`.
-   6. Onboard `bakedinchelsea.com` for Email Sending in her account ([docs/operations.md](docs/operations.md), "The email domain isn't onboarded"). Until then no email goes out, sign-in links included. The emails about later pop-ups go through Resend, where the domain is in Cynco's account: remove it there, add it to an account of hers, and make a new `RESEND_API_KEY`.
+   6. Onboard `bakedinchelsea.com` for Email Sending in her account ([docs/operations.md](docs/operations.md), "The email domain isn't onboarded"). Until then no order email goes out, nor Marina's sign-in links. The waitlist's emails, customers' sign-in codes and the emails about later pop-ups go through Resend, where the domain is in Cynco's account: remove it there, add it to an account of hers, and make a new `RESEND_API_KEY`.
    7. Set `DATABASE_CLOSED` back to `false`, commit and deploy again.
 6. **Hazli:** check that <https://bakedinchelsea.com> and <https://www.bakedinchelsea.com> load, `/api/health` says the database is `ok`, a sign-in link to the admin arrives, and a small real order can be paid, reaches Marina by email and Telegram, and can be refunded. Then delete the old `bakedinchelsea` Worker from his own account, which also stops its timed jobs.
 7. **Marina:** create a GitHub account, or use an existing one. **Hazli** transfers the repository to it under **Settings → General → Transfer ownership**, and Marina adds Hazli as a collaborator. The repository is public, so passwords and keys never go in it: they are Worker secrets, set with `npx cf workers secrets update`.

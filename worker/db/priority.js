@@ -1,7 +1,7 @@
 // @ts-check
 // The priority list: people Marina lets into a pop-up's pre-orders early.
 
-import { emailKey } from "../domain/popup.js";
+import { emailKey, LAST_CALL_AGE_MS } from "../domain/popup.js";
 import { claim, sendable } from "./ledger.js";
 import { CONFIRMED_SQL, holding, num, text } from "./rows.js";
 
@@ -225,12 +225,15 @@ const SENT = (kinds) => `FROM notifications n WHERE n.kind IN (${kinds})
 
 /** @param {string} kinds */
 const TOLD = (kinds) => `EXISTS (SELECT 1 ${SENT(kinds)})`;
+const TOLD_A_WHILE_AGO = `EXISTS (SELECT 1 ${SENT("'priority_open'")}
+  AND instant(n.sent_at) <= instant(?1) - interval '${LAST_CALL_AGE_MS / 60_000} minutes')`;
 
 /**
  * The next people to email about a pop-up, in the list's order, once Marina has started its emails. Whoever has
- * pre-ordered, or used their place, isn't told again. "priority_off", the cancellation, goes only to those told before.
+ * pre-ordered, or used their place, isn't told again. "priority_off", the cancellation, goes only to those told before,
+ * and "priority_last", the last call, to those told they can pre-order a few hours ago or more.
  * "priority_soon" said when their turn was, from before telling them opened it to them. The ledger may still have some.
- * @param {Database} db @param {"priority_open" | "priority_off"} kind @param {string} popupId
+ * @param {Database} db @param {"priority_open" | "priority_last" | "priority_off"} kind @param {string} popupId
  * @param {Date} now @param {number} limit @param {string} [only]  Just this entry, if it is due.
  */
 export async function priorityToTell(db, kind, popupId, now, limit, only) {
@@ -240,6 +243,7 @@ export async function priorityToTell(db, kind, popupId, now, limit, only) {
        WHERE e.waitlist_entry_id IS NULL AND e.email <> '' AND (?4::text IS NULL OR e.id = ?4)
          AND ${STARTED("?2")} AND NOT ${BOUGHT} AND NOT ${TOLD(`'${kind}'`)}
          ${kind === "priority_off" ? `AND ${TOLD("'priority_soon', 'priority_open'")}` : ""}
+         ${kind === "priority_last" ? `AND ${TOLD_A_WHILE_AGO}` : ""}
          AND ${sendable(kind, "e.id || '~' || ?2")}
        ORDER BY e.position, e.created_at LIMIT ?3`,
     )
@@ -284,6 +288,28 @@ export async function priorityTold(db, popupId, now, only) {
       },
     ]),
   );
+}
+
+/**
+ * Count "you can pre-order" as failed, not sent, where it bounced: the address is one no email reaches now, and it
+ * was sent within three days before that, as slow mail servers can take a while to give up, or after. Only the address
+ * the entry has now: a corrected one isn't marked for the old one's bounce.
+ * @param {Database} db @param {{ email: string, at: string }[]} bounced  Lower-cased addresses, and since when.
+ * @param {Date} now
+ */
+export async function bouncePriority(db, bounced, now) {
+  await db
+    .prepare(
+      `WITH gone AS (
+         DELETE FROM notifications n USING priority_list e, jsonb_to_recordset(?1::jsonb) AS b(email text, at text)
+         WHERE n.kind = 'priority_open' AND split_part(n.ref, '~', 1) = e.id AND n.recipient = e.email
+           AND e.email = b.email AND instant(n.sent_at) >= instant(b.at) - interval '3 days'
+         RETURNING n.ref)
+       INSERT INTO notifications (kind, ref, recipient, sent_at)
+       SELECT DISTINCT 'waitlist_failed', ref, 'priority_open~' || ?2::text, ?2::text FROM gone ON CONFLICT DO NOTHING`,
+    )
+    .bind(JSON.stringify(bounced), now.toISOString())
+    .run();
 }
 
 /**

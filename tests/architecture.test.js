@@ -15,7 +15,7 @@ const LAYERS = [
   ],
   ["notify", /^worker\/notify\.js$|^worker\/(account|popups|waitlist)\/notify\.js$|^worker\/popups\/live\.js$/],
   ["commands", /^worker\/orders\/(availability|checkout|commands)\.js$/],
-  ["jobs", /^worker\/(retention|account\/reminders|orders\/jobs|popups\/(news|schedule))\.js$/],
+  ["jobs", /^worker\/(retention|account\/reminders|orders\/jobs|popups\/(bounces|news|schedule))\.js$/],
   ["routes", /^worker\/(account|admin|shop|popups|waitlist|orders|security)\//],
   ["entry", /^worker\/(index|website)\.js$/],
 ];

@@ -56,7 +56,7 @@ function LetIn({ e, link }: { e: Entry; link: PlaceLink }) {
       return (
         <>
           <p className="alert" role="note">
-            We couldn't reach {e.email}. We keep trying, but check the address, or send their link yourself.
+            Our email to {e.email} didn't get through. Check the address, or send their link yourself.
           </p>
           <EmailThem e={e} link={link} label="Try again now" />
         </>

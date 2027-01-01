@@ -10,10 +10,14 @@ import { EntryFields } from "../../../components/priority";
 import { A, Calm, Help, Meter } from "../../../components/ui";
 import { addPriority, emailPriority, getPriorityList } from "../../../server/priority";
 
+type ShowId = "all" | "waiting" | "failed";
+const SHOW_IDS: ShowId[] = ["all", "waiting", "failed"];
+
 export const Route = createFileRoute("/_shell/priority/")({
   staticData: { section: "priority" },
-  validateSearch: (search: Record<string, unknown>): { q?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { q?: string; show?: ShowId } => ({
     q: typeof search.q === "string" || typeof search.q === "number" ? String(search.q) : undefined,
+    show: SHOW_IDS.find((id) => id === search.show),
   }),
   loader: () => getPriorityList(),
   head: () => title("Priority list"),
@@ -23,6 +27,13 @@ export const Route = createFileRoute("/_shell/priority/")({
 type List = Awaited<ReturnType<typeof getPriorityList>>;
 type Next = List["next"];
 type Entry = List["entries"][number];
+
+/** The list's tabs: who each shows. */
+const SHOWS: Record<ShowId, { label: string; has: (e: Entry) => boolean }> = {
+  all: { label: "Everyone", has: () => true },
+  waiting: { label: "Not ordered yet", has: (e) => !e.usedBy && e.telling !== "bought" },
+  failed: { label: "Email failed", has: (e) => !e.usedBy && e.telling === "failed" },
+};
 
 /**
  * Whether the list can do anything at the next pop-up: it only matters in an early window, which needs an opening
@@ -66,7 +77,7 @@ function EarlyNotice({ next, now }: { next: Next; now: string }) {
  */
 function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & { next: NonNullable<Next> }) {
   const byHand = entries.filter((e) => e.message);
-  const failed = entries.filter((e) => e.telling === "failed");
+  const failed = entries.filter(SHOWS.failed.has).length;
   if (!emails || !(emails.of || byHand.length)) return null;
   // Whoever she has emailed on their own already isn't emailed again.
   const left = emails.of - emails.told;
@@ -79,7 +90,7 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
           <Help id="help-tell" about="these emails">
             Each gets their own link, which lets them in whatever details they type.{" "}
             {emails.started
-              ? "They can pre-order now. Emails go in batches, every 10 minutes. Anyone you add or correct is emailed straight away."
+              ? "They can pre-order now. Emails go in batches, every 10 minutes. Anyone you add or correct is emailed straight away. Whoever hasn't ordered gets a last call 12 hours before everyone can."
               : "They can pre-order as soon as you press the button. To tell just one person, open their page."}
           </Help>
         </div>
@@ -108,21 +119,22 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
           </button>
         </ActionForm>
       )}
-      {failed.length ? (
+      {failed ? (
         <p className="alert" role="note">
-          We couldn't reach{" "}
-          {failed.map((e, i) => (
-            <span key={e.id}>
-              {i ? ", " : ""}
-              <A href={`/admin/priority/${e.id}`}>{e.name}</A>
-            </span>
-          ))}
-          . We keep trying, but check the address on their page, or send their link by WhatsApp from there.
+          <span>
+            <A href="/admin/priority?show=failed" stay>
+              {failed} {failed === 1 ? "email" : "emails"}
+            </A>{" "}
+            didn't get through. Correct the address on their page and we email them again, or send their link on
+            WhatsApp.
+          </span>
         </p>
       ) : null}
       {byHand.length ? (
         <details className="fold">
-          <summary>{byHand.length} without an email: send their link on WhatsApp</summary>
+          <summary>
+            {byHand.length} to tell yourself, with no email or one that failed: send their link on WhatsApp
+          </summary>
           <div className="row">
             {byHand.map((e) => (
               <a
@@ -194,9 +206,9 @@ function EntryRow({ e }: { e: Entry }) {
   );
 }
 
-function Entries({ entries, query }: { entries: Entry[]; query: string }) {
-  // The whole list is already here, so finding someone needs no trip to the server.
-  const found = entries.filter((e) => matches(e, query));
+function Entries({ entries, query, show }: { entries: Entry[]; query: string; show: ShowId }) {
+  // The whole list is already here, so finding someone needs no trip to the server. A search looks through everyone.
+  const found = entries.filter((e) => (query ? matches(e, query) : SHOWS[show].has(e)));
   return (
     <>
       <div className="list-tools">
@@ -207,7 +219,22 @@ function Entries({ entries, query }: { entries: Entry[]; query: string }) {
           href={(q) => `/admin/priority${q ? `?q=${encodeURIComponent(q)}` : ""}`}
         />
       </div>
-      {query ? <Matching query={query} found={found.length > 0} /> : null}
+      {query ? (
+        <Matching query={query} found={found.length > 0} />
+      ) : (
+        <nav className="chips" aria-label="Which people">
+          {SHOW_IDS.map((id) => (
+            <A
+              key={id}
+              href={`/admin/priority${id === "all" ? "" : `?show=${id}`}`}
+              stay
+              aria-current={id === show ? "page" : undefined}
+            >
+              {SHOWS[id].label} <span className="count">{entries.filter(SHOWS[id].has).length}</span>
+            </A>
+          ))}
+        </nav>
+      )}
       {found.length ? (
         <>
           <div className="table-head priority-table" aria-hidden="true">
@@ -223,7 +250,9 @@ function Entries({ entries, query }: { entries: Entry[]; query: string }) {
             ))}
           </ul>
         </>
-      ) : null}
+      ) : query ? null : (
+        <Calm>{show === "failed" ? "Every email got through." : "Everyone has ordered."}</Calm>
+      )}
     </>
   );
 }
@@ -244,7 +273,7 @@ function AddForm({ emailed }: { emailed: boolean }) {
 
 function PriorityList() {
   const v = Route.useLoaderData();
-  const { q = "" } = Route.useSearch();
+  const { q = "", show = "all" } = Route.useSearch();
   const [adding, setAdding] = useState(false);
   return (
     <Page>
@@ -266,7 +295,11 @@ function PriorityList() {
       </section>
       <EarlyNotice next={v.next} now={v.now} />
       {v.next ? <TellThem next={v.next} emails={v.emails} entries={v.entries} /> : null}
-      {v.entries.length ? <Entries entries={v.entries} query={q.trim()} /> : <Calm>Nobody on the list yet.</Calm>}
+      {v.entries.length ? (
+        <Entries entries={v.entries} query={q.trim()} show={show} />
+      ) : (
+        <Calm>Nobody on the list yet.</Calm>
+      )}
     </Page>
   );
 }

@@ -1499,7 +1499,7 @@ test("a pop-up's emails can be read, added to and tested before any goes, and ca
   const v = await loadPopupEmails(signedIn(), "popup-02");
   assert.deepEqual(
     v?.emails.map((e) => e.kind),
-    ["priority_open", "waitlist_invite", "waitlist_nudge", "popup_news"],
+    ["priority_open", "priority_last", "waitlist_invite", "waitlist_nudge", "popup_news"],
   );
   assert.deepEqual(emails, [], "looking sends nothing");
 

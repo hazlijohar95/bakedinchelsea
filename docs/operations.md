@@ -66,6 +66,7 @@ Each event is one JSON line, such as `{"event":"order_placed","orderId":"BIC-7K2
 | `personal_data_removed`   | The retention job removed personal data. Logged only when it removed something.                                                                                                   | `orders`, `requests`, `priority`, `waitlist`, `details`, `points` (counts) |
 | `points_expired`          | Points nobody used in time ran out.                                                                                                                                               | `people`                                                                   |
 | `waitlist_trap`           | A waitlist join filled the hidden box bots fill, so it got the thank-you and nothing was stored. Many in a row from real people would mean autofill is filling it.                | `path`                                                                     |
+| `bounces_unknown`         | An email that bounced couldn't be written down, so it still shows as sent in the admin. The queue brings it again every 10 minutes for most of a day.                             | `error`                                                                    |
 | `code_limit_reached`      | The day's sign-in codes, or one address's, have run out, so someone was told to try tomorrow. See "Limits".                                                                       |                                                                            |
 | `website_unknown`         | The database didn't answer, so a static page showed the whole shop without knowing whether the site is set to just the pop-up.                                                    | `error`                                                                    |
 
@@ -262,6 +263,18 @@ Cloudflare Email Sending sends only from a domain that has been onboarded:
 4. Reply by hand to the customers who missed emails. The admin lists their orders.
 
 Resend sends the waitlist's emails, sign-in codes and the emails about later pop-ups. `email_failed` with `ResendError…` in the logs, or "A scheduled job failed" with `job` "pop-up news", means it refused or didn't answer: check the domain, the key, the month's quota and whether sending is paused at resend.com. It pauses the whole account, other sites' emails included, when bounces pass 4% or complaints 0.08%. The domain shows "Partially Failed" there only because we don't receive email through it. To replace the key, make one there with **Sending access** for `bakedinchelsea.com` only, and store it with `npx cf workers secrets update RESEND_API_KEY`.
+
+**Emails that bounce.** Cloudflare puts each of its emails that bounced or was refused on the queue `bakedinchelsea-email-events`, and the Worker reads it (`queue()` in `worker/index.js`). No key is involved. The queue and its subscription were made by hand, and a new account needs both before its first deploy:
+
+```sh
+npx cf queues create --queue-name bakedinchelsea-email-events
+npx cf queues subscriptions create --body '{"name":"bakedinchelsea-email-events","enabled":true,
+  "events":["message.bounced","message.failed","message.rejected"],
+  "source":{"type":"email.sending","zone_id":"<zone id>","domain":"bakedinchelsea.com"},
+  "destination":{"type":"queues.queue","queue_id":"<the queue's id>"}}'
+```
+
+`npx cf queues subscriptions list` shows it, and `npx cf email-sending suppressions list` every address Cloudflare no longer sends to.
 
 The sender address is `orders@bakedinchelsea.com`. It's set in `cloudflare.config.ts` and must match the `EMAIL` binding's allowed sender.
 

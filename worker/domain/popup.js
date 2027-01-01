@@ -230,6 +230,16 @@ export function phaseOf(p, inv, now, { list = false } = {}) {
 /** A pop-up with no flavours, or with every slice kept for walk-ins, takes no pre-orders. @param {PopupFields} p */
 export const offersPreorders = (p) => p.flavours.reduce((n, f) => n + f.stock, 0) - p.walkinReserve > 0;
 
+/**
+ * The last call goes in the last hours of early access, to whoever was told at least a few hours before: the priority
+ * list and waitlist invitees alike.
+ */
+export const LAST_CALL_MS = 12 * 60 * 60_000;
+export const LAST_CALL_AGE_MS = 3 * 60 * 60_000;
+
+/** Whether a pop-up's early access is in its last hours. @param {Popup} p @param {Date} now */
+export const lastHours = (p, now) => ms(opensAt(p) ?? p.startsAt) - now.getTime() <= LAST_CALL_MS;
+
 /** Pre-orders are being taken, by anyone or by passport holders. @param {Phase} phase */
 export const selling = (phase) => phase === "open" || phase === "early";
 

@@ -91,6 +91,9 @@ export async function loadFrame(db, now) {
   return { badges, popupOnly };
 }
 
+/** The field that sends back an email address a form was asked about, to keep it as it is. */
+export const KEEP_EMAIL = "keepEmail";
+
 /** Messages a redirect can ask for with `?m=`. A fixed set, so a link can't make the admin say anything else. */
 export const FLASH = {
   saved: "Saved.",

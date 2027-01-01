@@ -7,6 +7,7 @@ import { icon } from "../../site/js/icons.js";
 import { isTreat, pointsText, worthSen } from "../../site/js/shop/points.js";
 import { monthName } from "../domain/dates.js";
 import { rm } from "../domain/money.js";
+import { theWaitlist } from "../domain/waitlist.js";
 import { INSTAGRAM } from "../emails/layout.js";
 import { html, raw } from "../http.js";
 import { botCheckWidget } from "./layout.js";
@@ -45,7 +46,7 @@ const soonDialog = (waitlist) => html`<dialog class="soon" id="soon" aria-labell
     ${
       waitlist
         ? html`<p>Can’t wait for cake? Join the waitlist for slices at ${waitlist.title}.</p>
-    <a class="btn btn--ink" href="/waitlist#join">Join the ${waitlist.title} waitlist</a>`
+    <a class="btn btn--ink" href="/waitlist#join">Join ${theWaitlist(waitlist.title)}</a>`
         : html`<p>Opening day goes on Instagram first.</p>
     <a class="btn btn--ink" href="${INSTAGRAM}" target="_blank" rel="noopener">Follow @bakedinchelsea<span class="visually-hidden"> (opens in a new tab)</span></a>`
     }

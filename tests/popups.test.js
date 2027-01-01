@@ -19,12 +19,14 @@ import { nutsIn } from "../worker/domain/catalog.js";
 import { PAID_AFTER_CANCEL } from "../worker/domain/order.js";
 import { emailKey } from "../worker/domain/popup.js";
 import { listingOf } from "../worker/domain/waitlist.js";
+import worker from "../worker/index.js";
 import { sendEmail } from "../worker/notify.js";
 import * as orders from "../worker/orders/commands.js";
 import { confirmPayment } from "../worker/orders/commands.js";
 import { expireHolds, reconcilePayments, sendMissedConfirmations } from "../worker/orders/jobs.js";
 import { orderApi } from "../worker/orders/routes.js";
 import { cancelPass, cancelPopup, loadPopup, savePopup, unpublishPopup } from "../worker/popups/admin.js";
+import { recordBounces } from "../worker/popups/bounces.js";
 import { doorApiRoutes } from "../worker/popups/door.js";
 import {
   addPriority,
@@ -2267,6 +2269,120 @@ test("a corrected address isn't said to be emailed until it is, or held up by th
   assert.deepEqual(emails, [], "the cron waits");
   assert.match((await run(emailPriorityOne, { id: ben, popupId: "popup-02" })).to, /m=priority_emailed_one/);
   assert.equal(emails.length, 1);
+});
+
+test("an email that bounced counts as failed, for the address it went to only, and can be sent by WhatsApp", async () => {
+  await createPopup("popup-02", { opensAt: myt(Date.now() + 2 * DAY), earlyHours: 24 });
+  /** @param {string} name @param {string} email */
+  const add = (name, email) => run(addPriority, { name, email, phone: "0144444444", note: "" });
+  await add("Ben", "ben@example.com");
+  await add("Cara", "cara@example.com");
+  await add("Dee", "dee@example.com");
+  await run(emailPriority, { popupId: "popup-02" });
+  const now = new Date();
+  const at = (/** @type {number} */ ms) => new Date(now.getTime() + ms).toISOString();
+  const telling = async () =>
+    (await loadPriorityList(signedIn())).entries.map((e) => [e.name, e.telling, e.message !== null]);
+  const sent = [
+    ["Ben", "sent", false],
+    ["Cara", "sent", false],
+    ["Dee", "sent", false],
+  ];
+
+  /** As Cloudflare sends it. @param {string} what @param {string} recipient @param {number} ms */
+  const event = (what, recipient, ms) => ({
+    type: `cf.email.sending.message.${what}`,
+    payload: { recipient },
+    metadata: { eventTimestamp: at(ms) },
+  });
+  await recordBounces(
+    env,
+    [event("delivered", "ben@example.com", MIN), event("bounced", "", 0), { type: 1 }, null],
+    now,
+  );
+  assert.deepEqual(await telling(), sent, "only an email that was lost changes anything");
+
+  // Dee's mailbox filled up a week after hers arrived, so hers isn't the one that bounced.
+  const bounced = [
+    event("bounced", "Ben@Example.com", MIN),
+    event("bounced", "stranger@example.com", 0),
+    event("bounced", "dee@example.com", 7 * DAY),
+  ];
+  const batch = (/** @type {unknown[]} */ bodies) => ({ messages: bodies.map((body) => ({ body })) });
+  const queue = /** @type {(batch: unknown, env: unknown) => Promise<void>} */ (/** @type {unknown} */ (worker.queue));
+  await queue(batch(bounced), env);
+  await queue(batch(bounced), env);
+  assert.deepEqual(await telling(), [["Ben", "failed", true], ...sent.slice(1)]);
+  assert.deepEqual((await loadPriorityList(signedIn())).emails, { started: true, told: 2, of: 3 });
+
+  emails = [];
+  await runWaitlistSchedules(env, now);
+  assert.deepEqual(emails, [], "not tried again at once");
+  const ben = (await listPriority(env.DB, now))[0];
+  await run(savePriority, { id: ben.id, name: "Ben", phone: "0144444444", email: "ben.tan@example.com", note: "" });
+  await recordBounces(env, bounced, now);
+  assert.deepEqual(await telling(), sent, "the old address's bounce isn't the new one's");
+  assert.deepEqual(
+    emails.map((m) => m.to),
+    ["ben.tan@example.com"],
+  );
+});
+
+test("whoever was told and hasn't ordered gets one last call, in the last hours before everyone can", async () => {
+  const opens = hourFrom(Date.now() + 2 * DAY);
+  await createPopup("popup-02", { opensAt: myt(opens), earlyHours: 24 });
+  const ben = await insertPriorityEntry(
+    env.DB,
+    { name: "Ben", phone: "", email: "ben@example.com", note: "" },
+    new Date(),
+  );
+  const cara = { name: "Cara", phone: "", email: "cara@example.com", note: "" };
+  await insertPriorityEntry(env.DB, cara, new Date());
+  await run(emailPriority, { popupId: "popup-02" });
+  const bought = await buyByLink(ben, { email: "ben@example.com", phone: "0122222222" });
+  await pay(bought.body.orderId);
+  emails = [];
+  await runWaitlistSchedules(env, new Date(opens - 13 * HOUR));
+  assert.deepEqual(emails, [], "not yet");
+  // Dan is told now, in the last hours, so a last call as well would be one too many.
+  await insertPriorityEntry(env.DB, { ...cara, name: "Dan", email: "dan@example.com" }, new Date());
+  await env.DB.prepare(
+    "INSERT INTO notifications SELECT 'priority_open', id || '~popup-02', email, ? FROM priority_list WHERE name = 'Dan'",
+  )
+    .bind(new Date(opens - 12 * HOUR).toISOString())
+    .run();
+  await runWaitlistSchedules(env, new Date(opens - 11 * HOUR));
+  await runWaitlistSchedules(env, new Date(opens - 10 * HOUR));
+  assert.deepEqual(
+    emails.map((m) => [m.to, /^Your early access to .* ends/.test(m.subject)]),
+    [["cara@example.com", true]],
+    "once, and not to Ben, who has a pass",
+  );
+  const [, hers] = await listPriority(env.DB, new Date());
+  assert.match(emails[0].text, new RegExp(`popup-02\\?p=${hers.id}`));
+  emails = [];
+  await runWaitlistSchedules(env, new Date(opens + MIN));
+  assert.deepEqual(emails, [], "nothing once everyone can order");
+});
+
+test("an address that looks like a slip is asked about before anything is saved or sent", async () => {
+  await createPopup("popup-02", { opensAt: myt(Date.now() + 2 * DAY), earlyHours: 24 });
+  await run(emailPriority, { popupId: "popup-02" });
+  const ben = { id: crypto.randomUUID(), name: "Ben", phone: "", email: "ben@gmial.com", note: "" };
+  const asked = await run(addPriority, ben);
+  assert.equal(asked.field, "email");
+  assert.match(asked.error, /Did you mean ben@gmail\.com\?/);
+  assert.match(
+    (await run(addPriority, { ...ben, keepEmail: "ben@gmal.com" })).error,
+    /Did you mean/,
+    "another address",
+  );
+  assert.deepEqual([emails, await listPriority(env.DB, new Date())], [[], []]);
+
+  assert.match((await run(addPriority, { ...ben, keepEmail: "ben@gmial.com" })).to, /m=priority_added_emailed/);
+  assert.match((await run(savePriority, { ...ben, note: "Hi" })).to, /m=saved/, "kept, so not asked again");
+  assert.match((await run(savePriority, { ...ben, email: "ben@gmal.com" })).error, /Did you mean ben@gmail\.com/);
+  assert.match((await run(savePriority, { ...ben, email: "ben@gmail.com" })).to, /m=priority_saved_emailed/);
 });
 
 test("Marina can email someone again, once for each time she asks", async () => {

@@ -241,6 +241,7 @@ const emails = {
   "waitlist-not-this-time": wl.notThisTime(signup, waitlist, popup, ctx.siteUrl, new Date("2027-01-08T09:00:00+08:00")),
   "waitlist-popup-cancelled": wl.invitationOff(popup, ctx.siteUrl),
   "priority-turn-now": pl.yourTurnNow(signup, popup, ctx.siteUrl),
+  "priority-last-call": pl.lastTurn(signup, popup, ctx.siteUrl),
   "priority-popup-cancelled": pl.turnOff(popup, ctx.siteUrl),
   "popup-pass": pp.passConfirmed(popup, pass, ctx.siteUrl),
   "popup-reminder": pp.passReminder(popup, pass, ctx.siteUrl),

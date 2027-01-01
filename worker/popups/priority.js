@@ -3,7 +3,8 @@
 // the next pop-up, from when Marina tells them until it opens to everyone. See docs/popups.md, "The
 // priority list". Loaders and actions for the admin app's screens (app/routes/_shell/priority).
 
-import { withFlash } from "../admin/ui.js";
+import { suggestEmail } from "../../site/js/shop/email-hint.js";
+import { KEEP_EMAIL, withFlash } from "../admin/ui.js";
 import { popupsForList } from "../db/popups.js";
 import {
   deletePriorityEntry,
@@ -61,6 +62,18 @@ export function priorityFields(d) {
 }
 
 /**
+ * Ask before keeping an address that looks like a slip, since saving it can email it at once. Pressing again keeps it:
+ * the form then sends back the address it was asked about.
+ * @param {PriorityFields} f @param {FormData} form @returns {FormError | null}
+ */
+function typo(f, form) {
+  const meant = f.email && field(form, KEEP_EMAIL, 254).toLowerCase() !== f.email ? suggestEmail(f.email) : null;
+  return meant
+    ? { error: `Did you mean ${meant}? If ${f.email} is right, press the button again.`, field: "email" }
+    : null;
+}
+
+/**
  * The pop-up, if someone on the list could use their own link to it: it's on the website, and its early access is still
  * to come or still on.
  * @param {Popup | null} p @param {Date} now
@@ -100,8 +113,8 @@ function tellingOf(e, told, live) {
 
 /**
  * The list, with the next pop-up: the list only matters before it opens to everyone, and needs it to have an opening
- * time and early access hours. Then `emails` says how telling them they can pre-order is going, and whoever can only be
- * told by WhatsApp has the `message` to send.
+ * time and early access hours. Then `emails` says how telling them they can pre-order is going, and whoever has no email,
+ * or one that didn't get through, has the `message` to send by WhatsApp.
  * @param {AdminCtx} c
  */
 export async function loadPriorityList(c) {
@@ -112,12 +125,14 @@ export async function loadPriorityList(c) {
   const told = reachable ? await priorityTold(c.env.DB, reachable.id, c.now) : new Map();
   const entries = list.map((e) => {
     const its = told.get(e.id);
+    const telling = live && tellingOf(e, its, live);
     return {
       ...e,
-      telling: live && tellingOf(e, its, live),
+      telling,
       letIn: its?.letIn ?? false,
+      /** For her to send on WhatsApp, when no email can tell them. */
       message:
-        reachable && !e.email && e.phone && !e.usedBy
+        reachable && e.phone && !e.usedBy && (!e.email || telling === "failed")
           ? placeMessage(e, reachable, c.env.SITE_URL, c.now, its?.letIn ?? false)
           : null,
     };
@@ -253,6 +268,8 @@ export async function emailPriorityOne(c, form) {
 export async function addPriority(c, form) {
   const parsed = priorityFields(draftFromForm(form));
   if (!parsed.ok) return parsed.error;
+  const asked = typo(parsed.fields, form);
+  if (asked) return asked;
   const given = field(form, "id", 36);
   const id = await insertPriorityEntry(c.env.DB, parsed.fields, c.now, ENTRY.test(given) ? given : undefined);
   const went = await tellNow(c, id);
@@ -272,6 +289,8 @@ export async function savePriority(c, form) {
   if (!e) return { to: ENTRY.test(id) ? `/admin/priority/${id}` : "/admin/priority" };
   const parsed = priorityFields(draftFromForm(form));
   if (!parsed.ok) return parsed.error;
+  const asked = parsed.fields.email === e.email ? null : typo(parsed.fields, form);
+  if (asked) return asked;
   const now = await updatePriorityEntry(c.env.DB, e, parsed.fields);
   const went = await tellNow(c, now);
   if (went === "failed") return { to: withFlash(`/admin/priority/${now}`, "priority_saved_unsent") };

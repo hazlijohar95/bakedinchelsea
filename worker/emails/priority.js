@@ -1,5 +1,5 @@
 // @ts-check
-// The words sent to the priority list, as pure functions: that they can pre-order, and that the pop-up is off.
+// The words sent to the priority list, as pure functions: that they can pre-order, a last call, and that the pop-up is off.
 // worker/popups/notify.js decides when they go out. The list was written by hand, so each carries a personal link that
 // uses the place whatever details they type.
 
@@ -44,6 +44,30 @@ export function yourTurnNow(e, p, siteUrl, note = "") {
       { kind: "facts", rows: popupFacts(p) },
       { kind: "section", text: "Good to know" },
       { kind: "list", items: rules(p) },
+    ],
+  });
+}
+
+/**
+ * A reminder in the last hours before it opens to everyone, to those told who haven't pre-ordered.
+ * @param {Place} e @param {Popup} p @param {string} siteUrl @returns {Rendered}
+ */
+export function lastTurn(e, p, siteUrl) {
+  const until = opensAt(p) ?? p.startsAt;
+  return renderEmail({
+    siteUrl,
+    subject: `Your early access to ${p.title} ends ${moment(until)}`,
+    preheader: "After that, any slices left go on sale to everyone.",
+    art: ART,
+    heading: `Still want a slice, ${e.name}?`,
+    lede: `You're on our priority list, and your turn to choose first ends ${moment(until)}. After that, any slices left go on sale to everyone.`,
+    blocks: [
+      { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: placeUrl(siteUrl, e.id, p.id) },
+      { kind: "facts", rows: popupFacts(p) },
+      {
+        kind: "text",
+        text: "Can't make it this time? No need to reply. You keep your place on the list for the next pop-up.",
+      },
     ],
   });
 }

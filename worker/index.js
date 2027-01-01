@@ -17,6 +17,7 @@ import {
   sendMissedConfirmations,
 } from "./orders/jobs.js";
 import { devPayRoutes, handleChipCallback, orderApi } from "./orders/routes.js";
+import { recordBounces } from "./popups/bounces.js";
 import { sendPopupNews } from "./popups/news.js";
 import { popupRoutes } from "./popups/public.js";
 import { runPopupSchedules } from "./popups/schedule.js";
@@ -114,5 +115,12 @@ export default {
         enforceRetention(env, now).catch(report("data retention")),
       ]),
     );
+  },
+
+  /** Emails that bounced, as Cloudflare hears of them. @param {MessageBatch<unknown>} batch @param {Env} given */
+  async queue(batch, given) {
+    if (given.DATABASE_CLOSED) return batch.retryAll();
+    const events = batch.messages.map((m) => m.body);
+    await recordBounces(withDatabase(given), events, new Date());
   },
 };

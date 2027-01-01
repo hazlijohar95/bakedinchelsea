@@ -435,7 +435,7 @@ export function beforePublishing(d, sum, waitlist = null) {
   else if (sum.timeline.length) {
     const opens = mytInstant(d.opensDate, d.opensTime);
     if (waitlist && (!opens || Date.parse(opens) < Date.parse(waitlist.closesAt)))
-      must(`Open pre-orders after the ${waitlist.title} waitlist closes, ${moment(waitlist.closesAt)}.`, "opens");
+      must(`Open pre-orders after the waitlist closes, ${moment(waitlist.closesAt)}.`, "opens");
     else if (!opens) look("Pre-orders open the moment you publish.", "opens");
     else if (waitlist && !(Number(d.earlyHours) > 0))
       look("No early access, so waitlist invitations can't let anyone choose first.", "earlyHours");
