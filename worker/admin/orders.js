@@ -50,10 +50,10 @@ export const SHOWS = {
 
 /** What each list says when it is empty. @type {Record<Show, string>} */
 export const EMPTY = {
-  upcoming: "No orders booked yet. Paid orders show up here.",
-  new: "No new orders since this time yesterday.",
-  waiting: "Nobody is part-way through paying.",
-  past: "No past orders yet.",
+  upcoming: "No upcoming orders.",
+  new: "No new orders in the last 24 hours.",
+  waiting: "No unpaid orders.",
+  past: "No past orders.",
   cancelled: "No cancelled orders.",
 };
 
@@ -73,46 +73,46 @@ export const CONFIRM_FIELD = "confirm";
 
 /** The one step forward from each standing, and its button: always a verb, so it can't read as the status beside it. @type {Partial<Record<Standing, { to: Standing, label: string }>>} */
 export const FORWARD = {
-  paid: { to: "baking", label: "Start baking" },
-  baking: { to: "ready", label: "Mark ready" },
-  ready: { to: "collected", label: "Mark collected" },
+  paid: { to: "baking", label: "Mark as baking" },
+  baking: { to: "ready", label: "Mark as ready" },
+  ready: { to: "collected", label: "Mark as collected" },
 };
 
 /** Where an undo takes each standing back to, and what the order page's undo button says. @type {Partial<Record<Standing, { to: Standing, label: string }>>} */
 export const BACK = {
-  baking: { to: "paid", label: "Undo: not baking yet" },
-  ready: { to: "baking", label: "Undo: not ready yet" },
-  collected: { to: "ready", label: "Undo: not collected yet" },
-  no_show: { to: "ready", label: "Undo: back to Ready" },
+  baking: { to: "paid", label: "Revert to Confirmed" },
+  ready: { to: "baking", label: "Revert to Baking" },
+  collected: { to: "ready", label: "Revert to Ready" },
+  no_show: { to: "ready", label: "Revert to Ready" },
 };
 
 /** What the customer hears when an order arrives at a standing, once the time to undo it is up. @type {Partial<Record<Standing, string>>} */
 export const TELLS = {
-  ready: `Emails the customer after ${EMAIL_HOLD_MS / 1000} seconds, so you can undo it first.`,
-  collected: `Emails a thank-you after ${EMAIL_HOLD_MS / 1000} seconds, so you can undo it first.`,
+  ready: `The customer is notified by email after ${EMAIL_HOLD_MS / 1000} seconds. Undo to cancel.`,
+  collected: `A thank-you email is sent after ${EMAIL_HOLD_MS / 1000} seconds. Undo to cancel.`,
 };
 
 /** How the flash describes an order that has just arrived at a standing. @type {Partial<Record<Standing, string>>} */
 export const ARRIVED = {
-  paid: "back to To bake",
-  baking: "now baking",
-  ready: "ready to collect",
+  paid: "confirmed",
+  baking: "baking",
+  ready: "ready for collection",
   collected: "collected",
   cancelled: "cancelled",
-  no_show: "marked as didn't collect",
+  no_show: "marked as no-show",
 };
 
 /** How the order page introduces the collection day: before it, and once it has passed. @type {Record<Standing, [string, string]>} */
 const DATE_WORD = {
-  pending_payment: ["Collecting", "Was due"],
-  paid: ["Collecting", "Was due"],
-  baking: ["Collecting", "Was due"],
-  ready: ["Collecting", "Was due"],
+  pending_payment: ["Collection", "Was due"],
+  paid: ["Collection", "Was due"],
+  baking: ["Collection", "Was due"],
+  ready: ["Collection", "Was due"],
   collected: ["Collected", "Collected"],
   // The pill beside the name already says why.
-  expired: ["Was for", "Was for"],
-  cancelled: ["Was for", "Was for"],
-  no_show: ["Didn't collect", "Didn't collect"],
+  expired: ["Collection was", "Collection was"],
+  cancelled: ["Collection was", "Collection was"],
+  no_show: ["No-show", "No-show"],
 };
 
 /** @param {ListedOrder} order @param {string} today */
@@ -249,8 +249,8 @@ const actorName = (actor, admin) =>
 /** History entries that aren't a status. @type {Record<"refunded" | "kept" | "changed", string>} */
 const DID = {
   refunded: "Refunded",
-  kept: "Closed without a refund",
-  changed: "Day, time or plaque changed",
+  kept: "Closed without refund",
+  changed: "Order edited",
 };
 
 /** @param {EventKind} kind */
@@ -279,18 +279,20 @@ export const dayLoadHint = (load, today) =>
   !load
     ? undefined
     : load.date < today
-      ? "That day has passed. Pick one from today."
-      : `Booked that day: ${count(load.booked, "cake")}${load.capacity ? ` of ${load.capacity}` : ", and it's closed"}.`;
+      ? "Select today or a future date."
+      : load.capacity
+        ? `${load.booked} of ${count(load.capacity, "cake")} booked`
+        : `Closed. ${count(load.booked, "cake")} booked`;
 
 /**
  * The warning for adding `cakes` to a day, or null when they fit.
- * @param {DayLoad} load @param {number} cakes @param {string} verb  What she is about to do: "Baking it", "Moving it here".
+ * @param {DayLoad} load @param {number} cakes
  */
-export function overWarning(load, cakes, verb) {
+export function overWarning(load, cakes) {
   if (load.capacity === 0)
-    return `${longDate(load.date)} is closed${load.note ? ` (${load.note})` : ""}. ${verb} adds ${count(cakes, "cake")} anyway.`;
+    return `${longDate(load.date)} is closed${load.note ? ` (${load.note})` : ""}. This adds ${count(cakes, "cake")}.`;
   if (load.booked + cakes <= load.capacity) return null;
-  return `${longDate(load.date)} is full: ${load.booked} of ${count(load.capacity, "cake")} booked. ${verb} makes ${load.booked + cakes}.`;
+  return `${longDate(load.date)} is at capacity: ${load.booked} of ${count(load.capacity, "cake")} booked. This increases it to ${load.booked + cakes}.`;
 }
 
 /** When it was last cancelled. @param {Order} order */
@@ -339,8 +341,7 @@ export async function loadOrder(c, id) {
   const paidLate = order.events.some((e) => e.actor === PAID_AFTER_CANCEL);
   const owed = refundOwed(order, paidLate);
   // Only a cancelled order paid afterwards needs its day's load, so only it takes a second trip.
-  const overDay =
-    paidLate && owed ? overWarning(await dayLoad(c, order.pickupDate, settings), order.cakes, "Baking it") : null;
+  const overDay = paidLate && owed ? overWarning(await dayLoad(c, order.pickupDate, settings), order.cakes) : null;
   return {
     section: sectionOf(order, today),
     order,
@@ -348,7 +349,7 @@ export async function loadOrder(c, id) {
     today,
     standing,
     crumb: onToday(order, today)
-      ? { href: `/admin#o-${order.id}`, label: "Today" }
+      ? { href: `/admin#o-${order.id}`, label: "Dashboard" }
       : { href: `/admin/orders?show=${homeList(order, today)}`, label: "Orders" },
     dateWord: dateWordOf(order, today),
     whatsapp: whatsappText(order, settings, today),
@@ -494,7 +495,7 @@ export async function refundOrder(c, form) {
   const id = orderIdOf(form);
   if (!id) return { to: "/admin/orders" };
   const amountSen = parseRm(field(form, "amount", 20));
-  if (amountSen === null) return { error: "Enter the amount to refund, like 240.", field: "amount" };
+  if (amountSen === null) return { error: "Enter a refund amount, e.g. 240.", field: "amount" };
   const result = await c.deps.orders.refund(c.env, { orderId: id, amountSen }, c.act);
   if (result.ok) return { to: withFlash(orderPath(id), result.pending ? "order_refund_pending" : "order_refund_sent") };
   if (result.code === "invalid") return { error: result.error, field: "amount" };
@@ -554,7 +555,7 @@ export async function saveEdit(c, form) {
   const messages = order.items.map((_, i) => field(form, `message-${i}`, 200));
   const today = todayInMalaysia(c.now);
   if (field(form, CONFIRM_FIELD, 10) !== date && date !== order.pickupDate && isDate(date) && date >= today) {
-    const warning = overWarning(await dayLoad(c, date, settings), order.cakes, "Moving it there");
+    const warning = overWarning(await dayLoad(c, date, settings), order.cakes);
     if (warning) return { error: warning, field: CONFIRM_FIELD };
   }
   const result = await c.deps.orders.changeBooking(

@@ -35,13 +35,13 @@ export function parseRequestForm(form, now) {
   const errors = {};
   const phone = normalisePhone(values.phone);
   const today = todayInMalaysia(now);
-  if (!values.name) errors.name = "Please add your name.";
-  if (!isEmail(values.email)) errors.email = "Please check your email address.";
-  if (!phone) errors.phone = "Please check your phone number, for example 012 345 6789.";
+  if (!values.name) errors.name = "Enter your name.";
+  if (!isEmail(values.email)) errors.email = "Enter a valid email address.";
+  if (!phone) errors.phone = "Enter a valid phone number, e.g. 012 345 6789.";
   if (!isDate(values.wantedDate) || values.wantedDate < addDays(today, 1))
-    errors.wantedDate = "Please choose a date from tomorrow onwards.";
-  if (!values.servings) errors.servings = "Roughly how many people is it for?";
-  if (!values.flavour && !values.design) errors.flavour = "Tell us a little about the flavours or the design.";
+    errors.wantedDate = "Select a date from tomorrow onwards.";
+  if (!values.servings) errors.servings = "Enter the number of servings.";
+  if (!values.flavour && !values.design) errors.flavour = "Enter flavour or design details.";
   if (Object.keys(errors).length || !phone) return { ok: false, values, errors };
   return {
     ok: true,
@@ -53,7 +53,7 @@ export function parseRequestForm(form, now) {
 /** What to do about the errors, above the button. @param {FormErrors} errors */
 export function fixText(errors) {
   const count = Object.keys(errors).length;
-  return count ? `Please fix ${count === 1 ? "the field" : `the ${count} fields`} marked above.` : "";
+  return count ? `Fix ${count === 1 ? "1 error" : `${count} errors`} above to continue.` : "";
 }
 
 /**
@@ -68,10 +68,10 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
   if (sent) {
     return html`<section class="empty">
   <img src="/assets/art/story/cloche.svg" width="260" height="200" alt="">
-  <h1 class="h1">Marina has your request</h1>
-  <p>She’ll reply by email with a quote and a payment link, usually within two days. Your collection day is confirmed once it’s paid.</p>
-  <p>You can follow it in <a href="/account">your account</a>, with the same email.</p>
-  <a class="btn btn--ink" href="/shop">See the cakes</a>
+  <h1 class="h1">Request received</h1>
+  <p>You’ll receive a quote and payment link by email, usually within two days. Your collection date is confirmed once it’s paid.</p>
+  <p>Track this request in <a href="/account">your account</a>, using the same email.</p>
+  <a class="btn btn--ink" href="/shop">Browse cakes</a>
 </section>`;
   }
   const v = {
@@ -105,8 +105,8 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
   return html`<section class="custom">
   <header class="custom__head">
     <div>
-      <h1 class="h1">A cake of your own</h1>
-      <p class="lede">Tell Marina about the occasion, the flavours and the look you’re after. She’ll reply by email with a quote and a payment link.</p>
+      <h1 class="h1">Custom cake request</h1>
+      <p class="lede">Share the occasion, flavours and design. You’ll receive a quote and payment link by email.</p>
     </div>
     <img src="/assets/art/story/naked.svg" width="260" height="200" alt="">
   </header>
@@ -115,17 +115,17 @@ export function customPage({ now, sent = false, values, errors = {}, turnstileSi
       ${row("name", "Name", html`<input class="input" id="name" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="next" required maxlength="${LIMITS.name}" value="${v.name}"${a11y("name")}>`)}
       ${row("email", "Email", html`<input class="input" id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required maxlength="${LIMITS.email}" value="${v.email}"${a11y("email")}>`)}
       ${row("phone", "Phone", html`<input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="next" required maxlength="${LIMITS.phone}" placeholder="012 345 6789" value="${v.phone}"${a11y("phone")}>`)}
-      ${row("wantedDate", "Date wanted", html`<input class="input" id="wantedDate" name="wantedDate" type="date" required min="${addDays(todayInMalaysia(now), 1)}" value="${v.wantedDate}"${a11y("wantedDate")}>`)}
+      ${row("wantedDate", "Collection date", html`<input class="input" id="wantedDate" name="wantedDate" type="date" required min="${addDays(todayInMalaysia(now), 1)}" value="${v.wantedDate}"${a11y("wantedDate")}>`)}
       ${row("servings", "Servings", html`<input class="input" id="servings" name="servings" enterkeyhint="next" required maxlength="${LIMITS.servings}" placeholder="About 20 people" value="${v.servings}"${a11y("servings")}>`)}
       ${row("budget", "Budget (optional)", html`<input class="input" id="budget" name="budget" enterkeyhint="next" maxlength="${LIMITS.budget}" placeholder="Around RM300" value="${v.budget}"${a11y("budget")}>`)}
-      ${row("flavour", "Flavour ideas", html`<textarea class="input" id="flavour" name="flavour" rows="4" maxlength="${LIMITS.flavour}" placeholder="Dark chocolate and raspberry, not too sweet"${a11y("flavour")}>${v.flavour}</textarea>`)}
-      ${row("design", "Design ideas", html`<textarea class="input" id="design" name="design" rows="4" maxlength="${LIMITS.design}" placeholder="Two tiers, fresh flowers, or a link to an Instagram post you love"${a11y("design")}>${v.design}</textarea>`)}
+      ${row("flavour", "Flavours", html`<textarea class="input" id="flavour" name="flavour" rows="4" maxlength="${LIMITS.flavour}" placeholder="Dark chocolate and raspberry, not too sweet"${a11y("flavour")}>${v.flavour}</textarea>`)}
+      ${row("design", "Design", html`<textarea class="input" id="design" name="design" rows="4" maxlength="${LIMITS.design}" placeholder="Two tiers, fresh flowers, or a link to an Instagram post you love"${a11y("design")}>${v.design}</textarea>`)}
     </div>
-    <div class="hp" aria-hidden="true"><label for="leave_empty">Leave this empty</label><input id="leave_empty" name="leave_empty" tabindex="-1" autocomplete="off"></div>
+    <div class="hp" aria-hidden="true"><label for="leave_empty">Leave this blank</label><input id="leave_empty" name="leave_empty" tabindex="-1" autocomplete="off"></div>
     ${botCheckWidget(turnstileSiteKey, { quiet: true })}
     <p class="notice notice--error" id="custom-error" role="alert" ${problem ? "" : raw("hidden")}>${problem}</p>
-    <button class="btn btn--ink btn--lg custom__send" type="submit">Send request</button>
-    <p class="muted small">Sending this doesn’t book a date or take payment. Marina confirms availability in her reply.</p>
+    <button class="btn btn--ink btn--lg custom__send" type="submit">Submit request</button>
+    <p class="muted small">Submitting a request doesn’t reserve a date or take payment. Availability is confirmed in the quote.</p>
   </form>
 </section>`;
 }

@@ -142,7 +142,7 @@ test("door: a hand-over queued on this phone shows at once, so a second tap find
   assert.ok(panel);
   assert.equal(panel.status, "handed");
   assert.doesNotMatch(panel.html, /data-redeem/);
-  assert.match(panel.html, /Handed over at/);
+  assert.match(panel.html, /Collected at/);
 });
 
 test("door: Undo hand-over sits at the foot of the panel, not where Hand over was", () => {
@@ -162,7 +162,7 @@ test("door: Undo hand-over sits at the foot of the panel, not where Hand over wa
     handedHere: true,
   });
   assert.ok(paid && collected);
-  const note = (/** @type {string} */ html) => html.indexOf("Whoever shows the pass");
+  const note = (/** @type {string} */ html) => html.indexOf("Anyone holding the pass");
   assert.ok(paid.html.indexOf("data-redeem") < note(paid.html), "Hand over is above the note");
   assert.ok(collected.html.indexOf("data-undo") > note(collected.html), "Undo is below the note, in the foot");
 });
@@ -172,7 +172,7 @@ test("door: a picked swap changes the slices listed, and a collected pass says w
   const lines = snap.guests[0].lines;
   assert.equal(
     linesList(lines, [{ from: "black-forest", to: "mango" }], snap.popup.flavours),
-    '<li><b>1</b> Black Forest</li><li><b>1</b> Mango <span class="muted">(swap)</span></li>',
+    '<li><b>1</b> Black Forest</li><li><b>1</b> Mango <span class="muted">(replacement)</span></li>',
   );
   assert.equal(
     linesList(lines, [{ from: "mango", to: "black-forest" }], snap.popup.flavours),
@@ -190,7 +190,7 @@ test("door: a picked swap changes the slices listed, and a collected pass says w
     now: Date.now(),
     handedHere: true,
   });
-  assert.match(panel?.html ?? "", /Swapped in for damaged slices: 1 Mango\./);
+  assert.match(panel?.html ?? "", /Replacements for damaged slices: 1 Mango\./);
   const undone = view(snap, [
     { uid: "a", type: "redeem", orderId: "BIC-7K2M9Q", at, replace: [{ from: "black-forest", to: "mango" }] },
     { uid: "b", type: "undo_redeem", orderId: "BIC-7K2M9Q", at },
@@ -239,7 +239,7 @@ test("door: a code not on the list offers Sync now and says it will open when it
   });
   assert.ok(panel);
   assert.match(panel.html, /data-sync[^>]*>Sync now/);
-  assert.match(panel.html, /opens here by itself/);
+  assert.match(panel.html, /opens automatically once synced/);
 });
 
 test("door: an unpaid pass or an unknown code offers a payment check, and its answer stays on the panel", () => {
@@ -249,7 +249,7 @@ test("door: an unpaid pass or an unknown code offers a payment check, and its an
   const panel = guestPanel({ ...base, selection: { kind: "guest", id: unpaid.id }, checking: checkText("not_paid") });
   assert.ok(panel);
   assert.match(panel.html, new RegExp(`data-check="${unpaid.id}"[^>]*>Check payment with CHIP`));
-  assert.match(panel.html, /role="status">CHIP has no payment for it yet/);
+  assert.match(panel.html, /role="status">No payment found in CHIP/);
   assert.doesNotMatch(panel.html, /data-redeem/);
   const missing = guestPanel({ ...base, selection: { kind: "missing", code: "BIC-ZZZZ22" } });
   assert.match(missing?.html ?? "", /data-check="BIC-ZZZZ22"/);
@@ -269,11 +269,11 @@ test("door: before hand-over hours, Hand over and +1 are off and say when they o
   });
   assert.ok(panel);
   assert.match(panel.html, /data-redeem disabled/);
-  assert.match(panel.html, /Hand-overs open \w{3} \d+ \w{3} at \d+:\d\d[ap]m\./);
+  assert.match(panel.html, /Check-in opens \w{3} \d+ \w{3} at \d+:\d\d[ap]m\./);
   const bar = walkinBar(view(snap, []), snap.popup, early);
   assert.equal((bar.match(/data-walkin="[^"]+" disabled/g) ?? []).length, 2);
   assert.equal(doorHours(snap.popup, Date.parse(snap.popup.doorOpensAt) + MIN).open, true);
-  assert.match(doorHours(snap.popup, Date.parse(snap.popup.doorClosesAt) + MIN).message, /Hand-overs closed at/);
+  assert.match(doorHours(snap.popup, Date.parse(snap.popup.doorClosesAt) + MIN).message, /Check-in closed at/);
 });
 
 test("door: a walk-in can be taken back from the bar for two minutes", () => {
@@ -289,7 +289,7 @@ test("door: a walk-in can be taken back from the bar for two minutes", () => {
 test("door: search results say how each pass stands, and one letter asks for another", () => {
   const v = view(snapshot(), []);
   assert.equal(resultsList("", v), "");
-  assert.match(resultsList("a", v), /Type one more/);
+  assert.match(resultsList("a", v), /at least 2 characters/);
   assert.match(resultsList("BIC", v), /<span class="pill ready">Paid<\/span>/);
   assert.doesNotMatch(resultsList("BIC", v), /more\./);
 });
@@ -299,7 +299,7 @@ test("door: a search with more passes than it shows says how many are left", () 
   const guests = Array.from({ length: 11 }, (_, i) => ({ ...v.guests[0], id: `BIC-NUR${i}`, name: `Nur ${i}` }));
   const list = resultsList("nur", { ...v, guests });
   assert.equal(list.match(/data-guest=/g)?.length, 8);
-  assert.match(list, /<li class="muted">3 more\. Type more/);
+  assert.match(list, /<li class="muted">3 more results\. Refine your search/);
   assert.doesNotMatch(resultsList("nur", { ...v, guests: guests.slice(0, 8) }), /more\./);
 });
 
@@ -392,18 +392,19 @@ test("door: the server's answers become warnings, and a walk-in it didn't count 
     redeem,
   );
   assert.deepEqual(twice.issues, [
-    "BIC-7K2M9Q was already collected at 8:00pm, before this hand-over at 8:30pm. The slices may have gone out twice.",
+    "BIC-7K2M9Q was already collected at 8:00pm, before this check-in at 8:30pm. Possible duplicate collection.",
   ]);
   assert.equal(twice.forgetWalkin, false);
   assert.deepEqual(
-    notesFor({ uid: "tap-1", outcome: "collected", detail: "No free Mango was left for the swap." }, redeem).issues,
-    ["BIC-7K2M9Q: No free Mango was left for the swap."],
+    notesFor({ uid: "tap-1", outcome: "collected", detail: "Replacement not recorded: Mango out of stock." }, redeem)
+      .issues,
+    ["BIC-7K2M9Q: Replacement not recorded: Mango out of stock."],
   );
   assert.deepEqual(notesFor({ uid: "tap-1", outcome: "collected" }, redeem).issues, []);
   const walkin = queued({ at });
   assert.deepEqual(notesFor({ uid: "tap-1", outcome: "recorded" }, walkin), { issues: [], forgetWalkin: false });
   assert.deepEqual(notesFor({ uid: "tap-1", outcome: "none_left" }, walkin), {
-    issues: ["A walk-in slice at 8:30pm wasn't counted because none of that flavour was free."],
+    issues: ["The walk-in sale at 8:30pm wasn't recorded: flavour out of stock."],
     forgetWalkin: true,
   });
   assert.deepEqual(notesFor({ uid: "tap-1", outcome: "invalid" }, undefined), { issues: [], forgetWalkin: false });
@@ -411,19 +412,19 @@ test("door: the server's answers become warnings, and a walk-in it didn't count 
 
 test("door: the sync line counts waiting taps, and a background check leaves it alone", () => {
   const base = { loaded: true, problem: null, syncing: false, manual: false, waiting: 0, at: 0 };
-  assert.deepEqual(syncLine({ ...base, loaded: false }), { state: "synced", text: "Loading the guest list…" });
+  assert.deepEqual(syncLine({ ...base, loaded: false }), { state: "synced", text: "Loading passes…" });
   assert.equal(syncLine({ ...base, syncing: true }), null);
-  assert.deepEqual(syncLine({ ...base, syncing: true, manual: true }), { state: "synced", text: "Checking…" });
-  assert.deepEqual(syncLine({ ...base, syncing: true, waiting: 1 }), { state: "waiting", text: "Sending 1 tap…" });
+  assert.deepEqual(syncLine({ ...base, syncing: true, manual: true }), { state: "synced", text: "Syncing…" });
+  assert.deepEqual(syncLine({ ...base, syncing: true, waiting: 1 }), { state: "waiting", text: "Syncing 1 change…" });
   assert.deepEqual(syncLine({ ...base, waiting: 2 }), {
     state: "waiting",
-    text: "2 taps saved on this phone, waiting for signal.",
+    text: "2 changes saved on this device, pending sync.",
   });
-  assert.deepEqual(syncLine({ ...base, problem: "No signal.", waiting: 3 }), {
+  assert.deepEqual(syncLine({ ...base, problem: "Offline.", waiting: 3 }), {
     state: "problem",
-    text: "No signal. 3 taps saved on this phone.",
+    text: "Offline. 3 changes saved on this device.",
   });
-  assert.match(syncLine(base)?.text ?? "", /^All synced at \d+:\d\d[ap]m\.$/);
+  assert.match(syncLine(base)?.text ?? "", /^Last synced \d+:\d\d[ap]m\.$/);
 });
 
 test("door: a reply without a guest list, such as an error, changes nothing", () => {

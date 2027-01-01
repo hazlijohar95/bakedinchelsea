@@ -22,7 +22,7 @@ export const STATUSES = {
   pending_payment: { label: "Awaiting payment", holds: true },
   paid: { label: "Paid", holds: true },
   baking: { label: "Baking", holds: true },
-  ready: { label: "Ready to collect", holds: true },
+  ready: { label: "Ready for collection", holds: true },
   collected: { label: "Collected", holds: true },
   expired: { label: "Expired", holds: false },
   cancelled: { label: "Cancelled", holds: false },
@@ -99,11 +99,11 @@ export function quoteEnd(now, quoteDays, pickupDate) {
 
 /** Said when a checkout has been changed until its time ran out. */
 export const HELD_TOO_LONG =
-  "You’ve changed this checkout for as long as we can hold it. Pay on the payment page you opened last, or wait a few minutes and start again.";
+  "This checkout can no longer be changed. Complete payment on the last payment page, or wait a few minutes and start again.";
 
 /** Said when the checkout being changed was paid for while the change was on its way. */
 export const ALREADY_PAID =
-  "You’ve just paid for your earlier checkout, so we stopped this one. Check your email for it.";
+  "Your earlier checkout has been paid, so this one was cancelled. Check your email for confirmation.";
 
 /**
  * The earlier checkout a buyer's browser says this one replaces: its id with its secret, which proves it's theirs
@@ -202,8 +202,8 @@ export const acceptsPayment = (status) => status === "pending_payment" || status
  * @returns {{ ok: true, lines: OrderLine[], totalSen: number, cakes: number } | { ok: false, error: string }}
  */
 export function priceCart(body, products, settings) {
-  if (!Array.isArray(body) || body.length === 0) return { ok: false, error: "Your box is empty." };
-  if (body.length > 10) return { ok: false, error: "That’s a lot of cakes. Please send us a custom request." };
+  if (!Array.isArray(body) || body.length === 0) return { ok: false, error: "Your cart is empty." };
+  if (body.length > 10) return { ok: false, error: "Cart limit exceeded. Submit a custom request for larger orders." };
   /** @type {OrderLine[]} */
   const lines = [];
   for (const raw of body) {
@@ -214,18 +214,19 @@ export function priceCart(body, products, settings) {
     if (!product?.active)
       return {
         ok: false,
-        error: `${product?.name ?? "One of the cakes in your box"} is no longer on the menu. Edit your box to remove it.`,
+        error: `${product?.name ?? "A cake in your cart"} is no longer available. Remove it from your cart to continue.`,
       };
     const size = typeof line.size === "string" && isSizeId(line.size) ? line.size : undefined;
     const price = size && product.prices[size];
     if (!size || price === undefined)
-      return { ok: false, error: `${product.name} isn’t available in that size. Edit your box to choose another.` };
+      return { ok: false, error: `${product.name} isn’t available in this size. Edit your cart to select another.` };
     const qty = line.qty;
     if (typeof qty !== "number" || !Number.isInteger(qty) || qty < 1 || qty > QTY_MAX) {
-      return { ok: false, error: `Choose between 1 and ${QTY_MAX} of each cake.` };
+      return { ok: false, error: `Quantity must be between 1 and ${QTY_MAX} per cake.` };
     }
     const message = typeof line.message === "string" ? line.message.trim().replace(/\s+/g, " ") : "";
-    if (message.length > MESSAGE_MAX) return { ok: false, error: `Plaque messages fit ${MESSAGE_MAX} characters.` };
+    if (message.length > MESSAGE_MAX)
+      return { ok: false, error: `Plaque messages must be ${MESSAGE_MAX} characters or fewer.` };
     lines.push({
       slug: product.slug,
       name: product.name,

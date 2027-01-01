@@ -51,19 +51,19 @@ function Login() {
           <h1>Check your email</h1>
           {asked ? (
             <p className="break">
-              You typed <strong>{asked}</strong>.
+              Email entered: <strong>{asked}</strong>
             </p>
           ) : null}
           <p>
             {sent === "again"
-              ? "We sent a link a moment ago. Use that one, or try again in a minute."
-              : "If that address can sign in, a link is on its way. It works once, for 15 minutes."}
+              ? "A sign-in link was sent recently. Use that link, or try again in a minute."
+              : "If this email has access, you'll receive a sign-in link. The link can be used once and expires in 15 minutes."}
           </p>
           {asked ? (
             <form method="post" action="/admin/login">
               <input type="hidden" name="email" value={asked} />
               <button type="submit" className="btn">
-                Send it again
+                Resend link
               </button>
             </form>
           ) : null}
@@ -75,11 +75,11 @@ function Login() {
         </>
       ) : expired ? (
         <>
-          <h1>That link has expired</h1>
-          <p>Sign-in links work once, for 15 minutes.</p>
+          <h1>Link expired</h1>
+          <p>Sign-in links can be used once and expire after 15 minutes.</p>
           <p>
             <Link className="btn primary" to="/login">
-              Send a new link
+              Request new link
             </Link>
           </p>
         </>
@@ -88,7 +88,7 @@ function Login() {
           <h1>Sign in</h1>
           <form method="post" action="/admin/login" className="stack" onSubmit={rememberAddress}>
             <div className="field">
-              <label htmlFor="f-email">Your email</label>
+              <label htmlFor="f-email">Email</label>
               <input
                 type="email"
                 id="f-email"
@@ -102,7 +102,7 @@ function Login() {
               />
             </div>
             <button type="submit" className="btn primary">
-              Email me a sign-in link
+              Send sign-in link
             </button>
           </form>
         </>

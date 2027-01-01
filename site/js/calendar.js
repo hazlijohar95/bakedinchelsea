@@ -49,7 +49,7 @@ export function icsFor(popup, { siteName, pageUrl, now }) {
     "BEGIN:VALARM",
     "TRIGGER:-PT2H",
     "ACTION:DISPLAY",
-    `DESCRIPTION:${escapeText(`${siteName} pop-up in 2 hours`)}`,
+    `DESCRIPTION:${escapeText(`${siteName} pop-up starts in 2 hours`)}`,
     "END:VALARM",
     "END:VEVENT",
     "END:VCALENDAR",

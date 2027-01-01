@@ -61,18 +61,18 @@ export function rank(entries) {
  * @param {Live | null} live @param {Date} now @returns {string | null}
  */
 export function inviteProblem(live, now) {
-  if (!live) return "Choose the pop-up these invitations are for, in the waitlist's settings.";
+  if (!live) return "No linked pop-up. Select one in the waitlist settings.";
   const p = live.popup;
-  if (p.status !== "published") return `Publish ${p.title} first, so its page is there when the invitations arrive.`;
+  if (p.status !== "published") return `Publish ${p.title} before sending invitations.`;
   const from = earlyFrom(p);
   const until = opensAt(p);
   if (!from || !until)
-    return `${p.title} has no early access, so an invitation couldn't get anyone in before everyone else. In the pop-up, set when pre-orders open and the early access hours.`;
+    return `Early access isn't configured for ${p.title}. Set the pre-order opening time and early access hours.`;
   if (now.getTime() >= Date.parse(until)) return `Pre-orders for ${p.title} are already open to everyone.`;
   if (live.phase === "sold_out") return `${p.title} is sold out.`;
   if (live.kept && !leftForOthers(live))
-    return `The only slices left are the ${live.kept} kept for the priority list. To invite more people, add slices or keep fewer for the list, in the pop-up.`;
-  if (["closed", "live", "done", "cancelled"].includes(live.phase)) return `${p.title} isn't taking pre-orders.`;
+    return `The remaining ${live.kept} slices are reserved for the priority list. Add stock or reduce the priority list reserve to send more invitations.`;
+  if (["closed", "live", "done", "cancelled"].includes(live.phase)) return `${p.title} isn't accepting pre-orders.`;
   return null;
 }
 

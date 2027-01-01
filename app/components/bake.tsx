@@ -18,7 +18,7 @@ export function BakingList({ list, settings }: { list: ReturnType<typeof bakingL
       </ul>
       {list.plaques.length ? (
         <>
-          <p className="sub">Plaques to pipe</p>
+          <p className="sub">Plaques</p>
           <ul className="plaques">
             {list.plaques.map((p, n) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: one order can pipe the same words twice

@@ -2,13 +2,13 @@
 
 **Settings** in the admin has one card, **Taking orders**, with three states.
 
-| State            | Whole cakes                                                       | Pop-up slices     | Custom quotes   |
-| ---------------- | ----------------------------------------------------------------- | ----------------- | --------------- |
-| **Opening soon** | Everything works up to **Pay**, which says orders open soon       | Can be paid for   | Can be paid for |
-| **Open**         | Can be paid for                                                   | Can be paid for   | Can be paid for |
-| **Paused**       | The menu stays up; cake pages and checkout say ordering is paused | Can't be paid for | Can be paid for |
+| State           | Whole cakes                                                       | Pop-up slices     | Custom quotes   |
+| --------------- | ----------------------------------------------------------------- | ----------------- | --------------- |
+| **Coming soon** | Everything works up to **Pay**, which says orders open soon       | Can be paid for   | Can be paid for |
+| **Open**        | Can be paid for                                                   | Can be paid for   | Can be paid for |
+| **Paused**      | The menu stays up; cake pages and checkout say ordering is paused | Can't be paid for | Can be paid for |
 
-A shop starts as **opening soon** until Marina taps **Open cake orders**, so a deploy can't start taking money by accident. No deploy is needed to open.
+A shop starts as **coming soon** until Marina taps **Open cake orders**, so a deploy can't start taking money by accident. No deploy is needed to open.
 
 ## What the customer sees
 

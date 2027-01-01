@@ -20,9 +20,9 @@ import { Help, preloadSections } from "./ui";
 /** A server function that takes a form, as every action does. */
 export type Action = (opts: { data: FormData }) => Promise<ActionResult>;
 
-const LEAVE = "You have changes that aren't saved. Leave without saving them?";
+const LEAVE = "You have unsaved changes. Leave without saving?";
 const FAILED: FormError = {
-  error: "That didn't go through. Check your connection and try again. If it keeps happening, sign in again.",
+  error: "Request failed. Check your connection and try again. If the problem continues, sign in again.",
 };
 
 const ErrorContext = createContext<FormError | undefined>(undefined);
@@ -283,7 +283,7 @@ export function ErrorSummary({ errors }: { errors: FormError[] }) {
   }, []);
   return (
     <div className="flash error error-summary" role="alert" ref={ref}>
-      <p>{errors.length === 1 ? "One thing to fix before saving:" : `${errors.length} things to fix before saving:`}</p>
+      <p>{errors.length === 1 ? "Fix 1 error before saving:" : `Fix ${errors.length} errors before saving:`}</p>
       <ul>
         {errors.map((e) => (
           <li key={e.field}>

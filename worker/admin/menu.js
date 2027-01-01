@@ -127,8 +127,8 @@ export function draftFromForm(form) {
  * @returns {{ ok: true, product: Product } | { ok: false, error: string, field: string }}
  */
 export function productFromDraft(d, slug, sort) {
-  if (!d.name) return { ok: false, field: "name", error: "Give the cake a name." };
-  if (!isCollectionId(d.collection)) return { ok: false, field: "collection", error: "Choose a collection." };
+  if (!d.name) return { ok: false, field: "name", error: "Enter a name." };
+  if (!isCollectionId(d.collection)) return { ok: false, field: "collection", error: "Select a collection." };
   /** @type {Product["prices"]} */
   const prices = {};
   for (const id of SIZE_IDS) {
@@ -138,21 +138,21 @@ export function productFromDraft(d, slug, sort) {
       return {
         ok: false,
         field: `price_${id}`,
-        error: `The ${SIZES[id].label} price should be an amount like 168 or 168.50.`,
+        error: `The ${SIZES[id].label} price must be a valid amount, e.g. 168 or 168.50.`,
       };
     prices[id] = sen;
   }
   if (d.active && Object.keys(prices).length === 0)
-    return { ok: false, field: `price_${SIZE_IDS[0]}`, error: "A cake on the menu needs at least one price." };
+    return { ok: false, field: `price_${SIZE_IDS[0]}`, error: "At least one price is required to publish." };
   const missing = d.images.filter((s) => !ON_FILE.has(s));
   if (missing.length)
     return {
       ok: false,
       field: "images",
-      error: `${missing.map((s) => `"${s}"`).join(", ")} ${missing.length === 1 ? "isn't" : "aren't"} in site/assets/img in both sizes. Untick ${missing.length === 1 ? "it" : "them"}, or add the files.`,
+      error: `${missing.map((s) => `"${s}"`).join(", ")} ${missing.length === 1 ? "isn't" : "aren't"} in site/assets/img in both sizes. Deselect ${missing.length === 1 ? "it" : "them"}, or add the files.`,
     };
   if (d.active && d.images.length === 0)
-    return { ok: false, field: "images", error: "A cake on the menu needs at least one photo." };
+    return { ok: false, field: "images", error: "At least one photo is required to publish." };
   return {
     ok: true,
     product: {
@@ -175,7 +175,7 @@ export function productFromDraft(d, slug, sort) {
 const priceLine = (p) =>
   SIZE_IDS.filter((id) => p.prices[id] !== undefined)
     .map((id) => `${SIZES[id].label} ${rm(/** @type {number} */ (p.prices[id]))}`)
-    .join(", ") || "No prices yet";
+    .join(", ") || "No prices set";
 
 /**
  * A row of the menu list. `cover` is a photo stem, or "" for a cake without photos. `unsold` is a cake that is shown
@@ -238,10 +238,10 @@ export async function loadNewCake(c, from) {
 
 /** @param {AdminCtx} c @param {Product} product @returns {Promise<Removable>} */
 async function removableOf(c, product) {
-  if (product.active) return { why: "To delete this cake, hide it first." };
+  if (product.active) return { why: "Hide this cake before deleting it." };
   if (await productOrdered(c.env.DB, product.slug))
     return {
-      why: "This cake has been ordered, so it stays in the menu's records. Customers can't see it while it's hidden.",
+      why: "This cake has existing orders and can't be deleted. It isn't visible to customers while hidden.",
     };
   return { slug: product.slug };
 }
@@ -282,7 +282,7 @@ const slugOf = (form) => {
 };
 
 /** @param {string} name */
-const twinError = (name) => ({ field: "name", error: `There's already a cake called ${name}. Pick a different name.` });
+const twinError = (name) => ({ field: "name", error: `A cake named ${name} already exists. Enter a different name.` });
 
 /**
  * Add a cake. It goes to the end of the menu, under an address made from its name.
@@ -303,8 +303,8 @@ export async function addCake(c, form) {
 /** A cake as its form holds it, to tell whether it was saved elsewhere since the form opened. @param {ProductDraft} d */
 export const versionOf = (d) => JSON.stringify(d);
 
-const SHOWN = "This cake is on the menu now. Reload the page to edit it there.";
-const STALE = "This cake was changed somewhere else since you opened it here. Reload the page to see it as it is now.";
+const SHOWN = "This cake has been published. Reload the page to continue editing.";
+const STALE = "This cake was updated elsewhere. Reload the page to see the latest version.";
 
 /** The version a draft becomes once it is stored, or null when it would be refused. @param {ProductDraft} draft */
 export function versionOnceStored(draft) {
@@ -358,7 +358,7 @@ export async function saveCake(c, form) {
  */
 export async function autosaveCake(c, form) {
   const { product } = await namedCake(c, form);
-  if (!product) return { error: "This cake was deleted somewhere else, so it can't be saved." };
+  if (!product) return { error: "This cake has been deleted and can't be saved." };
   if (product.active) return { error: SHOWN };
   const stored = await store(c, product, form, { ...draftFromForm(form), active: false }, true);
   return stored.ok ? { saved: draftOf(stored.product) } : stored.refused;

@@ -291,13 +291,13 @@ export function summarise(v, now) {
   const preorder = Math.max(0, total - reserve);
   const slices =
     total === 0
-      ? { text: "No slices listed, so it's walk-in only. Add flavours to take pre-orders.", warn: false }
+      ? { text: "Walk-in only. Add flavours to enable pre-orders.", warn: false }
       : reserve > total
-        ? { text: `You're keeping back ${count(reserve, "slice")} for walk-ins but have ${total}.`, warn: true }
+        ? { text: `The walk-in reserve (${reserve}) exceeds total stock (${total}).`, warn: true }
         : {
             text: [
-              `${count(total, "slice")}: ${preorder} for pre-orders${reserve ? `, ${reserve} kept for walk-ins` : ""}.`,
-              price ? `${ringgit(total * price)} if every slice sells.` : "",
+              `${count(total, "slice")}: ${preorder} for pre-orders${reserve ? `, ${reserve} reserved for walk-ins` : ""}.`,
+              price ? `Maximum revenue: ${ringgit(total * price)}.` : "",
             ]
               .filter(Boolean)
               .join(" "),
@@ -309,14 +309,14 @@ export function summarise(v, now) {
     kept === 0 || total === 0 || reserve > total
       ? null
       : kept > preorder
-        ? { text: `You're keeping ${kept} for the priority list but have ${preorder} for pre-orders.`, warn: true }
+        ? { text: `The priority list reserve (${kept}) exceeds pre-order stock (${preorder}).`, warn: true }
         : !mytInstant(v.opensDate, v.opensTime) || !whole(v.earlyHours)
           ? {
-              text: "Nothing is kept for the priority list yet. Set when pre-orders open and the early access hours below.",
+              text: "The priority list reserve is inactive. Set the pre-order opening time and early access hours below.",
               warn: false,
             }
           : {
-              text: `${kept} only for the priority list, ${preorder - kept} for waitlist invitations and passport holders. Any left open to everyone ${moment(mytInstant(v.opensDate, v.opensTime) ?? "")}.`,
+              text: `${kept} reserved for the priority list, ${preorder - kept} for waitlist invitees and five-stamp customers. Remaining slices open to everyone ${moment(mytInstant(v.opensDate, v.opensTime) ?? "")}.`,
               warn: false,
             };
 
@@ -324,7 +324,7 @@ export function summarise(v, now) {
   const moved = !v.saved || (start !== null && start !== Date.parse(v.saved.startsAt));
   const passed =
     start !== null && moved && start <= now.getTime()
-      ? `${day(times?.startsAt ?? "")} ${format.year.format(start)} has passed. Check the date and year.`
+      ? `${day(times?.startsAt ?? "")} ${format.year.format(start)} is in the past. Check the date and year.`
       : null;
 
   const opensAt = mytInstant(v.opensDate, v.opensTime);
@@ -347,11 +347,15 @@ export function summarise(v, now) {
       });
     timeline.push({
       label: "Pre-orders open",
-      text: opensAt ? moment(opensAt) : v.published ? "since you published" : "as soon as you publish",
+      text: opensAt ? moment(opensAt) : v.published ? "since publishing" : "on publishing",
     });
     timeline.push({
       label: "Pre-orders close",
-      text: cutoff ? moment(cutoff) : startsAt ? `at the start, ${moment(startsAt)}` : "at the start",
+      text: cutoff
+        ? moment(cutoff)
+        : startsAt
+          ? `when the pop-up starts, ${moment(startsAt)}`
+          : "when the pop-up starts",
     });
   }
   if (times && timeline.length)
@@ -365,10 +369,10 @@ export function summarise(v, now) {
   const order =
     startsAt && typedCutoff && Date.parse(typedCutoff) > Date.parse(startsAt)
       ? passed
-        ? "Pre-orders would close after the pop-up starts, because its date has passed. Check the date and year above."
-        : `Pre-orders would close after the pop-up starts. Close them by ${moment(startsAt)}.`
+        ? "Pre-orders close after the pop-up starts because its date is in the past. Check the date and year above."
+        : `Pre-orders must close before the pop-up starts (${moment(startsAt)}).`
       : opensAt && closes && Date.parse(opensAt) >= Date.parse(closes)
-        ? "Pre-orders would open after they close. Open them earlier."
+        ? "Pre-orders must open before they close."
         : null;
 
   const windowMinutes = whole(v.windowMinutes);
@@ -378,7 +382,7 @@ export function summarise(v, now) {
   const most = windows * capacity * whole(v.perPersonMax);
   const short =
     most > 0 && most < preorder
-      ? ` At ${v.perPersonMax.trim()} each, that's ${count(most, "slice")} at most, and you have ${preorder} for pre-orders. Let more passes into each time.`
+      ? ` Capacity is ${count(most, "slice")} at ${v.perPersonMax.trim()} per person, but ${preorder} are available for pre-order. Increase the passes per window.`
       : "";
 
   return {
@@ -386,8 +390,7 @@ export function summarise(v, now) {
     when: times
       ? `${day(times.startsAt)} ${format.year.format(new Date(times.startsAt))}, ${timeRange({ startAt: new Date(times.startsAt), endAt: new Date(times.endsAt) })}, ${length(minutes)}`
       : null,
-    overnight:
-      times && day(times.endsAt) !== day(times.startsAt) ? `Ends after midnight, on ${day(times.endsAt)}.` : null,
+    overnight: times && day(times.endsAt) !== day(times.startsAt) ? `Ends the next day, ${day(times.endsAt)}.` : null,
     passed,
     slices,
     list,
@@ -395,11 +398,11 @@ export function summarise(v, now) {
     order,
     late:
       preorder > 0 && !passed && cutoff && Date.parse(cutoff) <= now.getTime()
-        ? `Pre-orders closed ${moment(cutoff)}, which has passed. Close them later.`
+        ? `The pre-order closing time (${moment(cutoff)}) is in the past. Choose a later time.`
         : null,
     early:
       earlyHours > 0 && !opensAt
-        ? `Off for now. Set when pre-orders open, and early access starts ${earlyHours} ${earlyHours === 1 ? "hour" : "hours"} before that.`
+        ? `Inactive until you set a pre-order opening time. Early access starts ${count(earlyHours, "hour")} before it.`
         : null,
     windows: windows
       ? `${count(windows, "window")} of ${windowMinutes} minutes${capacity ? `, up to ${count(windows * capacity, "pass", "passes")}` : ""}.${short}`
@@ -419,26 +422,26 @@ export function beforePublishing(d, sum, waitlist = null) {
   const todo = [];
   const must = (/** @type {string} */ text, /** @type {string} */ field) => todo.push({ text, field, must: true });
   const look = (/** @type {string} */ text, /** @type {string} */ field) => todo.push({ text, field, must: false });
-  if (!d.title.trim()) must("Give it a title.", "title");
-  if (!d.venue.trim()) must("Add the venue.", "venue");
-  if (!d.area.trim()) must("Add the area.", "area");
-  if (!sum.when) must("Choose the date and times.", d.date ? (d.start ? "end" : "start") : "date");
+  if (!d.title.trim()) must("Enter a title.", "title");
+  if (!d.venue.trim()) must("Enter a venue.", "venue");
+  if (!d.area.trim()) must("Enter an area.", "area");
+  if (!sum.when) must("Select a date, start time and end time.", d.date ? (d.start ? "end" : "start") : "date");
   if (sum.passed) must(sum.passed, "date");
-  if (!d.cover) look("No cover. The page shows the date instead.", "cover");
+  if (!d.cover) look("No cover selected. The date is shown instead.", "cover");
   if (sum.slices.warn) must(sum.slices.text, "walkinReserve");
   else if (!sum.timeline.length)
-    look("No slices to pre-order, so it's walk-in only.", d.flavours.length ? "flavour-0" : "walkinReserve");
+    look("No pre-order stock. Walk-in only.", d.flavours.length ? "flavour-0" : "walkinReserve");
   if (sum.list?.warn) must(sum.list.text, "listReserve");
-  if (priceSen(d.price) === null) must("Set the price of a slice.", "price");
+  if (priceSen(d.price) === null) must("Enter a price per slice.", "price");
   if (sum.order) must(sum.order, "opens");
   else if (sum.late) must(sum.late, "cutoff");
   else if (sum.timeline.length) {
     const opens = mytInstant(d.opensDate, d.opensTime);
     if (waitlist && (!opens || Date.parse(opens) < Date.parse(waitlist.closesAt)))
-      must(`Open pre-orders after the waitlist closes, ${moment(waitlist.closesAt)}.`, "opens");
-    else if (!opens) look("Pre-orders open the moment you publish.", "opens");
+      must(`Pre-orders must open after the waitlist closes (${moment(waitlist.closesAt)}).`, "opens");
+    else if (!opens) look("Pre-orders will open immediately on publishing.", "opens");
     else if (waitlist && !(Number(d.earlyHours) > 0))
-      look("No early access, so waitlist invitations can't let anyone choose first.", "earlyHours");
+      look("Early access is disabled, so waitlist invitations can't be sent.", "earlyHours");
   }
   return todo;
 }

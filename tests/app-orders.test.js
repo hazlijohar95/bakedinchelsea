@@ -181,7 +181,7 @@ test("cancelled and expired orders have their own list, newest first, and chip c
     [cancelled, expired],
     "latest change first",
   );
-  assert.equal(list.orders[1].status, "expired", "shown as Not paid in time");
+  assert.equal(list.orders[1].status, "expired", "shown as Expired");
   const upcoming = await loadOrders(h.ctx(), {});
   assert.equal(upcoming.show, "upcoming");
   assert.equal(
@@ -271,7 +271,7 @@ test("an order's page knows its moves, and cancel waits behind a confirmation", 
   const ready = await h.page(await h.place({ status: "ready", day: 0 }));
   assert.equal(ready.cancellable, false);
   assert.equal(ready.editable, false, "a ready cake's plaque is piped");
-  assert.equal(ready.noShow, true, "a ready cake on its day can close as Didn't collect");
+  assert.equal(ready.noShow, true, "a ready cake on its day can close as No-show");
   assert.equal((await h.page(await h.place({ status: "ready", day: 2 }))).noShow, false);
   const cancelled = await h.page(await h.place({ status: "cancelled", day: 2 }));
   assert.equal(cancelled.cancellable, false);
@@ -284,14 +284,14 @@ test("an order's page knows its moves, and cancel waits behind a confirmation", 
 test("the order page's date line follows where the order stands, and its section and crumb follow its day", async () => {
   const h = harness();
   const word = async (/** @type {string} */ id) => (await h.page(id)).dateWord;
-  assert.equal(await word(await h.place({ status: "paid", day: 2 })), "Collecting");
+  assert.equal(await word(await h.place({ status: "paid", day: 2 })), "Collection");
   assert.equal(await word(await h.place({ status: "paid", day: -2 })), "Was due");
   assert.equal(await word(await h.place({ status: "collected", day: -2 })), "Collected");
-  assert.equal(await word(await h.place({ status: "cancelled", day: 2 })), "Was for");
+  assert.equal(await word(await h.place({ status: "cancelled", day: 2 })), "Collection was");
   const todays = await h.place({ status: "paid", day: 0 });
   const onToday = await h.page(todays);
   assert.equal(onToday.section, "today");
-  assert.deepEqual(onToday.crumb, { href: `/admin#o-${todays}`, label: "Today" });
+  assert.deepEqual(onToday.crumb, { href: `/admin#o-${todays}`, label: "Dashboard" });
   const later = await h.page(await h.place({ status: "pending_payment", day: 3 }));
   assert.equal(later.section, "orders");
   assert.deepEqual(later.crumb, { href: "/admin/orders?show=waiting", label: "Orders" });
@@ -305,7 +305,7 @@ test("the history says who did what in Marina's words", async () => {
     history.map((e) => [e.what, e.by]),
     [
       ["Unpaid", "the customer"],
-      ["To bake", "the payment"],
+      ["Confirmed", "the payment"],
       ["Baking", "you"],
     ],
   );
@@ -443,7 +443,7 @@ test("status buttons move the order as the signed-in admin and land back on the 
   assert.equal(moves.length, 2, "unknown statuses never reach the move command");
 });
 
-test("a ready cake nobody came for closes as Didn't collect, quietly, and can be undone", async () => {
+test("a ready cake nobody came for closes as No-show, quietly, and can be undone", async () => {
   const h = harness();
   const id = await h.place({ status: "ready", day: -1, name: "Jason Teoh" });
   assert.equal((await h.page(id)).noShow, true);
@@ -455,7 +455,7 @@ test("a ready cake nobody came for closes as Didn't collect, quietly, and can be
   assert.equal(h.sent.length, sentBefore, "no cancellation email");
   const v = await h.page(id);
   assert.equal(v.standing, "no_show");
-  assert.equal(v.dateWord, "Didn't collect", "the date line says so too");
+  assert.equal(v.dateWord, "No-show", "the date line says so too");
   assert.equal(v.refund, null, "they paid for a cake that was made");
   await move(h, id, "no_show", "ready", `/admin/orders/${id}`, true);
   const back = await getOrder(h.db, id);
@@ -564,12 +564,12 @@ test("an order already baking can still be cancelled, after a confirmation, and 
   const confirm = await loadCancel(h.ctx(), id);
   assert.ok(confirm && !("redirect" in confirm));
   assert.equal(confirm.standing, "baking");
-  assert.equal(confirm.dateWord, "Collecting");
+  assert.equal(confirm.dateWord, "Collection");
   assert.match(confirm.when, /^\w+day \d+ \w+.*, 11am–1pm$/, "the day the refund depends on");
   const cancelled = await move(h, id, "baking", "cancelled");
   assert.equal(landed(cancelled).searchParams.get("s"), "cancelled");
   assert.equal((await getOrder(h.db, id))?.status, "cancelled");
-  assert.ok((await h.page(id)).refund, "Refund owed");
+  assert.ok((await h.page(id)).refund, "Refund due");
 });
 
 test("cancelling asks first: the confirmation changes nothing, and an order past cancelling has nothing to confirm", async () => {
@@ -599,8 +599,8 @@ test("money paid after a cancel can be baked after all, with a warning when the 
   const { refund, history } = await h.page(id);
   assert.ok(refund);
   assert.equal(refund.late, true);
-  assert.equal(refund.bakeable, true, "Bake it after all");
-  assert.match(refund.overDay ?? "", /is full: 1 of 1 cake booked\. Baking it makes 2\./);
+  assert.equal(refund.bakeable, true, "Reinstate order");
+  assert.match(refund.overDay ?? "", /is at capacity: 1 of 1 cake booked\. This increases it to 2\./);
   assert.deepEqual(history.at(-1), { what: "Paid after it was cancelled", at: history.at(-1)?.at, by: null });
   assert.equal(to(await h.act(reinstate, { id })), `/admin/orders/${id}?m=reinstated`);
   const order = await getOrder(h.db, id);
@@ -701,7 +701,7 @@ test("a cake's refund goes through CHIP once, for the amount she typed, and the 
   assert.deepEqual(asked, [{ url: "https://gate.chip-in.asia/api/v1/purchases/pay-1/refund/", amount: 12900 }]);
   const v = await h.page(id);
   assert.equal(v.refund, null);
-  assert.deepEqual([v.history.at(-1)?.what, v.history.at(-1)?.by], ["Refunded", "you, RM129 through CHIP"]);
+  assert.deepEqual([v.history.at(-1)?.what, v.history.at(-1)?.by], ["Refunded", "you, RM129 via CHIP"]);
   assert.equal(h.customerMail(id).filter((m) => /refund is on its way/.test(m.subject)).length, 1);
   assert.equal(to(await h.act(refundOrder, { id, amount: "129" })), `/admin/orders/${id}?m=stale`);
   assert.equal(asked.length, 1, "a second tap sends nothing");
@@ -722,7 +722,7 @@ test("a refund CHIP refuses stays owed, and nobody is told it is on its way", as
   chip.status = 400;
   const result = await h.act(refundOrder, { id, amount: "129" });
   assert.ok("error" in result);
-  assert.match(result.error, /CHIP refused the refund for BIC-\w+ \(status 400\)/);
+  assert.match(result.error, /CHIP rejected the refund for BIC-\w+ \(status 400\)/);
   const v = await h.page(id);
   assert.ok(v.refund);
   assert.ok(!v.order.events.some((e) => e.status === "refunded"), "no refund left in its history");
@@ -746,7 +746,7 @@ test("a cancelled order can be closed without a refund, and the customer isn't t
   const id = await h.place({ status: "cancelled", day: 0 });
   assert.equal(to(await h.act(keepPayment, { id })), `/admin/orders/${id}?m=refund_kept`);
   const v = await h.page(id);
-  assert.deepEqual([v.refund, v.kept, v.history.at(-1)?.what], [null, true, "Closed without a refund"]);
+  assert.deepEqual([v.refund, v.kept, v.history.at(-1)?.what], [null, true, "Closed without refund"]);
   assert.equal(h.customerMail(id).length, 0);
   assert.equal(to(await h.act(keepPayment, { id })), `/admin/orders/${id}?m=stale`);
 });
@@ -756,7 +756,7 @@ test("a cancellation from before refund tracking still says so on its page", asy
   const id = await h.place({ status: "cancelled", day: 4, name: "Long Ago" });
   const old = new Date(h.now.getTime() - 40 * 86_400_000).toISOString();
   await h.db.prepare("UPDATE order_events SET at = ? WHERE order_id = ?").bind(old, id).run();
-  assert.ok((await h.page(id)).refund, "Refund owed");
+  assert.ok((await h.page(id)).refund, "Refund due");
 });
 
 // ---- Failed emails ----
@@ -769,7 +769,11 @@ test("a failed email shows on its order with a resend that sends once and clears
   assert.equal(h.customerMail(id).length, 0);
   const v = await h.page(id);
   assert.deepEqual(v.failed, [
-    { what: "ready", title: "Ready email didn't send", todo: "Let them know it's ready to collect." },
+    {
+      what: "ready",
+      title: "Ready for collection email failed",
+      todo: "Notify the customer that the order is ready for collection.",
+    },
   ]);
   assert.match(v.whatsapp, /^Hi Daniel Lim/);
   assert.equal(to(await h.act(resend, { id, what: "ready" })), `/admin/orders/${id}?m=resent`);
@@ -833,14 +837,14 @@ test("changing the day, time and plaque warns about a closed day, then saves, lo
   const fields = { id, date: closed, slot: "16-18", "message-0": "Happy  Deepavali, Amma" };
   const warned = await h.act(saveEdit, fields);
   assert.equal("field" in warned && warned.field, "confirm");
-  assert.match("error" in warned ? warned.error : "", /is closed \(Wedding\)\. Moving it there adds 1 cake anyway\./);
+  assert.match("error" in warned ? warned.error : "", /is closed \(Wedding\)\. This adds 1 cake\./);
   assert.equal((await getOrder(h.db, id))?.pickupDate, addDays(h.today, 2), "nothing saved until she confirms");
   const otherClosed = addDays(h.today, 6);
   await setDayOverride(h.db, otherClosed, 0, "Away");
   const again = await h.act(saveEdit, { ...fields, date: otherClosed, confirm: closed });
   assert.match(
     "error" in again ? again.error : "",
-    /is closed \(Away\)\. Moving it there/,
+    /is closed \(Away\)\. This adds/,
     "a yes for one day doesn't carry to another",
   );
   assert.equal((await getOrder(h.db, id))?.pickupDate, addDays(h.today, 2));
@@ -859,7 +863,7 @@ test("changing the day, time and plaque warns about a closed day, then saves, lo
     `/admin/orders/${id}?m=unchanged`,
   );
   const past = await h.act(saveEdit, { ...fields, date: addDays(h.today, -1) });
-  assert.deepEqual(past, { error: "Choose a day from today on.", field: "date" });
+  assert.deepEqual(past, { error: "Select today or a future date.", field: "date" });
 });
 
 test("moving to a full day warns with how full it is", async () => {
@@ -868,7 +872,7 @@ test("moving to a full day warns with how full it is", async () => {
   await h.place({ status: "paid", day: 4, name: "Already Booked" });
   const id = await h.place({ status: "paid", day: 2 });
   const warned = await h.act(saveEdit, { id, date: addDays(h.today, 4), slot: "11-13", "message-0": "" });
-  assert.match("error" in warned ? warned.error : "", /is full: 1 of 1 cake booked\. Moving it there makes 2\./);
+  assert.match("error" in warned ? warned.error : "", /is at capacity: 1 of 1 cake booked\. This increases it to 2\./);
   const kept = await h.act(saveEdit, { id, date: addDays(h.today, 2), slot: "16-18", "message-0": "" });
   assert.equal(to(kept), `/admin/orders/${id}?m=changed`, "its own day never asks");
 });

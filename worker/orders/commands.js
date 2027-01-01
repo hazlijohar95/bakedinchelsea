@@ -110,7 +110,7 @@ async function cakeOrder(env, orderId) {
   return order && order.kind !== "popup" ? order : null;
 }
 
-const GONE = "This order can't be changed any more.";
+const GONE = "This order can no longer be edited.";
 const NO_ORDER = "Order not found.";
 
 /** The standings one tap reaches and one tap undoes, whose email waits for that undo. @param {Standing} s @returns {s is "ready" | "collected"} */
@@ -140,14 +140,14 @@ export async function move(env, { orderId, to, from }, { actor, now, later, hold
   if (!order) return fail("not_found", NO_ORDER);
   const was = standingOf(order);
   if ((from !== undefined && from !== was) || !canMove(was, to))
-    return fail("conflict", `This order is ${was.replace("_", " ")} and can't move to ${to.replace("_", " ")}.`);
+    return fail("conflict", `Can't change the order status from ${was.replace("_", " ")} to ${to.replace("_", " ")}.`);
   const changed =
     to === "no_show" || was === "no_show"
       ? await setNoShow(env.DB, orderId, to === "no_show", actor, now)
       : was === "pending_payment" && to === "cancelled"
         ? await cancelUnpaid(env, order, actor, now)
         : await moveOrder(env.DB, orderId, [order.status], to, actor, now);
-  if (!changed) return fail("conflict", "This order changed while you were looking at it.");
+  if (!changed) return fail("conflict", "This order was updated elsewhere. Reload the page.");
   const [arrived, left] = await Promise.all([
     isHeld(to) ? statusTold(env, orderId, to) : true,
     isHeld(was) ? statusTold(env, orderId, was) : undefined,
@@ -179,9 +179,12 @@ export async function reinstate(env, { orderId }, { actor, now, later }) {
   const paidLate = order.events.some((e) => e.actor === PAID_AFTER_CANCEL);
   // A day that has passed can't be baked for: that money can only go back.
   if (!paidLate || !refundOwed(order, paidLate) || order.pickupDate < todayInMalaysia(now))
-    return fail("conflict", "Only a cancelled order paid afterwards, for a day still ahead, can be baked after all.");
+    return fail(
+      "conflict",
+      "Only cancelled orders with a later payment and a future collection date can be reinstated.",
+    );
   if (!(await moveOrder(env.DB, orderId, ["cancelled"], "paid", actor, now)))
-    return fail("conflict", "This order changed while you were looking at it.");
+    return fail("conflict", "This order was updated elsewhere. Reload the page.");
   later(
     Promise.all([getOrder(env.DB, orderId), getSettings(env.DB)]).then(([saved, settings]) =>
       saved ? notifyReinstated(env, saved, settings) : undefined,
@@ -202,13 +205,14 @@ export async function changeBooking(env, { orderId, ...change }, { actor, now, l
   if (!order) return fail("not_found", NO_ORDER);
   if (!EDITABLE.includes(order.status)) return fail("conflict", GONE);
   if (!isDate(change.pickupDate) || change.pickupDate < todayInMalaysia(now))
-    return fail("invalid", "Choose a day from today on.", "pickupDate");
+    return fail("invalid", "Select today or a future date.", "pickupDate");
   const slot = settings.slots.find((s) => s.id === change.pickupSlot);
   const keepsSlot = change.pickupSlot === order.pickupSlot;
-  if (!slot && !keepsSlot) return fail("invalid", "Choose a collection time.", "pickupSlot");
+  if (!slot && !keepsSlot) return fail("invalid", "Select a collection time.", "pickupSlot");
   const messages = order.items.map((item, i) => (change.messages[i] ?? item.message).trim().replace(/\s+/g, " "));
   const long = messages.findIndex((m) => m.length > MESSAGE_MAX);
-  if (long >= 0) return fail("invalid", `Plaque messages fit ${MESSAGE_MAX} characters.`, `messages.${long}`);
+  if (long >= 0)
+    return fail("invalid", `Plaque messages must be ${MESSAGE_MAX} characters or fewer.`, `messages.${long}`);
   const pickupSlotLabel = keepsSlot ? slotText(settings, order) : (slot?.label ?? change.pickupSlot);
   const same =
     change.pickupDate === order.pickupDate && keepsSlot && messages.every((m, i) => m === order.items[i]?.message);
@@ -235,7 +239,7 @@ export async function changeBooking(env, { orderId, ...change }, { actor, now, l
 export async function setNote(env, { orderId, note }, _act) {
   if (!(await getOrder(env.DB, orderId))) return fail("not_found", NO_ORDER);
   const trimmed = note.trim();
-  if (trimmed.length > NOTE_MAX) return fail("invalid", `Notes fit ${NOTE_MAX} characters.`, "note");
+  if (trimmed.length > NOTE_MAX) return fail("invalid", `Notes must be ${NOTE_MAX} characters or fewer.`, "note");
   await setAdminNote(env.DB, orderId, trimmed);
   return { ok: true };
 }
@@ -260,15 +264,15 @@ const owes = (order) =>
 export async function refundPayment(env, { id, paymentId, amountSen }, { actor, now }) {
   const status = isFake(env) ? "paid" : await purchaseStatus(env, paymentId).catch(() => null);
   if (status === null)
-    return fail("upstream", `CHIP didn't answer, so nothing was refunded for ${id}. Try again in a minute.`);
+    return fail("upstream", `CHIP isn't responding. No refund was issued for ${id}. Try again in a minute.`);
   if (status === "refunded" || status === "pending_refund")
     return fail(
       "upstream",
-      `CHIP says payment ${paymentId} already has a refund, so nothing more was sent. Check the amount in the CHIP portal, then mark ${id} as refunded here.`,
+      `Payment ${paymentId} already has a refund in CHIP. No new refund was issued. Check the amount in the CHIP portal, then mark ${id} as refunded.`,
     );
   if (!isPaid(status))
-    return fail("upstream", `CHIP says payment ${paymentId} is “${status}”, so there is nothing to refund.`);
-  if (!(await settleRefund(env.DB, id, `${actor}, ${rm(amountSen)} through CHIP`, now, { sen: amountSen })))
+    return fail("upstream", `Payment ${paymentId} has the status “${status}” in CHIP and can't be refunded.`);
+  if (!(await settleRefund(env.DB, id, `${actor}, ${rm(amountSen)} via CHIP`, now, { sen: amountSen })))
     return fail("conflict", "This order was already refunded.");
   try {
     const { pending } = await refundPurchase(env, paymentId, amountSen);
@@ -280,8 +284,8 @@ export async function refundPayment(env, { id, paymentId, amountSen }, { actor, 
     return fail(
       "upstream",
       answer !== undefined && answer < 500
-        ? `CHIP refused the refund for ${id} (status ${answer}). Check payment ${paymentId} in the CHIP portal: it may already be refunded, or allow only a full refund.`
-        : `CHIP didn't answer, so the refund for ${id} may or may not have gone through. Check payment ${paymentId} in the CHIP portal before trying again.`,
+        ? `CHIP rejected the refund for ${id} (status ${answer}). Check payment ${paymentId} in the CHIP portal: it may already be refunded, or only allow a full refund.`
+        : `CHIP isn't responding. The refund status for ${id} is unknown. Check payment ${paymentId} in the CHIP portal before trying again.`,
     );
   }
 }
@@ -294,10 +298,10 @@ export async function refundPayment(env, { id, paymentId, amountSen }, { actor, 
 export async function refund(env, { orderId, amountSen }, { actor, now, later }) {
   const order = await cakeOrder(env, orderId);
   if (!order) return fail("not_found", NO_ORDER);
-  if (!owes(order)) return fail("conflict", "This order has no refund to make.");
-  if (!order.paymentId) return fail("conflict", "This order has no CHIP payment to refund.");
+  if (!owes(order)) return fail("conflict", "This order has no refund due.");
+  if (!order.paymentId) return fail("conflict", "This order has no CHIP payment.");
   if (!Number.isSafeInteger(amountSen) || amountSen < 1 || amountSen > order.totalSen)
-    return fail("invalid", `Enter an amount up to ${rm(order.totalSen)}, what they paid.`, "amountSen");
+    return fail("invalid", `Enter an amount up to ${rm(order.totalSen)} (total paid).`, "amountSen");
   const sent = await refundPayment(env, { id: orderId, paymentId: order.paymentId, amountSen }, { actor, now });
   if (sent.ok) later(getSettings(env.DB).then((settings) => notifyRefunded(env, order, settings)));
   return sent;
@@ -313,7 +317,7 @@ export async function keepPayment(env, { orderId }, { actor, now }) {
   const order = await cakeOrder(env, orderId);
   if (!order) return fail("not_found", NO_ORDER);
   if (!owes(order) || !(await settleRefund(env.DB, orderId, actor, now, { how: "kept" })))
-    return fail("conflict", "This order has no refund to make.");
+    return fail("conflict", "This order has no refund due.");
   return { ok: true };
 }
 
@@ -326,7 +330,7 @@ export async function markRefunded(env, { orderId }, { actor, now, later }) {
   const order = await cakeOrder(env, orderId);
   if (!order) return fail("not_found", NO_ORDER);
   if (!(await settleRefund(env.DB, orderId, actor, now)))
-    return fail("conflict", "Only a cancelled order not yet refunded can be marked refunded.");
+    return fail("conflict", "Only cancelled orders without a refund can be marked as refunded.");
   // Marking an order that was never paid is only tidying up: there's no refund to tell them about.
   if (owes(order)) later(getSettings(env.DB).then((settings) => notifyRefunded(env, order, settings)));
   return { ok: true };
@@ -342,7 +346,7 @@ export async function resend(env, { orderId, what }, { now }) {
   if (!order) return fail("not_found", NO_ORDER);
   if (!isWatchedEmail(what)) return fail("invalid", `what is any of ${WATCHED_EMAILS.join(", ")}.`, "what");
   const outcome = await resendEmail(env, order, settings, what, now);
-  if (outcome === "not_failed") return fail("conflict", "That email hasn't failed, so there's nothing to send again.");
+  if (outcome === "not_failed") return fail("conflict", "This email hasn't failed, so it can't be resent.");
   if (outcome === "failed") return fail("upstream", "The email failed again. Try again in a minute.");
   return { ok: true };
 }
@@ -359,16 +363,16 @@ export async function quote(env, { requestId, ...quote }, { actor, now }) {
   const [request, settings] = await Promise.all([getRequest(env.DB, requestId), getSettings(env.DB)]);
   if (!request) return fail("not_found", "Request not found.");
   if (!request.email)
-    return fail("conflict", "This request's contact details were removed under the retention policy.");
+    return fail("conflict", "Contact details for this request were removed under the data retention policy.");
   if (!Number.isSafeInteger(quote.totalSen))
     return fail("invalid", "Enter the price as a whole number of sen.", "totalSen");
   if (quote.totalSen < 100) return fail("invalid", "Enter an amount of at least RM1.", "totalSen");
   if (!isDate(quote.pickupDate) || quote.pickupDate < todayInMalaysia(now))
-    return fail("invalid", "Choose a collection date from today on.", "pickupDate");
+    return fail("invalid", "Select today or a future date.", "pickupDate");
   if (!settings.slots.some((s) => s.id === quote.pickupSlot))
-    return fail("invalid", "Choose a collection time.", "pickupSlot");
+    return fail("invalid", "Select a collection time.", "pickupSlot");
   const description = quote.description.trim().slice(0, 200);
-  if (!description) return fail("invalid", "Describe the cake in a line, as the customer will see it.", "description");
+  if (!description) return fail("invalid", "Enter a description.", "description");
   const phone = normalisePhone(request.phone) ?? request.phone;
   const holdUntil = quoteEnd(now, settings.quoteDays, quote.pickupDate);
   const order = {
@@ -417,7 +421,7 @@ export async function quote(env, { requestId, ...quote }, { actor, now }) {
   const payment = await openPayment(env, order, [{ name: description, priceSen: quote.totalSen, qty: 1 }]);
   if (!payment.ok) {
     await setRequestStatus(env.DB, request.id, request.status);
-    return fail("upstream", "CHIP didn't accept the payment link. Try again in a minute.");
+    return fail("upstream", "CHIP couldn't create the payment link. Try again in a minute.");
   }
   const saved = await getOrder(env.DB, order.id);
   if (saved) await notifyQuote(env, saved, settings);

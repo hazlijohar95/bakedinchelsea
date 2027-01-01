@@ -7,7 +7,7 @@ import { Autosaver, type SaveState } from "../lib/autosave.js";
 /** What an autosave's server function answers: what was stored, or why it couldn't be. */
 type Answer<R> = { saved: R } | { error: string; field?: string };
 
-const SIGNED_OUT = "You've been signed out. Your typing is kept on this device: sign in and it will be here.";
+const SIGNED_OUT = "Session expired. Your changes are saved on this device. Sign in to restore them.";
 
 /**
  * Saves a form as she types. `send` is given what is on the screen at that moment; `onSaved` hears what was stored.
@@ -70,14 +70,14 @@ export function SaveLine({ state, clean }: { state: SaveState; clean: string }) 
     waiting: "Saving…",
     saving: "Saving…",
     saved: "Draft saved",
-    offline: "No connection. Still trying, and your typing is kept on this device.",
+    offline: "Offline. Changes are saved on this device and will sync automatically.",
     refused: "",
   }[state.is];
   return (
     <p className={`save-line is-${state.is}`} role="status">
       {state.is === "refused" ? (
         <>
-          <strong>Not saved yet.</strong>{" "}
+          <strong>Not saved.</strong>{" "}
           {state.field ? <a href={`#f-${state.field}`}>{state.error}</a> : <span>{state.error}</span>}
         </>
       ) : (

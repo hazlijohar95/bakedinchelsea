@@ -76,7 +76,7 @@ for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (document.quer
       await navigator.clipboard.writeText(button.dataset.copy ?? "");
       button.textContent = "Copied";
     } catch {
-      button.textContent = "Couldn’t copy";
+      button.textContent = "Copy failed";
     }
     setTimeout(() => {
       button.textContent = "Copy link";
@@ -93,7 +93,7 @@ for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (document.quer
       const { addToBox } = await import("./shell.js");
       message = addToBox(parseBox(JSON.parse(button.dataset.again ?? "[]")), button.dataset.note) ?? "";
     } catch {
-      message = "We couldn’t reach the shop. Check your connection and try again.";
+      message = "Connection failed. Check your connection and try again.";
     }
     error.textContent = message;
     error.hidden = !message;

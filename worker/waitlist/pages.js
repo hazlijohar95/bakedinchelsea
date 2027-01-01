@@ -117,8 +117,8 @@ function questions(v) {
       name: "flavours",
       ask: ["Which cakes do you want?"],
       hint: asksSlices(v)
-        ? `Pick up to ${FLAVOURS_MAX}, so we know what to bake.`
-        : `Pick up to ${FLAVOURS_MAX}. It’s one slice each.`,
+        ? `Select up to ${FLAVOURS_MAX}.`
+        : `Select up to ${FLAVOURS_MAX}. Limit of one slice per person.`,
       keys: "or press Enter",
       body: html`<div class="wlq-cakes" data-max="${FLAVOURS_MAX}">
     ${choices.map((c, i) => html`<label class="wlq-answer wlq-cake"><input type="checkbox" name="flavours" value="${c.name}" ${checked(many("flavours").has(c.name))}><span>${i < 26 ? keyBox(keyOf(i)) : ""}${c.art}<b>${c.name}</b>${TICK}</span></label>`)}
@@ -129,7 +129,7 @@ function questions(v) {
           {
             name: "slices",
             ask: ["How many slices", "would you like?"],
-            hint: "You’re not buying anything yet.",
+            hint: "No payment is taken at this stage.",
             keys: `Press ${slices.slice(0, -1).join(", ")} or ${slices.at(-1)}`,
             body: html`<div class="wlq-slices">
     ${slices.map((n) => html`<label class="wlq-answer wlq-slice"><input type="radio" name="slices" value="${n}" required ${checked(one("slices") === String(n))}><span>${more && n === slices.at(-1) ? html`${n}+<span class="visually-hidden"> or more</span>` : n}</span></label>`)}
@@ -140,7 +140,7 @@ function questions(v) {
     {
       name: "why",
       ask: ["Why would you", "love a slice?"],
-      hint: "Optional. One line is plenty, and we read them all.",
+      hint: "Optional",
       keys: "or press Enter",
       body: html`<textarea class="wlq-line" id="why" name="why" rows="1" maxlength="${WHY_MAX}" enterkeyhint="next" placeholder="It’s my mum’s birthday" aria-labelledby="wlq-ask-why" aria-describedby="wlq-hint-why">${one("why")}</textarea>
   <p class="wlq-help" id="why-count" role="status" hidden></p>`,
@@ -155,8 +155,8 @@ function questions(v) {
     },
     {
       name: "details",
-      ask: ["Where do we send it?"],
-      hint: "If you’re invited, we’ll email you a link to order.",
+      ask: ["Your contact details"],
+      hint: "Invitations are sent by email.",
       keys: "or press Enter",
       body: html`<div class="wlq-fields">
     <div class="wlq-field">
@@ -176,8 +176,8 @@ function questions(v) {
       ${fieldError("phone", v.refused)}
     </div>
   </div>
-  <label class="check wlq-updates"><input type="checkbox" name="updates" value="1" ${checked(one("updates") === "1")}><span>Email me about future pop-ups too</span></label>
-  <p class="wlq-fine">We delete your details within a year of the waitlist closing. <a href="/privacy/" target="_blank">Privacy</a></p>
+  <label class="check wlq-updates"><input type="checkbox" name="updates" value="1" ${checked(one("updates") === "1")}><span>Email me about future pop-ups</span></label>
+  <p class="wlq-fine">Your details are deleted within a year of the waitlist closing. <a href="/privacy/" target="_blank">Privacy</a></p>
   ${botCheckWidget(v.turnstileSiteKey, { quiet: true, dark: true })}
   <p class="wlq-help wlq-help--error" id="wl-error" role="alert" ${v.refused && !v.refused.field ? "" : raw("hidden")}>${v.refused && !v.refused.field ? v.refused.error : ""}</p>`,
     },
@@ -194,7 +194,7 @@ function flow(v) {
       <button class="wlq__icon wlq__back" type="button" data-back>${raw(icon("back"))}<span class="visually-hidden">Back</span></button>
       <img class="wlq__logo" src="/assets/brand/logo.svg" width="196" height="46" alt="Baked in Chelsea">
       <p class="wlq__count" id="wlq-count">1 of ${all.length}</p>
-      <button class="wlq__icon" type="button" id="wlq-close">${raw(icon("close"))}<span class="visually-hidden">Close the questions</span></button>
+      <button class="wlq__icon" type="button" id="wlq-close">${raw(icon("close"))}<span class="visually-hidden">Close form</span></button>
     </div>
     <div class="wlq__steps" id="wlq-steps">
       ${all.map(step)}
@@ -204,7 +204,7 @@ function flow(v) {
       <p class="wlq__keys" id="wlq-keys" aria-hidden="true"></p>
       <button class="wlq__return" type="button" data-back>${raw(icon("back"))}Back</button>
     </div>
-    <div class="wl-trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
+    <div class="wl-trap" aria-hidden="true"><label for="website">Leave this blank</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
     <input type="hidden" name="cake" value="${v.cake}">
     ${Object.entries(v.carry).map(([k, val]) => html`<input type="hidden" name="${k}" value="${val}">`)}
   </form>
@@ -216,15 +216,15 @@ function codeStep(done) {
   const to = done.email ? html` to <span class="wl-done__email">${done.email}</span>` : "";
   const change = html`<button class="wl-done__change" type="button" data-change hidden>Use a different email</button>`;
   if (done.code === "earlier")
-    return html`<p>We’ve just sent a code${to}, but it only works in the browser that asked for it. You can get one here in a few minutes. ${change}</p>
-    <p><a class="btn btn--ink wl-done__open" href="/account">Open my account</a></p>`;
+    return html`<p>A code was sent${to} recently. It only works in the browser that requested it. You can request a new one in a few minutes. ${change}</p>
+    <p><a class="btn btn--ink wl-done__open" href="/account">Go to my account</a></p>`;
   return html`<p>${
     done.code === "busy"
-      ? html`Lots of people are joining, so our email${to} may take a little while. Enter its code here, or open its link.`
-      : html`We’ve emailed a code${to}. Enter it to open your account.`
+      ? html`Your email${to} may be delayed due to high demand. Enter the code here or open the link when it arrives.`
+      : html`A verification code was sent${to}. Enter it to confirm your email.`
   } ${change}</p>
     ${codeForm()}
-    <p class="wl-done__resend">Nothing there? Check your spam folder, or <a href="/account?new">get a new code</a>.</p>`;
+    <p class="wl-done__resend">Didn’t receive it? Check your spam folder or <a href="/account?new">request a new code</a>.</p>`;
 }
 
 /**
@@ -240,18 +240,18 @@ export function joinedPanel(done, w, cake) {
   <div class="wl-done__room wl-room" style="${roomStyle(cake)}">${room(cake, true)}</div>
   <h2 class="wl-done__title">${done.confirmed ? html`You’re <br>confirmed.` : html`You’re on <br>the waitlist.`}</h2>
   <div class="wl-done__words">
-    <p><strong>${thanks}${done.confirmed ? "" : html`<span data-last-step> One last step.</span>`}</strong></p>
+    <p><strong>${thanks}${done.confirmed ? "" : html`<span data-last-step> Confirm your email to finish.</span>`}</strong></p>
     ${
       done.confirmed
-        ? html`<p>That’s everything for now. If you’re invited, we’ll email you a link to order early.${done.change ? html` <a href="${done.change}" data-own-link>Change my answers</a>` : ""}</p>`
+        ? html`<p>No further action is needed. If you’re selected, you’ll receive an early access link by email.${done.change ? html` <a href="${done.change}" data-own-link>Edit answers</a>` : ""}</p>`
         : codeStep(done)
     }
-    ${done.confirmed ? html`<p><a href="/account">Open my account</a></p>` : ""}
+    ${done.confirmed ? html`<p><a href="/account">Go to my account</a></p>` : ""}
   </div>
   ${
     done.share
       ? html`<div class="wl-done__share">
-    <p>Want a better chance? Share your link. Each friend who joins and confirms their email moves you up, for up to three.</p>
+    <p>Share your referral link. Each friend who joins and confirms their email moves you up the waitlist (maximum 3).</p>
     <div class="wl-done__actions">
       <a class="btn btn--ink" href="${shareOnWhatsApp(w, done.share)}" target="_blank" rel="noopener">${logo("whatsapp")}Share on WhatsApp</a>
       <button class="btn wl-done__copy" type="button" data-copy="${done.share}">${logo("link")}<span>Copy link</span></button>
@@ -265,7 +265,7 @@ export function joinedPanel(done, w, cake) {
 /** The date that matters now, beside the button. @param {PageView} v */
 function sideNote(v) {
   const at = v.phase === "before" ? v.waitlist.opensAt : v.waitlist.closesAt;
-  const word = v.phase === "before" ? "Opening day" : v.phase === "open" ? "Last day" : "Closed";
+  const word = v.phase === "before" ? "Opens" : v.phase === "open" ? "Closes" : "Closed";
   return html`<p class="bar__amount"><strong><time datetime="${at}">${dayMonth(at)}</time></strong><span ${v.phase === "closed" ? "" : html`data-countdown="${at}"`}>${word}</span></p>`;
 }
 
@@ -274,31 +274,30 @@ function body(v) {
   if (v.phase === "before")
     return html`<div class="wl-panel">
   <h2 class="h2">The waitlist opens ${shortMoment(v.waitlist.opensAt)}</h2>
-  <p>It stays open until ${shortMoment(v.waitlist.closesAt)}, and the last day counts the same as the first.</p>
+  <p>It closes ${shortMoment(v.waitlist.closesAt)}. Joining early doesn’t affect selection.</p>
 </div>`;
   if (v.phase === "closed")
     return html`<div class="wl-panel">
   <h2 class="h2">The waitlist is closed</h2>
-  <p>Thank you to everyone who joined${v.count >= SHOW_COUNT_FROM ? html`, all ${v.count.toLocaleString("en-GB")} of you` : ""}. We’re reading every answer, and invitations go out by email.</p>
-  ${v.member ? html`<p><a class="btn btn--ink" href="/account">See my place</a></p>` : v.popup ? html`<p><a class="btn btn--ink" href="${v.popup.url}">See ${v.popup.title}</a></p>` : ""}
+  <p>Thank you to everyone who joined${v.count >= SHOW_COUNT_FROM ? html`, all ${v.count.toLocaleString("en-GB")} of you` : ""}. Entries are under review. Invitations are sent by email.</p>
+  ${v.member ? html`<p><a class="btn btn--ink" href="/account">View my entry</a></p>` : v.popup ? html`<p><a class="btn btn--ink" href="${v.popup.url}">View ${v.popup.title}</a></p>` : ""}
 </div>`;
   if (v.member)
     return html`<div class="wl-panel">
   <h2 class="h2">You’re already on the waitlist</h2>
-  <p>You joined with <strong>${v.member.email}</strong>. Your place and your link to share are in your account.</p>
-  <p><a href="${v.member.change}">Change my answers</a></p>
-  <p>Joining for someone else? <a href="/waitlist?new">Answer for them</a></p>
+  <p>You joined with <strong>${v.member.email}</strong>. View your entry and referral link in your account.</p>
+  <p><a href="${v.member.change}">Edit answers</a></p> <p><a href="/waitlist?new">Add another person</a></p>
 </div>`;
   return html`<div class="wl-panel" id="wl-panel">${v.done ? joinedPanel(v.done, v.waitlist, v.cake) : flow(v)}</div>`;
 }
 
 /** What joining leads to, in order. @param {PageView} v */
 const steps = (v) => [
-  ["Join the waitlist", `${asksSlices(v) ? "Five" : "Four"} quick questions. There’s nothing to pay.`],
-  ["We choose who to invite", "We read every answer, then email invitations, a few at a time."],
+  ["Join the waitlist", `${asksSlices(v) ? "Five" : "Four"} short questions. No payment required.`],
+  ["Entries are reviewed", "Selected entrants receive an invitation by email."],
   [
-    "You order early",
-    `Choose your ${asksSlices(v) ? "slices" : "slice"} and pay before everyone else, while slices last.`,
+    "Early access",
+    `Choose your ${asksSlices(v) ? "slices" : "slice"} and pay before pre-orders open to everyone, while slices last.`,
   ],
 ];
 
@@ -306,16 +305,16 @@ const steps = (v) => [
 const QUESTIONS = [
   [
     "Is it first come, first served?",
-    "No. The last day counts the same as the first. People on our priority list come first, then regulars and the answers that make us smile.",
+    "No. Joining early doesn’t affect selection. Priority is given to the priority list, then returning customers, then other entries based on their answers.",
   ],
   [
     "How can I improve my chances?",
-    "Enter the code we email you, then share the link in your account. Each friend who joins and enters their code moves you up, for up to three.",
+    "Confirm your email with the code we send, then share your referral link. Each friend who joins and confirms their email moves you up (maximum 3).",
   ],
-  ["What if I’m not invited?", "Any slices left go on sale to everyone, and to walk-ins at the table."],
+  ["What if I’m not invited?", "Remaining slices go on sale to everyone, including walk-ins."],
   [
-    "My code never came",
-    html`You’re still on the list. Check your spam folder, or <a href="/account?new">get a new code</a>.`,
+    "I didn’t receive a code",
+    html`Your entry is still saved. Check your spam folder or <a href="/account?new">request a new code</a>.`,
   ],
 ];
 
@@ -324,7 +323,7 @@ export function waitlistPage(v) {
   const w = v.waitlist;
   const open = v.phase === "open" && !v.done && !v.member;
   // Links to the questions end in #join. Someone on the list already has none, and would land below their button.
-  const place = raw(v.member ? 'aria-label="Your place"' : 'id="join" aria-label="Join the waitlist"');
+  const place = raw(v.member ? 'aria-label="Your entry"' : 'id="join" aria-label="Join the waitlist"');
   return html`${
     open
       ? html`<link rel="preload" href="/assets/art/pieces/${v.cake}.svg" as="fetch" type="image/svg+xml" crossorigin>
@@ -335,7 +334,7 @@ export function waitlistPage(v) {
     ${scene({ room: BUILDS[v.cake].room, cake: v.cake, format: "tall", title: ["Save me", "a slice."], line: html`${w.title} waitlist.<br>If you’re invited, you order early.`, evening: true })}
     <div class="billboard__actions">
       ${sideNote(v)}
-      ${v.phase !== "open" ? "" : v.member ? html`<a class="btn btn--ink btn--lg" href="/account">Open my account</a>` : html`<a class="btn btn--ink btn--lg" href="#join" id="wl-open">Join the waitlist</a>`}
+      ${v.phase !== "open" ? "" : v.member ? html`<a class="btn btn--ink btn--lg" href="/account">Go to my account</a>` : html`<a class="btn btn--ink btn--lg" href="#join" id="wl-open">Join the waitlist</a>`}
     </div>
   </header>
 
@@ -351,8 +350,8 @@ export function waitlistPage(v) {
   }
 
   <section class="wl-faq" aria-labelledby="wl-faq-title">
-    <h2 class="h2" id="wl-faq-title">Good to know</h2>
-    ${v.phase === "open" && v.count >= SHOW_COUNT_FROM ? html`<p><strong>${v.count.toLocaleString("en-GB")}</strong> people are already waiting.</p>` : ""}
+    <h2 class="h2" id="wl-faq-title">FAQ</h2>
+    ${v.phase === "open" && v.count >= SHOW_COUNT_FROM ? html`<p><strong>${v.count.toLocaleString("en-GB")}</strong> people have joined.</p>` : ""}
     ${QUESTIONS.map(([q, a]) => html`<details class="acc"><summary>${q}</summary><p>${a}</p></details>`)}
   </section>
 </article>`;
@@ -365,8 +364,7 @@ export function waitlistPage(v) {
 export function confirmPage(r, w, cake) {
   if (!r.ok || !w)
     return html`<article class="wl wl--slim"><div class="wl-panel">
-  <h1 class="h1">That link doesn’t work</h1>
-  <p>It may have been copied only in part. Open it again from the email, or <a href="/waitlist">go to the waitlist</a>.</p>
+  <h1 class="h1">Invalid link</h1> <p>The link may be incomplete. Open it again from the email, or <a href="/waitlist">go to the waitlist</a>.</p>
 </div></article>`;
   return html`<article class="wl">
   <h1 class="visually-hidden">${w.title} waitlist</h1>

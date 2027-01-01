@@ -205,16 +205,16 @@ function start(flow, form) {
 
   /** What's wrong with an answer, or "" when it's fine. @param {string} name */
   const problem = (name) => {
-    if (name === "slices") return chosen(name).length ? "" : "Choose one.";
-    if (name === "flavours") return chosen(name).length ? "" : "Choose at least one.";
+    if (name === "slices") return chosen(name).length ? "" : "Select an option.";
+    if (name === "flavours") return chosen(name).length ? "" : "Select at least one option.";
     if (name === "name") return detailsError(name, text(name));
     if (name === "phone") return detailsError(name, text(name));
     if (name !== "email") return "";
     const email = text("email");
     if (!email || isEmail(email)) return detailsError("email", email);
-    if (!email.includes("@")) return "That address needs an @, like you@example.com.";
-    if (/@[^.\s]+$/.test(email)) return "That address looks unfinished. It should end like .com or .my.";
-    return "Check that address, for example you@example.com.";
+    if (!email.includes("@")) return "Email address must include @, e.g. you@example.com.";
+    if (/@[^.\s]+$/.test(email)) return "Email address is incomplete. Include the domain ending, e.g. .com or .my.";
+    return "Enter a valid email address, e.g. you@example.com.";
   };
 
   /** The first field of a question that still needs an answer, or "". @param {number} i */
@@ -378,7 +378,7 @@ function start(flow, form) {
     const answered = Boolean(chosen(name).length);
     const pass = (name === "source" && !answered) || (name === "why" && !text(name));
     // One tap moves on, so there is a button only to pass, or to go on with the answer already there.
-    const action = current === last ? "Join the waitlist" : pass ? "Skip this one" : "Continue";
+    const action = current === last ? "Join the waitlist" : pass ? "Skip" : "Continue";
     flow.classList.toggle("has-go", !oneTap(current) || name === "source" || answered);
     flow.classList.toggle("is-first", current === 0);
     go.textContent = action;
@@ -592,13 +592,13 @@ function start(flow, form) {
       const words = panel.querySelector(".wl-done__words p + p");
       if (words)
         words.textContent =
-          "Haven’t entered your code yet? Do it in your account for a better chance of an invitation.";
+          "If you haven’t entered your code yet, confirm your email in your account to improve your chance of an invitation.";
       for (const done of panel.querySelectorAll(".wl-done__resend, [data-last-step]")) done.remove();
       code.replaceWith(
         Object.assign(document.createElement("a"), {
           className: "btn btn--ink wl-done__open",
           href: "/account",
-          textContent: "Open my account",
+          textContent: "Go to my account",
         }),
       );
     }
@@ -607,7 +607,7 @@ function start(flow, form) {
     const button = Object.assign(document.createElement("button"), {
       type: "button",
       className: "link-btn",
-      textContent: "Join with other details",
+      textContent: "Use different details",
     });
     button.addEventListener("click", () => {
       form.reset();
@@ -618,7 +618,7 @@ function start(flow, form) {
     // One kept since before accounts, or from the emailed link, has no way in of its own.
     if (!fresh && !panel.querySelector('a[href="/account"]'))
       other.append(
-        Object.assign(document.createElement("a"), { href: "/account", textContent: "Open my account" }),
+        Object.assign(document.createElement("a"), { href: "/account", textContent: "Go to my account" }),
         " ",
       );
     other.append("Not you? ", button);
@@ -815,12 +815,12 @@ function start(flow, form) {
       const at = stepOf(field);
       if (at >= 0 && $(`${field}-error`)) {
         if (at !== current) forward(at);
-        flag(field, data.error ?? "Please check this.");
+        flag(field, data.error ?? "Invalid entry.");
         $(field)?.focus();
-      } else fail(data.error ?? "Something went wrong. Please try again.");
+      } else fail(data.error ?? "Something went wrong. Try again.");
     } catch {
       ready();
-      fail("We couldn’t reach the site. Check your connection and try again.");
+      fail("Connection failed. Check your connection and try again.");
     }
     layout(ENTER);
     newBotCheck();

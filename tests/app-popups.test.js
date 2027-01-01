@@ -325,18 +325,18 @@ test("editor: each field gets its own complaint, and the top message names the f
   const refused = editorRefusal(
     await savePopup(h.ctx(), form(editForm(popup, { title: "", flavourStock: ["6", "lots"] }))),
   );
-  assert.equal(refused.error, "Give it a title. And 1 more below.");
+  assert.equal(refused.error, "Enter a title. 1 more error below.");
   assert.equal(refused.field, "title");
-  assert.equal(refused.errors.title, "Give it a title.");
-  assert.match(refused.errors["flavour-1"], /^Mango & Cream: slices must be a whole number/);
+  assert.equal(refused.errors.title, "Enter a title.");
+  assert.match(refused.errors["flavour-1"], /^Mango & Cream: stock must be a whole number/);
 });
 
 test("a blank new pop-up isn't told its web address is wrong; one she typed is", async () => {
   const blank = editorRefusal(await create(h.ctx(), form({ title: "", id: "" })));
-  assert.equal(blank.errors.title, "Give it a title.");
+  assert.equal(blank.errors.title, "Enter a title.");
   assert.equal("id" in blank.errors, false);
   const typed = editorRefusal(await create(h.ctx(), form({ title: "", id: "Not OK!" })));
-  assert.match(typed.errors.id, /lower-case letters/);
+  assert.match(typed.errors.id, /lowercase letters/);
 });
 
 test("sales tell slices paid for from slices held by a checkout still being paid", async () => {
@@ -396,7 +396,7 @@ test("editor: a new pop-up with no cut-off closes pre-orders at 8pm the evening 
   );
 
   const taken = editorRefusal(await create(h.ctx(), form({ ...typed, id: "popup-own" })));
-  assert.deepEqual(taken.errors, { id: "That address is taken." }, "an address she typed isn't renumbered");
+  assert.deepEqual(taken.errors, { id: "This URL is already in use." }, "an address she typed isn't renumbered");
 });
 
 test("editor: a default cut-off follows a new date, one Marina set stays, and a duplicate gets the default", async () => {
@@ -467,7 +467,7 @@ test("editor: a draft whose cut-off has passed can't be published into a closed 
     { publish: false },
   );
   const refused = refusal(await publishPopup(h.ctx(), form({ id: "late-1" })));
-  assert.match(refused.error, /has passed, so pre-orders would open already closed/);
+  assert.match(refused.error, /is in the past\. Update or clear it/);
   assert.equal(refused.field, "cutoff", "beside the cut-off in the editor");
   assert.equal((await getPopup(h.db, "late-1"))?.status, "draft");
 
@@ -490,7 +490,7 @@ test("editor: delete is offered for a draft without passes, unpublish for one wi
   const saved = { startsAt: draft.popup.startsAt, cutoffAt: draft.popup.cutoffAt };
   assert.equal(
     summarise(valuesOfDraft(draft.editor.draft, { isNew: false, published: false, saved }), new Date()).early,
-    "Off for now. Set when pre-orders open, and early access starts 24 hours before that.",
+    "Inactive until you set a pre-order opening time. Early access starts 24 hours before it.",
   );
   const live = await page("live-1");
   assert.equal(live.holding, false, "Unpublish is offered");
@@ -542,8 +542,8 @@ test("editor: rows fold to the filled ones and one to type in, and the summaries
     valuesOfDraft(rows, { isNew: false, published: false, saved: { startsAt: v.popup.startsAt, cutoffAt: null } }),
     new Date(),
   );
-  assert.deepEqual(sum.slices, { text: "12 slices: 12 for pre-orders. RM360 if every slice sells.", warn: false });
-  assert.deepEqual(sum.timeline[0], { label: "Pre-orders open", text: "as soon as you publish" });
+  assert.deepEqual(sum.slices, { text: "12 slices: 12 for pre-orders. Maximum revenue: RM360.", warn: false });
+  assert.deepEqual(sum.timeline[0], { label: "Pre-orders open", text: "on publishing" });
   assert.equal(sum.address, null, "a saved pop-up's address can't change, so there's no preview");
 });
 
@@ -786,12 +786,12 @@ test("stock can't be edited below what is sold, and a pop-up with sales can't be
   const popup = await createPopup("popup-02");
   await pass("popup-02", { lines: [{ slug: "mango", name: "Mango & Cream", qty: 2 }] });
   const tooFew = editorRefusal(await savePopup(h.ctx(), form(editForm(popup, { flavourStock: ["6", "1"] }))));
-  assert.match(tooFew.errors["flavour-1"], /Mango & Cream can't go below 2 slices/);
+  assert.match(tooFew.errors["flavour-1"], /Mango & Cream stock can't be less than 2/);
   assert.equal((await popupOf("popup-02")).flavours[1].stock, 6);
   assert.equal((await page("popup-02")).holding, true, "the page says to cancel instead");
   assert.match(
     refusal(await unpublishPopup(h.ctx(), form({ id: "popup-02" }))).error,
-    /can't be unpublished\. Cancel it instead/,
+    /can't be unpublished\. Cancel the pop-up instead/,
   );
   assert.equal((await popupOf("popup-02")).status, "published");
 });
@@ -863,9 +863,9 @@ test("refunds: a cancelled pass shows on Today until it's marked refunded, one r
   assert.deepEqual(await owed(), []);
   await settled(cancelPass(h.ctx(), form({ id: "owes", order: first })));
   const [one] = await owed();
-  assert.equal(one[0], "Refund Nadia Owed RM30");
+  assert.equal(one[0], "Refund RM30 to Nadia Owed");
   assert.equal(one[1], "/admin/popups/owes#refunds");
-  assert.match(one[2], / pass\. Cancelled after paying\.$/);
+  assert.match(one[2], / pass\. Cancelled after payment\.$/);
   await settled(cancelPass(h.ctx(), form({ id: "owes", order: second })));
   const [both, ...rest] = await owed();
   assert.deepEqual(rest, []);
@@ -886,7 +886,7 @@ test("a pop-up that has ended can't be cancelled, so its no-shows aren't refunde
   emails = [];
   assert.match(
     refusal(await settled(cancelPopup(h.ctx(), form({ id: "popup-02" })))).error,
-    /has ended, so it can't be cancelled/,
+    /has ended and can't be cancelled/,
   );
   assert.equal((await popupOf("popup-02")).status, "published");
   assert.equal(await statusOf(id), "paid");
@@ -922,7 +922,7 @@ test("one pass can be cancelled: its slices go back on sale and its holder is to
   await h.db.prepare("UPDATE orders SET status = 'collected' WHERE id = ?").bind(bea).run();
   assert.match(
     refusal(await cancelPass(h.ctx(), form({ id: "popup-02", order: bea }))).error,
-    /has been collected, so it can't be cancelled/,
+    /already been collected and can't be cancelled/,
   );
   assert.equal(await statusOf(bea), "collected");
 
@@ -940,7 +940,7 @@ test("a pass can't be cancelled once the pop-up has ended, and the page stops of
     .run();
   assert.match(
     refusal(await cancelPass(h.ctx(), form({ id: "popup-02", order: aisha }))).error,
-    /has ended, so .* can't be cancelled/,
+    /can't be cancelled because the pop-up has ended/,
   );
   assert.equal(await statusOf(aisha), "paid");
   assert.equal((await page("popup-02")).passes?.cancellable, false);
@@ -959,16 +959,16 @@ test("a refund goes through CHIP once, and one CHIP refuses or doesn't answer st
   assert.deepEqual(refunds, [{ purchase: await purchaseOf(aisha), amount: 3000 }], "the whole amount, stated");
   const order = await getOrder(h.db, aisha);
   assert.ok(order?.refundedAt);
-  assert.ok(order.events.some((e) => e.status === "refunded" && e.actor === `${ADMIN}, RM30 through CHIP`));
+  assert.ok(order.events.some((e) => e.status === "refunded" && e.actor === `${ADMIN}, RM30 via CHIP`));
   await refund(aisha);
   assert.equal(refunds.length, 1, "a second click sends nothing");
 
   refundReply = 400;
-  assert.match(refusal(await refund(bea)).error, new RegExp(`CHIP refused the refund for ${bea} `));
+  assert.match(refusal(await refund(bea)).error, new RegExp(`CHIP rejected the refund for ${bea} `));
   assert.equal((await getOrder(h.db, bea))?.refundedAt, null, "still owed");
 
   refundReply = "down";
-  assert.match(refusal(await refund(bea)).error, /CHIP didn't answer/);
+  assert.match(refusal(await refund(bea)).error, /CHIP isn't responding/);
   const stillOwed = await getOrder(h.db, bea);
   assert.equal(stillOwed?.refundedAt, null);
   assert.ok(!stillOwed?.events.some((e) => e.status === "refunded"), "no refund left in its history");
@@ -1033,21 +1033,21 @@ test("summary: the time reads as a day and a length, and an end before the start
   assert.equal(day.overnight, null);
   const late = summarise(values({ start: "22:30", end: "01:00" }), NOW);
   assert.equal(late.when, "Saturday 9 January 2027, 10:30pm–1am, 2 hours 30 minutes");
-  assert.equal(late.overnight, "Ends after midnight, on Sunday 10 January.");
+  assert.equal(late.overnight, "Ends the next day, Sunday 10 January.");
   assert.equal(summarise(values({ end: "" }), NOW).when, null);
 });
 
 test("summary: slices add up across flavours, less the walk-in reserve, with the takings if all sell", () => {
   assert.deepEqual(summarise(values(), NOW).slices, {
-    text: "20 slices: 16 for pre-orders, 4 kept for walk-ins. RM600 if every slice sells.",
+    text: "20 slices: 16 for pre-orders, 4 reserved for walk-ins. Maximum revenue: RM600.",
     warn: false,
   });
   assert.deepEqual(summarise(values({ walkinReserve: "30" }), NOW).slices, {
-    text: "You're keeping back 30 slices for walk-ins but have 20.",
+    text: "The walk-in reserve (30) exceeds total stock (20).",
     warn: true,
   });
   const walkIn = summarise(values({ stocks: ["", ""] }), NOW);
-  assert.match(walkIn.slices.text, /walk-in only/);
+  assert.match(walkIn.slices.text, /Walk-in only/);
   assert.deepEqual(walkIn.timeline, [], "no pre-orders, so no ordering timeline");
 });
 
@@ -1061,14 +1061,14 @@ test("summary: the timeline runs from early access to the start, with the cut-of
   ]);
   const draft = summarise(values({ isNew: false }), NOW).timeline;
   assert.deepEqual(draft.slice(0, 2), [
-    { label: "Pre-orders open", text: "as soon as you publish" },
+    { label: "Pre-orders open", text: "on publishing" },
     { label: "Pre-orders close", text: "Fri 8 Jan, 8pm" },
   ]);
   const live = summarise(values({ isNew: false, published: true }), NOW).timeline;
-  assert.deepEqual(live[1], { label: "Pre-orders close", text: "at the start, Sat 9 Jan, 3pm" });
+  assert.deepEqual(live[1], { label: "Pre-orders close", text: "when the pop-up starts, Sat 9 Jan, 3pm" });
   assert.deepEqual(summarise(values({ isNew: false, published: true }), NOW).timeline[0], {
     label: "Pre-orders open",
-    text: "since you published",
+    text: "since publishing",
   });
   const own = summarise(values({ cutoffDate: "2027-01-09", cutoffTime: "12:00" }), NOW).timeline;
   assert.deepEqual(own[1], { label: "Pre-orders close", text: "Sat 9 Jan, 12pm" });
@@ -1093,14 +1093,14 @@ test("summary: a saved cut-off still at its default moves with a new date, as th
 test("summary: a date already gone is pointed out, with its year, while it can still be fixed", () => {
   const past = summarise(values({ date: "2026-01-31", start: "18:00", end: "20:24" }), NOW);
   assert.equal(past.when, "Saturday 31 January 2026, 6–8:24pm, 2 hours 24 minutes");
-  assert.equal(past.passed, "Saturday 31 January 2026 has passed. Check the date and year.");
+  assert.equal(past.passed, "Saturday 31 January 2026 is in the past. Check the date and year.");
   const yearWrong = summarise(
     values({ date: "2026-01-31", start: "18:00", end: "20:24", cutoffDate: "2026-12-31", cutoffTime: "18:30" }),
     NOW,
   );
   assert.equal(
     yearWrong.order,
-    "Pre-orders would close after the pop-up starts, because its date has passed. Check the date and year above.",
+    "Pre-orders close after the pop-up starts because its date is in the past. Check the date and year above.",
     "the fix is the date, not the cut-off",
   );
   assert.equal(summarise(values(), NOW).passed, null);
@@ -1114,19 +1114,19 @@ test("summary: a date already gone is pointed out, with its year, while it can s
 
 test("summary: steps the save refuses are said as she types: closing after the start, opening after closing", () => {
   const late = summarise(values({ date: "2027-01-09", cutoffDate: "2027-01-10", cutoffTime: "12:00" }), NOW);
-  assert.equal(late.order, "Pre-orders would close after the pop-up starts. Close them by Sat 9 Jan, 3pm.");
+  assert.equal(late.order, "Pre-orders must close before the pop-up starts (Sat 9 Jan, 3pm).");
   const backwards = summarise(
     values({ opensDate: "2027-01-08", opensTime: "21:00", cutoffDate: "2027-01-08", cutoffTime: "20:00" }),
     NOW,
   );
-  assert.equal(backwards.order, "Pre-orders would open after they close. Open them earlier.");
+  assert.equal(backwards.order, "Pre-orders must open before they close.");
   assert.equal(summarise(values(), NOW).order, null);
 });
 
 test("summary: early access says it's off without an opening time, and windows are counted with their passes", () => {
   assert.equal(
     summarise(values({ earlyHours: "24" }), NOW).early,
-    "Off for now. Set when pre-orders open, and early access starts 24 hours before that.",
+    "Inactive until you set a pre-order opening time. Early access starts 24 hours before it.",
   );
   assert.equal(summarise(values({ earlyHours: "0" }), NOW).early, null);
   assert.equal(summarise(values({ windowMinutes: "15" }), NOW).windows, "12 windows of 15 minutes, up to 120 passes.");
@@ -1138,7 +1138,7 @@ test("summary: early access says it's off without an opening time, and windows a
   const few = { windowMinutes: "20", windowCapacity: "1", perPersonMax: "1" };
   assert.equal(
     summarise(values(few), NOW).windows,
-    "9 windows of 20 minutes, up to 9 passes. At 1 each, that's 9 slices at most, and you have 16 for pre-orders. Let more passes into each time.",
+    "9 windows of 20 minutes, up to 9 passes. Capacity is 9 slices at 1 per person, but 16 are available for pre-order. Increase the passes per window.",
   );
   assert.equal(
     summarise(values({ ...few, perPersonMax: "2" }), NOW).windows,
@@ -1203,7 +1203,7 @@ test("autosave: a stale tab can't overwrite, and a save whose answer was lost is
     const old = { ...other, title: "Old tab" };
     if (other === mine)
       await autosavePopup(later(2), form(editForm(await popupOf("popup-02"), { editor: "editor-3" })));
-    assert.match(editorRefusal(await autosavePopup(later(3), form(old))).error, /changed somewhere else/);
+    assert.match(editorRefusal(await autosavePopup(later(3), form(old))).error, /updated elsewhere/);
     editorRefusal(await savePopup(later(3), form(old)));
   }
   assert.equal((await popupOf("popup-02")).title, "Two");
@@ -1221,14 +1221,14 @@ test("autosave: only a draft, only what can be stored, and the cut-off follows t
   const live = await createPopup("popup-02");
   assert.match(
     editorRefusal(await autosavePopup(h.ctx(), form(editForm(live, { title: "X" })))).error,
-    /somewhere else/,
+    /updated elsewhere/,
   );
   assert.equal((await popupOf("popup-02")).title, live.title);
   assert.match(editorRefusal(await autosavePopup(h.ctx(), form({ id: "popup-99" }))).error, /deleted/);
 
   const draft = await createPopup("popup-03", {}, { publish: false });
   const empty = editorRefusal(await autosavePopup(h.ctx(), form(editForm(draft, { title: "" }))));
-  assert.deepEqual([empty.field, empty.error], ["title", "Give it a title."]);
+  assert.deepEqual([empty.field, empty.error], ["title", "Enter a title."]);
   const saved = await autosavePopup(h.ctx(), form(editForm(draft)));
   assert.ok("saved" in saved);
   assert.equal(saved.saved.cutoffAt, (await popupOf("popup-03")).cutoffAt);
@@ -1248,7 +1248,7 @@ test("publish: what is on the screen is what goes up, or nothing is stored", asy
   const up = await popupOf("popup-02");
   assert.deepEqual([up.status, up.title], ["published", "Typed"]);
   const other = refusal(await publishPopup(h.ctx(), form(editForm(popup, { title: "Other tab", base }))));
-  assert.match(other.error, /somewhere else/);
+  assert.match(other.error, /updated elsewhere/);
   assert.equal((await popupOf("popup-02")).title, "Typed");
 });
 

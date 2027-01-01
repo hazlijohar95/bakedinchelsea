@@ -123,7 +123,7 @@ test("a day can't be oversold", async () => {
     email: "b@example.com",
   });
   assert.equal(tooMany.status, 409);
-  assert.match((await tooMany.json()).error, /1 more cake/);
+  assert.match((await tooMany.json()).error, /Only 1 cake available/);
   const fits = await order({
     pickupDate: date,
     lines: [{ slug: "mango-cream", size: "9in", qty: 1 }],
@@ -240,7 +240,7 @@ test("one customer's unpaid cakes never take a small day's every place", async (
   assert.equal(days.find((/** @type {{ date: string }} */ d) => d.date === date).most, 2, "the calendar knows too");
   const refused = await cakes(3);
   assert.equal(refused.status, 409);
-  assert.match((await refused.json()).error, /up to 2 cakes for that day/);
+  assert.match((await refused.json()).error, /limited to 2 cakes for this day/);
   assert.equal((await cakes(2)).status, 200);
 });
 
@@ -286,7 +286,7 @@ test("a checkout CHIP never answers gives up, and lets go of its cakes", async (
   });
   const response = await order({ pickupDate: date });
   assert.equal(response.status, 502);
-  assert.match((await response.json()).error, /couldn’t start the payment/);
+  assert.match((await response.json()).error, /Payment couldn’t be started/);
   const { orderId, error } = JSON.parse(logs.find((l) => l.includes("payment_not_opened")) ?? "{}");
   assert.equal(error, "TimeoutError");
   assert.equal((await getOrder(d1, orderId))?.status, "cancelled");
@@ -385,7 +385,7 @@ test("while cake orders open soon, everything works up to paying, and paying say
   const refused = await order();
   assert.equal(refused.status, 403);
   assert.deepEqual(await refused.json(), {
-    error: "Cake orders open soon. We can’t take payment just yet.",
+    error: "Cake orders aren’t open yet.",
     soon: true,
   });
   assert.equal((await d1.prepare("SELECT COUNT(*) AS n FROM orders").first()).n, 0, "no order, no hold on the day");

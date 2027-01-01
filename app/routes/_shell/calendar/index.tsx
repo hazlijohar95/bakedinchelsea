@@ -53,7 +53,7 @@ function DayFill({ day }: { day: CalendarCell }) {
             ) : null}
           </>
         )}
-        {over ? <span className="tag">Over</span> : null}
+        {over ? <span className="tag">Overbooked</span> : null}
         {unpaid ? <span className="tag">{unpaid} unpaid</span> : null}
       </span>
       {note ? (
@@ -116,7 +116,7 @@ function Calendar() {
       <header className="page-head">
         <h1>Calendar</h1>
         <A className="btn small" href={v.pastHref}>
-          {v.past ? "Hide past week" : "Past week"}
+          {v.past ? "Hide past week" : "Show past week"}
         </A>
       </header>
       <ol className="cal-head" aria-hidden="true">

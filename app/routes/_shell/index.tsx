@@ -14,7 +14,7 @@ import { getToday } from "../../server/today";
 export const Route = createFileRoute("/_shell/")({
   staticData: { section: "today" },
   loader: () => getToday(),
-  head: () => title("Today"),
+  head: () => title("Dashboard"),
   component: Today,
 });
 
@@ -57,7 +57,7 @@ function PopupRow({ popup }: { popup: PopupDay }) {
       </div>
       <div className="pickup-actions">
         <A className="btn small" href={`/admin/popups/${popup.id}/door`}>
-          Door mode
+          Check-in
         </A>
       </div>
     </article>
@@ -71,14 +71,14 @@ function OpeningSoon({ settings }: { settings: TodayData["settings"] }) {
   if (settings.website === "popup")
     return (
       <A className="shop-status" href="/admin/settings">
-        The website shows just the pop-up
+        Website: pop-up only
         <Icon name="chevron" />
       </A>
     );
   if (!settings.ordersOpen || settings.cakeOrders !== "soon") return null;
   return (
     <A className="shop-status" href="/admin/settings">
-      Cake orders open soon
+      Cake orders: coming soon
       <Icon name="chevron" />
     </A>
   );
@@ -110,7 +110,7 @@ function RunUp({ launch }: { launch: Launch }) {
       <h2 className="section-head" id="launch">
         {launch.title}
         <A className="section-link" href={`/admin/popups/${launch.id}`}>
-          Open
+          View details
         </A>
       </h2>
       {launch.figures.length ? (
@@ -137,8 +137,8 @@ function RunUp({ launch }: { launch: Launch }) {
 /** What the banner says on a day with no cakes: when the next are, or how far off the pop-up is. */
 function quietDay({ nextDay, launch, today }: TodayData) {
   const next = nextDay ? dayName(nextDay, today) : null;
-  if (!next && launch) return `${launch.title} is ${launch.days === 1 ? "tomorrow" : `in ${launch.days} days`}.`;
-  return `No cakes to hand over today.${next ? ` The next is ${next === "Tomorrow" ? "tomorrow" : `on ${next}`}.` : ""}`;
+  if (!next && launch) return `${launch.title}: ${launch.days === 1 ? "tomorrow" : `in ${launch.days} days`}`;
+  return `No collections today.${next ? ` Next collection: ${next === "Tomorrow" ? "tomorrow" : next}.` : ""}`;
 }
 
 /** The top of the day: the date, how far along it is, and whether the shop is open, in the shop's yellow room. */
@@ -158,7 +158,7 @@ function ToSortOut({ inbox }: { inbox: InboxItem[] }) {
   return (
     <section className={inbox.length ? "today-sort is-waiting" : "today-sort"} aria-labelledby="needs">
       <h2 className="section-head" id="needs">
-        To sort out
+        Action required
       </h2>
       {inbox.length ? (
         <ul className="rows">
@@ -167,7 +167,7 @@ function ToSortOut({ inbox }: { inbox: InboxItem[] }) {
           ))}
         </ul>
       ) : (
-        <Calm check>Nothing right now.</Calm>
+        <Calm check>No pending actions.</Calm>
       )}
     </section>
   );
@@ -180,7 +180,7 @@ function ComingUp({ v }: { v: TodayData }) {
   return (
     <section className="today-next" aria-labelledby="next">
       <h2 className="section-head" id="next">
-        Coming up
+        Upcoming
       </h2>
       {bake.length || popups.length ? (
         <ul className="rows">
@@ -204,7 +204,7 @@ function ComingUp({ v }: { v: TodayData }) {
                   <strong>
                     {dayName(date, v.today)}{" "}
                     <span className="muted">
-                      {count(list.cakes, "cake")} to bake
+                      {count(list.cakes, "cake")}
                       {list.plaques.length ? `, ${count(list.plaques.length, "plaque")}` : ""}
                     </span>
                   </strong>
@@ -216,7 +216,7 @@ function ComingUp({ v }: { v: TodayData }) {
           ))}
         </ul>
       ) : (
-        <Calm>Nothing booked yet. Paid orders show up here.</Calm>
+        <Calm>No upcoming orders.</Calm>
       )}
     </section>
   );
@@ -236,13 +236,13 @@ function Today() {
       <DayBanner v={v} />
       {v.settings.ordersOpen ? null : (
         <p className="notice is-warning">
-          <strong>Everything is paused.</strong> Customers can't pay for cakes or pop-up slices.{" "}
-          <A href="/admin/settings">Resume in Settings</A>
+          <strong>All orders paused.</strong> Checkout is disabled for cakes and pop-ups.{" "}
+          <A href="/admin/settings">Go to Settings</A>
         </p>
       )}
       {v.inbox.length ? (
         <a className="today-waiting" href="#needs">
-          <strong>{count(v.inbox.length, "thing")}</strong> to sort out
+          <strong>{count(v.inbox.length, "action")}</strong> required
           <Icon name="down" />
         </a>
       ) : null}
@@ -252,11 +252,11 @@ function Today() {
           {busy ? null : runUp}
           <section aria-labelledby="collecting">
             <h2 className="section-head" id="collecting">
-              Today
+              Today's schedule
               {v.collecting.some((o) => o.status !== "collected") ? (
-                <Help id="help-today" about="the emails customers get">
-                  Marking an order ready or collected emails the customer {EMAIL_HOLD_MS / 1000} seconds later, so you
-                  can undo a slip.
+                <Help id="help-today" about="customer notifications">
+                  Marking an order as ready or collected emails the customer after {EMAIL_HOLD_MS / 1000} seconds. Undo
+                  within that time to cancel the email.
                 </Help>
               ) : null}
               {v.news ? (
@@ -290,7 +290,7 @@ function Today() {
                 </div>
               ))
             ) : popups.length ? null : (
-              <Calm>Nothing on today.</Calm>
+              <Calm>Nothing scheduled today.</Calm>
             )}
             {popups.map((p) => (
               <div className="slot" key={p.id}>

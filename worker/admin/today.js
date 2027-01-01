@@ -69,7 +69,7 @@ export function bakeNext(orders) {
  * @param {Date} now @returns {Launch["figures"]}
  */
 function launchFigures({ inv, usage, phase }, waitlist, now) {
-  const onPasses = { n: usage.held, label: "slices on passes" };
+  const onPasses = { n: usage.held, label: "slices sold or held" };
   const invited = waitlist?.invited ? [{ n: waitlist.invited, label: "invited" }] : [];
   if (phase === "upcoming") {
     // The priority list may order before anyone else can.
@@ -77,15 +77,17 @@ function launchFigures({ inv, usage, phase }, waitlist, now) {
     if (!waitlist) return early;
     const joining = now.getTime() < Date.parse(waitlist.closesAt);
     return [
-      { n: waitlist.total, label: "on the waitlist" },
-      ...(joining ? [{ n: waitlist.lastDay, label: "new since yesterday" }] : []),
+      { n: waitlist.total, label: "waitlist signups" },
+      ...(joining ? [{ n: waitlist.lastDay, label: "new in the last 24 hours" }] : []),
       ...invited,
       ...early,
     ];
   }
   return [
     onPasses,
-    phase === "closed" ? { n: inv.left, label: "left for walk-ins" } : { n: inv.poolLeft, label: "left to pre-order" },
+    phase === "closed"
+      ? { n: inv.left, label: "available for walk-ins" }
+      : { n: inv.poolLeft, label: "available to pre-order" },
     ...(phase === "early" ? invited : []),
   ];
 }

@@ -26,10 +26,10 @@ export const Route = createFileRoute("/_shell/customers/")({
 
 /** What an empty list says, by filter. */
 const EMPTY = {
-  all: "Nobody yet. People show up here with their first order, request or waitlist signup.",
-  regulars: "Nobody has bought twice yet.",
-  waitlist: "Nobody is on a waitlist.",
-  accounts: "Nobody has signed in to their account yet.",
+  all: "No customers yet.",
+  regulars: "No repeat customers yet.",
+  waitlist: "No customers on a waitlist.",
+  accounts: "No customer accounts yet.",
 };
 
 function address(show: string, q: string, page = 1) {
@@ -57,7 +57,7 @@ function Customers() {
       {v.query ? (
         <Matching query={v.query} found={v.customers.length > 0} />
       ) : (
-        <nav className="chips" aria-label="Which customers">
+        <nav className="chips" aria-label="Customer filters">
           {Object.entries(CUSTOMER_FILTERS).map(([id, label]) => (
             <A key={id} href={address(id, "")} stay aria-current={id === v.filter ? "page" : undefined}>
               {label}
@@ -68,21 +68,23 @@ function Customers() {
       {v.use ? (
         <ul className="figures">
           <li>
-            <strong>{v.use.ever}</strong> signed in
+            <strong>{v.use.ever}</strong> accounts
           </li>
           <li>
-            <strong>{v.use.lately}</strong> in the last {v.use.days} days
+            <strong>{v.use.lately}</strong> active in the last {v.use.days} days
           </li>
           <li>
             <strong>
               {v.use.codes} of {v.use.codesMax}
             </strong>{" "}
-            sign-in emails used today
+            sign-in emails sent today
           </li>
         </ul>
       ) : null}
       {v.use && v.use.codes >= v.use.codesMax ? (
-        <p className="notice is-warning">Today's sign-in emails have run out. Nobody new can sign in until tomorrow.</p>
+        <p className="notice is-warning">
+          Daily sign-in email limit reached. New sign-ins are unavailable until tomorrow.
+        </p>
       ) : null}
       {v.customers.length ? (
         <ul className="rows table customers-table">
@@ -106,7 +108,7 @@ function Customers() {
           ))}
         </ul>
       ) : v.query ? null : (
-        <Calm>{v.page > 1 ? "That's everyone." : EMPTY[v.filter]}</Calm>
+        <Calm>{v.page > 1 ? "No more customers." : EMPTY[v.filter]}</Calm>
       )}
       <Pager page={v.page} pages={v.pages} href={(page) => address(v.filter, v.query, page)} />
     </Page>

@@ -1,6 +1,7 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { type ReactNode, useRef, useState } from "react";
 import type { FormError } from "../../../../../worker/admin/app.js";
+import { count } from "../../../../../worker/admin/ui.js";
 import { dateTime } from "../../../../../worker/domain/dates.js";
 import { rm } from "../../../../../worker/domain/money.js";
 import { earlyFrom, slicesText } from "../../../../../worker/domain/popup.js";
@@ -81,7 +82,7 @@ function Actions({ v, onError, guard, onEdit }: { v: View; onError: OnError; gua
     <div className="row room-links">
       {v.doorOpen ? (
         <A className="btn primary" href={`/admin/popups/${p.id}/door`}>
-          Door mode
+          Check-in
         </A>
       ) : null}
       {p.status === "published" ? (
@@ -91,7 +92,7 @@ function Actions({ v, onError, guard, onEdit }: { v: View; onError: OnError; gua
       ) : null}
       {p.status !== "draft" ? (
         <a className="btn quiet" href={`/popups/${p.id}`} target="_blank" rel="noopener">
-          View on site
+          View page
           <Icon name="external" />
           <span className="sr-only"> (opens in a new tab)</span>
         </a>
@@ -115,7 +116,7 @@ function Actions({ v, onError, guard, onEdit }: { v: View; onError: OnError; gua
 function DayEnd({ id, day }: { id: string; day: NonNullable<View["dayEnd"]> }) {
   return (
     <section className="card stack">
-      <h2>{day.over ? "How the day went" : "So far today"}</h2>
+      <h2>{day.over ? "Event summary" : "Live summary"}</h2>
       <dl className="facts">
         <div>
           <dt>Pre-orders collected</dt>
@@ -124,7 +125,7 @@ function DayEnd({ id, day }: { id: string; day: NonNullable<View["dayEnd"]> }) {
           </dd>
         </div>
         <div>
-          <dt>{day.over ? "No-shows" : "Not collected yet"}</dt>
+          <dt>{day.over ? "No-shows" : "Not collected"}</dt>
           <dd>
             {day.waitingPasses} pass{day.waitingPasses === 1 ? "" : "es"}, {slicesText(day.waitingSlices)}
           </dd>
@@ -136,11 +137,11 @@ function DayEnd({ id, day }: { id: string; day: NonNullable<View["dayEnd"]> }) {
           </dd>
         </div>
         <div>
-          <dt>Swapped for damage</dt>
+          <dt>Damaged slices replaced</dt>
           <dd>{slicesText(day.swaps)}</dd>
         </div>
         <div>
-          <dt>Takings</dt>
+          <dt>Revenue</dt>
           <dd>
             <strong>{rm(day.preorderSen + day.walkinSen)}</strong>{" "}
             <span className="muted">
@@ -152,7 +153,7 @@ function DayEnd({ id, day }: { id: string; day: NonNullable<View["dayEnd"]> }) {
       {day.waitingPasses ? (
         <p>
           <A className="tap" href={`/admin/popups/${id}?show=waiting#passes`}>
-            See who hasn't collected
+            View uncollected passes
           </A>
         </p>
       ) : null}
@@ -162,7 +163,7 @@ function DayEnd({ id, day }: { id: string; day: NonNullable<View["dayEnd"]> }) {
 
 /** What has happened to a flavour's slices, in the few words that aren't zero. */
 function flavourSays(f: NonNullable<View["sales"]>["flavours"][number]) {
-  return [`${f.paid} of ${f.stock} paid`, f.held ? `${f.held} held` : "", f.tally ? `${f.tally} at the table` : ""]
+  return [`${f.paid} of ${f.stock} paid`, f.held ? `${f.held} held` : "", f.tally ? `${f.tally} on-site` : ""]
     .filter(Boolean)
     .join(", ");
 }
@@ -179,10 +180,8 @@ function Sales({ v }: { v: View }) {
           <h2>Slices</h2>
           {s.heldSlices || atTable ? (
             <Help id="help-slices" about="the slices">
-              {s.heldSlices
-                ? "Held slices are in checkouts still being paid. If one isn't paid in time, they go back on sale. "
-                : ""}
-              {atTable ? "At the table counts walk-ins and slices swapped for damage." : ""}
+              {s.heldSlices ? "Held slices are in unpaid checkouts. They're released if payment isn't completed. " : ""}
+              {atTable ? "On-site includes walk-ins and replacements for damaged slices." : ""}
             </Help>
           ) : null}
         </div>
@@ -190,7 +189,7 @@ function Sales({ v }: { v: View }) {
           <ul className="stock-key" aria-hidden="true">
             <li className="is-sold">Paid</li>
             {s.heldSlices ? <li className="is-held">Held</li> : null}
-            {atTable ? <li className="is-table">At the table</li> : null}
+            {atTable ? <li className="is-table">On-site</li> : null}
           </ul>
         ) : null}
       </div>
@@ -200,7 +199,7 @@ function Sales({ v }: { v: View }) {
             <li key={f.name}>
               <strong>{f.name}</strong>
               <span className={f.left > 0 ? "stock__left" : "stock__left is-out"}>
-                {f.left > 0 ? `${f.left} left` : "None left"}
+                {f.left > 0 ? `${f.left} left` : "Sold out"}
               </span>
               <Meter
                 of={f.stock}
@@ -215,12 +214,12 @@ function Sales({ v }: { v: View }) {
           ))}
         </ul>
       ) : (
-        <p className="muted">Walk-in only: no flavours listed.</p>
+        <p className="muted">Walk-in only. No flavours listed.</p>
       )}
       {s.kept ? (
         <p>
-          <strong>{s.kept.list}</strong> kept for the priority list, <strong>{s.kept.others}</strong> for others with
-          early access.
+          <strong>{s.kept.list}</strong> reserved for the priority list, <strong>{s.kept.others}</strong> for other
+          early access customers
         </p>
       ) : null}
       {s.windows.length ? (
@@ -249,12 +248,13 @@ function Groups({ v }: { v: View }) {
   return (
     <section className="card stack">
       <div className="with-help">
-        <h2>Who's coming</h2>
-        <Help id="help-groups" about="these numbers">
-          Paid counts passes, by the early access they used. For the priority list, invited means emailed their link.
+        <h2>Pre-orders by group</h2>
+        <Help id="help-groups" about="pre-orders by group">
+          Paid counts passes by the type of early access used. For the priority list, Invited means the link was
+          emailed.
         </Help>
       </div>
-      <TableScroll label="People by how they got in">
+      <TableScroll label="Pre-orders by group">
         <table className="popup-table">
           <thead>
             <tr>
@@ -309,7 +309,7 @@ function Refunds({ v, onError, guard }: { v: View; onError: OnError; guard: Guar
       {x.paidAfterCancel && !x.paidAt ? (
         <>
           <br />
-          <span className="muted">Paid after cancelling</span>
+          <span className="muted">Paid after cancellation</span>
         </>
       ) : null}
     </>
@@ -317,15 +317,15 @@ function Refunds({ v, onError, guard }: { v: View; onError: OnError; guard: Guar
   return (
     <section className="card stack" id="refunds">
       <div className="row spread">
-        <h2>Refunds to make</h2>
+        <h2>Pending refunds</h2>
         <strong>{rm(r.owedSen)}</strong>
       </div>
       {r.toDo.length ? (
         <>
           <p className="muted">
-            Customers have been emailed. If you already refunded one in the CHIP portal, mark it refunded.
+            Customers have been notified. If a refund was already issued in the CHIP portal, mark it as refunded.
           </p>
-          <TableScroll label="Refunds to make">
+          <TableScroll label="Pending refunds">
             <table className="popup-table block-table">
               <thead>
                 <tr>
@@ -334,7 +334,7 @@ function Refunds({ v, onError, guard }: { v: View; onError: OnError; guard: Guar
                   <th scope="col">CHIP purchase</th>
                   <th scope="col">Amount</th>
                   <th scope="col">
-                    <span className="sr-only">Done</span>
+                    <span className="sr-only">Actions</span>
                   </th>
                 </tr>
               </thead>
@@ -358,7 +358,7 @@ function Refunds({ v, onError, guard }: { v: View; onError: OnError; guard: Guar
                             order={x.id}
                             label={`Refund ${rm(x.totalSen)}`}
                             className="small"
-                            confirm={`Refund ${rm(x.totalSen)} to ${x.name} through CHIP? It goes back to the card or account they paid with.`}
+                            confirm={`Refund ${rm(x.totalSen)} to ${x.name} via CHIP? The refund goes to the original payment method.`}
                             onError={onError}
                             guard={guard}
                           />
@@ -367,9 +367,9 @@ function Refunds({ v, onError, guard }: { v: View; onError: OnError; guard: Guar
                           action={markPassRefunded}
                           id={id}
                           order={x.id}
-                          label="Mark refunded"
+                          label="Mark as refunded"
                           className="small quiet"
-                          confirm={`Have you sent ${rm(x.totalSen)} back to ${x.name}? Marking it refunded takes it off this list.`}
+                          confirm={`Mark as refunded? Use this only if ${rm(x.totalSen)} was already refunded to ${x.name}.`}
                           onError={onError}
                           guard={guard}
                         />
@@ -382,7 +382,7 @@ function Refunds({ v, onError, guard }: { v: View; onError: OnError; guard: Guar
           </TableScroll>
         </>
       ) : (
-        <Calm check>Every refund is done.</Calm>
+        <Calm check>No pending refunds.</Calm>
       )}
       {r.done.length ? (
         <details className="refunded">
@@ -428,14 +428,14 @@ function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard
   };
   const shows = [
     { show: "", label: "All", on: !list.waitingOnly },
-    { show: "waiting", label: "Not collected yet", on: list.waitingOnly },
+    { show: "waiting", label: "Not collected", on: list.waitingOnly },
   ];
   return (
     <section className="card stack" id="passes">
       <div className="section-bar">
         <h2>Passes</h2>
         <SearchBox
-          label="Find a pass"
+          label="Search passes"
           placeholder="Name, code or phone"
           query={list.q}
           href={(q) => address("", q)}
@@ -445,7 +445,7 @@ function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard
       {list.q ? (
         <Matching query={list.q} found={list.shown.length > 0} />
       ) : (
-        <nav className="chips" aria-label="Which passes">
+        <nav className="chips" aria-label="Pass filters">
           {shows.map((x) => (
             <A key={x.show} href={address(x.show)} stay aria-current={x.on ? "page" : undefined}>
               {x.label}
@@ -463,7 +463,7 @@ function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard
                 <th scope="col">Slices</th>
                 {p.windowMinutes ? <th scope="col">Window</th> : null}
                 <th scope="col">
-                  <span className="sr-only">Their pass</span>
+                  <span className="sr-only">Actions</span>
                 </th>
               </tr>
             </thead>
@@ -495,11 +495,11 @@ function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard
                   <td className="pass-actions">
                     <a className="tap" href={`/pass/${x.id}?k=${x.accessKey}`} target="_blank" rel="noopener">
                       View pass
-                      <span className="sr-only"> as {x.name} sees it (opens in a new tab)</span>
+                      <span className="sr-only"> for {x.name} (opens in a new tab)</span>
                     </a>
                     {list.cancellable && x.status === "paid" ? (
                       // One pass, usually because its holder asked: the slices go back on sale and the holder is
-                      // emailed. Its refund then waits in "Refunds to make".
+                      // emailed. Its refund then waits in "Pending refunds".
                       <ActionForm
                         action={guard.sent(cancelPass)}
                         hidden={{ id: p.id, order: x.id }}
@@ -510,7 +510,7 @@ function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard
                         <button
                           type="submit"
                           className="btn small quiet"
-                          data-confirm={`Cancel ${x.id} for ${x.name}? Their ${slicesText(x.slices)} go back on sale and they're emailed that the pass is cancelled and refunded. You then send the refund under Refunds to make.`}
+                          data-confirm={`Cancel pass ${x.id} for ${x.name}? ${slicesText(x.slices)} will return to stock and the customer will be notified by email. Issue the refund under Pending refunds.`}
                         >
                           Cancel pass
                         </button>
@@ -523,7 +523,7 @@ function Passes({ v, onError, guard }: { v: View; onError: OnError; guard: Guard
           </table>
         </TableScroll>
       ) : list.q ? null : (
-        <Calm check>Every pass has been collected.</Calm>
+        <Calm check>All passes collected.</Calm>
       )}
     </section>
   );
@@ -537,17 +537,17 @@ function CancelledDetails({ v }: { v: View }) {
       <h2>Details</h2>
       <dl className="facts">
         <div>
-          <dt>When</dt>
+          <dt>Date and time</dt>
           <dd>{v.when}</dd>
         </div>
         <div>
-          <dt>Where</dt>
+          <dt>Venue</dt>
           <dd>
             {p.venue}, {p.area}
           </dd>
         </div>
         <div>
-          <dt>Price a slice</dt>
+          <dt>Price per slice</dt>
           <dd>{rm(p.priceSen)}</dd>
         </div>
         {p.cancelledAt ? (
@@ -590,7 +590,7 @@ function Banner({ v, name, children }: { v: View; name: string; children: ReactN
             </li>
           ) : null}
           <li>
-            <strong>{rm(s.takenSen)}</strong> taken
+            <strong>{rm(s.takenSen)}</strong> revenue
           </li>
         </ul>
       ) : null}
@@ -614,7 +614,7 @@ function OtherActions({ v, onError, guard }: { v: View; onError: OnError; guard:
           id={p.id}
           label="Unpublish"
           className="quiet"
-          confirm={`Take ${p.title} off the website? It goes back to a draft.`}
+          confirm={`Unpublish ${p.title}? It will be removed from the website and returned to draft.`}
           onError={onError}
           guard={guard}
         />
@@ -630,12 +630,12 @@ function OtherActions({ v, onError, guard }: { v: View; onError: OnError; guard:
           id={p.id}
           label="Delete draft"
           className="danger"
-          confirm={`Delete the draft ${p.title}?`}
+          confirm={`Delete draft ${p.title}? This action can't be undone.`}
           onError={onError}
           guard={guard}
         />
       ) : null}
-      {open && v.holding ? <p className="hint">It can't be unpublished now that passes are sold.</p> : null}
+      {open && v.holding ? <p className="hint">Can't be unpublished because passes have been sold.</p> : null}
     </div>
   );
 }
@@ -710,8 +710,8 @@ function PopupPage() {
       </Banner>
       {v.clashes.map((o) => (
         <p className="notice" role="note" key={o.id}>
-          Same time as <A href={`/admin/popups/${o.id}`}>{o.title}</A>
-          {o.draft ? " (draft)" : ""}, {o.when}. Check the dates if that isn't meant to happen.
+          Schedule conflict: <A href={`/admin/popups/${o.id}`}>{o.title}</A>
+          {o.draft ? " (draft)" : ""}, {o.when}
         </p>
       ))}
       {v.waitlist && p.status !== "cancelled" ? (
@@ -720,7 +720,7 @@ function PopupPage() {
             {v.waitlist.title} waitlist
           </A>{" "}
           <span className="muted">
-            {v.waitlist.total} on it, {v.waitlist.invited} invited to this pop-up
+            {count(v.waitlist.total, "entry", "entries")}, {v.waitlist.invited} invited
           </span>
         </p>
       ) : null}
@@ -741,8 +741,8 @@ function PopupPage() {
       )}
       {p.status === "published" && p.changedAt ? (
         <p className="muted">
-          Time or place last changed {dateTime(p.changedAt)}. Pass holders get a change notice about 10 minutes after
-          your last edit.
+          Time or venue last changed {dateTime(p.changedAt)}. Pass holders are notified about 10 minutes after the last
+          edit.
         </p>
       ) : null}
       <OtherActions v={v} onError={refused} guard={guard} />

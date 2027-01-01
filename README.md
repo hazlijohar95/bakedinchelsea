@@ -25,7 +25,7 @@ Pop-ups are managed in the admin under **Pop-ups**: create a draft, which saves 
 
 ### Show just the pop-up
 
-In the admin's **Settings**, **The website shows** switches between the whole shop and just the pop-up, with no deploy. With just the pop-up, the home page is its page and the cakes are put away, not deleted. See [docs/just-the-pop-up.md](docs/just-the-pop-up.md).
+In the admin's **Settings**, **Website mode** switches between the full shop and the pop-up only, with no deploy. In pop-up only mode, the home page is its page and the cakes are put away, not deleted. See [docs/just-the-pop-up.md](docs/just-the-pop-up.md).
 
 ### Run a waitlist
 

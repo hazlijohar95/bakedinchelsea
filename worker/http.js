@@ -68,7 +68,7 @@ export function page(body, init = {}) {
  */
 export const errorPage = (
   message,
-  { title = "Sorry about that", to = "/", link = "Back to the home page", ...init } = {},
+  { title = "Something went wrong", to = "/", link = "Go to home page", ...init } = {},
 ) =>
   page(
     html`<html lang="en">

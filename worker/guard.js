@@ -146,7 +146,7 @@ function canonicalRedirect(request, url, env) {
     const location = `${canonical.origin}${url.pathname}${url.search}`;
     return new Response(null, { status: 301, headers: { location } });
   }
-  return insecure ? refuse(request, 403, `Please use ${canonical.origin}, which keeps what you send private.`) : null;
+  return insecure ? refuse(request, 403, `Use the secure site: ${canonical.origin}`) : null;
 }
 
 // CHIP's servers post payment results and uptime checks call health; neither can answer a password prompt.
@@ -165,7 +165,7 @@ function previewLock(request, path, env) {
       if (atob(encoded) === env.PREVIEW_LOCK) return null;
     } catch {}
   }
-  return new Response("This site is being tested and isn’t open yet.", {
+  return new Response("This site isn’t available yet.", {
     status: 401,
     headers: {
       "www-authenticate": 'Basic realm="Baked in Chelsea", charset="UTF-8"',
@@ -185,7 +185,7 @@ const STATIC_PAGES = /^\/(?:|orders|(?:faq|contact|terms|refunds|privacy|allerge
  */
 function databaseClosed(request, path, env) {
   if (!env.DATABASE_CLOSED || path === "/api/health" || STATIC_PAGES.test(path)) return null;
-  return refuse(request, 503, "We’re doing a quick bit of upkeep. Please try again in a few minutes.", {
+  return refuse(request, 503, "The site is under maintenance. Try again in a few minutes.", {
     "retry-after": "120",
     "cache-control": "no-store",
   });
@@ -359,7 +359,7 @@ async function screen(request, env, ctx, next) {
 
   const policy = POLICIES[path] ?? DEFAULT;
   if (!policy.methods.includes(method)) {
-    return refuse(request, 405, "That isn’t something this page can do.", { allow: policy.methods.join(", ") });
+    return refuse(request, 405, "This action isn’t supported.", { allow: policy.methods.join(", ") });
   }
 
   if (method === "HEAD") {
@@ -372,13 +372,13 @@ async function screen(request, env, ctx, next) {
   const ip = clientIp(request);
   if (post.limiter && !(await withinLimit(env, post.limiter, limitKey(ip)))) {
     logEvent("rate_limited", { limiter: post.limiter, path });
-    return refuse(request, 429, "Too many attempts in a short time. Please wait a minute and try again.", {
+    return refuse(request, 429, "Too many attempts. Wait a minute and try again.", {
       "retry-after": "60",
     });
   }
 
   const body = await readCapped(request, post.maxBytes);
-  if (!body) return refuse(request, 413, "That’s more than we can accept in one go. Please shorten it and try again.");
+  if (!body) return refuse(request, 413, "Your submission is too large. Shorten it and try again.");
 
   // The site key is the switch: the form renders the widget only when it is set, so enforcing without it would
   // refuse every request. The secret alone can't be the switch because deploy requires it to exist.
@@ -388,17 +388,13 @@ async function screen(request, env, ctx, next) {
     if (verdict === "unavailable") {
       logEvent("turnstile_unavailable", { path });
       if (post.turnstile === "closed")
-        return refuse(request, 503, "We couldn’t check your form just now. Please try again in a minute.", {
+        return refuse(request, 503, "Verification is temporarily unavailable. Try again in a minute.", {
           "retry-after": "60",
         });
     }
     if (verdict === "fail") {
       logEvent("turnstile_rejected", { path });
-      return refuse(
-        request,
-        403,
-        "We couldn’t confirm you’re not a robot. If there’s a box to tick, tick it, then try again.",
-      );
+      return refuse(request, 403, "Verification failed. Complete the security check if shown, then try again.");
     }
   }
 
@@ -427,6 +423,6 @@ export async function guard(request, env, ctx, next) {
     return withSecurityHeaders(await screen(request, env, ctx, next));
   } catch (error) {
     logEvent("request_failed", { path: url.pathname, error: errorName(error), where: errorFrames(error) });
-    return withSecurityHeaders(refuse(request, 500, "Something went wrong. Please try again."));
+    return withSecurityHeaders(refuse(request, 500, "Something went wrong. Try again."));
   }
 }

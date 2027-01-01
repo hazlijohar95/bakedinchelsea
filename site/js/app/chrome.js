@@ -58,7 +58,7 @@ function tabBar() {
         [tab("popup", "/", icon("cake"), "Pop-up"), tab("account", "/account", icon("person"), "Account")]
       : [
           tab("menu", "/shop", icon("cake"), "Cakes"),
-          tab("box", "/checkout", icon("box"), "Box", '<span class="tabbar__count" hidden></span>'),
+          tab("box", "/checkout", icon("box"), "Cart", '<span class="tabbar__count" hidden></span>'),
           tab("orders", "/orders", icon("bag"), "Orders"),
         ]),
   ].join("");

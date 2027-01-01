@@ -53,25 +53,25 @@ export function orderPage(order, settings, now) {
   }
   ${
     stage === "pay"
-      ? html`<div class="notice notice--action"><p>Your collection day is held until ${shortMoment(order.holdUntil)}. Complete payment to confirm it.</p><a class="btn btn--ink" href="${order.paymentUrl}">Complete payment</a></div>`
+      ? html`<div class="notice notice--action"><p>Your collection date is held until ${shortMoment(order.holdUntil)}. Complete payment to confirm your order.</p><a class="btn btn--ink" href="${order.paymentUrl}">Complete payment</a></div>`
       : ""
   }
-  ${stage === "lapsed" ? html`<div class="notice"><p><strong>This checkout expired.</strong> No payment was taken. ${order.kind === "custom" ? html`<a href="/contact/">Get in touch</a> and Marina can send a new payment link.` : html`You can <a href="/checkout">order again</a> and choose a new day.`}</p></div>` : ""}
-  ${stage === "closed" ? html`<div class="notice"><p>This order is ${STATUSES[order.status].label.toLowerCase()}. If that’s unexpected, please <a href="/contact/">get in touch</a>.</p></div>` : ""}
+  ${stage === "lapsed" ? html`<div class="notice"><p><strong>This checkout expired.</strong> No payment was taken. ${order.kind === "custom" ? html`<a href="/contact/">Contact us</a> for a new payment link.` : html`<a href="/checkout">Order again</a> with a new collection date.`}</p></div>` : ""}
+  ${stage === "closed" ? html`<div class="notice"><p>This order is ${STATUSES[order.status].label.toLowerCase()}. For help, <a href="/contact/">contact us</a>.</p></div>` : ""}
 
   <div class="order__grid">
     <section aria-labelledby="collect-title">
       <h2 class="h3" id="collect-title">Collection</h2>
       <dl class="rows">
-        ${fact("calendar", "Day", longDate(order.pickupDate))}
+        ${fact("calendar", "Date", longDate(order.pickupDate))}
         ${fact("clock", "Time", slot)}
-        ${fact("pin", "Where", stage === "track" ? settings.pickupAddress || html`${settings.pickupArea}. The full address is in your confirmation email.` : html`${settings.pickupArea}. We send the exact address once you’ve paid.`)}
+        ${fact("pin", "Where", stage === "track" ? settings.pickupAddress || html`${settings.pickupArea}. See your confirmation email for the full address.` : html`${settings.pickupArea}. The full address is sent after payment.`)}
         ${fact("serves", "Name", order.name)}
       </dl>
     </section>
 
     <section aria-labelledby="items-title">
-      <h2 class="h3" id="items-title">Your cakes</h2>
+      <h2 class="h3" id="items-title">Items</h2>
       <ul class="lines-brief">
         ${order.items.map(
           (item) => html`<li>
@@ -80,9 +80,9 @@ export function orderPage(order, settings, now) {
         </li>`,
         )}
       </ul>
-      ${order.discountSen ? html`<p class="points-off"><span>${pointsText(order.pointsSpent)} used</span><span>−${rm(order.discountSen)}</span></p>` : ""}
+      ${order.discountSen ? html`<p class="points-off"><span>${pointsText(order.pointsSpent)} redeemed</span><span>−${rm(order.discountSen)}</span></p>` : ""}
       <p class="total"><span>Total</span><span>${rm(order.totalSen)}</span></p>
-      ${order.pointsEarn && stage === "track" ? html`<p class="muted small">${order.status === "collected" ? "You earned" : "You’ll earn"} ${pointsText(order.pointsEarn)}${order.status === "collected" ? "" : " when you collect"}. <a href="/account">See your points</a></p>` : ""}
+      ${order.pointsEarn && stage === "track" ? html`<p class="muted small">${order.status === "collected" ? "You earned" : "You’ll earn"} ${pointsText(order.pointsEarn)}${order.status === "collected" ? "" : " when you collect"}. <a href="/account">View points</a></p>` : ""}
     </section>
   </div>
 </article>`;
@@ -97,10 +97,10 @@ const fact = (name, term, detail) =>
 
 /** The page's title, a line at a time. @param {Order} order @param {ReturnType<typeof orderStage>} stage */
 function headline(order, stage) {
-  if (stage === "pay") return ["Almost there"];
+  if (stage === "pay") return ["Payment pending"];
   if (stage === "lapsed") return ["Checkout expired"];
   if (stage === "closed") return [STATUSES[order.status].label];
-  if (order.status === "ready") return ["Ready to", "collect"];
-  if (order.status === "collected") return ["Enjoy", "your cake"];
-  return ["Thank you,", "it’s booked."];
+  if (order.status === "ready") return ["Ready for", "collection"];
+  if (order.status === "collected") return ["Order", "collected"];
+  return ["Order", "confirmed"];
 }

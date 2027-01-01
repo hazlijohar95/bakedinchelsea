@@ -254,7 +254,11 @@ export function editorError(d, errors) {
   const keys = Object.keys(errors);
   const first = fieldOrder(d).find((k) => errors[k]) ?? keys[0];
   const more = keys.length - 1;
-  return { error: `${errors[first]}${more ? ` And ${more} more below.` : ""}`, field: first, errors };
+  return {
+    error: `${errors[first]}${more ? ` ${more} more ${more === 1 ? "error" : "errors"} below.` : ""}`,
+    field: first,
+    errors,
+  };
 }
 
 /** A problem from editProblem, keyed to the row of the flavour it names. @param {Posted} d @param {{ error: string, field: string }} problem */
@@ -362,7 +366,7 @@ function groupsOf(ways, waitlist) {
   return [
     { name: "Priority list", joined: ways.listed, invited: ways.told, ...ways.list },
     ...(waitlist ? [{ name: "Waitlist", joined: waitlist.total, invited: waitlist.invited, ...ways.waitlist }] : []),
-    { name: "Everyone else", joined: null, invited: null, ...ways.open },
+    { name: "General", joined: null, invited: null, ...ways.open },
   ];
 }
 
@@ -570,7 +574,7 @@ export async function createPopup(c, form) {
   const errors = parsed.ok ? {} : { ...parsed.errors };
   // Without a title there is nothing to make an address from, and the title's own complaint says so.
   if (!id && (one(draft, "id").trim() || one(draft, "title").trim()))
-    errors.id = "Use lower-case letters, numbers and dashes, like popup-02.";
+    errors.id = "Use lowercase letters, numbers and hyphens, e.g. popup-02.";
   if (!id || !parsed.ok || Object.keys(errors).length) return editorError(draft, errors);
   const fields = { ...parsed.value, cutoffAt: parsed.value.cutoffAt ?? defaultCutoff(parsed.value, c.now) };
   const typed = Boolean(one(draft, "id").trim());
@@ -579,13 +583,12 @@ export async function createPopup(c, form) {
     if (ID.test(tried) && (await insertPopup(c.env.DB, tried, fields, c.now)))
       return { to: withFlash(`/admin/popups/${tried}`, "popup_created") };
   }
-  return editorError(draft, { id: "That address is taken." });
+  return editorError(draft, { id: "This URL is already in use." });
 }
 
 /** @param {string} error @returns {{ ok: false, refused: EditorError }} */
 const refusedAll = (error) => ({ ok: false, refused: { error, errors: {} } });
-const STALE =
-  "This pop-up was changed somewhere else since you opened it here. Reload the page to see it as it is now.";
+const STALE = "This pop-up was updated elsewhere. Reload the page to see the latest version.";
 
 /**
  * Store what the editor sent. Sold slices and passes can't be edited away, a default cut-off follows a new date, and
@@ -638,8 +641,11 @@ async function store(c, popup, form, check) {
       refused: editorError(
         draft,
         late
-          ? problemErrors(draft, { ...late, error: `Passes were bought while you were editing. ${late.error}` })
-          : { title: "Passes were bought while you were editing, so this no longer fits. Check it and save again." },
+          ? problemErrors(draft, { ...late, error: `New passes were sold while you were editing. ${late.error}` })
+          : {
+              title:
+                "New passes were sold while you were editing and conflict with your changes. Review and save again.",
+            },
       ),
     };
   }
@@ -685,10 +691,10 @@ export async function autosavePopup(c, form) {
  */
 function publishProblem(c, f, waitlist) {
   if (Date.parse(f.endsAt) <= c.now.getTime())
-    return { error: "That pop-up's time has passed. Change the date, then publish.", field: "date" };
+    return { error: "The pop-up date is in the past. Update the date before publishing.", field: "date" };
   if (offersPreorders(f) && Date.parse(cutoffAt(f)) <= c.now.getTime())
     return {
-      error: `The cut-off, ${dateTime(cutoffAt(f))}, has passed, so pre-orders would open already closed. Move it later or clear it, then publish.`,
+      error: `The pre-order closing time (${dateTime(cutoffAt(f))}) is in the past. Update or clear it before publishing.`,
       field: "cutoff",
     };
   return waitlistProblem(c, f, waitlist);
@@ -701,7 +707,7 @@ function publishProblem(c, f, waitlist) {
 const waitlistProblem = (c, f, waitlist) =>
   waitlist && opensBeforeWaitlistCloses(f, waitlist, c.now)
     ? {
-        error: `The ${waitlist.title} waitlist is open until ${dateTime(waitlist.closesAt)}, and anyone could pre-order before then. Open pre-orders after it closes.`,
+        error: `Pre-orders must open after the ${waitlist.title} waitlist closes (${dateTime(waitlist.closesAt)}).`,
         field: "opens",
       }
     : null;
@@ -726,7 +732,7 @@ export async function publishPopup(c, form) {
   }
   // Already published in another tab is what she asked for; cancelled there isn't.
   if (!(await setPopupStatus(c.env.DB, popup.id, ["draft"], "published", c.now)) && popup.status === "cancelled")
-    return { error: "This pop-up is cancelled, so it can't be published. Duplicate it instead." };
+    return { error: "Cancelled pop-ups can't be published. Duplicate the pop-up instead." };
   return { to: withFlash(`/admin/popups/${popup.id}`, "published") };
 }
 
@@ -735,7 +741,7 @@ export async function unpublishPopup(c, form) {
   const { id, popup } = await namedPopup(c, form);
   if (!popup) return gone(id);
   if (!(await setPopupStatus(c.env.DB, popup.id, ["published"], "draft", c.now)))
-    return { error: "Passes are sold, so it can't be unpublished. Cancel it instead." };
+    return { error: "Pop-ups with sold passes can't be unpublished. Cancel the pop-up instead." };
   return { to: withFlash(`/admin/popups/${popup.id}`, "unpublished") };
 }
 
@@ -750,7 +756,7 @@ export async function cancelPopup(c, form) {
   const { id, popup } = await namedPopup(c, form);
   if (!popup) return gone(id);
   if (popup.status !== "cancelled" && Date.parse(popup.endsAt) <= c.now.getTime())
-    return { error: "This pop-up has ended, so it can't be cancelled. Passes not collected are no-shows." };
+    return { error: "This pop-up has ended and can't be cancelled. Uncollected passes are recorded as no-shows." };
   await setPopupStatus(c.env.DB, popup.id, ["draft", "published"], "cancelled", c.now);
   for (const pass of await passesOf(c.env.DB, popup.id, c.now)) {
     if (pass.status === "pending_payment") await cancelUnpaid(c.env, pass, c.admin, c.now);
@@ -795,13 +801,15 @@ export async function cancelPass(c, form) {
   const pass = await namedPass(c, popup, form);
   if (!pass) return { to: `/admin/popups/${popup.id}` };
   if (Date.parse(popup.endsAt) <= c.now.getTime())
-    return { error: `This pop-up has ended, so ${pass.id} can't be cancelled. A pass not collected is a no-show.` };
+    return {
+      error: `${pass.id} can't be cancelled because the pop-up has ended. Uncollected passes are recorded as no-shows.`,
+    };
   if (!(await moveOrder(c.env.DB, pass.id, ["paid"], "cancelled", c.admin, c.now)))
     return {
       error:
         pass.status === "collected"
-          ? `${pass.id} has been collected, so it can't be cancelled.`
-          : `${pass.id} isn't a paid pass waiting to be collected, so there's nothing to cancel.`,
+          ? `${pass.id} has already been collected and can't be cancelled.`
+          : `${pass.id} isn't an active paid pass and can't be cancelled.`,
     };
   await sendPassCancelled(c.env, popup, c.now, pass.id);
   return { to: withFlash(`/admin/popups/${popup.id}`, "pass_cancelled", "refunds") };
@@ -816,7 +824,7 @@ export async function refundPass(c, form) {
   if (!popup) return gone(id);
   const pass = await namedPass(c, popup, form);
   if (!pass?.paymentId || !(pass.paidAt || pass.paidAfterCancel))
-    return { error: "That pass has no payment to refund." };
+    return { error: "This pass has no payment to refund." };
   const refunds = { to: `/admin/popups/${popup.id}#refunds` };
   if (pass.status !== "cancelled" || pass.refundedAt) return refunds;
   const sent = await refundPayment(

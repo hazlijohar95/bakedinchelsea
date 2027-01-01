@@ -147,7 +147,7 @@ test("order placement is limited per client IP with a friendly JSON 429", async 
   const limited = await call("/api/orders", json({}));
   assert.equal(limited.status, 429);
   assert.equal(limited.headers.get("retry-after"), "60");
-  assert.match((await limited.json()).error, /wait a minute/);
+  assert.match((await limited.json()).error, /Wait a minute/);
   assert.equal((await call("/api/orders", { ...json({}), ip: "198.51.100.1" })).status, 200, "other IPs unaffected");
   assert.equal(seen.length, 9);
   assert.deepEqual(
@@ -165,7 +165,7 @@ test("custom requests and admin sign-in get an HTML 429 page", async () => {
   const custom = await call("/custom", form({ name: "A" }));
   assert.equal(custom.status, 429);
   assert.match(custom.headers.get("content-type") ?? "", /text\/html/);
-  assert.match(await custom.text(), /wait a minute/);
+  assert.match(await custom.text(), /Wait a minute/);
 
   for (let i = 0; i < 5; i++) await call("/admin/login", form({ email: "x@example.com" }));
   assert.equal((await call("/admin/login/", form({ email: "x@example.com" }))).status, 429, "trailing slash");
@@ -201,7 +201,7 @@ test("oversized bodies get a 413, whether or not they declare a length", async (
   const big = "x".repeat(17 * 1024);
   const declared = await call("/api/orders", { method: "POST", body: big });
   assert.equal(declared.status, 413);
-  assert.match((await declared.json()).error, /more than we can accept/);
+  assert.match((await declared.json()).error, /submission is too large/);
 
   const stream = new ReadableStream({
     start(controller) {
@@ -269,16 +269,12 @@ test("errors show a generic page and log only the error name and location", asyn
   };
   const api = await call("/api/days");
   assert.equal(api.status, 500);
-  assert.deepEqual(await api.json(), { error: "Something went wrong. Please try again." });
+  assert.deepEqual(await api.json(), { error: "Something went wrong. Try again." });
   const html = await call("/shop");
   assert.equal(html.status, 500);
   const text = await html.text();
   assert.doesNotMatch(text, /aisyah|CHIP|\.js:\d/, "no stack or message in the page");
-  assert.match(
-    text,
-    /href="\/styles\.css"[\s\S]*logo\.svg[\s\S]*href="\/">Back to the home page/,
-    "in the shop's own look",
-  );
+  assert.match(text, /href="\/styles\.css"[\s\S]*logo\.svg[\s\S]*href="\/">Go to home page/, "in the shop's own look");
   respond = async () => {
     throw new Error('CHIP said:\n{"client":{"email":"aisyah@example.com"}}');
   };
@@ -296,7 +292,7 @@ test("a refused form leads back to the page it was sent from, and only to one of
     const response = await call("/account/sign-in", { method, headers: referer ? { referer } : {} });
     return (await response.text()).match(/<a class="btn[^>]* href="([^"]*)">([^<]*)/)?.slice(1);
   };
-  const home = ["/", "Back to the home page"];
+  const home = ["/", "Go to home page"];
   assert.deepEqual(await back("https://bakedinchelsea.com/account?new"), [
     "https://bakedinchelsea.com/account?new",
     "Go back",
@@ -341,7 +337,7 @@ test("with Turnstile on, custom requests need a valid token", async () => {
   };
   const blocked = await call("/custom", form({ name: "A" }));
   assert.equal(blocked.status, 403);
-  assert.match(await blocked.text(), /not a robot/);
+  assert.match(await blocked.text(), /Verification failed/);
   assert.equal((await call("/custom", form({ name: "A", "cf-turnstile-response": "bad" }))).status, 403);
   const ok = await call("/custom", form({ name: "A", "cf-turnstile-response": "good" }));
   assert.equal(ok.status, 200);
@@ -358,7 +354,7 @@ test("with Turnstile on, checkout needs a valid token in its JSON body", async (
   const order = { name: "Aisyah", lines: [] };
   const blocked = await call("/api/orders", json(order));
   assert.equal(blocked.status, 403);
-  assert.match((await blocked.json()).error, /not a robot/);
+  assert.match((await blocked.json()).error, /Verification failed/);
   assert.equal((await call("/api/orders", json({ ...order, "cf-turnstile-response": "bad" }))).status, 403);
   assert.equal((await call("/api/orders", json({ ...order, "cf-turnstile-response": "good" }))).status, 200);
   assert.equal(seen.length, 1);
@@ -371,7 +367,7 @@ test("a script that posts to a page's own address is refused in JSON it can show
   const post = json({ name: "A" });
   const blocked = await call("/waitlist", { ...post, headers: { ...post.headers, accept: "application/json" } });
   assert.equal(blocked.status, 403);
-  assert.match((await blocked.json()).error, /not a robot/);
+  assert.match((await blocked.json()).error, /Verification failed/);
 });
 
 test("if Turnstile itself is down, checkouts go through, forms that send email wait, and the outage is logged", async () => {
@@ -384,7 +380,7 @@ test("if Turnstile itself is down, checkouts go through, forms that send email w
   for (const path of ["/custom", "/waitlist"]) {
     const refused = await call(path, form({ "cf-turnstile-response": "x" }));
     assert.equal(refused.status, 503, path);
-    assert.match(await refused.text(), /try again in a minute/);
+    assert.match(await refused.text(), /Try again in a minute/);
   }
   assert.equal(seen.length, 2);
   assert.equal(await verifyTurnstile("secret", "", "1.2.3.4"), "fail", "an empty token never passes");
@@ -495,7 +491,7 @@ test("while the database is closed, only the health check gets through", async (
     const refused = await call(path);
     assert.equal(refused.status, 503, path);
     assert.equal(refused.headers.get("retry-after"), "120");
-    assert.match(await refused.text(), /try again in a few minutes/);
+    assert.match(await refused.text(), /Try again in a few minutes/);
   }
   assert.equal((await call("/api/chip/callback", json({ id: "p1" }))).status, 503, "CHIP sends it again");
   assert.equal(seen.length, 0);

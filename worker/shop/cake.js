@@ -27,7 +27,7 @@ function earns(product, { points }) {
   );
   if (!n) return "";
   const amount = `${sizesOf(product).length > 1 ? "From " : ""}${pointsText(n)}`;
-  return html`<li class="row">${raw(icon("sparkle"))}<span>${points.doubleCakes.includes(product.slug) ? html`<strong>Double points.</strong> ` : ""}Earns ${amount.toLowerCase()}, worth ${rm(worthSen(n))} off a later cake</span></li>`;
+  return html`<li class="row">${raw(icon("sparkle"))}<span>${points.doubleCakes.includes(product.slug) ? html`<strong>Double points.</strong> ` : ""}Earns ${amount.toLowerCase()}, worth ${rm(worthSen(n))} on a future order</span></li>`;
 }
 
 /**
@@ -104,24 +104,24 @@ ${settings.ordersOpen ? "" : paused()}
           <div class="plaque__ideas" role="group" aria-label="Start your message with">
             ${PLAQUE_IDEAS.map((idea) => html`<button class="chip" type="button" data-idea="${idea}">${idea}</button>`)}
           </div>
-          <label class="field__label" for="message">Your message</label>
+          <label class="field__label" for="message">Plaque message</label>
           <input class="input" id="message" name="message" maxlength="${MESSAGE_MAX}" autocomplete="off" placeholder="Happy birthday, Aisha" aria-describedby="message-count">
           <p class="field__hint" id="message-count"><span id="message-used">0</span> of ${MESSAGE_MAX}</p>
         </div>
       </div>
 
       <div class="qty-row">
-        <span class="field__label" id="qty-label">How many</span>
+        <span class="field__label" id="qty-label">Quantity</span>
         <div class="stepper" role="group" aria-labelledby="qty-label">
-          <button class="stepper__btn" type="button" data-step="-1" aria-label="One fewer">${raw(icon("minus"))}</button>
+          <button class="stepper__btn" type="button" data-step="-1" aria-label="Decrease quantity">${raw(icon("minus"))}</button>
           <input class="stepper__value" id="qty" name="qty" type="number" inputmode="numeric" min="1" max="${QTY_MAX}" value="1" aria-labelledby="qty-label">
-          <button class="stepper__btn" type="button" data-step="1" aria-label="One more">${raw(icon("plus"))}</button>
+          <button class="stepper__btn" type="button" data-step="1" aria-label="Increase quantity">${raw(icon("plus"))}</button>
         </div>
       </div>
 
       <div class="bar buy__bar">
         <p class="bar__amount"><strong id="buy-amount">${sizes.length > 1 ? "From " : ""}${sizes.length ? rm(fromPriceSen(product)) : ""}</strong><span id="buy-detail">${sizes.map((s) => SIZES[s.id].label).join(" or ")}</span></p>
-        <button class="btn btn--ink" id="buy-cta" type="submit" ${settings.ordersOpen ? "" : raw("disabled")}>${settings.ordersOpen ? "Choose a size" : "Ordering is paused"}</button>
+        <button class="btn btn--ink" id="buy-cta" type="submit" ${settings.ordersOpen ? "" : raw("disabled")}>${settings.ordersOpen ? "Select a size" : "Ordering paused"}</button>
       </div>
       <p class="step__error" id="buy-error" role="alert"></p>
       <p class="visually-hidden" role="status" id="buy-status"></p>
@@ -134,7 +134,7 @@ ${settings.ordersOpen ? "" : paused()}
       <li class="row">${raw(icon("pin"))}<span>Collect in ${settings.pickupArea}</span></li>
     </ul>
     <details class="acc">
-      <summary>What’s inside</summary>
+      <summary>Ingredients</summary>
       <p>${product.inside}</p>
     </details>
     <details class="acc">
@@ -143,7 +143,7 @@ ${settings.ordersOpen ? "" : paused()}
     </details>
     <details class="acc">
       <summary>Collection</summary>
-      <p>Collect from ${settings.pickupArea} in the slot you choose at checkout. We send the exact address once you’ve paid. Carry the box flat, ideally on the car floor, and keep it cool.</p>
+      <p>Collect from ${settings.pickupArea} in the time slot selected at checkout. The full address is sent after payment. Carry the box flat, ideally on the car floor, and keep it cool.</p>
     </details>
   </div>
 </div>

@@ -224,7 +224,7 @@ test("a cancelled order that was paid says a refund is owed until it's made", as
   const h = adminHarness();
   await order(h, { id: "BIC-AAAAAA", status: "cancelled", paid_at: at(1) });
   const pill = async () => (await loadCustomer(h.ctx(), "BIC-AAAAAA"))?.deeds[0].pill?.label;
-  assert.equal(await pill(), "Refund owed");
+  assert.equal(await pill(), "Refund due");
   await h.db.prepare("UPDATE orders SET refunded_at = '2026-11-03T00:00:00.000Z'").run();
   assert.equal(await pill(), "Cancelled");
   assert.equal((await loadCustomer(h.ctx(), "BIC-AAAAAA"))?.spentSen, 0);

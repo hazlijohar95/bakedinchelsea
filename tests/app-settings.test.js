@@ -185,11 +185,7 @@ test("removing a time with upcoming orders says how many, and retyping it brings
     (await getSettings(h.db)).slots.map((x) => x.id),
     ["11-13", "16-18"],
   );
-  assert.ok(
-    (await loadSettings(h.ctx())).notices.includes(
-      "2 upcoming orders are booked for 2–4pm, a time you removed. They keep that time.",
-    ),
-  );
+  assert.ok((await loadSettings(h.ctx())).notices.includes("2 upcoming orders still use the removed time slot 2–4pm."));
 
   const s2 = await getSettings(h.db);
   await save(h, settingsForm(s2, { slotId: ["11-13", "16-18", ""], slotLabel: ["11am–1pm", "4–6pm", "2-4pm"] }));
@@ -210,11 +206,7 @@ test("renaming a booked time warns that those orders keep the time they booked",
   await book(h.db, { id: "BIC-AAA234", date: addDays(today(), 4), slot: "14-16", label: "2–4pm" });
   const s = await getSettings(h.db);
   await save(h, settingsForm(s, { slotLabel: ["11am–1pm", "2–5pm", "4–6pm", ""] }));
-  assert.ok(
-    (await loadSettings(h.ctx())).notices.includes(
-      "1 upcoming order was booked for 2–4pm, now called 2–5pm. They keep 2–4pm.",
-    ),
-  );
+  assert.ok((await loadSettings(h.ctx())).notices.includes("1 upcoming order still shows 2–4pm, renamed to 2–5pm."));
 });
 
 test("the same time typed twice is refused, however the dash is typed, and the second box is the one named", async () => {
@@ -224,7 +216,7 @@ test("the same time typed twice is refused, however the dash is typed, and the s
     h,
     settingsForm(s, { slotId: ["11-13", "14-16", "16-18", ""], slotLabel: ["6–8pm", "2–4pm", "4–6pm", "6 - 8PM"] }),
   );
-  const problem = { field: "slot-3", error: '"6 - 8PM" is listed twice. Change or clear one.' };
+  const problem = { field: "slot-3", error: 'Duplicate time slot: "6 - 8PM".' };
   assert.deepEqual(result, { ...problem, errors: [problem] });
   assert.deepEqual((await getSettings(h.db)).slots, DEFAULT_SETTINGS.slots, "nothing saved");
 });
@@ -235,7 +227,7 @@ test("clearing every time is refused on the first time box, and the cleared code
   const fields = settingsForm(s, { slotLabel: ["", "", "", ""] });
   const result = await save(h, fields);
   assert.equal(result.field, "slot-0");
-  assert.equal(result.error, "Add at least one collection time.");
+  assert.equal(result.error, "Add at least one time slot.");
   // The page redraws the times as she sent them, so each box keeps its code for retyping.
   assert.deepEqual(
     settingsDraftFromForm(form(fields)).slots.map((x) => x.id),
@@ -263,7 +255,7 @@ test("an empty plaque price is an error; 0 makes it free", async () => {
   const s = await getSettings(h.db);
   const empty = await save(h, settingsForm(s, { plaquePrice: "" }));
   assert.equal(empty.field, "plaquePrice");
-  assert.equal(empty.error, "Enter the plaque price, like 10 or 10.50. Use 0 to make it free.");
+  assert.equal(empty.error, "Enter a plaque price, e.g. 10 or 10.50. Enter 0 for free.");
   assert.equal((await getSettings(h.db)).plaquePriceSen, 1000);
   await save(h, settingsForm(s, { plaquePrice: "0" }));
   assert.equal((await getSettings(h.db)).plaquePriceSen, 0);
@@ -275,10 +267,8 @@ test("Settings warns when no collection days are ticked or the address is empty"
   const saved = await save(h, settingsForm(s, { weekday: [], pickupAddress: "" }));
   assert.equal(to(saved), "/admin/settings?m=saved");
   const { notices } = await loadSettings(h.ctx());
-  assert.ok(
-    notices.includes("No collection days are ticked, so customers can only book days you open in the Calendar."),
-  );
-  assert.ok(notices.includes("The full address is empty, so paid customers aren't told where to collect."));
+  assert.ok(notices.includes("No collection days selected. Customers can only book days opened in the Calendar."));
+  assert.ok(notices.includes("Full address is blank. Customers won't receive a collection address after payment."));
 });
 
 test("pausing and resuming orders is one tap, and saving the long form leaves it as it is", async () => {
@@ -291,7 +281,7 @@ test("pausing and resuming orders is one tap, and saving the long form leaves it
   assert.equal((await loadSettings(h.ctx())).ordersOpen, false);
 
   await save(h, settingsForm(await getSettings(h.db)));
-  assert.equal((await getSettings(h.db)).ordersOpen, false, "Save settings doesn't resume orders");
+  assert.equal((await getSettings(h.db)).ordersOpen, false, "Save changes doesn't resume orders");
   const resumed = await setOrdersOpen(h.ctx(), form({ open: "1" }));
   assert.equal(to(resumed), "/admin/settings?m=orders_resumed");
   assert.equal((await getSettings(h.db)).ordersOpen, true);
@@ -393,10 +383,12 @@ test("the booking window, checkout hold and quote length are editable under Adva
   const saved = await getSettings(h.db);
   assert.deepEqual([saved.windowDays, saved.holdMinutes, saved.quoteDays], [60, 30, 5]);
   const bad = await save(h, settingsForm(saved, { holdMinutes: "5" }));
-  assert.deepEqual(bad.errors, [{ field: "holdMinutes", error: "Checkout hold is a whole number from 10 to 240." }]);
+  assert.deepEqual(bad.errors, [
+    { field: "holdMinutes", error: "Checkout hold must be a whole number from 10 to 240." },
+  ]);
   const tooShort = await save(h, settingsForm(saved, { leadDays: "10", windowDays: "9" }));
   assert.deepEqual(tooShort.errors, [
-    { field: "windowDays", error: "The booking window has to be longer than the days' notice." },
+    { field: "windowDays", error: "Booking window must be longer than the minimum notice." },
   ]);
 });
 
@@ -423,7 +415,7 @@ test("a save over newer settings is refused, and one sent again after a lost ans
 
   const old = await save(h, { ...mine, leadDays: "6" });
   assert.ok("error" in old);
-  assert.match(old.error, /changed since you opened this page/);
+  assert.match(old.error, /updated elsewhere/);
   assert.equal((await getSettings(h.db)).leadDays, 4, "nothing was saved");
 
   // The switches at the top aren't in the form, so using one doesn't make an open form old.

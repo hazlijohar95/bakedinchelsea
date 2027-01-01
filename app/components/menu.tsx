@@ -101,7 +101,7 @@ function PhotoPicker({ start }: { start: string[] }) {
       {start.length ? <ul className="setup-photos">{start.map((s, i) => tile(s, i === 0))}</ul> : null}
       <details className="setup-library" open={start.length === 0 || undefined}>
         <summary>{start.length ? "More photos" : "Choose photos"}</summary>
-        <p className="hint">For a photo that isn't here, send it to Hazli to add.</p>
+        <p className="hint">To add a new photo, contact Hazli.</p>
         <ul className="setup-photos">{rest.map((s, i) => tile(s, i === 0 && start.length === 0))}</ul>
       </details>
     </fieldset>
@@ -260,8 +260,8 @@ export function ProductForm({ draft, title, action, settings, slug, removable, c
         {start.restored && state.is !== "saved" ? (
           <p className="notice" role="status">
             {start.restored === "behind"
-              ? "This is what you typed before, kept on this device. The cake has been saved somewhere else since, so check it first."
-              : "This is what you typed before, kept on this device."}{" "}
+              ? "Unsaved changes restored from this device. This cake was updated elsewhere since, so review before saving."
+              : "Unsaved changes restored from this device."}{" "}
             {hidden && start.restored === "behind" ? (
               <button
                 type="button"
@@ -271,11 +271,11 @@ export function ProductForm({ draft, title, action, settings, slug, removable, c
                   touch();
                 }}
               >
-                Use this
+                Keep changes
               </button>
             ) : null}{" "}
             <button type="button" className="btn quiet small" onClick={startAgain}>
-              {isNew ? "Start again" : "Go back to what's saved"}
+              {isNew ? "Discard" : "Revert to saved"}
             </button>
           </p>
         ) : null}
@@ -284,14 +284,14 @@ export function ProductForm({ draft, title, action, settings, slug, removable, c
             <Field
               label="Name"
               name="name"
-              help={isNew ? "The web address is made from the name and can't change later." : undefined}
+              help={isNew ? "The URL is generated from the name and can't be changed later." : undefined}
             >
               {(control) => <input type="text" maxLength={80} required {...control} defaultValue={at.name} />}
             </Field>
-            <Field label="Menu collection" name="collection" className="narrow">
+            <Field label="Collection" name="collection" className="narrow">
               {(control) => (
                 <select required {...control} defaultValue={at.collection}>
-                  {at.collection ? null : <option value="">Choose…</option>}
+                  {at.collection ? null : <option value="">Select…</option>}
                   {Object.entries(COLLECTIONS).map(([id, c]) => (
                     <option key={id} value={id}>
                       {c.label}
@@ -303,7 +303,7 @@ export function ProductForm({ draft, title, action, settings, slug, removable, c
             {hidden ? null : (
               <label className="toggle">
                 <input type="checkbox" name="active" defaultChecked={at.active} />
-                <span>Show on the menu</span>
+                <span>Visible on the menu</span>
               </label>
             )}
           </section>
@@ -312,20 +312,22 @@ export function ProductForm({ draft, title, action, settings, slug, removable, c
             <div className="row top">
               {SIZE_IDS.map((id) => (
                 <Field key={id} label={SIZES[id].label} name={`price_${id}`} className="price">
-                  {(control) => <MoneyInput control={control} defaultValue={at.prices[id]} placeholder="Not sold" />}
+                  {(control) => (
+                    <MoneyInput control={control} defaultValue={at.prices[id]} placeholder="Not available" />
+                  )}
                 </Field>
               ))}
             </div>
           </section>
           <section className="card stack">
-            <h2>On the cake's page</h2>
+            <h2>Product page</h2>
             <Field label="Tagline" name="tagline">
               {(control) => <input type="text" maxLength={160} {...control} defaultValue={at.tagline} />}
             </Field>
             <Field label="Description" name="description">
               {(control) => <textarea rows={4} maxLength={2000} {...control} defaultValue={at.description} />}
             </Field>
-            <Field label="What's inside" name="inside">
+            <Field label="Ingredients" name="inside">
               {(control) => <textarea rows={3} maxLength={1000} {...control} defaultValue={at.inside} />}
             </Field>
             <Field label="Allergens" name="allergens">
@@ -338,20 +340,16 @@ export function ProductForm({ draft, title, action, settings, slug, removable, c
         </Fragment>
         <div className="save-bar">
           {hidden ? (
-            <SaveLine state={state} clean="Hidden. Saves as you type" />
+            <SaveLine state={state} clean="Hidden. Changes save automatically" />
           ) : (
             <p className="save-line">
-              {isNew
-                ? "Kept on this device until you add it"
-                : versionOf(typed) === versionOf(draft)
-                  ? "On the menu now"
-                  : "Customers see this once you save"}
+              {isNew ? "Saved on this device only" : versionOf(typed) === versionOf(draft) ? "Live" : "Unsaved changes"}
             </p>
           )}
           {open}
           {hidden ? (
             <button type="submit" className="btn primary" name="active" value="on">
-              Put on the menu
+              Publish
             </button>
           ) : (
             <button type="submit" className="btn primary">
@@ -372,7 +370,7 @@ export function ProductForm({ draft, title, action, settings, slug, removable, c
       </p>
       <h1>{hidden ? stored.name : title}</h1>
       {copiedFrom ? (
-        <p className="lede">Copied from {copiedFrom}. Give it its own name; it stays hidden until you turn it on.</p>
+        <p className="lede">Duplicated from {copiedFrom}. Enter a unique name. Hidden until published.</p>
       ) : null}
       <WithPreview of={typed} draw={(lib, d) => lib.cakePreview(d, settings)}>
         {form}
@@ -385,7 +383,7 @@ export function ProductForm({ draft, title, action, settings, slug, removable, c
             </A>
             {removable && "slug" in removable ? (
               <Link className="btn danger" to="/menu/$slug/delete" params={{ slug: removable.slug }}>
-                Delete this cake
+                Delete cake
               </Link>
             ) : null}
           </div>

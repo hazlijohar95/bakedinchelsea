@@ -41,7 +41,7 @@ export function NotFoundPage() {
   return (
     <>
       <h1>Page not found</h1>
-      <p>There's nothing at this address. It may have been deleted, or the link may be wrong.</p>
+      <p>This page doesn't exist or has been deleted.</p>
       <p>
         <A className="btn" href={list.href}>
           Go to {list.label}
@@ -57,7 +57,7 @@ export function ErrorPage({ reset }: ErrorComponentProps) {
   return (
     <>
       <h1>Something went wrong</h1>
-      <p>This page didn't load. Check your connection and try again.</p>
+      <p>The page failed to load. Check your connection and try again.</p>
       <p>
         <button
           type="button"

@@ -18,7 +18,7 @@ async function send(form) {
   };
   if (button.disabled) return;
   if (input.value.replace(/\D/g, "").length !== LENGTH) {
-    say("Enter the 6 digits from the email.");
+    say("Enter the 6-digit code.");
     input.focus();
     return;
   }
@@ -36,9 +36,9 @@ async function send(form) {
       location.replace(data.url);
       return;
     }
-    say(data.error ?? "Something went wrong. Please try again.");
+    say(data.error ?? "Something went wrong. Try again.");
   } catch {
-    say("We couldn’t reach the site. Check your connection and try again.");
+    say("Connection failed. Check your connection and try again.");
   }
   button.disabled = false;
   input.select();

@@ -13,7 +13,7 @@ import { getEdit, saveOrderEdit } from "../../../../server/orders";
 
 export const Route = createFileRoute("/_shell/orders/$id/edit")({
   loader: ({ params }) => getEdit({ data: { id: params.id } }),
-  head: () => title("Change order"),
+  head: () => title("Edit order"),
   component: EditOrder,
 });
 
@@ -37,9 +37,9 @@ function EditForm({ v }: { v: EditView }) {
       className="card stack"
     >
       <ConfirmAlert>
-        <p>Save anyway if you can fit it in.</p>
+        <p>Select Save anyway to override.</p>
       </ConfirmAlert>
-      <Field label="Collection day" name="date" className="narrow" hint={hint}>
+      <Field label="Collection date" name="date" className="narrow" hint={hint}>
         {(control) => (
           <input
             type="date"
@@ -68,16 +68,16 @@ function EditForm({ v }: { v: EditView }) {
           // An order's lines have no id of their own; their place in the order is stable.
           // biome-ignore lint/suspicious/noArrayIndexKey: lines are never reordered
           key={i}
-          label={`Plaque on ${item.qty}× ${item.name} ${item.sizeLabel}`}
+          label={`Plaque message: ${item.qty}× ${item.name} ${item.sizeLabel}`}
           name={`message-${i}`}
-          help={i === 0 ? "Leave it empty for no plaque. The price stays as paid." : undefined}
+          help={i === 0 ? "Leave blank for no plaque. The order total doesn't change." : undefined}
         >
           {(control) => (
             <input type="text" maxLength={MESSAGE_MAX} autoComplete="off" defaultValue={item.message} {...control} />
           )}
         </Field>
       ))}
-      <p className="hint">The customer gets an email with the new details.</p>
+      <p className="hint">The customer will be notified by email.</p>
       <button
         type="submit"
         className="btn primary big"
@@ -103,11 +103,11 @@ function EditOrder() {
           {name}
         </Link>
       </p>
-      <h1>Change {name}'s order</h1>
+      <h1>Edit order for {name}</h1>
       <EditForm v={v} />
       <p className="after">
         <Link className="tap" to="/orders/$id" params={{ id: order.id }} activeOptions={EXACT}>
-          Keep it as it is
+          Discard changes
         </Link>
       </p>
     </Page>

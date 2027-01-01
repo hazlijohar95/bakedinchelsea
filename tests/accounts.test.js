@@ -166,7 +166,7 @@ async function signedIn(email = "aisha@example.com") {
 /** Say on the account's page that the waitlist signup there is theirs. @param {ReturnType<typeof browser>} b */
 async function itWasThem(b) {
   const page = (await b.get("/account")).body;
-  const [, id] = /Was this you\?[\s\S]*name="id" value="([^"]+)"/.exec(page) ?? [];
+  const [, id] = /Confirm your signup[\s\S]*name="id" value="([^"]+)"/.exec(page) ?? [];
   assert.ok(id, "asks first");
   assert.equal((await b.form("/account/signup", { id })).status, 303);
 }
@@ -238,7 +238,7 @@ test("joining the waitlist, then the emailed code, opens the account signed in a
   const right = await b.post("/account/code", { code: ` ${lastCode().slice(0, 3)} ${lastCode().slice(3)}` });
   assert.deepEqual(right.body, { ok: true, url: "/account" });
   const page = await b.get("/account");
-  assert.match(page.body, /Hello, Aisha Rahman\.[\s\S]*You’re on the waitlist[\s\S]*\?ref=/);
+  assert.match(page.body, /Aisha Rahman[\s\S]*You’re on the waitlist[\s\S]*\?ref=/);
   assert.ok((await sql().prepare("SELECT confirmed_at FROM waitlist_entries").first()).confirmed_at);
   assert.match(right.cookies[0], /^__Host-bic_account=[\w-]{43}; Path=\/; HttpOnly; SameSite=Lax; Secure; Max-Age=/);
 
@@ -246,10 +246,10 @@ test("joining the waitlist, then the emailed code, opens the account signed in a
   const again = await b.join({ name: "Aisha R." });
   assert.deepEqual(again.body, { ok: true, url: "/account" }, "signed in, so straight to the account");
   assert.equal(emails.length, sent);
-  assert.match((await b.get("/account")).body, /Hello, Aisha R\./, "and the new answers count");
+  assert.match((await b.get("/account")).body, />Aisha R\.</, "and the new answers count");
 
   await b.form("/account/sign-out", {});
-  assert.match((await b.get("/account")).body, /Email me a code/);
+  assert.match((await b.get("/account")).body, /Send code/);
 });
 
 test("a code works once, only in the browser that asked, for a few tries and fifteen minutes", async () => {
@@ -334,7 +334,7 @@ test("asking again too soon keeps the code box where the code works, and says ho
   assert.deepEqual([again.status, again.location, emails.length], [303, "/account?recent", 1]);
   assert.match(
     (await b.get("/account?recent")).body,
-    /still the one to use\. You can get another in a minute\.[\s\S]*name="code"/,
+    /current code is still valid\. You can request another in a minute\.[\s\S]*name="code"/,
   );
   assert.deepEqual((await b.post("/account/sign-in", { email: "aisha@example.com" })).body, {
     ok: true,
@@ -344,14 +344,17 @@ test("asking again too soon keeps the code box where the code works, and says ho
 
   const other = await browser().post("/account/sign-in", { email: "aisha@example.com" });
   assert.equal(other.status, 429);
-  assert.match(other.body.error, /only works in the browser that asked for it\. You can get one here in a minute\./);
+  assert.match(
+    other.body.error,
+    /only works in the browser that requested it\. You can request a new one in a minute\./,
+  );
   await sql()
     .prepare(
       "INSERT INTO account_codes (id_hash, code_hash, email, email_key, sent_at, expires_at, client_key) SELECT 'x' || n, 'x', email, email_key, sent_at, expires_at, client_key FROM account_codes, generate_series(1, 4) AS n",
     )
     .run();
   const busy = await browser().post("/account/sign-in", { email: "aisha@example.com" });
-  assert.match(busy.body.error, /You can get one here in 30 minutes\./);
+  assert.match(busy.body.error, /You can request a new one in 30 minutes\./);
 });
 
 test("a stranger asking for codes to an address makes only their own network wait, and never uses up the last ones", async () => {
@@ -414,7 +417,10 @@ test("an unpaid order says whose details it carries, so a stranger's isn't paid 
   await popup({ opensIn: -HOUR });
   await browser().buy({ name: "Not Aisha", phone: "019 999 9999" });
   const b = await signedIn();
-  assert.match((await b.get("/account")).body, /Placed as <strong>Not Aisha<\/strong>, \+60199999999\. Not you\?/);
+  assert.match(
+    (await b.get("/account")).body,
+    /Placed as <strong>Not Aisha<\/strong>, \+60199999999\. If this wasn’t you/,
+  );
 });
 
 test("a code that has run out is never still asked for", async () => {
@@ -423,9 +429,9 @@ test("a code that has run out is never still asked for", async () => {
   for (let i = 0; i < CODE_TRIES; i++) await b.post("/account/code", { code: wrongCode() });
   const page = (await b.get("/account")).body;
   assert.doesNotMatch(page, /Check your email/);
-  assert.match(page, /value="aisha@example\.com"[\s\S]*That code has run out\. Ask for a new one\./);
-  assert.match((await b.form("/account/code", { code: "12" })).body, /That code has run out\./);
-  assert.doesNotMatch((await b.get("/account?new")).body, /run out/, "they are already asking for one");
+  assert.match(page, /value="aisha@example\.com"[\s\S]*Code expired\. Request a new one\./);
+  assert.match((await b.form("/account/code", { code: "12" })).body, /Code expired\./);
+  assert.doesNotMatch((await b.get("/account?new")).body, /Code expired/, "they are already asking for one");
 });
 
 test("signing in leads back to the page they wanted, and only ever to one of ours", async () => {
@@ -468,7 +474,7 @@ test("when the day's codes have run out it says so, not to try again in a few mi
     .run();
   const refused = await browser().post("/account/sign-in", { email: "aisha@example.com" });
   assert.equal(refused.status, 503);
-  assert.match(refused.body.error, /all the codes we can for today/);
+  assert.match(refused.body.error, /Daily code limit reached/);
   assert.equal(
     (await sql().prepare("SELECT COUNT(*) AS n FROM account_codes").first()).n,
     0,
@@ -495,7 +501,7 @@ test("the waitlist knows someone signed in who has joined, and still lets a seco
     "Ben hasn't joined",
   );
   await openWaitlist(null, -DAY);
-  assert.match((await b.waitlist("/waitlist")).body, /The waitlist is closed[\s\S]*href="\/account">See my place/);
+  assert.match((await b.waitlist("/waitlist")).body, /The waitlist is closed[\s\S]*href="\/account">View my entry/);
 });
 
 test("the pop-up's form can ask who is signed in, and nobody else is told", async () => {
@@ -544,7 +550,7 @@ test("a device in use stays signed in, one that isn't is signed out, and old sig
   const row = await sql().prepare("SELECT expires_at FROM account_sessions").first();
   assert.ok(Date.parse(row.expires_at) > Date.now() + SESSION_TTL_MS - MIN);
   await expires(-1);
-  assert.match((await b.get("/account")).body, /Email me a code/);
+  assert.match((await b.get("/account")).body, /Send code/);
   await purgeSignIns(env.DB, new Date(Date.now() + DAY + CODE_TTL_MS));
   for (const table of ["account_codes", "account_sessions"])
     assert.equal((await sql().prepare(`SELECT COUNT(*) AS n FROM ${table}`).first()).n, 0, table);
@@ -574,13 +580,13 @@ test("invited: the account has the counts and the invitation's own link; then th
 
   const bought = await b.buy({ invite: { w: entry.id, k: entry.access_key } });
   assert.equal(bought.status, 200, JSON.stringify(bought.body));
-  assert.match((await b.get("/account")).body, /Finish paying[\s\S]*2 × Black Forest, RM60/);
+  assert.match((await b.get("/account")).body, /Payment pending[\s\S]*2 × Black Forest, RM60/);
   await payAll();
   const order = await sql().prepare("SELECT * FROM orders WHERE kind = 'popup'").first();
   const paid = (await b.get("/account")).body;
-  assert.match(paid, /acct-pass__qr"><svg[\s\S]*Your pass[\s\S]*Open my pass/);
+  assert.match(paid, /acct-pass__qr"><svg[\s\S]*Your pass[\s\S]*View pass/);
   assert.ok(paid.includes(`/pass/${order.id}?k=${order.access_key}`));
-  assert.doesNotMatch(paid, /You’re invited|Finish paying/);
+  assert.doesNotMatch(paid, /You’re invited|Payment pending/);
 
   await saveSettings(env.DB, { ...(await getSettings(env.DB)), receiptDetails: "A registered name\n<b>12345</b>" });
   const receipt = await b.get(`/account/receipt/${order.id}`);
@@ -592,7 +598,7 @@ test("invited: the account has the counts and the invitation's own link; then th
   const other = await signedIn("ben@example.com");
   assert.equal((await other.get(`/account/receipt/${order.id}`)).status, 404, "nobody else's");
   assert.doesNotMatch((await other.get("/account")).body, /BIC-|Aisha/);
-  assert.match((await browser().get(`/account/receipt/${order.id}`)).body, /Email me a code/);
+  assert.match((await browser().get(`/account/receipt/${order.id}`)).body, /Send code/);
 
   await sql()
     .prepare("UPDATE orders SET status = 'cancelled', refunded_at = ?, refunded_sen = total_sen")
@@ -604,7 +610,7 @@ test("invited: the account has the counts and the invitation's own link; then th
     .run();
   const refunded = (await b.get("/account")).body;
   assert.match(refunded, /Refunded/);
-  assert.doesNotMatch(refunded, /Open my pass/);
+  assert.doesNotMatch(refunded, /View pass/);
   assert.match((await b.get(`/account/receipt/${order.id}`)).body, /Refunded[\s\S]*−RM60/);
 });
 
@@ -625,7 +631,7 @@ test("an invitation stays unsaid until early access opens, so it can be taken ba
   assert.match(before, /You’re on the waitlist/);
   assert.doesNotMatch(before, /You’re invited/);
   await sql().prepare("UPDATE popups SET early_hours = 120").run();
-  assert.match((await b.get("/account")).body, /You’re invited[\s\S]*Your early access is open/);
+  assert.match((await b.get("/account")).body, /You’re invited[\s\S]*Early access is open/);
 });
 
 test("once pre-orders have opened, someone not invited sees the pop-up, not that answers are being read", async () => {
@@ -636,7 +642,7 @@ test("once pre-orders have opened, someone not invited sees the pop-up, not that
   await sql().prepare("DELETE FROM account_codes").run();
   const b = await signedIn();
   await itWasThem(b);
-  assert.match((await b.get("/account")).body, /The waitlist has closed, and we’re reading every answer/);
+  assert.match((await b.get("/account")).body, /The waitlist is closed and entries are under review/);
   const at = async (/** @type {Record<string, number>} */ times) => {
     for (const [column, t] of Object.entries(times))
       await sql()
@@ -646,13 +652,13 @@ test("once pre-orders have opened, someone not invited sees the pop-up, not that
     return (await b.get("/account")).body;
   };
   const closed = await at({ opens_at: -2 * HOUR, cutoff_at: -HOUR });
-  assert.match(closed, /Walk-ins welcome<[\s\S]*The secret pop-up[\s\S]*Pre-orders are closed[\s\S]*See the pop-up/);
+  assert.match(closed, /Walk-ins welcome<[\s\S]*The secret pop-up[\s\S]*Pre-orders are closed[\s\S]*View pop-up/);
   const live = await at({ starts_at: -HOUR });
   assert.match(live, /On now<[\s\S]*Walk-ins are welcome/);
-  for (const page of [closed, live]) assert.doesNotMatch(page, /reading every answer|You’re on the waitlist/);
+  for (const page of [closed, live]) assert.doesNotMatch(page, /under review|You’re on the waitlist/);
   assert.match(
     (await (await signedIn("ben@example.com")).get("/account")).body,
-    /Nothing here yet/,
+    /No activity found/,
     "only for its waitlist",
   );
 });
@@ -676,25 +682,25 @@ test("five stamps under an older number: the account says which one to order wit
   const b = await signedIn();
   const same = (await b.get("/account")).body;
   assert.match(same, /Five stamps/);
-  assert.doesNotMatch(same, /Your stamps are under/);
+  assert.doesNotMatch(same, /Stamps are linked to/);
   await b.form("/account/details", { name: "Aisha", phone: "019 999 9999" });
   assert.match(
     (await b.get("/account")).body,
-    /Five stamps[\s\S]*Your stamps are under <strong>\+60123456789<\/strong>/,
+    /Five stamps[\s\S]*Stamps are linked to <strong>\+60123456789<\/strong>/,
   );
 });
 
 test("a place on the priority list and pre-orders open to everyone each lead to the right page", async () => {
   await popup({ listReserve: 2 });
   const b = await signedIn();
-  assert.match((await b.get("/account")).body, /aisha@example\.com[\s\S]*Nothing here yet/);
+  assert.match((await b.get("/account")).body, /aisha@example\.com[\s\S]*No activity found/);
   const place = await insertPriorityEntry(
     env.DB,
     { name: "Aisha", phone: "", email: "aisha@example.com", note: "" },
     new Date(),
   );
   const listed = (await b.get("/account")).body;
-  assert.match(listed, /On the priority list[\s\S]*6 left/, "the kept slices are theirs");
+  assert.match(listed, /Priority list[\s\S]*6 left/, "the kept slices are theirs");
   assert.ok(listed.includes(`href="/popups/popup-02?p=${place}"`));
 
   await sql().prepare("DELETE FROM priority_list").run();
@@ -703,7 +709,7 @@ test("a place on the priority list and pre-orders open to everyone each lead to 
     .bind(myt(Date.now() - HOUR))
     .run();
   const open = (await b.get("/account")).body;
-  assert.match(open, /Open now[\s\S]*href="\/popups\/popup-02">Choose my/);
+  assert.match(open, /Open now[\s\S]*href="\/popups\/popup-02">Choose slice/);
 });
 
 test("“not this time” shows once its email has gone, and a cancelled pop-up's waitlist says nothing more", async () => {
@@ -719,14 +725,14 @@ test("“not this time” shows once its email has gone, and a cancelled pop-up'
     .run();
   const b = await signedIn();
   await itWasThem(b);
-  assert.match((await b.get("/account")).body, /The waitlist has closed, and we’re reading/);
+  assert.match((await b.get("/account")).body, /The waitlist is closed and entries are under review/);
   await sql()
     .prepare("INSERT INTO notifications VALUES ('waitlist_regret', 'e1', 'aisha@example.com', ?)")
     .bind(new Date().toISOString())
     .run();
-  assert.match((await b.get("/account")).body, /Not this time[\s\S]*go on sale to everyone <strong>/);
+  assert.match((await b.get("/account")).body, /Not selected[\s\S]*go on sale to everyone <strong>/);
   await sql().prepare("UPDATE popups SET status = 'cancelled'").run();
-  assert.match((await b.get("/account")).body, /Nothing coming up/);
+  assert.match((await b.get("/account")).body, /No upcoming orders/);
 });
 
 test("a receipt shows what was really given back: some of it, or no amount when it isn't known", async () => {
@@ -810,7 +816,7 @@ test("a booked cake shows until it's collected, and can be ordered again at toda
   await cake({ message: "Happy birthday" });
   const b = await signedIn();
   const booked = (await b.get("/account")).body;
-  assert.match(booked, /Your cake is booked[\s\S]*16 January[\s\S]*11am to 1pm[\s\S]*2 × Black Forest/);
+  assert.match(booked, /Order confirmed[\s\S]*16 January[\s\S]*11am to 1pm[\s\S]*2 × Black Forest/);
 
   const product = (await listProducts(env.DB)).find((p) => p.slug === "black-forest");
   const price = product?.prices["9in"] ?? 0;
@@ -824,7 +830,7 @@ test("a booked cake shows until it's collected, and can be ordered again at toda
   assert.match(again?.[2] ?? "", /Plaque messages aren’t copied/);
 
   await sql().prepare("UPDATE orders SET status = 'collected'").run();
-  assert.doesNotMatch((await b.get("/account")).body, /Your cake is booked/);
+  assert.doesNotMatch((await b.get("/account")).body, /Order confirmed/);
   await sql().prepare("UPDATE products SET active = 0 WHERE slug = 'black-forest'").run();
   assert.doesNotMatch((await b.get("/account")).body, /data-again/, "no longer sold");
 });
@@ -834,22 +840,22 @@ test("a custom request shows from the moment it's sent, then its quote to pay, a
   const b = await signedIn();
   const see = async () => (await b.get("/account")).body;
   const sent = await see();
-  assert.match(sent, /Custom cake for [^<]*1 February[\s\S]*Marina has your request/);
+  assert.match(sent, /Custom cake for [^<]*1 February[\s\S]*Request received/);
   assert.doesNotMatch(sent, /TYPED TEXT/, "anyone can type someone else's email");
-  assert.doesNotMatch((await (await signedIn("ben@example.com")).get("/account")).body, /Marina has your request/);
+  assert.doesNotMatch((await (await signedIn("ben@example.com")).get("/account")).body, /Request received/);
 
   await sql().prepare("UPDATE custom_requests SET status = 'quoted'").run();
   const held = new Date(Date.now() + DAY).toISOString();
   await cake({ kind: "custom", status: "pending_payment", paidAt: null, holdUntil: held, requestId: "REQ-AAAAAA" });
   const quoted = await see();
-  assert.match(quoted, /Finish paying/);
+  assert.match(quoted, /Payment pending/);
   assert.doesNotMatch(quoted, /Custom cake for|run out/);
   await sql().prepare("UPDATE orders SET status = 'expired'").run();
-  assert.match(await see(), /Your quote has run out/);
+  assert.match(await see(), /Quote expired/);
   await sql().prepare("UPDATE custom_requests SET status = 'declined'").run();
-  assert.match(await see(), /We can’t make this one/);
+  assert.match(await see(), /Request declined/);
   await sql().prepare("UPDATE custom_requests SET wanted_date = '2020-01-01'").run();
-  assert.doesNotMatch(await see(), /We can’t make this one/, "its day has passed");
+  assert.doesNotMatch(await see(), /Request declined/, "its day has passed");
 });
 
 test("saved details fill in checkout and the custom form, and the email choice covers every signup", async () => {
@@ -864,12 +870,12 @@ test("saved details fill in checkout and the custom form, and the email choice c
 
   const bad = await b.form("/account/details", { name: "Aisha <b>", phone: "12" });
   assert.equal(bad.status, 400);
-  assert.match(bad.body, /value="Aisha &lt;b&gt;"[\s\S]*Please check your phone number/);
+  assert.match(bad.body, /value="Aisha &lt;b&gt;"[\s\S]*Enter a valid phone number/);
   const saved = await b.form("/account/details", { name: "Aisha R", phone: "019 876 5432" });
   assert.equal(saved.location, "/account/details?saved");
   assert.doesNotMatch((await b.get("/account/details")).body, /value="1" checked/);
   assert.equal((await sql().prepare("SELECT updates FROM waitlist_entries").first()).updates, 0);
-  assert.match((await b.get("/account")).body, /Hello, Aisha R\./);
+  assert.match((await b.get("/account")).body, />Aisha R</);
 
   const checkout = (await b.shop("/checkout")).body;
   assert.match(checkout, /id="member-data">\{"name":"Aisha R","email":"aisha@example.com","phone":"\+60198765432"\}/);
@@ -888,7 +894,7 @@ test("signing out everywhere ends every device of this account, and nobody else'
   const laptop = await signedIn();
   const ben = await signedIn("ben@example.com");
   assert.equal((await phone.form("/account/sign-out-everywhere", {})).location, "/account?out");
-  assert.match((await phone.get("/account?out")).body, /You’re signed out\./);
-  for (const b of [phone, laptop]) assert.match((await b.get("/account")).body, /Email me a code/);
+  assert.match((await phone.get("/account?out")).body, /You’ve been signed out\./);
+  for (const b of [phone, laptop]) assert.match((await b.get("/account")).body, /Send code/);
   assert.match((await ben.get("/account")).body, /ben@example\.com/);
 });

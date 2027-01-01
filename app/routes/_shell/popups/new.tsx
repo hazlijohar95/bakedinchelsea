@@ -27,10 +27,10 @@ function NewPopup() {
       {v.last ? (
         <ActionForm action={duplicatePopup} hidden={{ id: v.last.id }} className="notice popup-again">
           <span>
-            Same place as last time? Copy <strong>{v.last.title}</strong> and change the date.
+            Create from your last pop-up: <strong>{v.last.title}</strong>
           </span>
           <button type="submit" className="btn small">
-            Copy it
+            Duplicate
           </button>
         </ActionForm>
       ) : null}

@@ -26,19 +26,19 @@ export function AccountPanel({
       {a.lastSeen ? (
         <>
           <p>
-            Last here <strong>{a.lastSeen}</strong>,{" "}
-            {a.devices ? `signed in on ${count(a.devices, "device")}` : "signed out now"}.
+            Last active <strong>{a.lastSeen}</strong>.{" "}
+            {a.devices ? `Signed in on ${count(a.devices, "device")}` : "Signed out"}
           </p>
-          {a.firstSeen === a.lastSeen ? null : <p className="muted">First signed in {a.firstSeen}.</p>}
+          {a.firstSeen === a.lastSeen ? null : <p className="muted">First sign-in {a.firstSeen}</p>}
         </>
       ) : (
-        <p>Hasn't signed in yet.</p>
+        <p>Never signed in</p>
       )}
       {a.code ? <p>{a.code}</p> : null}
-      <p className="muted">{updates ? "Wants" : "Hasn't asked for"} emails about future pop-ups.</p>
+      <p className="muted">Pop-up emails: {updates ? "subscribed" : "not subscribed"}</p>
       {a.dates.length ? (
         <details className="fold">
-          <summary>Dates to remember</summary>
+          <summary>Saved dates</summary>
           <ul className="rows">
             {a.dates.map((d) => (
               <li key={`${d.day}${d.label}`}>
@@ -52,12 +52,12 @@ export function AccountPanel({
         </details>
       ) : null}
       <details className="fold">
-        <summary>Change their name or phone</summary>
+        <summary>Edit name or phone</summary>
         <ActionForm action={saveCustomerDetails} hidden={{ id }} className="stack" ids="account-" noValidate>
           <Field label="Name" name="name">
             {(control) => <input type="text" maxLength={100} autoComplete="off" defaultValue={name} {...control} />}
           </Field>
-          <Field label="Phone" name="phone" hint="Fills in their next order. Orders already placed keep theirs.">
+          <Field label="Phone" name="phone" hint="Pre-fills future orders. Existing orders don't change.">
             {(control) => <input type="tel" maxLength={30} autoComplete="off" defaultValue={phone} {...control} />}
           </Field>
           {a.saved ? <p className="muted break">{a.saved}</p> : null}
@@ -75,9 +75,9 @@ export function AccountPanel({
               <button
                 type="submit"
                 className="btn small"
-                data-confirm="Stop emails about future pop-ups? Only they can turn them back on."
+                data-confirm="Unsubscribe this customer from pop-up emails? Only the customer can resubscribe."
               >
-                Stop pop-up emails
+                Unsubscribe from pop-up emails
               </button>
             </ActionForm>
           ) : null}
@@ -86,9 +86,9 @@ export function AccountPanel({
               <button
                 type="submit"
                 className="btn small"
-                data-confirm="Sign them out on every device? They need a new code to sign in again."
+                data-confirm="Sign this customer out of all devices? They'll need a new code to sign in."
               >
-                Sign out everywhere
+                Sign out of all devices
               </button>
             </ActionForm>
           ) : null}

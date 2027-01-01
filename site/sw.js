@@ -5,7 +5,7 @@
 
 // A hash of this file and every precached file. tests/pwa-sw.test.js fails until it matches; update it with
 // `node tools/sw-version.mjs`. A new value is what makes browsers install the new worker.
-const VERSION = "feea31c382c6";
+const VERSION = "c496e67ce180";
 
 // Pages are versioned with the shell so a saved page never runs against scripts from another release. Photos and
 // the days copy don't depend on the scripts, so they survive an update.
@@ -240,7 +240,7 @@ async function offlinePage() {
 /** Marina's admin offline. Not the customer's offline page, and nothing cached to keep in step with releases. */
 function adminOffline() {
   return new Response(
-    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Offline · Baked in Chelsea</title><body style="margin:0;padding:48px 24px;background:#fbf6ee;color:#231b38;font:400 1.0625rem/1.5 system-ui,sans-serif"><main style="max-width:28rem;margin:0 auto"><h1 style="font-size:1.5rem;margin:0 0 8px">You're offline</h1><p>Orders will show when you're back online.</p><p><a href="" style="color:inherit">Try again</a></p></main></body></html>`,
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Offline · Baked in Chelsea</title><body style="margin:0;padding:48px 24px;background:#fbf6ee;color:#231b38;font:400 1.0625rem/1.5 system-ui,sans-serif"><main style="max-width:28rem;margin:0 auto"><h1 style="font-size:1.5rem;margin:0 0 8px">You're offline</h1><p>Reconnect to view this page.</p><p><a href="" style="color:inherit">Try again</a></p></main></body></html>`,
     { status: 503, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } },
   );
 }

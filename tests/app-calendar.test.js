@@ -181,7 +181,7 @@ test("a bad capacity stays on the form beside its box, and a date that isn't one
   const h = adminHarness();
   const date = openDay(5);
   assert.deepEqual(await saveDay(h.ctx(), form({ date, action: "save", capacity: "lots" })), {
-    error: "Enter a number of cakes from 0 to 100.",
+    error: "Enter a number from 0 to 100.",
     field: "capacity",
   });
   assert.deepEqual(await rows(h.db, date), []);
@@ -218,7 +218,7 @@ test("opening a closed day at the usual number takes it back to usual, closure n
   const date = openDay(5);
   await saveDay(h.ctx(), form({ date, action: "close", note: "Wedding" }));
   const closed = await loadDay(h.ctx(), date);
-  assert.equal(closed?.day.closedBy, "override", "the form offers Open this day");
+  assert.equal(closed?.day.closedBy, "override", "the form offers Open day");
   assert.equal(closed?.capacity, "6", "its box starts at the number that opens it");
   await saveDay(h.ctx(), form({ date, action: "save", capacity: "6", note: "Wedding" }));
   assert.deepEqual(await rows(h.db, date), []);
@@ -233,7 +233,7 @@ test("a closed day's note changes without opening the day", async () => {
   assert.equal(landed(noted).searchParams.get("m"), "day_note");
   const day = await loadDay(h.ctx(), date);
   assert.equal(day?.status, "Closed. Wedding, Sat too");
-  assert.equal(day?.usual, "6 cakes", "Back to usual says what usual is");
+  assert.equal(day?.usual, "6 cakes", "Reset to default says what the default is");
 });
 
 test("a past day shows what was baked but can't be changed", async () => {
@@ -255,7 +255,7 @@ test("a past day shows what was baked but can't be changed", async () => {
     ["BIC-PAST23"],
   );
   assert.deepEqual(await saveDay(h.ctx(), form({ date: yesterday, action: "close", note: "x" })), {
-    error: "That day has passed, so it can't be changed.",
+    error: "Past dates can't be edited.",
   });
   assert.deepEqual(await rows(h.db, yesterday), []);
 });
@@ -266,13 +266,13 @@ test("the day form shows what's booked before saving, and saving fewer than that
   await book(h.db, { id: "BIC-AAA234", date, slot: "11-13", cakes: 3 });
   assert.equal(
     (await loadDay(h.ctx(), date))?.bookedHint,
-    "3 cakes booked so far. A lower number doesn't cancel them.",
+    "3 cakes booked. Reducing capacity doesn't cancel existing orders.",
   );
   const saved = await saveDay(h.ctx(), form({ date, action: "save", capacity: "2", note: "" }));
   assert.deepEqual(saved, { to: `/admin/calendar/${date}?m=saved_overbooked` });
   const day = await loadDay(h.ctx(), date);
-  assert.equal(day?.bookedHint, "3 cakes booked, more than the 2 this day takes. Booked cakes stay booked.");
-  assert.equal(day?.status, "3 booked, takes 2");
+  assert.equal(day?.bookedHint, "Overbooked: 3 of 2 cakes. Existing orders aren't affected.");
+  assert.equal(day?.status, "Overbooked: 3 of 2 cakes");
 });
 
 test("a closed day with bookings still counts them", async () => {

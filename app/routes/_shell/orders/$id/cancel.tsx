@@ -27,7 +27,7 @@ function CancelOrder() {
           {name}
         </Link>
       </p>
-      <h1>Cancel {name}'s order?</h1>
+      <h1>Cancel order for {name}?</h1>
       <p className="lede">
         {dateWord} <strong>{when}</strong>
       </p>
@@ -35,14 +35,14 @@ function CancelOrder() {
         <ItemList items={order.items} />
         <p>
           {order.status === "pending_payment"
-            ? "They haven't paid. Their payment link stops working and the day frees up."
-            : `They paid ${rm(order.totalSen)}. ${
+            ? "This order is unpaid. Cancelling disables the payment link and releases the capacity held for it."
+            : `Paid: ${rm(order.totalSen)}. ${
                 policy.percent === 100
-                  ? "Cancelled today, your refund policy gives back all of it."
-                  : `If they are cancelling, your refund policy gives back ${policy.sen ? `${rm(policy.sen)} (${policy.percent}%)` : "nothing"} today. If you are, it promises all of it.`
-              } Cancelling doesn't send the refund: you choose the amount on the next page.`}
+                  ? "Refund policy today: full refund."
+                  : `Refund policy today: ${policy.sen ? `${rm(policy.sen)} (${policy.percent}%)` : "no refund"} if the customer cancels, full refund if the shop cancels.`
+              } Refunds aren't automatic. Issue the refund on the next page.`}
         </p>
-        <p>The customer gets an email that the order is cancelled. You can't undo this.</p>
+        <p>The customer will be notified by email. This action can't be undone.</p>
       </div>
       <div className="other-actions">
         <MoveForm

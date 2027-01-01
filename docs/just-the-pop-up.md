@@ -1,9 +1,9 @@
-# Just the pop-up
+# Pop-up only mode
 
-**Settings** in the admin has a card, **The website shows**, with two choices:
+**Settings** in the admin has a card, **Website mode**, with two choices:
 
-- **The whole shop**: the home page, menu, cake pages, custom cakes, box and pop-ups.
-- **Just the pop-up**: the home page is the current pop-up's page. The cakes are put away, so visitors see one thing and join its waitlist.
+- **Full shop**: the home page, menu, cake pages, custom cakes, cart and pop-ups.
+- **Pop-up only**: the home page is the current pop-up's page. The cakes are put away, so visitors see one thing and join its waitlist.
 
 Switching needs no deploy, deletes nothing and changes no cake, order or price. It stays as Marina left it, after the pop-up too, so the shop never comes back by surprise.
 
@@ -13,7 +13,7 @@ Switching needs no deploy, deletes nothing and changes no cake, order or price. 
 | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `/`                                                                                    | The pop-up's page, which moves by itself from waitlist to invited guests to open to everyone to ended |
 | `/shop`, every cake page, `/custom`, `/checkout`                                       | Lead to `/`. The redirect is temporary (303), so search engines keep the addresses for later          |
-| `/faq`                                                                                 | Leads to **Good to know** on the home page, which answers only what applies to a pop-up               |
+| `/faq`                                                                                 | Leads to **FAQ** on the home page, which answers only what applies to a pop-up                        |
 | Contact, terms, refunds, privacy, allergens, brand kit, My orders                      | Work, with the pop-up's menu and footer. CHIP requires the refund and privacy links on the home page  |
 | `/waitlist`, `/account`, invitations, passes, order pages, quote links, `/popups/<id>` | Work as always, with the same menu and footer                                                         |
 | `POST /api/orders`, `POST /custom`                                                     | Refused with 403, for someone who still had a shop page open                                          |

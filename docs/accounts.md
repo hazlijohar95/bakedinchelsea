@@ -1,12 +1,12 @@
 # Customer accounts
 
-Everyone who joins a waitlist or buys something has an account at `/account`. There is no sign-up and no password. The page shows where they are: a cake that’s booked, a custom request waiting for its quote, on the waitlist, invited (with the slices left and **Choose my slice**), paid (the pass with its QR code), and afterwards their stamps, past orders, refunds and receipts.
+Everyone who joins a waitlist or buys something has an account at `/account`. There is no sign-up and no password. The page shows where they are: a cake that’s booked, a custom request waiting for its quote, on the waitlist, invited (with the slices left and **Choose slice**), paid (the pass with its QR code), and afterwards their stamps, past orders, refunds and receipts.
 
 ## What the customer does
 
 1. They answer the waitlist's questions. Their place is saved then, whatever happens next.
 2. The thank-you asks for the 6-digit code in the email they've just been sent.
-3. The code opens their account, signed in. It also confirms the signup made in that browser, which counts in the waitlist's ranking. A signup made elsewhere with their email may be a stranger's, so the account shows the name and phone on it and asks **Was this you?**
+3. The code opens their account, signed in. It also confirms the signup made in that browser, which counts in the waitlist's ranking. A signup made elsewhere with their email may be a stranger's, so the account shows the name and phone on it and asks **Confirm your signup**
 
 Skipping the code loses nothing: they're on the list, and can sign in at `/account` any time with the same email. Buying never needs signing in. Invitation, pass and order links work on their own, as before.
 
@@ -28,7 +28,7 @@ An account holds passes, which work for whoever shows them, so typing an email n
 
 ## Ordering again
 
-**Order again**, on a past menu order, puts the same cakes in the box at today's menu and prices (`orderAgain` in `worker/domain/order.js`). A cake or size no longer sold is left out, and so are plaque messages, which were for that day. The button isn't there while the website shows just the pop-up.
+**Reorder**, on a past menu order, puts the same cakes in the box at today's menu and prices (`orderAgain` in `worker/domain/order.js`). A cake or size no longer sold is left out, and so are plaque messages, which were for that day. The button isn't there while the website shows just the pop-up.
 
 ## Points
 
@@ -36,7 +36,7 @@ While points are on, the account shows the balance with what it's worth, when it
 
 ## Dates to remember
 
-**Dates to remember** (`/account/dates`) saves birthdays and anniversaries: a name, a day and a month, never a year (`occasions` in `postgres/0007_occasions.sql`). It is offered while the website shows the whole shop.
+**Date reminders** (`/account/dates`) saves birthdays and anniversaries: a name, a day and a month, never a year (`occasions` in `postgres/0007_occasions.sql`). It is offered while the website shows the whole shop.
 
 - **One email a year for each**, 14 days before, or a week more than the notice Marina needs if that is longer. A missed run catches up until it's too late to order (`reminderDays` in `worker/domain/occasions.js`). They go between 10am and 8pm, and share the priority list's daily email limit.
 - **None** to someone who saved the day after its reminder was due, who already has a cake booked within a week of it, or while cakes can't be ordered.
@@ -47,7 +47,7 @@ While points are on, the account shows the balance with what it's worth, when it
 
 ## Custom requests
 
-A request shows from the moment it's sent, until its day has passed: waiting for a quote, quoted (as **Finish paying**), a quote that ran out, or declined. What they wrote isn't repeated, because anyone can send a request with someone else's email.
+A request shows from the moment it's sent, until its day has passed: waiting for a quote, quoted (as **Payment pending**), a quote that ran out, or declined. What they wrote isn't repeated, because anyone can send a request with someone else's email.
 
 ## Signing in
 
@@ -58,10 +58,10 @@ A request shows from the moment it's sent, until its day has passed: waiting for
 - **15 minutes, five tries, once.** Then a new one is needed. Trying a code counts the try in the same statement, so guesses sent together don't get more.
 - **A minute between codes** to one address from one network, and 30 minutes after the fifth in a day. The waits are each network's own, so a stranger asking for codes to someone's address doesn't make its owner wait. An address gets 12 a day from all networks together, and a network that has had one stops when 8 have gone, so the last few are there for the owner. Asking too soon in the browser that has the last code brings its box back; anywhere else the page says how long to wait (`codeWait`).
 - **A code that has run out isn't asked for.** After five tries or 15 minutes the page offers a new one, with the email filled in.
-- **Back to where they were going.** Opening a receipt, **My details** or **Dates to remember** signed out asks for a code, then opens that page. `?next=` carries it, and takes only those pages, `checkout` and a pop-up (`popups/<id>`, for early access), so a link can't send anyone elsewhere.
+- **Back to where they were going.** Opening a receipt, **My details** or **Date reminders** signed out asks for a code, then opens that page. `?next=` carries it, and takes only those pages, `checkout` and a pop-up (`popups/<id>`, for early access), so a link can't send anyone elsewhere.
 - **3,000 codes a day** in all ([operations.md](operations.md), "Limits"). A network that has asked for 30 can use only the first half of them. The last 300 go only to addresses with something to sign in to; anyone else sees the same page and gets no email (`codeRoom`). When they run out the page says to try tomorrow, and `code_limit_reached` is logged.
 - **To the mailbox itself.** `emailKey` ignores a "+tag", so the code goes to the address without it.
-- **180 days** on a device from its last visit, which is written down once a day at most. **Sign out** is on the account and clears what the site kept on the device, and **Forget this device** under My orders signs out too.
+- **180 days** on a device from its last visit, which is written down once a day at most. **Sign out** is on the account and clears what the site kept on the device, and **Clear device data** under My orders signs out too.
 - **The same answer for every address**, known or not, so the page doesn't tell who is a customer. Only once signed in does an account with nothing in it say so, name the email and suggest trying another.
 
 The admin's sign-in is separate: another cookie, other tables, and only the addresses in `ADMIN_EMAILS`.
@@ -74,11 +74,11 @@ A customer's page in the admin has an **Account** panel (`worker/admin/accounts.
 
 - **Whether they use it**: when they first and last visited, to within a day, and how many devices are signed in.
 - **Why they can't sign in**: what became of the last day's code (not used yet, not used in time, or typed wrong five times) and when they can ask for another. No code showing means none was sent. She can't see the code or sign in as them.
-- **Their dates to remember**, to read only.
+- **Their date reminders**, to read only.
 - **Change their name or phone.** It fills in their next order, as if they had saved it, and says who saved it last. Orders already placed keep the details they have.
 - **Stop pop-up emails**, and **Sign out everywhere** for a lost phone.
 
-**Customers → Use their account** lists everyone who has signed in, the last to visit first, with how many did in the last 30 days and how many of the day's sign-in emails are used. Someone who has only signed in is a customer there too.
+**Customers → With account** lists everyone who has signed in, the last to visit first, with how many did in the last 30 days and how many of the day's sign-in emails are used. Someone who has only signed in is a customer there too.
 
 Moving an account to another email, and deleting one, are still done by hand.
 

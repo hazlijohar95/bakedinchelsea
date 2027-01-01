@@ -15,7 +15,7 @@ function Confirm() {
   return (
     <main className="signin-card">
       <Brand />
-      <h1>Sign in to the shop</h1>
+      <h1>Sign in to admin</h1>
       <form method="post" action="/admin/auth" className="stack">
         <input type="hidden" name="t" value={t} />
         <button type="submit" className="btn primary">

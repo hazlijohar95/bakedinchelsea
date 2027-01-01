@@ -42,15 +42,15 @@ function doubleDaysHint({ points, pickupWeekdays }, birthday, bookable) {
 const soonDialog = (waitlist) => html`<dialog class="soon" id="soon" aria-labelledby="soon-title">
     <img src="/assets/art/story/boxes.svg" width="260" height="200" alt="">
     <h2 class="h2" id="soon-title" tabindex="-1">Cake orders open soon</h2>
-    <p>Nothing has been charged. Your box and your details are saved on this device for when we open.</p>
+    <p>You haven’t been charged. Your cart and details are saved on this device.</p>
     ${
       waitlist
-        ? html`<p>Can’t wait for cake? Join the waitlist for slices at ${waitlist.title}.</p>
+        ? html`<p>You can also join the waitlist for slices at ${waitlist.title}.</p>
     <a class="btn btn--ink" href="/waitlist#join">Join ${theWaitlist(waitlist.title)}</a>`
-        : html`<p>Opening day goes on Instagram first.</p>
+        : html`<p>The opening date will be announced on Instagram.</p>
     <a class="btn btn--ink" href="${INSTAGRAM}" target="_blank" rel="noopener">Follow @bakedinchelsea<span class="visually-hidden"> (opens in a new tab)</span></a>`
     }
-    <form method="dialog"><button class="link-btn">Back to my order</button></form>
+    <form method="dialog"><button class="link-btn">Back to checkout</button></form>
   </dialog>`;
 
 /**
@@ -69,7 +69,7 @@ export function checkoutPage(
   const { points } = settings;
   return html`<div class="checkout" id="checkout">
   <header class="checkout__head">
-    <a class="icon-btn" href="/shop">${raw(icon("back"))}<span class="visually-hidden">Back to the cakes</span></a>
+    <a class="icon-btn" href="/shop">${raw(icon("back"))}<span class="visually-hidden">Back to cakes</span></a>
     <h1 class="checkout__title">Checkout</h1>
   </header>
   <script type="application/json" id="days-data">${scriptJson(days)}</script>
@@ -77,24 +77,24 @@ export function checkoutPage(
   ${points.on ? html`<script type="application/json" id="points-data">${scriptJson({ rules: points, balance, birthday })}</script>` : ""}
 
   <p class="muted" data-show="loading" hidden>Loading collection days…</p>
-  <noscript><p class="notice">Checkout needs JavaScript. Please turn it on, or <a href="/contact/">get in touch</a> to order.</p></noscript>
+  <noscript><p class="notice">Checkout requires JavaScript. Enable it, or <a href="/contact/">contact us</a> to order.</p></noscript>
 
   <div class="empty" data-show="empty" hidden>
     <img src="/assets/art/story/boxes.svg" width="260" height="200" alt="">
-    <h2 class="h2">Your box is empty</h2>
-    <p>Choose a cake first, then come back to pick your collection day.</p>
-    <a class="btn btn--ink" href="/shop">See the cakes</a>
+    <h2 class="h2">Your cart is empty</h2>
+    <p>Add a cake to your cart to continue.</p>
+    <a class="btn btn--ink" href="/shop">Browse cakes</a>
   </div>
 
   <div class="empty" data-show="paused" hidden>
     <img src="/assets/art/story/boxes.svg" width="260" height="200" alt="">
-    <h2 class="h2">Ordering is paused for now</h2>
-    <p>Your box is saved on this device. Check back soon.</p>
-    <a class="btn btn--ink" href="/contact/">Get in touch</a>
+    <h2 class="h2">Ordering is temporarily paused</h2>
+    <p>Your cart is saved on this device. Try again later.</p>
+    <a class="btn btn--ink" href="/contact/">Contact us</a>
   </div>
 
   <div class="empty" data-show="error" hidden>
-    <h2 class="h2">We couldn’t load collection days</h2>
+    <h2 class="h2">Collection days failed to load</h2>
     <p>Check your connection and try again.</p>
     <button class="btn btn--ink" type="button" id="retry">Try again</button>
   </div>
@@ -108,7 +108,7 @@ export function checkoutPage(
 
     <div class="checkout__steps">
       <section class="step" aria-labelledby="step-day">
-        <h2 class="h2" id="step-day">Choose a day</h2>
+        <h2 class="h2" id="step-day">Collection date</h2>
         <p class="step__hint" id="day-hint"></p>
         ${doubleDaysHint(settings, birthday, days.days)}
         <div class="cal" id="cal"></div>
@@ -121,8 +121,8 @@ export function checkoutPage(
       </section>
 
       <section class="step" aria-labelledby="step-details">
-        <h2 class="h2" id="step-details">Your details</h2>
-        <p class="saved" id="saved" hidden>${member ? html`Filled in from your account. <a class="link-btn" href="/account/details">Change my details</a>` : html`Filled in from last time. <button class="link-btn" type="button" id="forget">Forget my details</button>`}</p>
+        <h2 class="h2" id="step-details">Contact details</h2>
+        <p class="saved" id="saved" hidden>${member ? html`Using your account details. <a class="link-btn" href="/account/details">Edit details</a>` : html`Using saved details. <button class="link-btn" type="button" id="forget">Clear saved details</button>`}</p>
         <div class="fields">
           <div class="field">
             <label class="field__label" for="name">Name</label>
@@ -138,14 +138,14 @@ export function checkoutPage(
           <div class="field">
             <label class="field__label" for="phone">Phone</label>
             <input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="done" required maxlength="30" placeholder="012 345 6789" aria-describedby="phone-hint phone-error">
-            <p class="field__hint" id="phone-hint">Only if we need you on the day.</p>
+            <p class="field__hint" id="phone-hint">Used only for questions about your order.</p>
             <p class="field__error" id="phone-error" hidden></p>
           </div>
           <details class="acc note-fold field--wide" id="note-fold">
-            <summary>Add a note for Marina</summary>
+            <summary>Add order note</summary>
             <div class="field">
-              <label class="visually-hidden" for="note">Note for Marina</label>
-              <textarea class="input" id="note" name="note" rows="3" maxlength="500" placeholder="Anything Marina should know"></textarea>
+              <label class="visually-hidden" for="note">Order note</label>
+              <textarea class="input" id="note" name="note" rows="3" maxlength="500" placeholder="Special instructions"></textarea>
             </div>
           </details>
         </div>
@@ -154,32 +154,32 @@ export function checkoutPage(
 
     <aside class="summary" aria-labelledby="step-pay">
       <div class="summary__head">
-        <h2 class="h3" id="step-pay">Your order</h2>
+        <h2 class="h3" id="step-pay">Order summary</h2>
         <button class="link-btn" type="button" id="edit-box">Edit</button>
       </div>
       <ul class="lines-brief" id="summary-lines"></ul>
       <dl class="rows">
-        <div class="row"><dt>${raw(icon("calendar"))}<span class="visually-hidden">Collection</span></dt><dd id="summary-when">Choose a day</dd></div>
+        <div class="row"><dt>${raw(icon("calendar"))}<span class="visually-hidden">Collection</span></dt><dd id="summary-when">Select a date</dd></div>
         <div class="row"><dt>${raw(icon("pin"))}<span class="visually-hidden">Where</span></dt><dd id="summary-where"></dd></div>
       </dl>
       ${
         points.on && balance > 0
           ? html`<div class="use-points">
-        <label class="check"><input type="checkbox" id="use-points" aria-describedby="use-points-note"><span id="use-points-label">Use my points</span></label>
-        <p class="muted small" id="use-points-note">You have ${pointsText(balance)}, worth ${rm(worthSen(balance))}.</p>
+        <label class="check"><input type="checkbox" id="use-points" aria-describedby="use-points-note"><span id="use-points-label">Redeem points</span></label>
+        <p class="muted small" id="use-points-note">Balance: ${pointsText(balance)} (${rm(worthSen(balance))})</p>
       </div>
       <p class="points-off" id="points-off" hidden><span>Points</span><span id="points-off-amount"></span></p>`
           : ""
       }
       <p class="total"><span>Total</span><span id="summary-total"></span></p>
       ${points.on ? html`<p class="summary__fine"><span id="points-earn"></span>${member ? "" : html` <a href="/account?next=checkout">Sign in to use points</a>`}</p>` : ""}
-      <p class="summary__fine">You’ll pay on CHIP’s secure page by FPX, card or e-wallet. We hold your collection day for ${settings.holdMinutes} minutes while you pay.</p>
+      <p class="summary__fine">Secure payment via CHIP by FPX, card or e-wallet. Your collection date is held for ${settings.holdMinutes} minutes.</p>
       ${botCheckWidget(turnstileSiteKey, { quiet: true })}
       <div class="bar pay-bar">
         <p class="step__error" id="pay-error" role="alert"></p>
-        <p class="notice" id="pay-offline" role="status" hidden>We can’t reach the shop, so you can’t pay yet. <button class="link-btn" type="button" id="recheck">Check again</button></p>
+        <p class="notice" id="pay-offline" role="status" hidden>Connection lost. Payment is unavailable. <button class="link-btn" type="button" id="recheck">Retry</button></p>
         <p class="bar__amount"><strong id="bar-total"></strong><span id="bar-when">Total</span></p>
-        <button class="btn btn--ink" id="pay" type="submit">Choose a collection day</button>
+        <button class="btn btn--ink" id="pay" type="submit">Select a collection date</button>
       </div>
     </aside>
   </form>

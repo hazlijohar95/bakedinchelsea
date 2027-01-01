@@ -24,15 +24,15 @@ type PointsData = Awaited<ReturnType<typeof getPoints>>;
 
 function Switch({ rules }: { rules: PointsData["rules"] }) {
   return (
-    <section className={`panel setup-switch ${rules.on ? "is-open" : "is-soon"}`} aria-label="Points on or off">
+    <section className={`panel setup-switch ${rules.on ? "is-open" : "is-soon"}`} aria-label="Points status">
       <p className="setup-state">
         {rules.on ? (
           <>
-            <strong>Points are on.</strong> Earned once collected, used at checkout.
+            <strong>Points enabled.</strong> Earned on collection, redeemed at checkout.
           </>
         ) : (
           <>
-            <strong>Points are off.</strong> Customers don't see or earn any.
+            <strong>Points disabled.</strong> Hidden from customers.
           </>
         )}
       </p>
@@ -43,11 +43,11 @@ function Switch({ rules }: { rules: PointsData["rules"] }) {
             className={rules.on ? "btn" : "btn primary"}
             data-confirm={
               rules.on
-                ? "Turn points off? Customers can't see or use them until you turn them back on. Nobody's balance is removed."
-                : `Turn points on? Every order placed from now on earns ${percentBack(rules.perTen)}% back in points. Orders already placed don't earn any.`
+                ? "Disable points? Customers can't view or redeem points until you enable them again. Balances are kept."
+                : `Enable points? New orders earn ${percentBack(rules.perTen)}% back in points. Existing orders don't earn points.`
             }
           >
-            {rules.on ? "Turn points off" : "Turn points on"}
+            {rules.on ? "Disable points" : "Enable points"}
           </button>
         </ActionForm>
       </div>
@@ -59,21 +59,21 @@ function ComingBack({ v }: { v: PointsData }) {
   const share = v.salesSen ? Math.round((v.returningSen / v.salesSen) * 100) : 0;
   return (
     <section className="card" aria-labelledby="back-h">
-      <h2 id="back-h">Coming back</h2>
+      <h2 id="back-h">Repeat customers</h2>
       <ul className="figures">
         <li>
           <strong>
             {v.repeat} of {v.customers}
           </strong>{" "}
-          customers came back
+          customers ordered again
         </li>
         <li>
-          <strong>{rm(v.returningSen)}</strong> from them in {SALES_MONTHS} months, {share}% of sales
+          <strong>{rm(v.returningSen)}</strong> revenue in the last {SALES_MONTHS} months ({share}% of sales)
         </li>
       </ul>
       <p>
         <A className="tap" href="/admin/customers?show=regulars">
-          See the regulars
+          View repeat customers
         </A>
       </p>
     </section>
@@ -83,16 +83,16 @@ function ComingBack({ v }: { v: PointsData }) {
 function Balances({ v }: { v: PointsData }) {
   return (
     <section className="card" aria-labelledby="points-h">
-      <h2 id="points-h">Points</h2>
+      <h2 id="points-h">Points balance</h2>
       <ul className="figures">
         <li>
-          <strong>{rm(worthSen(v.owed))}</strong> to be used, by {count(v.holders, "customer")}
+          <strong>{rm(worthSen(v.owed))}</strong> outstanding across {count(v.holders, "customer")}
         </li>
         <li>
-          <strong>{rm(worthSen(v.spent))}</strong> taken off orders in {SALES_MONTHS} months
+          <strong>{rm(worthSen(v.spent))}</strong> redeemed in the last {SALES_MONTHS} months
         </li>
         <li>
-          <strong>{rm(worthSen(v.earned))}</strong> earned in {SALES_MONTHS} months
+          <strong>{rm(worthSen(v.earned))}</strong> earned in the last {SALES_MONTHS} months
         </li>
       </ul>
     </section>
@@ -102,7 +102,7 @@ function Balances({ v }: { v: PointsData }) {
 function Quiet({ people }: { people: PointsData["quiet"] }) {
   return (
     <section className="card" aria-labelledby="quiet-h">
-      <h2 id="quiet-h">Haven't ordered in {QUIET_MONTHS} months</h2>
+      <h2 id="quiet-h">Inactive for {QUIET_MONTHS}+ months</h2>
       {people.length ? (
         <ul className="rows">
           {people.map((p) => (
@@ -112,7 +112,7 @@ function Quiet({ people }: { people: PointsData["quiet"] }) {
                   <strong>{p.name}</strong>
                   <span>
                     {count(p.orders, "order")}, {rm(p.spentSen)}
-                    {p.points ? `, ${pointsText(p.points)} to use` : ""}
+                    {p.points ? `, ${pointsText(p.points)} available` : ""}
                   </span>
                   <span className="muted">Last collected {dayMonthYear(p.last)}</span>
                 </span>
@@ -122,7 +122,7 @@ function Quiet({ people }: { people: PointsData["quiet"] }) {
           ))}
         </ul>
       ) : (
-        <Calm check>Nobody has gone quiet.</Calm>
+        <Calm check>No inactive customers.</Calm>
       )}
     </section>
   );
@@ -134,17 +134,16 @@ function Rules({ rules, cakes }: { rules: PointsData["rules"]; cakes: PointsData
     <ActionForm action={savePoints} className="stack" noValidate>
       <section className="card stack">
         <div className="with-help">
-          <h2>The rules</h2>
-          <Help id="help-rules" about="the rules">
-            A point is always worth 5 sen. A change here counts for orders placed after you save it. Orders already
-            placed keep what they were promised.
+          <h2>Rules</h2>
+          <Help id="help-rules" about="points rules">
+            1 point = 5 sen. Changes apply to new orders only.
           </Help>
         </div>
         <Field
-          label="Points for every RM10 paid"
+          label="Points earned per RM10"
           name="perTen"
           className="narrow"
-          hint={perTen > 0 ? `That gives back ${percentBack(perTen)}%.` : undefined}
+          hint={perTen > 0 ? `Equivalent to ${percentBack(perTen)}% back` : undefined}
         >
           {(control) => (
             <input
@@ -159,10 +158,10 @@ function Rules({ rules, cakes }: { rules: PointsData["rules"]; cakes: PointsData
           )}
         </Field>
         <Field
-          label="Months until they run out"
+          label="Points expiry (months)"
           name="expiryMonths"
           className="narrow"
-          help="Counted from the last time someone earned or used points, so an order keeps all of them going. 0 means they never run out. A change counts for each customer from their next order."
+          help="Counted from the customer's last points activity. Enter 0 for no expiry. Changes apply from each customer's next order."
         >
           {(control) => (
             <input
@@ -176,10 +175,10 @@ function Rules({ rules, cakes }: { rules: PointsData["rules"]; cakes: PointsData
           )}
         </Field>
         <Field
-          label="Most of an order points can pay, in %"
+          label="Maximum redemption per order (%)"
           name="maxPercent"
           className="narrow"
-          help="Something is always left to pay, so the order still goes through CHIP."
+          help="Points can't cover the full total: every order needs a CHIP payment."
         >
           {(control) => (
             <input
@@ -193,10 +192,10 @@ function Rules({ rules, cakes }: { rules: PointsData["rules"]; cakes: PointsData
           )}
         </Field>
         <Field
-          label="Smallest order to use points on"
+          label="Minimum order value to redeem"
           name="minOrder"
           className="narrow"
-          help="Leave it empty for any order."
+          help="Leave blank for no minimum."
         >
           {(control) => (
             <MoneyInput control={control} defaultValue={rules.minOrderSen ? String(rules.minOrderSen / 100) : ""} />
@@ -207,11 +206,11 @@ function Rules({ rules, cakes }: { rules: PointsData["rules"]; cakes: PointsData
         <div className="with-help">
           <h2>Double points</h2>
           <Help id="help-double" about="double points">
-            To fill a quiet day or get a new cake tried. An order never earns more than double.
+            Applies to the selected days and cakes. Offers don't stack: the maximum is 2×.
           </Help>
         </div>
         <fieldset className="field">
-          <legend>Cakes collected on</legend>
+          <legend>Collection days</legend>
           <div className="choices">
             {WEEK.map(([n, label]) => (
               <label className="choice" key={n}>
@@ -222,7 +221,7 @@ function Rules({ rules, cakes }: { rules: PointsData["rules"]; cakes: PointsData
           </div>
         </fieldset>
         <fieldset className="field">
-          <legend>These cakes</legend>
+          <legend>Cakes</legend>
           <div className="choices">
             {cakes.map((cake) => (
               <label className="choice" key={cake.slug}>
@@ -240,16 +239,17 @@ function Rules({ rules, cakes }: { rules: PointsData["rules"]; cakes: PointsData
         <div className="choices with-help">
           <label className="choice">
             <input type="checkbox" name="doubleBirthday" defaultChecked={rules.doubleBirthday} />{" "}
-            <span>In a customer's birthday month</span>
+            <span>Customer's birthday month</span>
           </label>
           <Help id="help-birthday" about="birthday months">
-            Only when they've saved their birthday in their account at least 30 days before, and order signed in.
+            Requires a birthday saved to the customer's account at least 30 days earlier, and an order placed while
+            signed in.
           </Help>
         </div>
       </section>
       <div className="save-bar">
         <button type="submit" className="btn primary">
-          Save rules
+          Save changes
         </button>
       </div>
     </ActionForm>

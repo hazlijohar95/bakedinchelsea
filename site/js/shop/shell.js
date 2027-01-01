@@ -48,7 +48,7 @@ function renderCount(lines) {
   shownCakes = cakes;
   count.textContent = String(cakes);
   count.hidden = cakes === 0;
-  opener.setAttribute("aria-label", cakes ? `Your box, ${cakes} cake${cakes === 1 ? "" : "s"}` : "Your box, empty");
+  opener.setAttribute("aria-label", cakes ? `Cart, ${cakes} cake${cakes === 1 ? "" : "s"}` : "Cart, empty");
 }
 
 /** @param {BoxLine} l */
@@ -64,9 +64,9 @@ function lineHtml(l) {
     <p class="line__meta">${esc(l.sizeLabel)}${l.message ? ` · Plaque: “${esc(l.message)}”` : ""}</p>
     <div class="line__row">
       <div class="stepper stepper--sm" role="group" aria-label="Quantity of ${esc(l.name)}">
-        <button class="stepper__btn" type="button" data-dir="-1" aria-label="One fewer" ${l.qty <= 1 ? "disabled" : ""}>${icon("minus")}</button>
+        <button class="stepper__btn" type="button" data-dir="-1" aria-label="Decrease quantity" ${l.qty <= 1 ? "disabled" : ""}>${icon("minus")}</button>
         <span class="stepper__value">${l.qty}</span>
-        <button class="stepper__btn" type="button" data-dir="1" aria-label="One more" ${l.qty >= QTY_MAX ? "disabled" : ""}>${icon("plus")}</button>
+        <button class="stepper__btn" type="button" data-dir="1" aria-label="Increase quantity" ${l.qty >= QTY_MAX ? "disabled" : ""}>${icon("plus")}</button>
       </div>
       <button class="line__remove" type="button" data-remove>Remove<span class="visually-hidden"> ${esc(l.name)}</span></button>
     </div>
@@ -88,7 +88,7 @@ function renderDrawer(lines) {
           : "";
   if (!lines.length) {
     body.innerHTML =
-      '<div class="empty"><img src="/assets/art/story/boxes.svg" width="260" height="200" alt=""><p class="h3">Your box is empty</p><p>Every cake is baked to order for the day you collect.</p><a class="btn btn--ink" href="/shop">See the cakes</a></div>';
+      '<div class="empty"><img src="/assets/art/story/boxes.svg" width="260" height="200" alt=""><p class="h3">Your cart is empty</p><p>Add a cake to get started.</p><a class="btn btn--ink" href="/shop">Browse cakes</a></div>';
     return;
   }
   body.innerHTML = `<ul class="lines">${lines.map(lineHtml).join("")}</ul>`;

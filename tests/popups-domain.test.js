@@ -187,18 +187,18 @@ test("stock can't be edited below what is sold, and windows can't move under boo
   const next = (over) => ({ ...p, ...over });
   assert.match(
     editProblem(p, next({ flavours: [{ slug: "black-forest", name: "Black Forest", stock: 4 }] }), sold)?.error ?? "",
-    /can't go below 5/,
+    /stock can't be less than 5/,
   );
   assert.match(editProblem(p, next({ flavours: [p.flavours[1]] }), sold)?.error ?? "", /can't be removed/);
   assert.match(editProblem(p, next({ windowMinutes: 15 }), sold)?.error ?? "", /windows can't be changed/);
-  assert.match(editProblem(p, next({ windowCapacity: 2 }), sold)?.error ?? "", /capacity/);
-  assert.match(editProblem(p, next({ listReserve: 18 }), sold)?.error ?? "", /Other people already hold 3 slices/);
+  assert.match(editProblem(p, next({ windowCapacity: 2 }), sold)?.error ?? "", /Passes per window/);
+  assert.match(editProblem(p, next({ listReserve: 18 }), sold)?.error ?? "", /other customers already hold 3 slices/);
   assert.equal(
     editProblem({ ...p, listReserve: 18 }, next({ listReserve: 18 }), sold),
     null,
     "only when she keeps more",
   );
-  assert.match(editProblem(p, next({ walkinReserve: 18 }), sold)?.error ?? "", /Pre-orders already hold 3/);
+  assert.match(editProblem(p, next({ walkinReserve: 18 }), sold)?.error ?? "", /the 3 slices already pre-ordered/);
   assert.equal(editProblem(p, next({ title: "New name" }), sold), null);
 });
 
@@ -294,11 +294,11 @@ test("the passport card fills to five, stays full while its reward waits, and st
       text: out.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
     };
   };
-  assert.match(card(0, 0).text, /Get a stamp each time you collect/);
-  assert.deepEqual([card(3, 0).stamped, / 2 more and the next pop-up/.test(card(3, 0).text)], [3, true]);
-  assert.deepEqual([card(5, 0).stamped, /earned early access/.test(card(5, 0).text)], [5, true]);
+  assert.match(card(0, 0).text, /Earn a stamp for each pop-up collection/);
+  assert.deepEqual([card(3, 0).stamped, / 2 more stamps to unlock early access/.test(card(3, 0).text)], [3, true]);
+  assert.deepEqual([card(5, 0).stamped, /Early access earned/.test(card(5, 0).text)], [5, true]);
   assert.equal(card(5, 1).stamped, 0, "a used reward doesn't leave a full card");
-  assert.match(card(5, 1).text, /used your early access\. 5 more stamps earn the next/);
+  assert.match(card(5, 1).text, /Early access used\. Collect 5 more stamps/);
   assert.equal(card(6, 1).stamped, 1);
-  assert.match(card(6, 1).text, / 4 more and the next pop-up/);
+  assert.match(card(6, 1).text, / 4 more stamps to unlock/);
 });

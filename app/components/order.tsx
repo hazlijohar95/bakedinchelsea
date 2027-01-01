@@ -45,7 +45,7 @@ export function AdminNote({ note }: { note: string }) {
   if (!note) return null;
   return (
     <p className="note admin-note">
-      <span className="note-label">Private note</span>
+      <span className="note-label">Internal note</span>
       {note}
     </p>
   );
@@ -101,9 +101,9 @@ export function StartAll({
       <button
         type="submit"
         className="btn small"
-        data-confirm={`Mark all ${waiting.length} orders for ${day} as baking? Customers aren't emailed.`}
+        data-confirm={`Mark all ${waiting.length} orders for ${day} as baking? Customers won't be notified.`}
       >
-        Start baking all {waiting.length}
+        Mark all as baking ({waiting.length})
       </button>
     </ActionForm>
   );
@@ -120,7 +120,9 @@ function EmailDue({ due }: { due: number }) {
     const timer = setTimeout(() => setGone(true), left);
     return () => clearTimeout(timer);
   }, [left]);
-  return gone ? "Their email is on its way." : `Undo within ${EMAIL_HOLD_MS / 1000} seconds to stop their email.`;
+  return gone
+    ? "Customer notification sent."
+    : `The customer is notified in ${EMAIL_HOLD_MS / 1000} seconds. Undo to cancel.`;
 }
 
 function MovedFlash({
@@ -149,8 +151,8 @@ function MovedFlash({
 
 /** What an undo adds, by whether the customer had already been emailed about the step it undid. */
 const UNDONE: Record<string, string> = {
-  "0": " The customer wasn't emailed.",
-  "1": " The customer has already been emailed about it, so let them know.",
+  "0": " The customer wasn't notified.",
+  "1": " The customer was already notified by email, so contact them about the change.",
 };
 
 /**
@@ -173,11 +175,11 @@ export function useOrderNotice(
   if (m === "undone") {
     return (
       <span>
-        <strong>{nameOf(order)}</strong>: undone.{UNDONE[query.get("told") ?? ""] ?? ""}
+        <strong>{nameOf(order)}</strong>: status reverted.{UNDONE[query.get("told") ?? ""] ?? ""}
       </span>
     );
   }
-  if (m === "stale") return <span>That order had already changed. This is how it stands now.</span>;
+  if (m === "stale") return <span>This order was already updated. Showing the current status.</span>;
   return null;
 }
 
@@ -277,7 +279,7 @@ export function OrderRows({
                 {o.adminNote ? (
                   <>
                     {" "}
-                    <span className="marker" title="You left a note">
+                    <span className="marker" title="Has an internal note">
                       Note
                     </span>
                   </>

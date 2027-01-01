@@ -97,7 +97,7 @@ export const DOOR_GRACE_MS = 2 * 60 * 60_000;
 // days a refund takes are the refunds page's (site/refunds/index.html).
 export const NO_SHOW_POLICY =
   "Passes not collected by the end of the pop-up aren’t refunded, and the slices go to walk-ins.";
-export const BEARER_NOTE = "Whoever shows this pass collects the slices. Sending a friend? Forward them the link.";
+export const BEARER_NOTE = "Anyone presenting this pass can collect. To send someone else, forward them the link.";
 export const REFUND_TIMING = "The money usually reaches you within 7 to 14 days, depending on your bank.";
 export const REFUND_ON_CHANGE = "If the new details don't work for you, reply to this email and we'll refund you.";
 
@@ -307,41 +307,41 @@ export function editProblem(current, next, usage) {
     const sold = `${used} slice${used === 1 ? " is" : "s are"} already sold or held`;
     if (!kept) return { error: `${name} can't be removed: ${sold}.`, field };
     if (kept.name !== name)
-      return { error: `${name} can't be renamed: ${sold}. Add ${kept.name} on an empty row instead.`, field };
+      return { error: `${name} can't be renamed: ${sold}. Add ${kept.name} as a new flavour instead.`, field };
     if (kept.stock < used)
       return {
-        error: `${name} can't go below ${used} slice${used === 1 ? "" : "s"}: that many are already sold or held.`,
+        error: `${name} stock can't be less than ${used}: ${sold}.`,
         field,
       };
   }
   const stock = next.flavours.reduce((n, f) => n + f.stock, 0);
   if (stock - next.walkinReserve < usage.held)
     return {
-      error: `Pre-orders already hold ${usage.held} slices, so total stock minus the walk-in reserve can't be less than that.`,
+      error: `Total stock minus the walk-in reserve can't be less than the ${usage.held} slices already pre-ordered.`,
       field: "walkinReserve",
     };
   const others = usage.held - usage.listHeld;
   // Only when she keeps more: once the list's slices open to everyone, others may hold them, and that mustn't stop a save.
   if (next.listReserve > current.listReserve && stock - next.walkinReserve - next.listReserve < others)
     return {
-      error: `Other people already hold ${slicesText(others)}, so you can keep up to ${Math.max(0, stock - next.walkinReserve - others)} for the priority list.`,
+      error: `The priority list reserve can't exceed ${Math.max(0, stock - next.walkinReserve - others)}: other customers already hold ${slicesText(others)}.`,
       field: "listReserve",
     };
   if (usage.passes > 0 && next.windowMinutes !== current.windowMinutes)
     return {
-      error: "Collection windows can't be changed once passes are sold, because passes are booked into them.",
+      error: "Collection windows can't be changed once passes are sold.",
       field: "windowMinutes",
     };
   const kept = new Set(windowsOf(next).map((w) => w.id));
   for (const [id, count] of usage.windows) {
     if (count > 0 && id !== "any" && !kept.has(id))
       return {
-        error: `That time would drop a collection window that ${count} pass${count === 1 ? " is" : "es are"} booked into.`,
+        error: `This change removes a collection window with ${count} booked pass${count === 1 ? "" : "es"}.`,
         field: "end",
       };
     if (count > next.windowCapacity && id !== "any")
       return {
-        error: `A collection window already has ${count} passes, so its capacity can't be less than that.`,
+        error: `Passes per window can't be less than ${count}: a window already has that many booked.`,
         field: "windowCapacity",
       };
   }
@@ -379,28 +379,28 @@ export function parsePopupForm(read, readAll) {
     const raw = read(key);
     const n = Number(raw);
     if (!/^\d+$/.test(raw) || n < min || n > max) {
-      errors[key] = `A whole number from ${min} to ${max}.`;
+      errors[key] = `Enter a whole number from ${min} to ${max}.`;
       return min;
     }
     return n;
   };
-  const title = text("title", 80, "Give it a title.");
-  const venue = text("venue", 120, "Add the venue.");
-  const area = text("area", 120, "Add the area.");
+  const title = text("title", 80, "Enter a title.");
+  const venue = text("venue", 120, "Enter a venue.");
+  const area = text("area", 120, "Enter an area.");
   const place = read("mapsQuery");
   const mapsQuery = isMapsLink(`https://${place}`) ? `https://${place}` : place;
   // Cut short, a link opens the wrong place, so a long one is refused instead.
-  if (mapsQuery.length > MAPS_MAX) errors.mapsQuery = "That's too long. In Google Maps, tap Share, then Copy link.";
-  else if (isLink(mapsQuery) && !isMapsLink(mapsQuery))
-    errors.mapsQuery = "Paste a link from Google Maps, or type the place's name.";
+  if (mapsQuery.length > MAPS_MAX) errors.mapsQuery = "Link too long. In Google Maps, use Share, then Copy link.";
+  else if (isLink(mapsQuery) && !isMapsLink(mapsQuery)) errors.mapsQuery = "Enter a Google Maps link or a place name.";
   const { startsAt, endsAt } = eventTimes(read("date"), read("start"), read("end"));
-  if (!startsAt) errors.start = "Choose a date and start time.";
-  if (!endsAt) errors.end = "Choose an end time.";
-  if (startsAt && endsAt && ms(endsAt) - ms(startsAt) > 16 * 60 * 60_000) errors.end = "That's over 16 hours.";
+  if (!startsAt) errors.start = "Select a date and start time.";
+  if (!endsAt) errors.end = "Select an end time.";
+  if (startsAt && endsAt && ms(endsAt) - ms(startsAt) > 16 * 60 * 60_000)
+    errors.end = "Duration can't exceed 16 hours.";
 
   const price = read("price").replace(/rm|,|\s/gi, "");
   const priceSen = /^\d+(\.\d{1,2})?$/.test(price) ? Math.round(Number(price) * 100) : 0;
-  if (priceSen < 100 || priceSen > 100_000) errors.price = "A price from RM1 to RM1,000.";
+  if (priceSen < 100 || priceSen > 100_000) errors.price = "Enter a price from RM1 to RM1,000.";
   const perPersonMax = whole("perPersonMax", 1, 20);
   const walkinReserve = whole("walkinReserve", 0, 2000);
   const listReserve = whole("listReserve", 0, 2000);
@@ -413,11 +413,12 @@ export function parsePopupForm(read, readAll) {
 
   const opensAt = read("opensDate") || read("opensTime") ? mytInstant(read("opensDate"), read("opensTime")) : null;
   if ((read("opensDate") || read("opensTime")) && !opensAt)
-    errors.opens = "Choose a date and time, or leave both empty.";
+    errors.opens = "Select a date and time, or leave both blank.";
   const cutoffAt = read("cutoffDate") || read("cutoffTime") ? mytInstant(read("cutoffDate"), read("cutoffTime")) : null;
   if ((read("cutoffDate") || read("cutoffTime")) && !cutoffAt)
-    errors.cutoff = "Choose a date and time, or leave both empty.";
-  if (startsAt && cutoffAt && ms(cutoffAt) > ms(startsAt)) errors.cutoff = "The cut-off must be before the start.";
+    errors.cutoff = "Select a date and time, or leave both blank.";
+  if (startsAt && cutoffAt && ms(cutoffAt) > ms(startsAt))
+    errors.cutoff = "Pre-orders must close before the pop-up starts.";
   if (opensAt && (cutoffAt ?? startsAt) && ms(opensAt) >= ms(cutoffAt ?? startsAt ?? opensAt))
     errors.opens = "Pre-orders must open before they close.";
 
@@ -433,17 +434,16 @@ export function parsePopupForm(read, readAll) {
     const slug = (slugs[i] ?? "").trim() || slugify(name);
     const stock = Number(stockRaw);
     const row = `flavour-${i}`;
-    if (!name || !slug) errors[row] = "Give this flavour a name.";
-    else if (!/^\d+$/.test(stockRaw) || stock > 2000)
-      errors[row] = `${name}: slices must be a whole number up to 2000.`;
+    if (!name || !slug) errors[row] = "Enter a flavour name.";
+    else if (!/^\d+$/.test(stockRaw) || stock > 2000) errors[row] = `${name}: stock must be a whole number up to 2000.`;
     else if (flavours.some((f) => f.slug === slug)) errors[row] = `${name} is listed twice.`;
     else flavours.push({ slug, name, stock });
   });
   const stock = flavours.reduce((n, f) => n + f.stock, 0);
   if (!errors.walkinReserve && !Object.keys(errors).some((k) => k.startsWith("flavour-"))) {
-    if (walkinReserve > stock) errors.walkinReserve = "The walk-in reserve can't be more than the slices you have.";
+    if (walkinReserve > stock) errors.walkinReserve = "The walk-in reserve can't exceed total stock.";
     else if (!errors.listReserve && listReserve > stock - walkinReserve)
-      errors.listReserve = `That's more than the ${slicesText(stock - walkinReserve)} you have for pre-orders.`;
+      errors.listReserve = `The priority list reserve can't exceed the ${slicesText(stock - walkinReserve)} available for pre-order.`;
   }
 
   /** @type {{ icon: Icon, text: string }[]} */
@@ -473,7 +473,7 @@ export function parsePopupForm(read, readAll) {
     });
   });
   const cover = read("cover");
-  if (cover && !/^[A-Za-z0-9_-]{1,80}$/.test(cover)) errors.cover = "Choose a photo from the list.";
+  if (cover && !/^[A-Za-z0-9_-]{1,80}$/.test(cover)) errors.cover = "Select a photo from the list.";
 
   if (Object.keys(errors).length || !startsAt || !endsAt) return { ok: false, errors };
   return {
@@ -522,28 +522,27 @@ export function parsePopupForm(read, readAll) {
  * @returns {{ ok: true, value: Preorder } | { ok: false, error: string }}
  */
 export function parsePreorder(rawLines, rawWindow, p) {
-  if (!Array.isArray(rawLines)) return { ok: false, error: "Choose at least one slice." };
+  if (!Array.isArray(rawLines)) return { ok: false, error: "Select at least one slice." };
   /** @type {PreorderLine[]} */
   const lines = [];
   for (const raw of rawLines.slice(0, 20)) {
     const line = raw !== null && typeof raw === "object" ? /** @type {Record<string, unknown>} */ (raw) : {};
     const flavour = p.flavours.find((f) => f.slug === line.slug);
     const qty = line.qty;
-    if (!flavour) return { ok: false, error: "One of those flavours isn't at this pop-up any more. Please refresh." };
+    if (!flavour) return { ok: false, error: "A selected flavour is no longer available. Refresh the page." };
     if (typeof qty !== "number" || !Number.isInteger(qty) || qty < 0 || qty > p.perPersonMax)
-      return { ok: false, error: `Choose up to ${p.perPersonMax} slices.` };
+      return { ok: false, error: `Select up to ${p.perPersonMax} slices.` };
     if (qty === 0) continue;
     if (lines.some((l) => l.slug === flavour.slug)) return { ok: false, error: `${flavour.name} is listed twice.` };
     lines.push({ slug: flavour.slug, name: flavour.name, qty });
   }
   const slices = lines.reduce((n, l) => n + l.qty, 0);
-  if (slices === 0) return { ok: false, error: "Choose at least one slice." };
-  if (slices > p.perPersonMax)
-    return { ok: false, error: `Each person can pre-order up to ${p.perPersonMax} slices for this pop-up.` };
+  if (slices === 0) return { ok: false, error: "Select at least one slice." };
+  if (slices > p.perPersonMax) return { ok: false, error: `The limit is ${p.perPersonMax} slices per person.` };
   const windows = windowsOf(p);
   const windowId = windows.length ? (typeof rawWindow === "string" ? rawWindow : "") : "any";
   if (windows.length && !windows.some((w) => w.id === windowId))
-    return { ok: false, error: "Choose a time to collect." };
+    return { ok: false, error: "Select a collection time." };
   return { ok: true, value: { lines, slices, windowId } };
 }
 
@@ -553,7 +552,7 @@ export const slicesText = (n) => `${n} ${sliceWord(n)}`;
 export const sliceWord = (n) => (n === 1 ? "slice" : "slices");
 
 /** What someone off the priority list hears once only its slices are left. */
-export const LIST_ONLY = "The slices left are kept for the priority list.";
+export const LIST_ONLY = "Remaining slices are reserved for the priority list.";
 
 /**
  * Why this pre-order can't be placed right now, or null if it fits. The store re-checks the same rules atomically;
@@ -566,30 +565,30 @@ export const LIST_ONLY = "The slices left are kept for the priority list.";
 export function preorderProblem(p, { inv, usage, kept }, order, person, onList) {
   if (person.slices + order.slices > p.perPersonMax) {
     if (person.unpaid)
-      return `You already have a checkout open for this pop-up. Finish paying for it, or wait for it to let go of its slices, then order again.`;
+      return `You already have an open checkout for this pop-up. Complete payment, or wait for it to expire before ordering again.`;
     const more = Math.max(0, p.perPersonMax - person.slices);
     return more === 0
-      ? `You already have ${slicesText(person.slices)} on passes for this pop-up, which is the most one person can pre-order.`
-      : `You already have ${slicesText(person.slices)} on passes for this pop-up, so you can add ${more} more.`;
+      ? `You’ve reached the limit per person for this pop-up (${slicesText(person.slices)}).`
+      : `You already have ${slicesText(person.slices)} for this pop-up. You can add up to ${more} more.`;
   }
   if (order.windowId !== "any" && (usage.windows.get(order.windowId) ?? 0) >= p.windowCapacity)
-    return "That collection time has just filled up. Please choose another.";
+    return "This collection time is now full. Select another.";
   for (const line of order.lines) {
     const f = inv.flavours.find((x) => x.slug === line.slug);
     if (!f || f.left < line.qty)
       return !f || f.left === 0
-        ? `${line.name} has just sold out. Please choose another flavour.`
-        : `Only ${slicesText(f.left)} of ${line.name} left. Please choose fewer.`;
+        ? `${line.name} is sold out. Select another flavour.`
+        : `Only ${slicesText(f.left)} of ${line.name} available. Reduce the quantity.`;
   }
   if (inv.poolLeft < order.slices)
     return inv.poolLeft === 0
-      ? "Pre-orders have just sold out. Walk-ins are welcome while slices last."
-      : `Only ${slicesText(inv.poolLeft)} left to pre-order. Please choose fewer.`;
+      ? "Pre-orders are sold out. Walk-ins are welcome while slices last."
+      : `Only ${slicesText(inv.poolLeft)} available to pre-order. Reduce the quantity.`;
   const forOthers = leftForOthers({ inv, kept });
   if (!onList && forOthers < order.slices)
     return forOthers === 0
-      ? `${LIST_ONLY} Any they don't take open to everyone ${shortMoment(opensAt(p) ?? p.startsAt)}.`
-      : `Only ${slicesText(forOthers)} left for now. The rest are kept for the priority list. Please choose fewer.`;
+      ? `${LIST_ONLY} Unsold slices open to everyone ${shortMoment(opensAt(p) ?? p.startsAt)}.`
+      : `Only ${slicesText(forOthers)} available. The rest are reserved for the priority list. Reduce the quantity.`;
   return null;
 }
 

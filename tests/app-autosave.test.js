@@ -147,8 +147,8 @@ test("a pop-up's preview draws from the first keystroke, naming what's missing",
   const { draft } = await loadNewPopup(adminHarness().ctx());
   const state = { usage: null, publishedAt: null, now: NOW };
   const empty = popupPreview(draft, state);
-  assert.deepEqual(empty.missing, ["title", "venue", "area", "date and times"]);
-  assert.match(empty.body, /Your pop-up/);
+  assert.deepEqual(empty.missing, ["title", "venue", "area", "date and time"]);
+  assert.match(empty.body, /Pop-up title/);
   const typed = {
     ...draft,
     title: "Slice <night>",
@@ -163,7 +163,7 @@ test("a pop-up's preview draws from the first keystroke, naming what's missing",
     ],
   };
   const half = popupPreview(typed, state);
-  assert.deepEqual(half.missing, ["Pandan's slices"]);
+  assert.deepEqual(half.missing, ["Pandan stock"]);
   assert.match(half.body, /Slice &lt;night&gt;/, "escaped as the page escapes it");
   assert.match(half.body, /Mango/);
   assert.doesNotMatch(half.body, /Pandan/);

@@ -25,7 +25,7 @@ function PassRows({ passes }: { passes: { id: string; name: string; lines: strin
           <th scope="col">Name</th>
           <th scope="col">Slices</th>
           <th scope="col">
-            <span className="sr-only">Handed over</span>
+            <span className="sr-only">Collected</span>
           </th>
         </tr>
       </thead>
@@ -79,10 +79,10 @@ function Prep() {
                   </th>
                 ) : null}
                 <th scope="col" className="num">
-                  Cut
+                  Stock
                 </th>
                 <th scope="col" className="num">
-                  Left
+                  Remaining
                 </th>
               </tr>
             </thead>
@@ -102,9 +102,7 @@ function Prep() {
           </table>
         </TableScroll>
         {v.unpaid ? (
-          <p className="hint">
-            Held slices belong to checkouts still being paid. If one isn't paid in time, they go back on sale.
-          </p>
+          <p className="hint">Held slices are in unpaid checkouts. They're released if payment isn't completed.</p>
         ) : null}
       </section>
       {v.windows ? (

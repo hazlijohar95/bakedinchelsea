@@ -47,7 +47,7 @@ export function menuPage({ products, settings, collection }) {
     })),
   ];
   return html`<header class="menu-head">
-  <h1 class="h1">Pick a cake</h1>
+  <h1 class="h1">Cakes</h1>
   <p class="lede">Baked for the day you choose${settings.leadDays ? `, ${daysAhead(settings)}` : ""}. Collect in ${settings.pickupArea}.</p>
 </header>
 ${settings.ordersOpen ? "" : paused()}
@@ -67,14 +67,14 @@ ${settings.ordersOpen ? "" : paused()}
     ${products.map((p) => cakeCard(p, { hidden: outside(p), eager: shown.indexOf(p) >= 0 && shown.indexOf(p) < 2 }))}
   </ul>
   <p class="visually-hidden" role="status" id="menu-status"></p>
-  <p class="muted" id="menu-empty" ${shown.length ? raw("hidden") : ""}>Nothing in this collection right now. <a href="/shop#menu" data-collection="">See every cake</a>.</p>
+  <p class="muted" id="menu-empty" ${shown.length ? raw("hidden") : ""}>No cakes in this collection. <a href="/shop#menu" data-collection="">View all cakes</a></p>
 </section>
 </div>
 
 <aside class="ask">
   <div>
-    <h2 class="h2">Something else in mind?</h2>
-    <p>Tell Marina about the occasion, the flavours and the look. She replies with a quote.</p>
+    <h2 class="h2">Custom cakes</h2>
+    <p>Share the occasion, flavours and design to receive a quote.</p>
   </div>
   <a class="btn" href="/custom">Request a custom cake</a>
 </aside>
@@ -86,8 +86,8 @@ ${howItWorks(settings)}`;
 function howItWorks(settings) {
   /** @type {[import("../../site/js/icons.js").IconName, string, string][]} */
   const steps = [
-    ["cake", "Pick a cake", "Choose a size, and add a chocolate plaque with your message if you like."],
-    ["calendar", "Pick a day", `Choose a day${settings.leadDays ? ` ${daysAhead(settings)}` : ""} and a time.`],
+    ["cake", "Select a cake", "Choose a size and add an optional chocolate plaque message."],
+    ["calendar", "Select a date", `Select a date${settings.leadDays ? ` ${daysAhead(settings)}` : ""} and a time.`],
     ["bag", "Collect", `Pay by FPX, card or e-wallet, then collect in ${settings.pickupArea}.`],
   ];
   return html`<section class="how-section" aria-labelledby="how-title">
@@ -99,5 +99,5 @@ function howItWorks(settings) {
 }
 
 export function paused() {
-  return html`<p class="notice" role="status"><strong>Ordering is paused for now.</strong> The menu is still here to browse. Check back soon, or <a href="/contact/">get in touch</a>.</p>`;
+  return html`<p class="notice" role="status"><strong>Ordering is temporarily paused.</strong> You can still browse the menu. For help, <a href="/contact/">contact us</a>.</p>`;
 }

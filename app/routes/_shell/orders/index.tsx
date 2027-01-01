@@ -38,7 +38,7 @@ function PassRow({ pass }: { pass: NonNullable<OrdersView["pass"]> }) {
           <span className="cell-name">{pass.name}</span>
           <span className="row-meta">
             <span className="cell-when">{pass.id}</span>
-            <span>Pass for {pass.popup}</span>
+            <span>Pop-up pass: {pass.popup}</span>
           </span>
           {pass.standing === "paid" ? null : (
             <span className="cell-status">
@@ -60,14 +60,13 @@ function SearchResults({ v }: { v: OrdersView }) {
       {v.orders.length ? <OrderRows orders={v.orders} settings={v.settings} dated /> : null}
       {v.older ? (
         <p className="muted search-note">
-          Only the {v.orders.length} with the latest collection days are here. Type more of the name or phone to find an
-          older one.
+          Showing the {v.orders.length} orders with the latest collection dates. Refine your search to find older
+          orders.
         </p>
       ) : null}
       {v.byNumber ? null : (
         <p className="muted search-note">
-          Older orders past the privacy period have no name, email or phone to search by. Search by order number
-          instead.
+          Contact details are removed from orders past the retention period. Search for those by order number.
         </p>
       )}
     </>
@@ -83,7 +82,7 @@ const USUAL: Partial<Record<Show, Standing>> = {
 };
 
 const held = (o: ListedOrder) =>
-  o.status === "pending_payment" && o.holdUntil ? `Held until ${dateTime(o.holdUntil)}` : undefined;
+  o.status === "pending_payment" && o.holdUntil ? `Hold expires ${dateTime(o.holdUntil)}` : undefined;
 
 function ShowList({ v }: { v: OrdersView }) {
   if (!v.orders.length) return <Calm>{EMPTY[v.show]}</Calm>;
@@ -127,7 +126,7 @@ function Orders() {
         <SearchResults v={v} />
       ) : (
         <>
-          <nav className="chips" aria-label="Which orders">
+          <nav className="chips" aria-label="Order filters">
             {SHOW_IDS.map((id) => {
               const n = v.counts[id];
               return (

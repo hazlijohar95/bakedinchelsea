@@ -93,45 +93,45 @@ export async function failedEmails(db, now, today, orderId) {
  */
 export const FAILED = {
   confirmation: {
-    title: "Confirmation email didn't send",
-    todo: "Let them know the order is booked.",
-    task: (name) => `Tell ${name} the order is booked`,
+    title: "Confirmation email failed",
+    todo: "Notify the customer that the order is confirmed.",
+    task: (name) => `Notify ${name}: order confirmed`,
     tone: "problem",
   },
   quote: {
-    title: "Quote email didn't send",
-    todo: "Send them the payment link yourself.",
-    task: (name) => `Send ${name} the payment link`,
+    title: "Quote email failed",
+    todo: "Send the payment link to the customer manually.",
+    task: (name) => `Send payment link to ${name}`,
     tone: "problem",
   },
   ready: {
-    title: "Ready email didn't send",
-    todo: "Let them know it's ready to collect.",
-    task: (name) => `Tell ${name} it's ready to collect`,
+    title: "Ready for collection email failed",
+    todo: "Notify the customer that the order is ready for collection.",
+    task: (name) => `Notify ${name}: ready for collection`,
     tone: "problem",
   },
   cancelled: {
-    title: "Cancellation email didn't send",
-    todo: "Let them know it's cancelled.",
-    task: (name) => `Tell ${name} the order is cancelled`,
+    title: "Cancellation email failed",
+    todo: "Notify the customer that the order is cancelled.",
+    task: (name) => `Notify ${name}: order cancelled`,
     tone: "problem",
   },
   refunded: {
-    title: "Refund email didn't send",
-    todo: "Let them know their refund is on its way.",
-    task: (name) => `Tell ${name} the refund is on its way`,
+    title: "Refund email failed",
+    todo: "Notify the customer that the refund has been issued.",
+    task: (name) => `Notify ${name}: refund issued`,
     tone: "problem",
   },
   thank_you: {
-    title: "Thank-you email didn't send",
-    todo: "Send it again, or let it go.",
-    task: (name) => `Resend ${name}'s thank-you, or let it go`,
+    title: "Thank-you email failed",
+    todo: "Resend the email if needed.",
+    task: (name) => `Resend thank-you email to ${name} (optional)`,
     tone: "todo",
   },
   changed: {
-    title: "Change email didn't send",
-    todo: "Let them know the new details.",
-    task: (name) => `Tell ${name} the new details`,
+    title: "Order update email failed",
+    todo: "Notify the customer of the updated details.",
+    task: (name) => `Notify ${name}: order updated`,
     tone: "problem",
   },
 };
@@ -147,16 +147,17 @@ const who = (o) => o.name || "a customer";
 
 /** @param {RefundOwed} o @returns {InboxItem} */
 function refundItem(o) {
-  const why = o.late ? "Paid after you cancelled." : "Cancelled after paying.";
+  const why = o.late ? "Paid after cancellation." : "Cancelled after payment.";
   const base = { tone: /** @type {const} */ ("problem"), href: refundHref(o) };
   if (o.popupId) {
     return {
       ...base,
-      title: `Refund ${who(o)} ${rm(o.totalSen)}`,
+      title: `Refund ${rm(o.totalSen)} to ${who(o)}`,
       detail: `${o.popupTitle ?? "Pop-up"} pass. ${why}`,
     };
   }
-  if (o.bakeable) return { ...base, title: `Refund or bake for ${who(o)}`, detail: `${rm(o.totalSen)}. ${why}` };
+  if (o.bakeable)
+    return { ...base, title: `Refund or reinstate order for ${who(o)}`, detail: `${rm(o.totalSen)}. ${why}` };
   return {
     ...base,
     title: `Refund ${who(o)}`,
@@ -211,23 +212,23 @@ export function needsYou(v) {
     items.push({
       tone: "problem",
       href: `/admin/orders/${o.id}`,
-      title: `Did ${who(o)} collect?`,
-      detail: `Due ${shortDate(o.pickupDate)}, not marked collected.`,
+      title: `Confirm collection: ${who(o)}`,
+      detail: `Due ${shortDate(o.pickupDate)}. Not marked as collected.`,
     });
   }
   if (v.invite) {
     items.push({
       tone: "todo",
       href: "/admin/waitlist",
-      title: `Invite ${count(v.invite.people, "person", "people")} to the pop-up`,
-      detail: `${count(v.invite.slices, "slice")} not spoken for. Everyone can order from ${shortMoment(v.invite.until)}.`,
+      title: `Send ${count(v.invite.people, "waitlist invitation")}`,
+      detail: `${count(v.invite.slices, "slice")} unallocated. Pre-orders open to everyone ${shortMoment(v.invite.until)}.`,
     });
   }
   for (const r of v.requests.slice(0, REQUESTS_SHOWN)) {
     items.push({
       tone: "todo",
       href: `/admin/requests/${r.id}`,
-      title: `Quote ${who(r)}'s custom cake`,
+      title: `Send custom cake quote to ${who(r)}`,
       detail: `For ${isDate(r.wantedDate) ? shortDate(r.wantedDate) : r.wantedDate}.`,
     });
   }
@@ -236,8 +237,8 @@ export function needsYou(v) {
     items.push({
       tone: "todo",
       href: "/admin/requests",
-      title: `${count(v.requestCount - shown, "more request")} to quote`,
-      detail: "See all custom requests.",
+      title: `${count(v.requestCount - shown, "more request")} awaiting a quote`,
+      detail: "View all custom requests.",
     });
   }
   return items;

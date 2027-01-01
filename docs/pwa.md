@@ -22,7 +22,7 @@ bakedinchelsea.com installs to a phone's home screen as "Chelsea". Installed, it
 
 ## When you change something
 
-- **Any CSS or JS file a page loads, `orders.html` or `offline.html`.** Run `node tools/sw-version.mjs`. `npm test` fails until you do, and the failure prints the command. The version is a hash of `sw.js` and every precached file. A new version makes phones install the new worker, which takes over at once. Pages already open keep the scripts they loaded and show "A new version of the shop is ready" with a Refresh button. Nothing reloads on its own, and the note never appears on `/checkout`. The next page opened gets the new release whole.
+- **Any CSS or JS file a page loads, `orders.html` or `offline.html`.** Run `node tools/sw-version.mjs`. `npm test` fails until you do, and the failure prints the command. The version is a hash of `sw.js` and every precached file. A new version makes phones install the new worker, which takes over at once. Pages already open keep the scripts they loaded and show "A new version is available" with a Refresh button. Nothing reloads on its own, and the note never appears on `/checkout`. The next page opened gets the new release whole.
 - **A new script or stylesheet on a page.** Add it to `PRECACHE` in `sw.js`. A test fails if a page, or a module one imports, loads a file the precache lacks.
 - **`head.js`, or the header, footer, icon or font links in `worker/shop/layout.js`.** Run `node tools/page-frame.mjs`. A test checks that the shop's `shell()` and all the static pages carry the same lines and the same icon links.
 - **`sw.js`.** `npm run typecheck` checks it on its own, against the service worker types (`jsconfig.sw.json`).

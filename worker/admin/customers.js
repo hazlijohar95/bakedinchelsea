@@ -37,7 +37,7 @@ function summaryOf(p) {
     p.waitlist ? "waitlist" : "",
     p.priority ? "priority list" : "",
   ].filter(Boolean);
-  const line = did.join(", ") || (p.accountOnly ? "only an account so far" : "started an order but didn't pay");
+  const line = did.join(", ") || (p.accountOnly ? "account only" : "no completed orders");
   return line[0].toUpperCase() + line.slice(1);
 }
 
@@ -68,7 +68,7 @@ export async function loadCustomers(c, { show = "", q = "", page = "" }) {
       phone: p.phone,
       email: p.email,
       summary: summaryOf(p),
-      here: filter === "accounts" && p.here ? `Last here ${dayMonthYear(p.here)}` : "",
+      here: filter === "accounts" && p.here ? `Last active ${dayMonthYear(p.here)}` : "",
     })),
   };
 }
@@ -77,7 +77,7 @@ export async function loadCustomers(c, { show = "", q = "", page = "" }) {
 
 /** @type {Record<string, { label: string, tone: string }>} */
 const REQUEST = {
-  new: { label: "Needs a quote", tone: "wait" },
+  new: { label: "Awaiting quote", tone: "wait" },
   quoted: { label: "Quoted", tone: "go" },
   declined: { label: "Declined", tone: "off" },
 };
@@ -87,12 +87,12 @@ const signupPill = (s) =>
   s.invited
     ? { label: "Invited", tone: "go" }
     : s.declined || s.pick === -1
-      ? { label: "Not this time", tone: "off" }
+      ? { label: "Not selected", tone: "off" }
       : s.pick === 1
         ? { label: "Shortlisted", tone: "warm" }
         : s.confirmed
-          ? { label: "Waiting", tone: "wait" }
-          : { label: "Not confirmed", tone: "off" };
+          ? { label: "Pending", tone: "wait" }
+          : { label: "Email not confirmed", tone: "off" };
 
 /**
  * One person, by the id of any record of theirs. Null when there is no such record, or its contact details have been
@@ -110,11 +110,11 @@ export async function loadCustomer(c, id) {
       id: o.id,
       href: `/admin/orders/${o.id}`,
       at: o.at,
-      title: o.kind === "popup" ? `Pass for ${o.popupTitle ?? "a pop-up"}` : o.what || "Cake order",
+      title: o.kind === "popup" ? `Pop-up pass${o.popupTitle ? `: ${o.popupTitle}` : ""}` : o.what || "Cake order",
       detail: [o.kind === "popup" ? o.what : `For ${longDate(o.day)}`, rm(o.totalSen)].filter(Boolean).join(", "),
       note: o.note,
       pill: o.refundOwed
-        ? { label: "Refund owed", tone: "wait" }
+        ? { label: "Refund due", tone: "wait" }
         : // A paid pass has nothing to bake for it, so it has no status worth saying.
           o.kind === "popup" && o.standing === "paid"
           ? null
@@ -142,7 +142,7 @@ export async function loadCustomer(c, id) {
       id: p.id,
       href: `/admin/priority/${p.id}`,
       at: p.at,
-      title: `Number ${p.position} on the priority list`,
+      title: `Priority list, position ${p.position}`,
       detail: "",
       note: p.note,
       pill: null,
@@ -195,9 +195,9 @@ export const ADJUST_MAX = 10_000;
 const entryTitle = (e) =>
   ({
     earned: "Earned",
-    spent: "Used",
-    adjusted: e.points > 0 ? "Added" : "Taken off",
-    expired: "Ran out",
+    spent: "Redeemed",
+    adjusted: e.points > 0 ? "Added" : "Deducted",
+    expired: "Expired",
   })[e.kind];
 
 /**
@@ -226,7 +226,7 @@ export async function changePoints(c, form) {
   const id = field(form, "id", 40);
   const ref = field(form, "ref", 80);
   const customer = RECORD.test(id) && ref ? await loadCustomer(c, id) : null;
-  if (!customer?.email) return { error: "That customer isn't there any more." };
+  if (!customer?.email) return { error: "Customer not found." };
   const typed = field(form, "points", 10).replace(/[,\s]/g, "");
   const n = /^\d+$/.test(typed) ? Number(typed) : 0;
   if (n < 1 || n > ADJUST_MAX)
@@ -235,7 +235,7 @@ export async function changePoints(c, form) {
       field: "points",
     };
   const reason = field(form, "reason", 200);
-  if (!reason) return { error: "Say why, so it makes sense later.", field: "reason" };
+  if (!reason) return { error: "Enter a reason.", field: "reason" };
   const taking = field(form, "way", 4) === "take";
   const done = await adjustPoints(
     c.env.DB,
@@ -244,7 +244,7 @@ export async function changePoints(c, form) {
   );
   if (!done)
     return {
-      error: `They have ${pointsText(customer.points?.balance ?? 0)}, so you can't take off that many.`,
+      error: `Exceeds the available balance (${pointsText(customer.points?.balance ?? 0)}).`,
       field: "points",
     };
   return { to: withFlash(`/admin/customers/${id}`, taking ? "points_taken" : "points_given") };

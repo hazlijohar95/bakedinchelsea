@@ -47,12 +47,12 @@ const NAMES = 10;
 
 /** Which signups a list shows. */
 export const SHOWS = /** @type {const} */ ({
-  all: "Everyone",
+  all: "All",
   review: "To review",
   shortlist: "Shortlisted",
   invited: "Invited",
   bought: "Pre-ordered",
-  passed: "Not this time",
+  passed: "Excluded",
 });
 /** @typedef {keyof typeof SHOWS} Show */
 /** @param {string} v @returns {v is Show} */
@@ -320,8 +320,8 @@ export async function pickEntry(c, form) {
   if (!(await setPick(c.env.DB, w.id, id, pick, c.now)))
     return {
       error: (await waitlistOfEntry(c.env.DB, id))
-        ? "They're invited, so they could still buy. Take back the invitation first."
-        : "They're no longer on the waitlist.",
+        ? "This entry has an active invitation. Revoke it first."
+        : "This entry is no longer on the waitlist.",
     };
   return { to: back(form, "/admin/waitlist") };
 }
@@ -332,7 +332,7 @@ export async function saveEntryNote(c, form) {
   const id = field(form, "id", 36);
   const note = field(form, "note", 300);
   if (!w || !ENTRY_ID.test(id)) return { to: "/admin/waitlist" };
-  if (!(await setNote(c.env.DB, w.id, id, note, c.now))) return { error: "They're no longer on the waitlist." };
+  if (!(await setNote(c.env.DB, w.id, id, note, c.now))) return { error: "This entry is no longer on the waitlist." };
   return { to: withFlash(`/admin/waitlist/${id}`, note ? "noted" : "note_cleared") };
 }
 
@@ -349,16 +349,16 @@ export async function invite(c, form) {
   if (!w) return { to: "/admin/waitlist" };
   const live = w.popupId ? await livePopup(c.env.DB, w.popupId, c.now) : null;
   const problem = inviteProblem(live, c.now);
-  if (problem || !live) return { error: problem ?? "Choose the pop-up first." };
+  if (problem || !live) return { error: problem ?? "Select a linked pop-up first." };
   const ranked = rank(await entriesOf(c.env.DB, w, c.now));
   const chosen = new Set(form.getAll("ids"));
-  if (!chosen.size) return { error: "Choose who to invite first." };
+  if (!chosen.size) return { error: "Select at least one entry to invite." };
   const people = ranked.filter((e) => chosen.has(e.id));
   const ids = people.filter(field(form, "which", 5) === "next" ? nextUp : invitable).map((e) => e.id);
   // Pressed again after an answer that never came: the page comes back as it now stands, and says so.
   if (people.length && people.every((e) => e.inviteId))
     return { to: withFlash(back(form, `/admin/waitlist?w=${w.id}`), "invited_already") };
-  if (!ids.length) return { error: "Those people are already invited, set aside, or have pre-ordered." };
+  if (!ids.length) return { error: "The selected entries are already invited, excluded or pre-ordered." };
   await inviteEntries(c.env.DB, w.id, ids, live.popup.id, c.now);
   c.waitUntil(sendInvitations(c.env, c.now));
   return { to: withFlash(back(form, `/admin/waitlist?w=${w.id}`), emailsFrom(live) ? "invited_later" : "invited") };
@@ -375,7 +375,7 @@ export async function actOnTicked(c, form) {
   const w = await waitlistOf(c, form);
   if (!w) return { to: "/admin/waitlist" };
   const ids = [...new Set(form.getAll("ids").filter((v) => typeof v === "string"))].filter((id) => ENTRY_ID.test(id));
-  if (!ids.length) return { error: "Tick some people first." };
+  if (!ids.length) return { error: "Select at least one entry." };
   // Someone invited since the page was drawn stays as they are: they could still buy.
   await Promise.all(ids.map((id) => setPick(c.env.DB, w.id, id, what === "pass" ? -1 : 1, c.now)));
   return { to: withFlash(back(form, `/admin/waitlist?w=${w.id}`), what === "pass" ? "set_aside" : "shortlisted") };
@@ -386,7 +386,7 @@ export async function revoke(c, form) {
   const id = field(form, "id", 36);
   if (!ENTRY_ID.test(id)) return { to: "/admin/waitlist" };
   const done = await revokeInvite(c.env.DB, id, c.now);
-  if (!done) return { error: "That invitation has been used for a pass, so it stays." };
+  if (!done) return { error: "This invitation has already been used and can't be revoked." };
   return { to: withFlash(`/admin/waitlist/${id}`, "invite_revoked") };
 }
 
@@ -398,9 +398,9 @@ export async function declineRest(c, form) {
   const w = await waitlistOf(c, form);
   if (!w) return { to: "/admin/waitlist" };
   if (waitlistPhase(w, c.now) !== "closed")
-    return { error: "Wait until the waitlist closes, so nobody who joins after this is left out." };
+    return { error: "“Not selected” emails can only be sent after the waitlist closes." };
   const n = await declineUninvited(c.env.DB, w.id, c.now);
-  if (!n) return { error: "Everyone not invited has already been told." };
+  if (!n) return { error: "All remaining entries have already been notified." };
   c.waitUntil(runWaitlistSchedules(c.env, c.now));
   return { to: withFlash(`/admin/waitlist?w=${w.id}`, "declines_queued") };
 }
@@ -412,13 +412,13 @@ export async function declineRest(c, form) {
  */
 export function waitlistFields(form) {
   const title = field(form, "title", 60);
-  if (!title) return { ok: false, error: "Give the waitlist a name, such as the pop-up's.", field: "title" };
+  if (!title) return { ok: false, error: "Enter a name.", field: "title" };
   const opensAt = mytInstant(field(form, "opensDate", 10), field(form, "opensTime", 5));
-  if (!opensAt) return { ok: false, error: "Choose when it opens: a date and a time.", field: "opensDate" };
+  if (!opensAt) return { ok: false, error: "Select an opening date and time.", field: "opensDate" };
   const closesAt = mytInstant(field(form, "closesDate", 10), field(form, "closesTime", 5));
-  if (!closesAt) return { ok: false, error: "Choose when it closes: a date and a time.", field: "closesDate" };
+  if (!closesAt) return { ok: false, error: "Select a closing date and time.", field: "closesDate" };
   if (Date.parse(closesAt) <= Date.parse(opensAt))
-    return { ok: false, error: "It has to close after it opens.", field: "closesDate" };
+    return { ok: false, error: "The closing time must be after the opening time.", field: "closesDate" };
   const popupId = field(form, "popupId", 40) || null;
   const flavours = [
     ...new Set(
@@ -440,7 +440,7 @@ async function opensTooSoon(c, f) {
   const popup = f.popupId ? await getPopup(c.env.DB, f.popupId) : null;
   if (popup?.status !== "published" || !opensBeforeWaitlistCloses(popup, f, c.now)) return null;
   return {
-    error: `Pre-orders for ${popup.title} open to everyone ${popup.opensAt ? dateTime(popup.opensAt) : "already"}, before this waitlist closes. Close it sooner, or open pre-orders later.`,
+    error: `The waitlist must close before ${popup.title} pre-orders open to everyone (${popup.opensAt ? dateTime(popup.opensAt) : "already open"}).`,
     field: "closesDate",
   };
 }
@@ -454,13 +454,13 @@ export async function saveWaitlist(c, form) {
   if (parsed.value.popupId !== w.popupId) {
     const popups = await listPopups(c.env.DB, { statuses: ["draft", "published"] });
     if (parsed.value.popupId && !popups.some((p) => p.id === parsed.value.popupId))
-      return { error: "Choose a pop-up from the list.", field: "popupId" };
+      return { error: "Select a pop-up from the list.", field: "popupId" };
     // Changing it would hide people whose links still let them in at the pop-up they were invited to.
     const from = popups.find((p) => p.id === w.popupId && Date.parse(p.endsAt) > c.now.getTime());
     const held = from ? await openInvitations(c.env.DB, w.id, from.id, c.now) : 0;
     if (from && held)
       return {
-        error: `${held === 1 ? "1 person holds an invitation" : `${held} people hold invitations`} to ${from.title}. Cancel that pop-up or take back the invitations before choosing another.`,
+        error: `${from.title} has ${held} active ${held === 1 ? "invitation" : "invitations"}. Revoke them or cancel the pop-up before linking another.`,
         field: "popupId",
       };
   }
@@ -482,7 +482,7 @@ export async function createWaitlist(c, form) {
   const all = await listWaitlists(c.env.DB);
   const n = Math.max(0, ...all.map((x) => Number(x.id.replace("waitlist-", "")) || 0)) + 1;
   const id = `waitlist-${String(n).padStart(2, "0")}`;
-  if (!(await insertWaitlist(c.env.DB, id, parsed.value, c.now))) return { error: "Try that again." };
+  if (!(await insertWaitlist(c.env.DB, id, parsed.value, c.now))) return { error: "Something went wrong. Try again." };
   return { to: withFlash(`/admin/waitlist?w=${id}`, "waitlist_created") };
 }
 
@@ -512,24 +512,24 @@ export function waitlistCsv(ranked) {
     "Name",
     "Email",
     "Phone",
-    "Had our cake",
+    "Previous customer",
     "Flavours",
     "Slices",
-    "Why",
-    "Found us",
-    "Future pop-ups",
-    "Confirmed",
+    "Reason",
+    "Source",
+    "Pop-up emails",
+    "Email confirmed",
     "Priority list",
-    "Pop-ups collected",
+    "Pop-ups attended",
     "Cake customer",
-    "Friends brought",
-    "Marina's pick",
+    "Referrals",
+    "Selection",
     "Invited",
     "Pre-ordered",
     "Pass",
     "Note",
     "Joined",
-    "Landing",
+    "Campaign",
   ];
   const rows = ranked.map((e) =>
     [
@@ -550,9 +550,9 @@ export function waitlistCsv(ranked) {
       e.stamps,
       e.customer ? "Yes" : "No",
       e.referrals,
-      e.pick === 1 ? "Shortlisted" : e.pick === -1 ? "Not this time" : "",
+      e.pick === 1 ? "Shortlisted" : e.pick === -1 ? "Excluded" : "",
       e.invitedAt ? mytCell(e.invitedAt) : "",
-      passState(e) === "bought" ? "Yes" : passState(e) === "paying" ? "Paying" : "No",
+      passState(e) === "bought" ? "Yes" : passState(e) === "paying" ? "Payment pending" : "No",
       e.pass?.id ?? "",
       e.note,
       mytCell(e.createdAt),

@@ -45,22 +45,22 @@ export function signInPage({ sentTo, email = "", error = "", note = "", query = 
   if (sentTo)
     return html`<article class="acct acct--slim">
   <h1 class="h1">Check your email</h1>
-  <p class="lede">We’ve sent a 6-digit code to <strong class="acct__email">${sentTo}</strong>. It works for 15 minutes, in this browser.</p>
+  <p class="lede">Enter the 6-digit code sent to <strong class="acct__email">${sentTo}</strong>. It expires in 15 minutes and only works in this browser.</p>
   ${said}
   ${codeForm(error, query)}
-  <p class="muted">Nothing there? Check your spam folder, or <a href="/account?new${query.replace("?", "&")}">get a new code</a>.</p>
+  <p class="muted">Didn’t receive it? Check your spam folder or <a href="/account?new${query.replace("?", "&")}">request a new code</a>.</p>
 </article>`;
   return html`<article class="acct acct--slim">
-  <h1 class="h1">Your account</h1>
+  <h1 class="h1">Sign in</h1>
   ${said}
-  <p class="lede">Your waitlist place, passes and orders. No password needed: we’ll email you a code.</p>
+  <p class="lede">View your waitlist status, passes and orders. We’ll email you a one-time code.</p>
   <form class="acct__sign-in" action="/account/sign-in${query}" method="post">
     <label class="field__label" for="email">Email</label>
     <input class="input" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" required maxlength="254" value="${email}" aria-describedby="email-hint email-error" ${error ? raw('aria-invalid="true"') : ""}>
-    <p class="field__hint" id="email-hint">The one you joined or ordered with.</p>
+    <p class="field__hint" id="email-hint">Use the email address from your order or waitlist signup.</p>
     <p class="field__error" id="email-error" role="alert" ${error ? "" : raw("hidden")}>${error}</p>
     ${botCheckWidget(turnstileSiteKey, { quiet: true, dark: true })}
-    <button class="btn btn--ink" type="submit">Email me a code</button>
+    <button class="btn btn--ink" type="submit">Send code</button>
   </form>
 </article>`;
 }
@@ -136,24 +136,24 @@ export function accountPage({
   const paid = orders.filter((o) => o.status !== "pending_payment");
   // Nothing at all is under this email, so it may not be the one they used.
   const unknown = ![signups, orders, requests, occasions].some((list) => list.length) && !records.placeId;
-  const home = html`<p><a class="btn btn--ink" href="${menu ? "/shop" : "/"}">${menu ? "See the cakes" : "See what’s on"}</a></p>`;
+  const home = html`<p><a class="btn btn--ink" href="${menu ? "/shop" : "/"}">${menu ? "Browse cakes" : "View pop-ups"}</a></p>`;
 
   return html`<article class="acct">
   <header class="acct__head">
-    <h1 class="h1">${name ? `Hello, ${name}.` : "Your account"}</h1>
+    <h1 class="h1">${name || "My account"}</h1>
     <p class="acct__email muted">${email}</p>
     <div class="acct__who">
       <a class="link-btn" href="/account/details">My details</a>
       <form action="/account/sign-out" method="post"><button class="link-btn" type="submit">Sign out</button></form>
     </div>
   </header>
-  ${unknown ? html`<div class="acct-card"><h2 class="h3">Nothing here yet</h2><p>We can’t find anything under this email. Used another one? Sign out, then sign in with that.</p>${current.length ? "" : home}</div>` : ""}
+  ${unknown ? html`<div class="acct-card"><h2 class="h3">No activity found</h2><p>There are no orders or signups for this email. If you used a different address, sign out and sign in with that one.</p>${current.length ? "" : home}</div>` : ""}
   ${
     current.length
       ? html`<div class="acct__now">${current}</div>`
       : unknown
         ? ""
-        : html`<div class="acct-card"><h2 class="h3">Nothing coming up</h2><p>${menu ? "Your next cake will show here, from the day you order it to the day you collect." : "When there’s a pop-up to join, it’s on our home page first."}</p>${home}</div>`
+        : html`<div class="acct-card"><h2 class="h3">No upcoming orders</h2><p>${menu ? "Your upcoming orders and passes appear here." : "Upcoming pop-ups are listed on the home page."}</p>${home}</div>`
   }
   ${settings.points.on ? pointsCard(points, settings.points) : ""}
   ${!settings.points.on || passport.stamps > 0 ? passportCard(passport) : ""}
@@ -163,7 +163,7 @@ export function accountPage({
     ${
       paid.length
         ? html`<ul>${paid.map((o) => orderRow(o, menu, now))}</ul>`
-        : html`<p class="muted">Your orders and their receipts will be here.</p>`
+        : html`<p class="muted">No orders yet.</p>`
     }
   </section>
 </article>`;
@@ -173,9 +173,9 @@ export function accountPage({
 const pointsLine = (e) =>
   ({
     earned: `Order ${e.orderId}`,
-    spent: `Used on order ${e.orderId}`,
-    adjusted: e.points > 0 ? "From Marina" : "Taken off by Marina",
-    expired: "Ran out",
+    spent: `Redeemed on order ${e.orderId}`,
+    adjusted: e.points > 0 ? "Points added" : "Points deducted",
+    expired: "Expired",
   })[e.kind];
 
 /**
@@ -185,10 +185,10 @@ const pointsLine = (e) =>
 function pointsCard(p, rules) {
   const each = rules.perTen === 10 ? "1 point for every RM1" : `${pointsText(rules.perTen)} for every RM10`;
   return html`<section class="acct-card acct-points" aria-labelledby="points-title">
-  <p class="label" id="points-title">Your points</p>
+  <p class="label" id="points-title">Points balance</p>
   <h2 class="h2">${p.balance > 0 ? `${pointsText(p.balance)}, ${rm(worthSen(p.balance))} off` : p.history.length ? "No points left" : "No points yet"}</h2>
-  <p>${p.balance > 0 ? "Use them at checkout on your next cake." : `You get ${each} you pay, added when you collect. Use them at checkout for money off a cake.`}${p.coming ? html` You’ll get <strong>${pointsText(p.coming)}${p.balance > 0 ? " more" : ""}</strong> when you collect what you’ve ordered.` : ""}</p>
-  ${p.lastsUntil ? html`<p class="muted small">They last until ${dayMonthYear(p.lastsUntil)}. Collect another order before then to keep them going.</p>` : ""}
+  <p>${p.balance > 0 ? "Redeem them at checkout on your next cake order." : `Earn ${each} spent, added on collection. Redeem them at checkout for a discount.`}${p.coming ? html` <strong>${pointsText(p.coming)}</strong> pending, added on collection.` : ""}</p>
+  ${p.lastsUntil ? html`<p class="muted small">Expires ${dayMonthYear(p.lastsUntil)}. Collect another order before then to extend.</p>` : ""}
   ${
     p.history.length
       ? html`<details class="acc"><summary>Points history</summary>
@@ -211,7 +211,7 @@ function wayIn(v, { signups, placeId }, passport) {
   const signup = v.phase === "upcoming" ? null : signups.find((s) => s.invitedTo === v.id);
   if (signup) return { label: "You’re invited", link: inviteUrl("", signup, v.id), onList: false, once: "invitation" };
   if (!v.earlyFrom) return null;
-  if (placeId) return { label: "On the priority list", link: placeUrl("", placeId, v.id), onList: true, once: "place" };
+  if (placeId) return { label: "Priority list", link: placeUrl("", placeId, v.id), onList: true, once: "place" };
   if (passport.rewards > 0)
     return { label: "Five stamps", link: `${v.url}?early`, onList: false, once: "early access", stamps: true };
   return null;
@@ -229,9 +229,9 @@ function popupCard(v, way, stampsPhone) {
   const word = sliceWord(v.perPersonMax);
   const when =
     v.phase === "upcoming"
-      ? html`Your early access opens <strong>${shortMoment(v.earlyFrom)}</strong>, before everyone else.`
+      ? html`Early access opens <strong>${shortMoment(v.earlyFrom)}</strong>.`
       : v.phase === "early"
-        ? html`Your early access is open until <strong>${shortMoment(v.opensAt)}</strong>, while slices last.`
+        ? html`Early access is open until <strong>${shortMoment(v.opensAt)}</strong>, while slices last.`
         : v.phase === "open"
           ? html`Pre-order${v.cutoffAt ? html` until <strong>${shortMoment(v.cutoffAt)}</strong>,` : ""} while slices last.`
           : v.phase === "sold_out"
@@ -242,10 +242,10 @@ function popupCard(v, way, stampsPhone) {
   <h2 class="h2">${v.title}</h2>
   <p>${whenText({ startsAt: v.start, endsAt: v.end })}<br>${v.venue}, ${v.area}</p>
   <p>${when}</p>
-  ${way?.stamps && stampsPhone && (v.phase === "upcoming" || v.phase === "early") ? html`<p>Your stamps are under <strong>${stampsPhone}</strong>. Order with that number to use them.</p>` : ""}
+  ${way?.stamps && stampsPhone && (v.phase === "upcoming" || v.phase === "early") ? html`<p>Stamps are linked to <strong>${stampsPhone}</strong>. Order with this number to use them.</p>` : ""}
   ${choosing ? html`<p><strong>${rm(v.priceSen)}</strong> a slice, <span data-left>${left || "none"} left</span></p>` : ""}
-  <p class="acct-card__actions"><a class="btn btn--ink" href="${way?.link ?? v.url}">${choosing && left > 0 ? `Choose my ${word}` : "See the pop-up"}</a></p>
-  ${way && choosing ? html`<p class="muted small">Slices go to whoever pays first. Your ${way.once} is for one pre-order.</p>` : ""}
+  <p class="acct-card__actions"><a class="btn btn--ink" href="${way?.link ?? v.url}">${choosing && left > 0 ? `Choose ${word}` : "View pop-up"}</a></p>
+  ${way && choosing ? html`<p class="muted small">Slices aren’t reserved until checkout. Your ${way.once} is valid for one pre-order.</p>` : ""}
 </section>`;
 }
 
@@ -256,17 +256,17 @@ function waitlistCard(s, popup, siteUrl, now) {
   if (s.declined)
     return html`<section class="acct-card">
   <p class="label">${s.waitlist.title} waitlist</p>
-  <h2 class="h2">Not this time</h2>
-  <p>We couldn’t invite you to this one. ${everyone ? html`Any slices left go on sale to everyone <strong>${shortMoment(everyone)}</strong>.` : "Any slices left go on sale to everyone."}</p>
-  ${popup ? html`<p><a class="btn" href="${popup.url}">See the pop-up</a></p>` : ""}
+  <h2 class="h2">Not selected</h2>
+  <p>You weren’t selected for an invitation. ${everyone ? html`Remaining slices go on sale to everyone <strong>${shortMoment(everyone)}</strong>.` : "Remaining slices go on sale to everyone."}</p>
+  ${popup ? html`<p><a class="btn" href="${popup.url}">View pop-up</a></p>` : ""}
 </section>`;
   // Anyone could have typed this email with a name and phone of their own, so its owner says whether it was them.
   if (!s.confirmed)
     return html`<section class="acct-card">
   <p class="label">${s.waitlist.title} waitlist</p>
-  <h2 class="h2">Was this you?</h2>
-  <p>Someone joined with this email as <strong>${s.name}</strong>, ${s.phone}. If that’s you, say so for a better chance of an invitation.</p>
-  <form action="/account/signup" method="post"><input type="hidden" name="id" value="${s.id}"><p class="acct-card__actions"><button class="btn btn--ink" type="submit">Yes, that’s me</button>${open ? html`<a href="${answersUrl("", s)}">Change the answers</a>` : ""}</p></form>
+  <h2 class="h2">Confirm your signup</h2>
+  <p>This email was used to join as <strong>${s.name}</strong>, ${s.phone}. Confirm your signup to improve your chance of an invitation.</p>
+  <form action="/account/signup" method="post"><input type="hidden" name="id" value="${s.id}"><p class="acct-card__actions"><button class="btn btn--ink" type="submit">Confirm signup</button>${open ? html`<a href="${answersUrl("", s)}">Edit answers</a>` : ""}</p></form>
 </section>`;
   const share = shareUrl(siteUrl, s);
   return html`<section class="acct-card">
@@ -274,16 +274,16 @@ function waitlistCard(s, popup, siteUrl, now) {
   <h2 class="h2">You’re on the waitlist</h2>
   <p>${
     open
-      ? html`It closes <strong>${shortMoment(s.waitlist.closesAt)}</strong>, and we read every answer.`
-      : "The waitlist has closed, and we’re reading every answer."
-  } If you’re invited, we’ll email you, and you can order from here too.</p>
+      ? html`The waitlist closes <strong>${shortMoment(s.waitlist.closesAt)}</strong>.`
+      : "The waitlist is closed and entries are under review."
+  } If you’re selected, you’ll receive an email invitation and can order from this page.</p>
   ${
     open
       ? html`<div class="acct-share">
-    <p><strong>Want a better chance?</strong> Share your link. Each friend who joins and confirms their email moves you up, for up to three.</p>
+    <p><strong>Referral link</strong><br>Each friend who joins and confirms their email moves you up the waitlist (maximum 3).</p>
     <p class="acct-card__actions"><a class="btn btn--ink" href="${shareOnWhatsApp(s.waitlist, share)}" target="_blank" rel="noopener">Share on WhatsApp</a><button class="btn" type="button" data-copy="${share}">Copy link</button></p>
   </div>
-  <p><a href="${answersUrl("", s)}">Change my answers</a></p>`
+  <p><a href="${answersUrl("", s)}">Edit answers</a></p>`
       : ""
   }
 </section>`;
@@ -298,10 +298,10 @@ const pageOf = (o) => (o.kind === "popup" ? passUrl("", o) : `/order/${o.id}?k=$
  * @param {AccountOrder} o
  */
 const unpaidCard = (o) => html`<section class="acct-card acct-card--blush">
-  <h2 class="h3">Finish paying</h2>
+  <h2 class="h3">Payment pending</h2>
   <p>${o.what}, ${rm(o.totalSen)}. Held until <strong>${shortMoment(o.holdUntil)}</strong>.</p>
-  ${o.kind === "custom" ? "" : html`<p class="muted small">Placed as <strong>${o.name}</strong>, ${o.phone}. Not you? Don’t pay, and it will expire.</p>`}
-  <p><a class="btn btn--ink" href="${pageOf(o)}">Finish paying</a></p>
+  ${o.kind === "custom" ? "" : html`<p class="muted small">Placed as <strong>${o.name}</strong>, ${o.phone}. If this wasn’t you, no action is needed and it will expire.</p>`}
+  <p><a class="btn btn--ink" href="${pageOf(o)}">Complete payment</a></p>
 </section>`;
 
 /** A cake paid for and not yet collected. @param {AccountOrder} o */
@@ -309,11 +309,11 @@ const isComing = (o) => o.kind !== "popup" && CONFIRMED.includes(o.status) && o.
 
 /** @param {AccountOrder} o @param {Settings} settings */
 const cakeCard = (o, settings) => html`<section class="acct-card acct-card--blush">
-  <p class="label">${o.status === "ready" ? STATUSES.ready.label : o.status === "baking" ? "In the kitchen" : "Your cake is booked"}</p>
+  <p class="label">${o.status === "ready" ? STATUSES.ready.label : o.status === "baking" ? "Baking" : "Order confirmed"}</p>
   <h2 class="h2">${longDate(o.pickupDate)}</h2>
   <p>Collect ${slotText(settings, { pickupSlot: o.windowId, pickupSlotLabel: o.slotLabel })}<br>${settings.pickupAddress || settings.pickupArea}</p>
   <p><strong>${o.what}</strong></p>
-  <p><a class="btn btn--ink" href="${pageOf(o)}">See my order</a></p>
+  <p><a class="btn btn--ink" href="${pageOf(o)}">View order</a></p>
 </section>`;
 
 /** A request still worth showing: its day is to come, or, with no day we can read, it's recent. @param {AccountRequest} r @param {Date} now */
@@ -329,16 +329,16 @@ const isCurrent = (r, now) =>
 function requestCard(r) {
   const [title, text] = {
     new: [
-      "Marina has your request",
-      html`She’ll reply by email with a quote and a payment link, usually within two days. The quote will be here too, and your day is booked once it’s paid.`,
+      "Request received",
+      html`You’ll receive a quote and payment link by email, usually within two days. The quote also appears here. Your collection date is confirmed once it’s paid.`,
     ],
     lapsed: [
-      "Your quote has run out",
-      html`It wasn’t paid in time, so your day isn’t held any more. Still want the cake? <a href="/contact/">Ask Marina for a new quote</a>.`,
+      "Quote expired",
+      html`The quote wasn’t paid in time and the collection date is no longer held. <a href="/contact/">Request a new quote</a>.`,
     ],
     declined: [
-      "We can’t make this one",
-      html`Sorry, Marina can’t take this one on. <a href="/contact/">Get in touch</a> if another day or design would work.`,
+      "Request declined",
+      html`We’re unable to take this order. <a href="/contact/">Contact us</a> to discuss another date or design.`,
     ],
   }[r.stage];
   return html`<section class="acct-card">
@@ -359,7 +359,7 @@ function passCard(p, siteUrl) {
     <p>${whenText(p.popup)}<br>${p.popup.venue}${window ? html`<br>Collect ${window}` : ""}</p>
     <p><strong>${p.what}</strong></p>
     <p class="muted small">${BEARER_NOTE}</p>
-    <p class="acct-card__actions"><a class="btn btn--ink" href="${pageOf(p)}">Open my pass</a><a class="btn" href="/pass/${p.id}/calendar.ics?k=${p.accessKey}">Add to calendar</a></p>
+    <p class="acct-card__actions"><a class="btn btn--ink" href="${pageOf(p)}">View pass</a><a class="btn" href="/pass/${p.id}/calendar.ics?k=${p.accessKey}">Add to calendar</a></p>
   </div>
 </section>`;
 }
@@ -373,7 +373,7 @@ function standing(o, now) {
   const stage = passStage(o, o.popup, now);
   return {
     pay: "Awaiting payment",
-    lapsed: "Not paid",
+    lapsed: "Expired",
     ready: "Paid",
     collected: "Collected",
     missed: "Not collected",
@@ -390,10 +390,10 @@ function againButton(o, menu) {
   const { lines, partly, plaques } = orderAgain(o.lines, menu);
   if (!lines.length) return "";
   const note = [
-    partly ? "The rest of that order isn’t on the menu now." : "",
-    plaques ? "Plaque messages aren’t copied. Open a cake to write one." : "",
+    partly ? "Some items are no longer available." : "",
+    plaques ? "Plaque messages aren’t copied. Add them from the cake page." : "",
   ];
-  return html`<button class="link-btn" type="button" data-again="${JSON.stringify(lines)}" data-note="${note.filter(Boolean).join(" ")}" hidden>Order again</button>
+  return html`<button class="link-btn" type="button" data-again="${JSON.stringify(lines)}" data-note="${note.filter(Boolean).join(" ")}" hidden>Reorder</button>
     <p class="field__error" role="alert" hidden></p>`;
 }
 
@@ -422,8 +422,8 @@ export function detailsPage({ email, values, errors = { name: "", phone: "" }, s
   return html`<article class="acct acct--slim">
   <p class="receipt__back"><a href="/account">${raw(icon("back"))}My account</a></p>
   <h1 class="h1">My details</h1>
-  <p>We’ll fill these in for your next order. To change one you’ve placed, <a href="/contact/">tell us</a>.</p>
-  ${saved ? html`<p class="notice" role="status">Saved.</p>` : ""}
+  <p>Used to pre-fill your next order. To change an existing order, <a href="/contact/">contact us</a>.</p>
+  ${saved ? html`<p class="notice" role="status">Changes saved.</p>` : ""}
   <form class="acct__details" action="/account/details" method="post">
     <div class="field">
       <label class="field__label" for="name">Name</label>
@@ -438,16 +438,16 @@ export function detailsPage({ email, values, errors = { name: "", phone: "" }, s
     <div class="field">
       <p class="field__label">Email</p>
       <p class="acct__email">${email}</p>
-      <p class="field__hint">Your account is tied to this address.</p>
+      <p class="field__hint">Your account email can’t be changed.</p>
     </div>
     <label class="check"><input type="checkbox" name="updates" value="1" ${values.updates ? raw("checked") : ""}><span>Email me about future pop-ups</span></label>
-    <p class="field__hint">You’ll always hear about your own orders and waitlists.</p>
-    <button class="btn btn--ink" type="submit">Save</button>
+    <p class="field__hint">You’ll still receive emails about your orders and waitlist entries.</p>
+    <button class="btn btn--ink" type="submit">Save changes</button>
   </form>
   <section class="acct__devices" aria-labelledby="devices-title">
-    <h2 class="h3" id="devices-title">Signed in somewhere else?</h2>
-    <p>Lost a phone, or used someone else’s? Sign out of every device, this one too.</p>
-    <form action="/account/sign-out-everywhere" method="post"><button class="btn" type="submit">Sign out everywhere</button></form>
+    <h2 class="h3" id="devices-title">Active sessions</h2>
+    <p>Sign out of your account on all devices, including this one.</p>
+    <form action="/account/sign-out-everywhere" method="post"><button class="btn" type="submit">Sign out of all devices</button></form>
   </section>
 </article>`;
 }
@@ -479,17 +479,17 @@ export function receiptPage(order, details) {
     <thead><tr><th scope="col">Item</th><th scope="col">Each</th><th scope="col">Amount</th></tr></thead>
     <tbody>${lines.map((l) => html`<tr><td>${l.qty} × ${l.name}${order.kind === "menu" ? html`<br><span class="muted">${l.sizeLabel}${l.message ? `, “${l.message}”` : ""}</span>` : ""}</td><td>${rm(l.unitPriceSen)}</td><td>${rm(l.sen)}</td></tr>`)}</tbody>
     <tfoot>
-      ${order.discountSen ? html`<tr><th scope="row" colspan="2">${pointsText(order.pointsSpent)} used</th><td>−${rm(order.discountSen)}</td></tr>` : ""}
+      ${order.discountSen ? html`<tr><th scope="row" colspan="2">${pointsText(order.pointsSpent)} redeemed</th><td>−${rm(order.discountSen)}</td></tr>` : ""}
       <tr><th scope="row" colspan="2">Total paid</th><td>${rm(order.totalSen)}</td></tr>
       ${refunded && order.refundedSen !== null ? html`<tr><th scope="row" colspan="2">Refunded</th><td>−${rm(order.refundedSen)}</td></tr>` : ""}
     </tfoot>
   </table>
-  ${owed ? html`<p class="notice">This order is cancelled, and no refund is recorded yet. Once it’s sent, it shows here.</p>` : ""}
+  ${owed ? html`<p class="notice">This order is cancelled. No refund has been recorded yet.</p>` : ""}
   <p class="receipt__print" hidden><button class="btn btn--ink" type="button" data-print>Print or save as PDF</button></p>
 </article>`;
 }
 
 export const noReceipt = () => html`<article class="acct acct--slim">
-  <h1 class="h1">No receipt here</h1>
-  <p class="lede">It may belong to a different email. <a href="/account">Go to my account</a>.</p>
+  <h1 class="h1">Receipt not found</h1>
+  <p class="lede">This receipt may belong to a different account. <a href="/account">Go to my account</a>.</p>
 </article>`;

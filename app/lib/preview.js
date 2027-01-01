@@ -22,17 +22,17 @@ export const previewShell = (stylesheet) => `<!doctype html>${stillShell(stylesh
 
 /** Stand-ins for a pop-up's required fields, by the name of the complaint each clears, and what to call it. */
 const POPUP_STAND_INS = /** @type {Record<string, { values: Partial<PopupDraft>, name: string }>} */ ({
-  title: { values: { title: "Your pop-up's title" }, name: "title" },
-  venue: { values: { venue: "The venue" }, name: "venue" },
-  area: { values: { area: "The area" }, name: "area" },
+  title: { values: { title: "Pop-up title" }, name: "title" },
+  venue: { values: { venue: "Venue" }, name: "venue" },
+  area: { values: { area: "Area" }, name: "area" },
   price: { values: { price: "30" }, name: "price" },
-  perPersonMax: { values: { perPersonMax: "2" }, name: "most per person" },
-  walkinReserve: { values: { walkinReserve: "0" }, name: "slices for walk-ins" },
-  listReserve: { values: { listReserve: "0" }, name: "slices for the priority list" },
+  perPersonMax: { values: { perPersonMax: "2" }, name: "limit per person" },
+  walkinReserve: { values: { walkinReserve: "0" }, name: "walk-in reserve" },
+  listReserve: { values: { listReserve: "0" }, name: "priority list reserve" },
   earlyHours: { values: { earlyHours: "0" }, name: "early access" },
   windowCapacity: { values: { windowMinutes: "0" }, name: "passes per window" },
-  opens: { values: { opensDate: "", opensTime: "" }, name: "when pre-orders open" },
-  cutoff: { values: { cutoffDate: "", cutoffTime: "" }, name: "when pre-orders close" },
+  opens: { values: { opensDate: "", opensTime: "" }, name: "pre-order opening time" },
+  cutoff: { values: { cutoffDate: "", cutoffTime: "" }, name: "pre-order closing time" },
   cover: { values: { cover: "" }, name: "cover" },
   partners: { values: { partners: [] }, name: "partner link" },
 });
@@ -85,11 +85,11 @@ export function popupPreview(typed, { usage, publishedAt, now, waitlist = null, 
   for (let round = 0; !parsed.ok && round < 5; round++) {
     for (const key of Object.keys(parsed.errors)) {
       if (key === "start" || key === "end") {
-        missing.add("date and times");
+        missing.add("date and time");
         d = { ...d, date: d.date || addDays(todayInMalaysia(now), 7), start: "15:00", end: "18:00" };
       } else if (key.startsWith("flavour-")) {
         const row = Number(key.slice("flavour-".length));
-        missing.add(`${d.flavours[row]?.name.trim() || "one flavour"}'s slices`);
+        missing.add(`${d.flavours[row]?.name.trim() || "a flavour"} stock`);
         d = { ...d, flavours: d.flavours.filter((_, i) => i !== row) };
         break; // The rows after it have moved up.
       } else {
@@ -142,7 +142,7 @@ export function cakePreview(typed, settings) {
   if (!d.images.length) missing.push("photo");
   const read = () =>
     productFromDraft(
-      { ...d, name: d.name || "The cake's name", collection: d.collection || "caramel", active: false },
+      { ...d, name: d.name || "Cake name", collection: d.collection || "caramel", active: false },
       "preview",
       0,
     );
@@ -158,7 +158,7 @@ export function cakePreview(typed, settings) {
   for (const [name, value] of /** @type {const} */ ([
     ["tagline", d.tagline],
     ["description", d.description],
-    ["what's inside", d.inside],
+    ["ingredients", d.inside],
     ["allergens", d.allergens],
   ]))
     if (!value) missing.push(name);

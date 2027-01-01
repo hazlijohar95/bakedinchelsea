@@ -63,7 +63,7 @@ export function SearchBox({
 
 /** What a search found, in place of the list's tabs. */
 export function Matching({ query, found }: { query: string; found: boolean }) {
-  return <h2 className="section-head">{found ? `Matching “${query}”` : `Nothing matches “${query}”`}</h2>;
+  return <h2 className="section-head">{found ? `Results for “${query}”` : `No results for “${query}”`}</h2>;
 }
 
 /** The way to the pages either side of this one. `pages` is how many there are, where that is known. */

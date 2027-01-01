@@ -60,7 +60,7 @@ function Rows({ rows }: { rows: MenuRow[] }) {
             <span className="row-text">
               <strong>{p.name}</strong>
               {p.unsold ? (
-                <span className="warn">Not in the shop: it needs a price</span>
+                <span className="warn">Not for sale: price required</span>
               ) : (
                 <span className="muted">{p.prices}</span>
               )}
@@ -80,15 +80,15 @@ function Menu() {
       <header className="page-head">
         <h1>Menu</h1>
         <Link className="btn primary" to="/menu/new">
-          Add a cake
+          Add cake
         </Link>
       </header>
       {shown.length + hidden.length === 0 ? (
-        <Calm>No cakes yet. Add the first one to open the shop.</Calm>
+        <Calm>No cakes yet.</Calm>
       ) : (
         <>
-          <h2 className="section-head">On the menu</h2>
-          {shown.length ? <Rows rows={shown} /> : <Calm>Every cake is hidden, so customers see an empty menu.</Calm>}
+          <h2 className="section-head">Visible</h2>
+          {shown.length ? <Rows rows={shown} /> : <Calm>All cakes are hidden. The public menu is empty.</Calm>}
           {hidden.length ? (
             <>
               <h2 className="section-head">Hidden</h2>

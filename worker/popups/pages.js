@@ -32,10 +32,10 @@ const external = raw('target="_blank" rel="noopener"');
 function salesNote(v) {
   switch (v.phase) {
     case "early":
-      return html`<div class="notice notice--action"><p><strong>Early access until ${shortMoment(v.opensAt)}, then open to everyone.</strong> Have a link from us? Open it to order. No link${v.listOnly ? "" : ", or five passport stamps"}? <a href="/account?next=popups/${v.id}">Sign in</a> and use the same email here.</p></div>`;
+      return html`<div class="notice notice--action"><p><strong>Early access until ${shortMoment(v.opensAt)}, then open to everyone.</strong> Open your invitation link to order${v.listOnly ? "" : ", or use a phone number with five passport stamps"}. No link? <a href="/account?next=popups/${v.id}">Sign in</a> and order with the same email.</p></div>`;
     case "open":
       return v.cutoffAt
-        ? html`<p class="pop-sale__close">Pre-orders close ${shortMoment(v.cutoffAt)}, or when the slices run out.</p>`
+        ? html`<p class="pop-sale__close">Pre-orders close ${shortMoment(v.cutoffAt)}, or when sold out.</p>`
         : "";
     case "sold_out":
       return html`<div class="notice"><p><strong>Pre-orders are sold out.</strong> Walk-ins are welcome while slices last.</p></div>`;
@@ -60,7 +60,7 @@ function leftText(v, f, off) {
   return f.left === 0
     ? "Sold out"
     : off && f.forOthers === 0
-      ? "None left for now"
+      ? "Currently unavailable"
       : `${off ? f.forOthers : f.left} left`;
 }
 
@@ -98,12 +98,12 @@ function sliceSheet(flavour, menu) {
       ${flavourPhoto(flavour, menu, "(min-width: 641px) 464px, 90vw")}
       ${about ? html`<p>${about}</p>` : ""}
       ${listing?.inside ? html`<p>${listing.inside}</p>` : ""}
-      ${about || listing?.inside ? "" : html`<p>We haven’t written this one up yet. If you have an allergy, ask us before you order.</p>`}
+      ${about || listing?.inside ? "" : html`<p>No description available. If you have an allergy, contact us before ordering.</p>`}
       <div class="pop-slice__allergens">
         ${nuts ? html`<p><strong>Contains nuts: ${nuts}.</strong></p>` : ""}
         <p>${listing?.allergens ? html`<strong>Allergens:</strong> ${listing.allergens}` : ANY_SLICE}</p>
       </div>
-      <p class="pop-sheet__note"><a href="/allergens/">More about allergens</a>, or <a href="/contact/">ask us</a>.</p>
+      <p class="pop-sheet__note"><a href="/allergens/">Allergen information</a> or <a href="/contact/">contact us</a>.</p>
     </div>
   </template>`;
 }
@@ -113,7 +113,7 @@ const opensSlice = (flavour) => html`href="/allergens/" data-sheet="slice-about-
 
 /** The way to a slice's sheet from its row in the form. @param {{ slug: string, name: string }} flavour @param {Listing[]} menu */
 const aboutSlice = (flavour, menu) =>
-  html`<a class="pop-flavour__more" ${opensSlice(flavour)}>What’s in it<span class="visually-hidden">: ${flavour.name}</span></a>${sliceSheet(flavour, menu)}`;
+  html`<a class="pop-flavour__more" ${opensSlice(flavour)}>Ingredients<span class="visually-hidden">: ${flavour.name}</span></a>${sliceSheet(flavour, menu)}`;
 
 /**
  * The slices to choose from. With one each, the whole row is the button; with more, each has a count. While nobody can
@@ -189,17 +189,17 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
           ? `Opens ${shortMoment(w.opensAt)}`
           : w.phase === "open"
             ? `Open until ${shortMoment(w.closesAt)}`
-            : "Closed. Invitations go out by email",
+            : "Closed. Invitations are sent by email",
       now: w.phase !== "closed",
       on: w.phase === "open",
     });
   if (v.earlyFrom)
     steps.push({
-      name: invite ? "You choose first" : "The priority list chooses first",
+      name: invite ? "Your early access" : "Priority list access",
       when: early
         ? `Until ${shortMoment(v.opensAt)}`
         : listNow
-          ? "By the link we sent them"
+          ? "By invitation link"
           : `From ${shortMoment(v.earlyFrom)}`,
       // While others can still join the waitlist, that is the step for them.
       now: early || (listNow && !steps.some((s) => s.now)),
@@ -208,8 +208,8 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
   // Their emails go once early access is on, after the priority list's, for what it leaves, so there is no time to promise.
   if (v.earlyFrom && w && !invite)
     steps.push({
-      name: "Invited guests choose next",
-      when: "From the waitlist, by email",
+      name: "Invited guest access",
+      when: "Waitlist invitations, by email",
       now: false,
     });
   steps.push({
@@ -230,18 +230,18 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
       <li>${raw(icon("person"))}${v.perPersonMax === 1 ? "One" : `Up to ${v.perPersonMax}`} each</li>
       <li>${raw(icon("bag"))}Pay online, collect at the pop-up</li>
     </ul>
-    <ul class="pop-cakes">${v.flavours.map((f) => html`<li><a class="pop-cakes__slice" ${opensSlice(f)}>${flavourPhoto(f, menu, "(min-width: 900px) 280px, (min-width: 600px) 33vw, 50vw")}<span class="pop-cakes__more">${raw(icon("info"))}</span><span><span class="visually-hidden">What’s in </span>${f.name}</span></a>${sliceSheet(f, menu)}</li>`)}</ul>
-    <p class="pop-in">${ANY_SLICE} Tap a slice to see what’s in it.</p>
+    <ul class="pop-cakes">${v.flavours.map((f) => html`<li><a class="pop-cakes__slice" ${opensSlice(f)}>${flavourPhoto(f, menu, "(min-width: 900px) 280px, (min-width: 600px) 33vw, 50vw")}<span class="pop-cakes__more">${raw(icon("info"))}</span><span><span class="visually-hidden">View ingredients: </span>${f.name}</span></a>${sliceSheet(f, menu)}</li>`)}</ul>
+    <p class="pop-in">${ANY_SLICE} Select a slice to view ingredients.</p>
     ${slicesOnly ? SLICES_ONLY : ""}
     </section>`
         : ""
     }
     <section class="pop-how" aria-labelledby="how-title">
-    <h2 class="h2" id="how-title">How to get yours</h2>
+    <h2 class="h2" id="how-title">How to order</h2>
     <ol class="pop-steps">
       ${steps.map((s) => html`<li class="pop-step" ${s.now ? raw('aria-current="step"') : ""}><strong>${s.name}${s.on ? html` <span class="pop-now">Now</span>` : ""}</strong><span>${s.when}</span></li>`)}
     </ol>
-    ${early || listNow ? html`<p class="pop-soon__early">On the priority list${listNow ? "" : ", or have five passport stamps"}? Open the link we sent you, or <a href="/account?next=popups/${v.id}">sign in to choose your ${sliceWord(v.perPersonMax)} now</a></p>` : ""}
+    ${early || listNow ? html`<p class="pop-soon__early">On the priority list${listNow ? "" : " or have five passport stamps"}? Open your invitation link or <a href="/account?next=popups/${v.id}">sign in to pre-order</a></p>` : ""}
     </section>
   </div>`;
 }
@@ -260,36 +260,36 @@ function questions(v, { cancelled, invite = null, slicesOnly = false }) {
   const all = [
     ...(slicesOnly
       ? /** @type {[string, string][]} */ ([
-          ["Can I order a whole cake?", "Not yet, but soon. Follow us on Instagram to hear when."],
+          ["Can I order a whole cake?", "Not yet. Opening dates are announced on Instagram."],
         ])
       : []),
     ...(over || !v.preorders
       ? []
       : /** @type {[string, string][]} */ ([
-          ["What if I miss out on a pre-order?", "Come along on the day. Walk-ins are welcome while slices last."],
-          ["Can a friend collect for me?", "Yes. Forward them the link to your pass, and they show it at the table."],
-          ["What if I can’t make it?", NO_SHOW_POLICY],
+          ["Can I buy without a pre-order?", "Yes. Walk-ins are welcome while slices last."],
+          ["Can someone else collect my order?", "Yes. Forward them your pass link to present at collection."],
+          ["What if I can’t collect?", NO_SHOW_POLICY],
         ])),
     [
-      "What’s in the cakes?",
-      html`Every cake contains egg, dairy and gluten, and our kitchen handles nuts. ${slicesShown ? "Tap a slice above to see what’s in it. " : ""}Read our <a href="/allergens/">allergen information</a> before you order.`,
+      "What allergens do the cakes contain?",
+      html`Every cake contains egg, dairy and gluten, and our kitchen handles nuts. ${slicesShown ? "Select a slice above to view its ingredients. " : ""}Read our <a href="/allergens/">allergen information</a> before you order.`,
     ],
   ];
   return html`<section class="pop-questions" id="questions" aria-labelledby="questions-title">
-    <h2 class="h2" id="questions-title">Good to know</h2>
+    <h2 class="h2" id="questions-title">FAQ</h2>
     <div>${all.map(([q, a]) => html`<details class="acc"><summary>${q}</summary><p>${a}</p></details>`)}</div>
   </section>`;
 }
 
 /** Said when every collection time has as many passes as it takes, which can happen with slices still left. */
-const TIMES_FULL = "All the collection times are full. Walk-ins are welcome while slices last.";
+const TIMES_FULL = "All collection times are full. Walk-ins are welcome while slices last.";
 
 /** @param {PublicPopup} v */
 function windowPicker(v) {
   if (!v.windows.length) return "";
   const full = v.windows.every((w) => w.left === 0);
   return html`<fieldset class="slots" id="pop-windows">
-  <legend class="field__label">When will you collect?</legend>
+  <legend class="field__label">Collection time</legend>
   <div class="slots__list">
     ${v.windows.map(
       (w) =>
@@ -318,7 +318,7 @@ const finished = (v, invite) => Boolean(invite?.pass) && (v.phase === "early" ||
  * For a buyer who went back from paying: their slices are held, and the counts below take them as gone.
  * site/js/shop/popup.js fills it in, because only that tab knows its checkout.
  */
-const openCheckout = html`<div class="notice notice--action" id="pop-paying" role="status" hidden><p></p><a class="btn btn--ink">Finish paying</a></div>`;
+const openCheckout = html`<div class="notice notice--action" id="pop-paying" role="status" hidden><p></p><a class="btn btn--ink">Complete payment</a></div>`;
 
 /** @param {PublicPopup} v @param {PageOptions} options */
 function preorderForm(v, { turnstileSiteKey, invite = null, menu = [] }) {
@@ -332,7 +332,7 @@ function preorderForm(v, { turnstileSiteKey, invite = null, menu = [] }) {
   ${flavourRows(v, enabled, menu, offList(invite))}
   ${enabled ? windowPicker(v) : ""}
   <div class="pop-details" ${enabled ? "" : raw("hidden")}>
-    <p class="saved" id="saved" hidden>Filled in from last time. <button class="link-btn" type="button" id="forget">Forget my details</button></p>
+    <p class="saved" id="saved" hidden>Using saved details. <button class="link-btn" type="button" id="forget">Clear saved details</button></p>
     <div class="fields pop-fields">
       <div class="field">
         <label class="field__label" for="name">Name on the pass</label>
@@ -342,14 +342,14 @@ function preorderForm(v, { turnstileSiteKey, invite = null, menu = [] }) {
       <div class="field">
         <label class="field__label" for="email">Email</label>
         <input class="input" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required maxlength="254" aria-describedby="email-hint email-error email-suggest">
-        <p class="field__hint" id="email-hint">Your pass goes here.</p>
+        <p class="field__hint" id="email-hint">Your pass will be sent to this address.</p>
         <p class="field__suggest" id="email-suggest" hidden></p>
         <p class="field__error" id="email-error" hidden></p>
       </div>
       <div class="field field--wide">
         <label class="field__label" for="phone">Phone</label>
         <input class="input" id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" enterkeyhint="done" required maxlength="30" placeholder="012 345 6789" aria-describedby="phone-hint phone-error">
-        <p class="field__hint" id="phone-hint">So we can find you if you lose your pass.</p>
+        <p class="field__hint" id="phone-hint">Used to look up your pass at collection.</p>
         <p class="field__error" id="phone-error" hidden></p>
       </div>
     </div>
@@ -363,7 +363,7 @@ function preorderForm(v, { turnstileSiteKey, invite = null, menu = [] }) {
     <p class="notice notice--error" id="pop-error" role="alert" hidden></p>
     <p class="visually-hidden" role="status" id="pop-status"></p>
     <p class="bar__amount" id="pop-amount" hidden><strong id="pop-total"></strong><span id="pop-count"></span></p>
-    <button class="btn btn--ink" id="pop-pay" type="submit" disabled>Choose a slice</button>
+    <button class="btn btn--ink" id="pop-pay" type="submit" disabled>Select a slice</button>
   </div>
 </form>`;
 }
@@ -376,23 +376,23 @@ function preorderForm(v, { turnstileSiteKey, invite = null, menu = [] }) {
 function invitation(v, invite) {
   if (invite.pass)
     return html`<div class="pop-invite" role="note">
-    <h2 class="h3">You’ve pre-ordered, ${invite.name}</h2>
-    <p>Show your pass at the table to collect.</p>
-    <p><a class="btn btn--ink" href="${invite.pass}">Open my pass</a></p>
+    <h2 class="h3">Pre-order confirmed</h2>
+    <p>Present your pass at collection.</p>
+    <p><a class="btn btn--ink" href="${invite.pass}">View pass</a></p>
   </div>`;
   const when =
     v.phase === "early" && !invite.onList && onlyListLeft(v)
-      ? html`The last slices are kept for the priority list. Any left over open to everyone <strong>${shortMoment(v.opensAt)}</strong>.`
+      ? html`Remaining slices are reserved for the priority list. Unsold slices open to everyone <strong>${shortMoment(v.opensAt)}</strong>.`
       : v.phase === "early"
-        ? html`Your early access is open until <strong>${shortMoment(v.opensAt)}</strong>, while slices last.`
+        ? html`Early access is open until <strong>${shortMoment(v.opensAt)}</strong>, while slices last.`
         : v.phase === "upcoming" && v.earlyFrom
-          ? html`Your early access opens <strong>${shortMoment(v.earlyFrom)}</strong>, before everyone else.`
+          ? html`Early access opens <strong>${shortMoment(v.earlyFrom)}</strong>.`
           : v.phase === "upcoming"
             ? html`Pre-orders open <strong>${shortMoment(v.opensAt)}</strong>.`
-            : html`Pre-orders are open to everyone now, so choose soon while slices last.`;
+            : html`Pre-orders are open to everyone, while slices last.`;
   return html`<div class="pop-invite" role="note">
     <h2 class="h3">${invite.onList ? "You’re on the priority list" : "You’re invited"}, ${invite.name}</h2>
-    <p>${when} ${v.selling ? "We’ve filled in your details." : "Open this link again then to choose."} Your ${invite.onList ? "place" : "invitation"} is for one pre-order.</p>
+    <p>${when} ${v.selling ? "Your details are pre-filled." : "Use this link again when access opens."} Your ${invite.onList ? "place" : "invitation"} is valid for one pre-order.</p>
   </div>`;
 }
 
@@ -427,7 +427,7 @@ function joinBar(v) {
   const open = w.phase === "open";
   return html`<div class="bar join-bar" ${open ? html`data-waitlist-id="${w.id}"` : ""}>
         <p class="bar__amount"><strong>Waitlist</strong><span>${open ? `open until ${dayMonth(w.closesAt)}` : `opens ${dayMonth(w.opensAt)}`}</span></p>
-        <a class="btn btn--ink" href="${w.url}">${open ? "Join the waitlist" : "See the waitlist"}</a>
+        <a class="btn btn--ink" href="${w.url}">${open ? "Join the waitlist" : "View waitlist"}</a>
       </div>`;
 }
 
@@ -457,17 +457,17 @@ function whenAndWhere(v, over) {
       : html`<li><a class="pop-fact" href="${href}" data-sheet="${sheet}" ${attrs ?? ""}>${words}<span class="pop-fact__action">${action}</span></a></li>`;
   };
   return html`${row({ term: "When", art: leaf, title: day, detail: time, action: "Add to calendar", href: `/popups/${v.id}/calendar.ics`, sheet: "sheet-when" })}
-        ${row({ term: "Where", art: place, title: v.venue, detail: v.area, action: "See the map", href: mapsUrl(v), sheet: "sheet-where", attrs: external })}
+        ${row({ term: "Where", art: place, title: v.venue, detail: v.area, action: "View map", href: mapsUrl(v), sheet: "sheet-where", attrs: external })}
         ${
           over
             ? ""
-            : html`<li hidden><template id="sheet-when" data-title="Save the date">
+            : html`<li hidden><template id="sheet-when" data-title="Add to calendar">
           <div class="pop-sheet">
             <div class="pop-sheet__date"><span>${weekday}</span><b>${date} ${month}</b><span>${time}</span></div>
-            <p class="pop-sheet__note">${v.venue}, ${v.area}. This saves the date, not a slice.</p>
+            <p class="pop-sheet__note">${v.venue}, ${v.area}. Adding this event doesn’t reserve a slice.</p>
             <div class="sheet__actions">
               <a class="btn btn--ink" href="${googleCalendarUrl({ title: v.title, startAt, endAt, venue: v.venue, area: v.area }, { siteName: "Baked in Chelsea", pageUrl: `https://bakedinchelsea.com/popups/${v.id}` })}" ${external}>Google Calendar</a>
-              <a class="btn" href="/popups/${v.id}/calendar.ics">Apple, Outlook or another</a>
+              <a class="btn" href="/popups/${v.id}/calendar.ics">Apple, Outlook or other</a>
             </div>
           </div>
         </template>
@@ -510,18 +510,18 @@ export function popupPage(v, options) {
 
   ${
     cancelled
-      ? html`<div class="notice"><p><strong>This pop-up is cancelled.</strong> Everyone with a pass has been emailed about their refund.</p></div>`
+      ? html`<div class="notice"><p><strong>This pop-up is cancelled.</strong> Pass holders have been emailed refund details.</p></div>`
       : v.phase === "done"
-        ? html`<div class="notice"><p>This pop-up has ended. Thank you to everyone who came. The next one goes on Instagram first.</p></div>`
+        ? html`<div class="notice"><p>This pop-up has ended. Upcoming pop-ups are announced on Instagram.</p></div>`
         : v.preorders || joinable(v, options)
           ? html`<section class="pop-sale" aria-labelledby="sale-title">
     <h2 class="visually-hidden" id="sale-title">Pre-order</h2>
     ${invite && (invite.pass || v.selling || v.phase === "upcoming") ? invitation(v, invite) : ""}
     ${soon ? comingUp(v, options) : html`<div id="pop-note">${invite && v.phase === "early" ? "" : salesNote(v)}</div>`}
-    ${live ? html`<p class="pop-table" id="pop-table" ${v.atTable > 0 ? "" : raw("hidden")}><span data-at-table>${v.atTable}</span> slices at the table right now.</p>` : ""}
+    ${live ? html`<p class="pop-table" id="pop-table" ${v.atTable > 0 ? "" : raw("hidden")}><span data-at-table>${v.atTable}</span> slices available on-site now.</p>` : ""}
     ${soon || finished(v, invite) ? "" : html`${openCheckout}${preorderForm(v, options)}`}
   </section>`
-          : html`<div class="notice"><p><strong>No pre-orders for this one.</strong> Come along and buy at the table while slices last.</p></div>`
+          : html`<div class="notice"><p><strong>Walk-in only.</strong> Pre-orders aren’t available. Slices are sold on-site while they last.</p></div>`
   }
 
   ${questions(v, options)}
@@ -546,8 +546,8 @@ export function passPage({ popup, pass, link, passport, now, justPaid = false })
   ${
     justPaid && stage === "ready"
       ? html`<div class="pass__in" role="note">
-    <p class="h2">You’re in, ${pass.name}.</p>
-    <p>Your ${sliceWord(pass.slices)} ${pass.slices === 1 ? "is" : "are"} saved, and this is your pass. We’re emailing it to you too.</p>
+    <p class="h2">Order confirmed</p>
+    <p>Your ${sliceWord(pass.slices)} ${pass.slices === 1 ? "is" : "are"} reserved. Your pass is below and has been sent to your email.</p>
   </div>`
       : ""
   }
@@ -575,19 +575,19 @@ export function passPage({ popup, pass, link, passport, now, justPaid = false })
     </dl>
   </div>
 
-  ${stage === "pay" ? html`<div class="notice notice--action"><p>Your ${sliceWord(pass.slices)} ${pass.slices === 1 ? "is" : "are"} held until ${shortMoment(pass.holdUntil)}. Pay to get your pass.</p>${pass.paymentUrl ? html`<a class="btn btn--ink" href="${pass.paymentUrl}">Pay now</a>` : ""}</div>` : ""}
+  ${stage === "pay" ? html`<div class="notice notice--action"><p>Your ${sliceWord(pass.slices)} ${pass.slices === 1 ? "is" : "are"} held until ${shortMoment(pass.holdUntil)}. Complete payment to receive your pass.</p>${pass.paymentUrl ? html`<a class="btn btn--ink" href="${pass.paymentUrl}">Pay now</a>` : ""}</div>` : ""}
   ${stage === "lapsed" ? html`<div class="notice"><p><strong>This checkout expired.</strong> No payment was taken. <a href="/popups/${popup.id}">Pre-order again</a> while slices last.</p></div>` : ""}
-  ${stage === "cancelled" ? html`<div class="notice"><p><strong>This pass is cancelled.</strong> If you paid, we’ve emailed you about your refund.</p></div>` : ""}
+  ${stage === "cancelled" ? html`<div class="notice"><p><strong>This pass is cancelled.</strong> If you paid, refund details have been sent by email.</p></div>` : ""}
   ${stage === "missed" ? html`<div class="notice"><p><strong>Not collected.</strong> This pop-up has ended. ${NO_SHOW_POLICY}</p></div>` : ""}
   ${
     stage === "ready"
       ? html`<div class="pass__help">
-    <p><strong>Show this screen at the table.</strong> It works without signal too.</p>
+    <p><strong>Present this pass at collection.</strong> It’s also available offline.</p>
     <p>${BEARER_NOTE}</p>
   </div>`
       : ""
   }
-  ${stage === "collected" ? html`<p class="pass__thanks">${raw(icon("slice"))}Enjoy your ${sliceWord(pass.slices)}. Your stamp is on your passport.</p>` : ""}
+  ${stage === "collected" ? html`<p class="pass__thanks">${raw(icon("slice"))}Collected. A stamp has been added to your passport.</p>` : ""}
 
   <p class="pass__links">
     <a class="btn" href="${mapsUrl(popup)}" ${external}>Directions<span class="visually-hidden"> (opens in a new tab)</span></a>

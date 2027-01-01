@@ -92,7 +92,7 @@ export function dayStatus(day) {
   const unpaid = day.unpaid ? `, ${day.unpaid} unpaid` : "";
   if (!day.closedBy)
     return day.booked > day.capacity
-      ? `${day.booked} booked, takes ${day.capacity}${unpaid}`
+      ? `Overbooked: ${day.booked} of ${day.capacity} cakes${unpaid}`
       : `${day.booked} of ${day.capacity} cakes${unpaid}`;
   const why = day.closedBy === "override" ? day.override?.note : "";
   const booked = day.booked ? `, ${count(day.booked, "cake")} booked${unpaid}` : "";
@@ -211,8 +211,8 @@ export async function loadDay(c, date) {
   const bookedHint = !day.booked
     ? undefined
     : !day.closedBy && day.booked > day.capacity
-      ? `${count(day.booked, "cake")} booked, more than the ${day.capacity} this day takes. Booked cakes stay booked.`
-      : `${count(day.booked, "cake")} booked so far. A lower number doesn't cancel them.`;
+      ? `Overbooked: ${day.booked} of ${day.capacity} cakes. Existing orders aren't affected.`
+      : `${count(day.booked, "cake")} booked. Reducing capacity doesn't cancel existing orders.`;
   return {
     date,
     today,
@@ -233,7 +233,7 @@ export async function loadDay(c, date) {
     // A closed day's box starts at the number that would open it, so opening is one tap.
     capacity: String(day.capacity || usual || settings.dailyCapacity),
     bookedHint,
-    /** What "Back to usual" goes back to. */
+    /** What "Reset to default" goes back to. */
     usual: usual ? count(usual, "cake") : `closed on ${WEEKDAYS[weekday(date)]}s`,
   };
 }
@@ -252,7 +252,7 @@ export function parseDayForm(form) {
   const raw = field(form, "capacity", 5);
   const capacity = Number(raw);
   if (raw === "" || !Number.isInteger(capacity) || capacity < 0 || capacity > 100) {
-    return { ok: false, field: "capacity", error: "Enter a number of cakes from 0 to 100." };
+    return { ok: false, field: "capacity", error: "Enter a number from 0 to 100." };
   }
   return { ok: true, action: "save", capacity, note };
 }
@@ -281,7 +281,7 @@ export async function saveDay(c, form) {
   const loaded = await loadDay(c, date);
   // Not a date: back to the calendar rather than a page for a day that doesn't exist.
   if (!loaded) return { to: "/admin/calendar" };
-  if (loaded.past) return { error: "That day has passed, so it can't be changed." };
+  if (loaded.past) return { error: "Past dates can't be edited." };
   const parsed = parseDayForm(form);
   if (!parsed.ok) return { error: parsed.error, field: parsed.field };
   const usual = capacityOn(loaded.settings, date, undefined);

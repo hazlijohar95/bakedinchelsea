@@ -67,11 +67,11 @@ export async function popupRoutes(request, env, ctx, url) {
     return edgeCached(env, ctx, keep, () => listApi(env));
   }
   if (path === "/api/popup-orders" && request.method === "POST") {
-    if (!sameOrigin(request)) return json({ error: "Please order from bakedinchelsea.com." }, { status: 403 });
+    if (!sameOrigin(request)) return json({ error: "Order from bakedinchelsea.com." }, { status: 403 });
     return placePreorder(request, env);
   }
   if (path === "/api/popup-early" && request.method === "POST") {
-    if (!sameOrigin(request)) return json({ error: "Please order from bakedinchelsea.com." }, { status: 403 });
+    if (!sameOrigin(request)) return json({ error: "Order from bakedinchelsea.com." }, { status: 403 });
     return earlyCheck(request, env);
   }
   const api = path.match(/^\/api\/popups\/([a-z0-9-]{2,40})$/);
@@ -348,7 +348,7 @@ const refuse = (error, status = 400) => json({ error }, { status });
 
 /** Why a buyer can't pre-order in the early window. @param {Popup} popup */
 const notEarly = (popup) =>
-  `These details don’t have early access. If you have a link from us, open that, or sign in and use the same email here. Pre-orders open to everyone ${shortMoment(opensAt(popup))}.`;
+  `No early access found for these details. Open your invitation link, or sign in and order with the same email. Pre-orders open to everyone ${shortMoment(opensAt(popup))}.`;
 
 /**
  * How a buyer may pre-order in an early window: with their waitlist invitation or a place on the priority list, which
@@ -401,7 +401,7 @@ async function earlyCheck(request, env) {
 /** @param {Request} request @param {Env} env */
 async function placePreorder(request, env) {
   const body = await jsonBody(request);
-  if (!body) return refuse("Something went wrong. Please refresh and try again.");
+  if (!body) return refuse("Something went wrong. Refresh the page and try again.");
   const now = new Date();
   const popupId = str(body.popupId, 40);
   const buyer = buyerOf(body);
@@ -417,9 +417,9 @@ async function placePreorder(request, env) {
     passesOf(env.DB, popupId, now),
     accountSession(request, env, now),
   ]);
-  if (!current || current.popup.status === "draft") return refuse("That pop-up isn’t taking pre-orders.", 404);
+  if (!current || current.popup.status === "draft") return refuse("This pop-up isn’t accepting pre-orders.", 404);
   const { popup } = current;
-  if (!settings.ordersOpen) return refuse("Pre-orders are paused for a moment. Please try again soon.");
+  if (!settings.ordersOpen) return refuse("Pre-orders are temporarily paused. Try again later.");
 
   const checked = checkBuyer(buyer);
   if (!checked.ok) return refuse(checked.error);
@@ -460,7 +460,7 @@ async function placePreorder(request, env) {
 
   const cutoff = Date.parse(cutoffAt(popup));
   if (cutoff - now.getTime() < MIN_HOLD_MS)
-    return refuse("Pre-orders close in a few minutes, which isn’t enough time to pay. Walk-ins are welcome.", 409);
+    return refuse("Pre-orders are closing and there isn’t enough time to complete payment. Walk-ins are welcome.", 409);
   const held = holdEnd(
     now,
     settings.holdMinutes,
@@ -478,7 +478,7 @@ async function placePreorder(request, env) {
     (others.length >= OPEN_PASSES_PER_CLIENT || !(await mayHoldUnpaid(env.DB, unpaid, now)))
   )
     return refuse(
-      "There are already checkouts open from your connection. Finish paying for those, or try again later.",
+      "Too many open checkouts from your connection. Complete them or wait for them to expire, then try again.",
       429,
     );
 
@@ -533,7 +533,7 @@ async function placePreorder(request, env) {
     );
     return refuse(
       preorderProblem(popup, left, preorder, slices, onList) ??
-        "Those slices have just gone. Please refresh and choose again.",
+        "The selected slices are no longer available. Refresh the page and select again.",
       409,
     );
   }

@@ -51,7 +51,7 @@ function PhaseLine({ v }: { v: Ready }) {
   if (v.phase === "before")
     return (
       <>
-        <span className="pill">Not open yet</span> {dateTime(w.opensAt)} to {dateTime(w.closesAt)}
+        <span className="pill">Scheduled</span> {dateTime(w.opensAt)} to {dateTime(w.closesAt)}
       </>
     );
   if (v.phase === "open")
@@ -74,14 +74,14 @@ function Sending({ v }: { v: Ready }) {
   if (v.plan.emailsFrom)
     return (
       <p className="notice" role="note">
-        {count(s.invited - s.inviteSent, "invitation email")} ready to go {dateTime(v.plan.emailsFrom)}. You can take
-        them back until then.
+        {count(s.invited - s.inviteSent, "invitation email")} scheduled for {dateTime(v.plan.emailsFrom)}. You can
+        revoke them until then.
       </p>
     );
   const stuck = s.inviteFailed.length
-    ? `We couldn't reach ${s.inviteFailed.slice(0, 5).join(", ")}${s.inviteFailed.length > 5 ? ` and ${s.inviteFailed.length - 5} more` : ""} yet, and keep trying. Check the address, or send their link by WhatsApp from their page.`
+    ? `Delivery failed for ${s.inviteFailed.slice(0, 5).join(", ")}${s.inviteFailed.length > 5 ? ` and ${s.inviteFailed.length - 5} more` : ""}. Retrying automatically. Check the address, or share the link via WhatsApp from their entry.`
     : v.popup?.kept && !v.popup.poolLeft
-      ? "The rest wait until there is a slice for them."
+      ? "Remaining emails are sent as slices become available."
       : "";
   return (
     <div className="notice sending" role="note">
@@ -115,9 +115,7 @@ function whoIsNext({ ids, names, unconfirmed, left }: Ready["plan"], size: numbe
   return {
     ids: ids.slice(0, n),
     list,
-    unsure: unsure
-      ? `${unsure === n ? (n === 1 ? "They haven't" : "None of them have") : unsure === 1 ? "1 of them hasn't" : `${unsure} of them haven't`} confirmed their email.`
-      : "",
+    unsure: unsure ? `Unconfirmed emails: ${unsure} of ${n}.` : "",
   };
 }
 
@@ -144,7 +142,7 @@ function Standing({ v }: { v: Ready }) {
         )}
       </p>
     );
-  return v.stats.joined && !plan.left ? <Calm check>Everyone is invited, set aside or has pre-ordered.</Calm> : null;
+  return v.stats.joined && !plan.left ? <Calm check>No entries left to invite.</Calm> : null;
 }
 
 function Plan({ v }: { v: Ready }) {
@@ -161,7 +159,7 @@ function Plan({ v }: { v: Ready }) {
     <div className="panel stack">
       <h2>Invite to {headingOf(popup.title)}</h2>
       <p>
-        <strong>{count(popup.poolLeft, "slice")}</strong> left for them, up to {popup.perPersonMax} each
+        <strong>{count(popup.poolLeft, "slice")}</strong> available, maximum {popup.perPersonMax} per person
       </p>
       <ActionForm
         action={invite}
@@ -171,21 +169,22 @@ function Plan({ v }: { v: Ready }) {
       >
         <Invitees ids={next?.ids ?? []} />
         <Field
-          label="People to invite"
+          label="Number of invitations"
           name="count"
           className="narrow"
           hint={
             plan.spare
-              ? `Enough slices for all ${plan.left} left to invite.`
+              ? `Enough slices for all ${plan.left} remaining entries.`
               : plan.suggestion
-                ? `${plan.suggestion} would cover the ${count(plan.unclaimed, "slice")} not spoken for.`
-                : "People already invited cover the slices left."
+                ? `Recommended: ${plan.suggestion} (${count(plan.unclaimed, "slice")} unallocated).`
+                : "Pending invitations cover the remaining slices."
           }
           help={
             <>
-              Invitations go in ranking order and skip anyone set aside or already on the priority list. Inviting a few
-              more is safe: slices go to whoever pays first. An invitation stops counting as spoken for a day after its
-              email, though it still works. To choose people yourself, tick them in the list, then tap Invite.
+              Invitations are sent in ranking order and skip excluded and priority list entries. Slices are first come,
+              first served, so you can invite more people than there are slices. An invitation counts towards allocation
+              for 24 hours after its email, and stays valid after that. To choose people manually, select them in the
+              list, then select Invite.
             </>
           }
         >
@@ -204,19 +203,19 @@ function Plan({ v }: { v: Ready }) {
         </Field>
         {next ? (
           <p className="hint break">
-            Next: {next.list}. {next.unsure}
+            Recipients: {next.list}. {next.unsure}
           </p>
         ) : null}
         <div className="row">
           <button
             type="submit"
             className="btn primary"
-            data-confirm={`Invite the next ${size === "1" ? "person" : `${size} people`}? ${inviteEmails(plan.emailsFrom)}${next?.unsure ? ` ${next.unsure}` : ""}`}
+            data-confirm={`Send ${size === "1" ? "1 invitation" : `${size} invitations`}? ${inviteEmails(plan.emailsFrom)}${next?.unsure ? ` ${next.unsure}` : ""}`}
           >
-            Invite the next {size || "…"}
+            Invite next {size || "…"}
           </button>
           <A className="tap" href={`/admin/popups/${popup.id}/emails`}>
-            See the email first
+            Preview email
           </A>
         </div>
       </ActionForm>
@@ -226,9 +225,9 @@ function Plan({ v }: { v: Ready }) {
           <button
             type="submit"
             className="btn"
-            data-confirm={`Invite the ${plan.shortlist.length} shortlisted? ${inviteEmails(plan.emailsFrom)}`}
+            data-confirm={`Invite all shortlisted (${plan.shortlist.length})? ${inviteEmails(plan.emailsFrom)}`}
           >
-            Invite the shortlist ({plan.shortlist.length})
+            Invite shortlisted ({plan.shortlist.length})
           </button>
         </ActionForm>
       ) : null}
@@ -244,10 +243,10 @@ function Demand({ v }: { v: Ready }) {
   return (
     <details className="wl-more">
       <summary>
-        <h2>What they want</h2>
+        <h2>Demand</h2>
         <span className="muted">
           {count(v.demand.slices, "slice")}
-          {top ? `, mostly ${top.label}` : ""}
+          {top ? `, top flavour: ${top.label}` : ""}
         </span>
       </summary>
       <div className="wl-demand">
@@ -257,19 +256,19 @@ function Demand({ v }: { v: Ready }) {
         </div>
         {v.demand.been.length ? (
           <div>
-            <h3 className="wl-h3">Had our cake</h3>
-            <Bars items={v.demand.been} label="Had our cake before" />
+            <h3 className="wl-h3">Previous customers</h3>
+            <Bars items={v.demand.been} label="Previous customers" />
           </div>
         ) : null}
         <div>
-          <h3 className="wl-h3">Found us</h3>
-          <Bars items={v.demand.sources} label="How they found us" />
+          <h3 className="wl-h3">Source</h3>
+          <Bars items={v.demand.sources} label="Signup source" />
         </div>
       </div>
       <p>
-        {confirmed} of {joined} confirmed their email.{" "}
+        {confirmed} of {joined} emails confirmed{" "}
         <a className="tap" href={`/admin/waitlist/${v.waitlist.id}/export.csv`} download>
-          Download everyone (CSV)
+          Export CSV
         </a>
       </p>
     </details>
@@ -281,7 +280,7 @@ function EntryRow({ e }: { e: Row }) {
     <li className={`wl-row${e.pick === 1 ? " is-picked" : ""}${e.pick === -1 ? " is-passed" : ""}`}>
       {e.canInvite ? (
         <label className="wl-row__tick">
-          <input type="checkbox" name="ids" value={e.id} form="wl-ticked" aria-label={`Tick ${e.name}`} />
+          <input type="checkbox" name="ids" value={e.id} form="wl-ticked" aria-label={`Select ${e.name}`} />
         </label>
       ) : (
         <span className="wl-row__tick" />
@@ -295,7 +294,7 @@ function EntryRow({ e }: { e: Row }) {
             <strong>{e.name}</strong>
             {e.pick === 1 ? <span className="pill warm">Shortlisted</span> : null}
             <Known e={e} />
-            {e.been && e.been !== BEEN.new ? <span className="pill">Had our cake</span> : null}
+            {e.been && e.been !== BEEN.new ? <span className="pill">Previous customer</span> : null}
           </span>
           {e.why ? <span className="wl-row__why">{e.why}</span> : null}
           <span className="wl-row__meta spaced muted">
@@ -325,7 +324,7 @@ function Entries({ v }: { v: Ready }) {
     for (const box of list.current?.querySelectorAll<HTMLInputElement>("input[name=ids]") ?? []) box.checked = false;
     setTicked(0);
   }, [v.rows]);
-  if (!v.rows.length) return v.query ? null : <Calm>Nobody here right now.</Calm>;
+  if (!v.rows.length) return v.query ? null : <Calm>No entries.</Calm>;
   const tickable = v.rows.some((r) => r.canInvite);
   return (
     <>
@@ -341,13 +340,13 @@ function Entries({ v }: { v: Ready }) {
           id="wl-ticked"
           className={`wl-ticked${ticked ? "" : " is-empty"}`}
         >
-          <span className="wl-ticked__n">{ticked} ticked</span>
+          <span className="wl-ticked__n">{ticked} selected</span>
           <button type="submit" name="do" value="shortlist" className="btn" disabled={!ticked}>
             <Icon name="star" />
             Shortlist
           </button>
           <button type="submit" name="do" value="pass" className="btn" disabled={!ticked}>
-            Not this time
+            Exclude
           </button>
           {v.plan.problem ? null : (
             <button
@@ -356,7 +355,7 @@ function Entries({ v }: { v: Ready }) {
               value="invite"
               className="btn"
               disabled={!ticked}
-              data-confirm={`Invite the ${ticked} ticked? ${inviteEmails(v.plan.emailsFrom)}`}
+              data-confirm={`Send ${count(ticked, "invitation")}? ${inviteEmails(v.plan.emailsFrom)}`}
             >
               Invite
             </button>
@@ -373,25 +372,25 @@ function Decline({ v }: { v: Ready }) {
   if (v.phase !== "closed" || !v.stats.invited) return null;
   return (
     <section className="card stack" aria-labelledby="decline-h">
-      <h2 id="decline-h">Tell everyone else</h2>
+      <h2 id="decline-h">Notify remaining entries</h2>
       {v.stats.declined ? (
         <p>
-          {v.stats.declineSent} of {v.stats.declined} “not this time” emails sent.
+          {v.stats.declineSent} of {v.stats.declined} “not selected” emails sent
         </p>
       ) : null}
       {waiting > 0 ? (
         <ActionForm action={declineRest} hidden={{ waitlistId: v.waitlist.id }}>
           <p className="hint">
-            Emails the {waiting === 1 ? "one person" : `${waiting} people`} not invited, saying when any slices left go
-            on sale. Finish inviting first.
+            Notifies the {count(waiting, "person", "people")} not invited, including when remaining slices go on sale.
+            Finish sending invitations first.
           </p>
           <div>
             <button
               type="submit"
               className="btn"
-              data-confirm={`Email “not this time” to ${waiting === 1 ? "one person" : `${waiting} people`}? You can still invite any of them afterwards.`}
+              data-confirm={`Send the “not selected” email to ${count(waiting, "person", "people")}? You can still invite them later.`}
             >
-              Send “not this time”
+              Send “not selected” email
             </button>
           </div>
         </ActionForm>
@@ -411,7 +410,7 @@ function Waitlist() {
         <h1>Waitlist</h1>
         <p className="lede">No waitlist yet.</p>
         <Link className="btn primary" to="/waitlist/settings">
-          Start a waitlist
+          Create waitlist
         </Link>
       </Page>
     );
@@ -428,7 +427,7 @@ function Waitlist() {
               aria-controls="invite"
               onClick={() => setInviting(!inviting)}
             >
-              {inviting ? "Done inviting" : "Invite people"}
+              {inviting ? "Close" : "Send invitations"}
             </button>
           ) : null}
           <Link className="btn" to="/waitlist/settings" search={{ w: v.waitlist.id }}>
@@ -439,11 +438,11 @@ function Waitlist() {
       <p className="lede">
         <PhaseLine v={v} />{" "}
         <a href="/waitlist" target="_blank" rel="noopener">
-          View on site
+          View page
         </a>
       </p>
       {v.waitlists.length > 1 ? (
-        <nav className="chips" aria-label="Which waitlist">
+        <nav className="chips" aria-label="Waitlists">
           {v.waitlists.map((w) => (
             <A
               key={w.id}
@@ -459,7 +458,7 @@ function Waitlist() {
       <Standing v={v} />
       <Sending v={v} />
       {canInvite(v) ? (
-        <section id="invite" className="wl-invite" aria-label="Invite people" hidden={!inviting}>
+        <section id="invite" className="wl-invite" aria-label="Send invitations" hidden={!inviting}>
           <Plan v={v} key={v.waitlist.id} />
         </section>
       ) : null}
@@ -470,10 +469,10 @@ function Waitlist() {
           <section className="wl-people" aria-labelledby="people">
             <div className="section-bar">
               <div className="with-help">
-                <h2 id="people">People</h2>
-                <Help id="help-people" about="the order people are in">
-                  Ranked by your shortlist, then their score, then who joined first. Open someone to see their score, or
-                  tick a few to shortlist, set aside or invite them together.
+                <h2 id="people">Entries</h2>
+                <Help id="help-people" about="ranking">
+                  Ranked by shortlist, then score, then join date. Open an entry to view its score, or select several to
+                  shortlist, exclude or invite in bulk.
                 </Help>
               </div>
               <SearchBox
@@ -486,7 +485,7 @@ function Waitlist() {
             {v.query ? (
               <Matching query={v.query} found={v.rows.length > 0} />
             ) : (
-              <nav className="chips" aria-label="Which people">
+              <nav className="chips" aria-label="Entry filters">
                 {SHOW_IDS.map((id) => (
                   <A
                     key={id}
@@ -509,7 +508,7 @@ function Waitlist() {
           </section>
         </>
       ) : (
-        <Calm>Nobody has joined yet. People show here, ranked, as they do.</Calm>
+        <Calm>No signups yet.</Calm>
       )}
     </Page>
   );

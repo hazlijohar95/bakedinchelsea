@@ -35,44 +35,34 @@ function CancelPopup() {
           <>
             <dl className="facts">
               <div>
-                <dt>Pass holders to email</dt>
+                <dt>Pass holders to notify</dt>
                 <dd>{holders}</dd>
               </div>
               <div>
-                <dt>Slices they paid for</dt>
+                <dt>Paid slices</dt>
                 <dd>{slices}</dd>
               </div>
               <div>
-                <dt>To refund</dt>
+                <dt>Refund total</dt>
                 <dd>{rm(owedSen)}</dd>
               </div>
             </dl>
             <p>
-              Each holder gets an email that it's off and that they'll have all their money back. Cancelling doesn't
-              send the refunds: they are listed on the next page, one tap each.
+              Pass holders will be notified by email of the cancellation and their full refund. Refunds aren't
+              automatic: issue them on the next page.
             </p>
           </>
         ) : (
-          <p>Nobody has a paid pass, so there is nothing to refund.</p>
+          <p>No paid passes. No refunds due.</p>
         )}
-        {collected ? (
-          <p>
-            {count(collected, "pass", "passes")} already collected {collected === 1 ? "stays" : "stay"} as{" "}
-            {collected === 1 ? "it is" : "they are"}, with no refund.
-          </p>
-        ) : null}
-        {paying ? (
-          <p>
-            {count(paying, "person is", "people are")} part-way through paying. Their payment{" "}
-            {paying === 1 ? "link stops" : "links stop"} working.
-          </p>
-        ) : null}
-        <p>It comes off the website. You can't undo this.</p>
+        {collected ? <p>{count(collected, "pass", "passes")} already collected. No refund due.</p> : null}
+        {paying ? <p>{count(paying, "checkout")} in progress. Payment links will be disabled.</p> : null}
+        <p>The pop-up will be removed from the website. This action can't be undone.</p>
       </div>
       <div className="other-actions">
         <ActionForm action={cancelPopup} hidden={{ id }}>
           <button type="submit" className="btn danger solid">
-            Cancel pop-up{holders ? ` and email ${count(holders, "holder")}` : ""}
+            Cancel pop-up{holders ? ` and notify ${count(holders, "pass holder")}` : ""}
           </button>
         </ActionForm>
         <Link className="btn" to="/popups/$id" params={{ id }} activeOptions={EXACT}>

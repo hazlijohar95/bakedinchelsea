@@ -20,7 +20,7 @@ const NOT_PAGES = /^\/(?:api|admin|admin-assets|dev)(?:\/|$)/;
 const SHOP_PAGES = /^\/(?:shop(?:\/.*)?|checkout|custom)$/;
 /** What the shop's pages post to. */
 const SHOP_POSTS = new Set(["/api/orders", "/custom"]);
-const PUT_AWAY = "We’re only selling slices at our pop-up right now. Whole cakes are coming soon.";
+const PUT_AWAY = "Whole cake orders aren’t available yet. Slices are available at the pop-up.";
 
 /** @type {Website} */
 const WHOLE_SHOP = { popup: null, popupOnly: false };
@@ -55,7 +55,7 @@ export const forgetWebsite = (env) => edgeForget(env, [keyOf(env, "switch"), key
 function refused(request, path) {
   if (path.startsWith("/api/") || request.headers.get("accept")?.includes("application/json"))
     return json({ error: PUT_AWAY }, { status: 403 });
-  return errorPage(PUT_AWAY, { status: 403, title: "Slices only, for now", link: "See the pop-up" });
+  return errorPage(PUT_AWAY, { status: 403, title: "Cake orders unavailable", link: "View pop-up" });
 }
 
 /** A static page's stored copy may be the whole shop's, so never answer "you have the latest". @param {Request} request */

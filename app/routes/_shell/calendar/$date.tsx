@@ -28,39 +28,39 @@ function DayForm({ v }: { v: DayData }) {
   const closed = day.closedBy !== null;
   return (
     <section className="panel no-print">
-      <h2>Change this day</h2>
+      <h2>Day settings</h2>
       <ActionForm action={saveDay} hidden={{ date: v.date }} className="stack">
         {closed ? (
           <button type="submit" className="sr-only" tabIndex={-1} aria-hidden="true" name="action" value="note">
             Save note
           </button>
         ) : null}
-        <Field label="Cakes you can take" name="capacity" className="narrow" hint={v.bookedHint}>
+        <Field label="Capacity (cakes)" name="capacity" className="narrow" hint={v.bookedHint}>
           {(c) => <input type="number" min="0" max="100" inputMode="numeric" {...c} defaultValue={v.capacity} />}
         </Field>
-        <Field label="Private note" name="note">
+        <Field label="Internal note" name="note">
           {(c) => <input type="text" maxLength={100} {...c} defaultValue={day.override?.note ?? ""} />}
         </Field>
         <div className="row">
           <button type="submit" className="btn primary" name="action" value="save">
-            {closed ? "Open this day" : "Save"}
+            {closed ? "Open day" : "Save"}
           </button>
           {closed ? (
             <button type="submit" className="btn" name="action" value="note" formNoValidate>
-              Save note, keep closed
+              Save note only
             </button>
           ) : (
             <button type="submit" className="btn danger" name="action" value="close" formNoValidate>
-              Close this day
+              Close day
             </button>
           )}
           {day.override ? (
             <button type="submit" className="btn" name="action" value="reset" formNoValidate>
-              Back to usual ({v.usual})
+              Reset to default ({v.usual})
             </button>
           ) : null}
         </div>
-        {closed ? null : <p className="hint">Closing stops new orders. Booked cakes stay booked.</p>}
+        {closed ? null : <p className="hint">Closing a day blocks new orders. Existing orders aren't affected.</p>}
       </ActionForm>
     </section>
   );
@@ -78,15 +78,13 @@ function Day() {
       <p className="lede">{v.status}</p>
       {v.popups.map((p) => (
         <p className="notice" key={p.id}>
-          <A href={`/admin/popups/${p.id}`}>{p.title}</A> is {p.draft ? "planned for" : "on"} this day,{" "}
-          {count(p.slices, "slice")}
-          {p.draft ? " (draft)" : ""}.
+          Pop-up: <A href={`/admin/popups/${p.id}`}>{p.title}</A>, {count(p.slices, "slice")}
+          {p.draft ? " (draft)" : ""}
         </p>
       ))}
       {day.closedBy && day.booked > 0 && !past ? (
         <p className="notice">
-          This day is closed, but {count(day.booked, "cake")} {day.booked === 1 ? "is" : "are"} still booked. They stay
-          booked until you cancel them.
+          This day is closed with {count(day.booked, "cake")} booked. Existing orders stay active until cancelled.
         </p>
       ) : null}
 
@@ -94,24 +92,16 @@ function Day() {
         <div className="split-main">
           <section className="card">
             <div className="row spread">
-              <h2>{past ? "Baked" : "To bake"}</h2>
+              <h2>{past ? "Baked" : "Baking list"}</h2>
               <PrintButton />
             </div>
             {list.rows.length ? (
               <BakingList list={list} settings={v.settings} />
             ) : (
-              <Calm>
-                {past
-                  ? "No paid orders on this day."
-                  : made
-                    ? "Everything for this day is made."
-                    : "No paid orders for this day yet."}
-              </Calm>
+              <Calm>{made && !past ? "All cakes completed." : "No paid orders."}</Calm>
             )}
-            {made > 0 && list.rows.length > 0 ? <p className="muted">Already made: {count(made, "cake")}.</p> : null}
-            {unpaid > 0 && !past ? (
-              <p className="muted">Not counted: {count(unpaid, "order")} still waiting for payment.</p>
-            ) : null}
+            {made > 0 && list.rows.length > 0 ? <p className="muted">Completed: {count(made, "cake")}</p> : null}
+            {unpaid > 0 && !past ? <p className="muted">Excludes {count(unpaid, "unpaid order")}</p> : null}
           </section>
           <PrintSheet orders={v.sheet} settings={v.settings} />
           {v.orders.length ? (

@@ -1482,7 +1482,7 @@ h2 + .section-link,
 }
 @media (min-width: 600px) {
   .pickup {
-    grid-template-columns: minmax(0, 1fr) 88px 178px;
+    grid-template-columns: minmax(0, 1fr) 88px 200px;
   }
   .pickup-actions {
     grid-column: 3;

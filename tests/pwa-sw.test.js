@@ -362,7 +362,7 @@ test("the admin offline shows its own note, and its files go straight to the net
   assert.equal(page?.status, 503);
   const text = (await page?.text()) ?? "";
   assert.match(text, /You're offline/);
-  assert.match(text, /Orders will show when you're back online\./);
+  assert.match(text, /Reconnect to view this page\./);
   assert.doesNotMatch(text, /Shop offline/);
   for (const path of [
     "/admin.css?v=0123456789",

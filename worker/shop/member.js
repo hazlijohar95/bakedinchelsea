@@ -15,7 +15,7 @@ export const codeForm = (
   error = "",
   query = "",
 ) => html`<form class="code-form" action="/account/code${query}" method="post" novalidate>
-  <label class="field__label" for="code">The code we emailed you</label>
+  <label class="field__label" for="code">Verification code</label>
   <div class="code-form__row">
     <input class="input code-form__code" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" enterkeyhint="go" maxlength="12" required placeholder="6 digits" aria-describedby="code-error" ${error ? html`aria-invalid="true"` : ""}>
     <button class="btn btn--ink" type="submit">Continue</button>
@@ -37,12 +37,12 @@ export function passportCard(card) {
   </ol>
   <p class="passport__text">${
     card.rewards > 0
-      ? html`<strong>You’ve earned early access</strong> to the next pop-up.`
+      ? html`<strong>Early access earned</strong> for the next pop-up.`
       : card.stamps === 0
-        ? `Get a stamp each time you collect. With ${STAMPS_FOR_REWARD}, the next pop-up opens to you early.`
+        ? `Earn a stamp for each pop-up collection. ${STAMPS_FOR_REWARD} stamps unlock early access to the next pop-up.`
         : card.onCard === 0
-          ? `You’ve used your early access. ${STAMPS_FOR_REWARD} more stamps earn the next.`
-          : `${card.toNext} more and the next pop-up opens to you early.`
+          ? `Early access used. Collect ${STAMPS_FOR_REWARD} more stamps to earn it again.`
+          : `${card.toNext} more ${card.toNext === 1 ? "stamp" : "stamps"} to unlock early access to the next pop-up.`
   }</p>
 </section>`;
 }

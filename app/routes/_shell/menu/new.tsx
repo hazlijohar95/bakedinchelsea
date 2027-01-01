@@ -10,7 +10,7 @@ export const Route = createFileRoute("/_shell/menu/new")({
     typeof search.from === "string" && search.from ? { from: search.from } : {},
   loaderDeps: ({ search }) => ({ from: search.from }),
   loader: ({ deps }) => getNewCake({ data: { from: deps.from } }),
-  head: () => title("Add a cake"),
+  head: () => title("Add cake"),
   component: NewCake,
 });
 
@@ -20,7 +20,7 @@ function NewCake() {
     <ProductForm
       key={v.copiedFrom ?? ""}
       draft={v.draft}
-      title="Add a cake"
+      title="Add cake"
       action={addCake}
       settings={v.settings}
       copiedFrom={v.copiedFrom}

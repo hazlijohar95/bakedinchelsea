@@ -179,7 +179,7 @@ async function apply(c, popup, items) {
       results.push({
         uid: item.uid,
         ...answer,
-        detail: noneLeft.length ? `No free ${noneLeft.join(", ")} was left for the swap.` : undefined,
+        detail: noneLeft.length ? `Replacement not recorded: ${noneLeft.join(", ")} out of stock.` : undefined,
       });
     } else if (item.type === "undo_redeem") {
       const outcome = await undoRedeem(c.env.DB, {

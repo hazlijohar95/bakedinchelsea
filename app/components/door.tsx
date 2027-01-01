@@ -46,7 +46,7 @@ import { qrReader } from "../lib/qr-reader.js";
 import { screenAwake } from "../lib/screen-awake.js";
 import { A, headingOf } from "./ui";
 
-const LEAVE = "Taps saved on this phone haven't synced yet. Leave door mode anyway?";
+const LEAVE = "You have unsynced check-ins on this device. Exit anyway?";
 
 /** Whether the camera stays on between passes, kept on this phone. It does until she says otherwise. */
 const KEEP = "bic.door.keep";
@@ -72,7 +72,7 @@ const sentToSignIn = (response: Response) =>
 /** An element of the door's frame, which React drew before startDoor runs. */
 function part<T extends HTMLElement>(id: string, kind: new () => T): T {
   const el = document.getElementById(id);
-  if (!(el instanceof kind)) throw new Error(`Door mode is missing #${id}`);
+  if (!(el instanceof kind)) throw new Error(`The check-in screen is missing #${id}`);
   return el;
 }
 
@@ -348,7 +348,7 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
         if (batch.length && !done.size) break;
       } while (queue.length > 0);
     } catch {
-      lastSync = { at: lastSync.at, problem: navigator.onLine ? "Couldn't reach the shop." : "No signal." };
+      lastSync = { at: lastSync.at, problem: navigator.onLine ? "Server unavailable." : "Offline." };
     } finally {
       syncing = false;
       manualSync = false;
@@ -361,7 +361,7 @@ function startDoor(popupId: string): { waiting: () => number; stop: () => void }
    * opens ready to hand over.
    */
   async function checkPayment(id: string) {
-    checking = { id, text: "Asking CHIP…" };
+    checking = { id, text: "Checking payment…" };
     render();
     try {
       const body = new FormData();
@@ -652,29 +652,27 @@ const Frame = memo(function Frame({ id, title }: { id: string; title: string }) 
       <header className="door-head">
         <div>
           <p className="crumb">
-            <A href={`/admin/popups/${id}`}>Exit door mode</A>
+            <A href={`/admin/popups/${id}`}>Exit check-in</A>
           </p>
           <h1>{headingOf(title)}</h1>
         </div>
         <div className="door-head__sync">
           <p className="door-sync" id="door-sync" role="status" aria-live="polite">
-            Loading the guest list…
+            Loading passes…
           </p>
           <button className="btn small" type="button" data-sync="">
             Sync now
           </button>
         </div>
       </header>
-      <p className="muted door-note">
-        Keep this page open. It works without signal and syncs when the connection comes back.
-      </p>
-      <section className="door-find card" aria-label="Find a pass">
+      <p className="muted door-note">Keep this page open. Check-ins work offline and sync when you reconnect.</p>
+      <section className="door-find card" aria-label="Find pass">
         <div className="door-scanning" id="door-scanning" hidden>
           <button className="btn primary big" type="button" id="door-scan">
-            Scan a pass
+            Scan pass
           </button>
           <label className="door-keep">
-            <input type="checkbox" id="door-keep" defaultChecked /> Keep the camera on between passes
+            <input type="checkbox" id="door-keep" defaultChecked /> Keep camera on between scans
           </label>
         </div>
         <div className="door-camera" id="door-camera" hidden>
@@ -685,7 +683,7 @@ const Frame = memo(function Frame({ id, title }: { id: string; title: string }) 
         </div>
         <form className="door-code" id="door-code" autoComplete="off">
           <label className="field">
-            <span>Code, name or phone</span>
+            <span>Pass number, name or phone</span>
             <input
               type="search"
               id="door-query"
@@ -704,8 +702,8 @@ const Frame = memo(function Frame({ id, title }: { id: string; title: string }) 
       <section className="door-issues card" id="door-issues" tabIndex={-1} hidden />
       <p className="sr-only" role="alert" id="door-alert" />
       <section className="card" aria-labelledby="tally-title">
-        <h2 id="tally-title">Tally</h2>
-        <p className="muted">Tap a flavour in the bar below for each slice you sell to a walk-in.</p>
+        <h2 id="tally-title">Stock</h2>
+        <p className="muted">Record walk-in sales using the flavour buttons below. One tap = one slice.</p>
         <div id="door-tally" tabIndex={-1} />
       </section>
       <section className="door-walkins" id="door-walkins" tabIndex={-1} aria-label="Walk-ins" />

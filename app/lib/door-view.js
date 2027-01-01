@@ -125,16 +125,15 @@ export function findGuests(query, guests) {
  * What door mode says after asking CHIP about a pass. @param {string} outcome  From POST …/door/check.
  */
 export function checkText(outcome) {
-  if (outcome === "paid") return "CHIP says it's paid. It's on the guest list now.";
+  if (outcome === "paid") return "Payment confirmed. The pass is ready to collect.";
   if (outcome === "not_paid")
-    return "CHIP has no payment for it yet. Ask them to finish paying, or check again in a minute.";
-  if (outcome === "refunding")
-    return "It was paid, but the pass is cancelled, so the money is being refunded. Don't hand over.";
+    return "No payment found in CHIP. Ask the customer to complete payment, or check again in a minute.";
+  if (outcome === "refunding") return "Pass cancelled, refund in progress. Don't release the order.";
   if (outcome === "cancelled")
-    return "This checkout was cancelled before it was paid. Don't hand over. If they changed their order, search their name for the newer pass.";
-  if (outcome === "unreachable") return "CHIP didn't answer. Try again in a minute.";
-  if (outcome === "offline") return "No signal. Checking a payment needs the internet.";
-  return "That code isn't a pass for this pop-up.";
+    return "Checkout cancelled before payment. Don't release the order. If the customer changed their order, search by name for the newer pass.";
+  if (outcome === "unreachable") return "CHIP isn't responding. Try again in a minute.";
+  if (outcome === "offline") return "Offline. Payment checks need an internet connection.";
+  return "This pass isn't valid for this pop-up.";
 }
 
 /**
@@ -165,10 +164,10 @@ export function doorHours(p, now) {
     const sameDay = day.format(new Date(now)) === day.format(new Date(opens));
     return {
       open: false,
-      message: `Hand-overs open ${sameDay ? "" : `${day.format(new Date(opens))} `}at ${timeOf(p.doorOpensAt)}.`,
+      message: `Check-in opens ${sameDay ? "" : `${day.format(new Date(opens))} `}at ${timeOf(p.doorOpensAt)}.`,
     };
   }
-  if (now > closes) return { open: false, message: `Hand-overs closed at ${timeOf(p.doorClosesAt)}.` };
+  if (now > closes) return { open: false, message: `Check-in closed at ${timeOf(p.doorClosesAt)}.` };
   return { open: true, message: "" };
 }
 
@@ -200,7 +199,9 @@ export function linesList(lines, swaps, flavours) {
   }
   return mix
     .filter((l) => l.qty > 0)
-    .map((l) => `<li><b>${l.qty}</b> ${esc(l.name)}${l.swapped ? ' <span class="muted">(swap)</span>' : ""}</li>`)
+    .map(
+      (l) => `<li><b>${l.qty}</b> ${esc(l.name)}${l.swapped ? ' <span class="muted">(replacement)</span>' : ""}</li>`,
+    )
     .join("");
 }
 
@@ -215,14 +216,14 @@ const swappedText = (slugs, flavours) =>
 /** @param {Guest} g @param {boolean} handedHere */
 function statusLine(g, handedHere) {
   if (g.status === "collected" && handedHere && g.handovers <= 1)
-    return `<p class="door-state door-state--go"><strong>Handed over${g.collectedAt ? ` at ${timeOf(g.collectedAt)}` : ""}.</strong></p>`;
+    return `<p class="door-state door-state--go"><strong>Collected${g.collectedAt ? ` at ${timeOf(g.collectedAt)}` : ""}.</strong></p>`;
   if (g.status === "collected")
-    return `<p class="door-state door-state--done"><strong>Already collected${g.collectedAt ? ` at ${timeOf(g.collectedAt)}` : ""}.</strong>${g.handovers > 1 ? " Handed over twice. Check the second hand-over." : ""}</p>`;
+    return `<p class="door-state door-state--done"><strong>Already collected${g.collectedAt ? ` at ${timeOf(g.collectedAt)}` : ""}.</strong>${g.handovers > 1 ? " Duplicate collection recorded. Review the second check-in." : ""}</p>`;
   if (g.status === "unpaid")
-    return `<p class="door-state door-state--stop"><strong>Not paid.</strong> This checkout is still open. Don't hand over.</p>`;
+    return `<p class="door-state door-state--stop"><strong>Unpaid.</strong> Payment pending. Don't release the order.</p>`;
   if (g.status === "cancelled")
-    return `<p class="door-state door-state--stop"><strong>Cancelled.</strong> Don't hand over.</p>`;
-  return `<p class="door-state door-state--go"><strong>Paid.</strong> Hand over ${slices(g.slices)}.</p>`;
+    return `<p class="door-state door-state--stop"><strong>Cancelled.</strong> Don't release the order.</p>`;
+  return `<p class="door-state door-state--go"><strong>Paid.</strong> ${slices(g.slices)} to collect.</p>`;
 }
 
 /**
@@ -239,9 +240,9 @@ export function guestPanel({ selection, view: v, popup, now, handedHere, checkin
   if (selection.kind === "missing")
     return {
       status: "missing",
-      html: `<div class="door-guest__head"><div><p class="door-code-text">${esc(selection.code)}</p><h2 tabindex="-1">Not on the guest list</h2></div>
+      html: `<div class="door-guest__head"><div><p class="door-code-text">${esc(selection.code)}</p><h2 tabindex="-1">Pass not found</h2></div>
     <button class="btn small" type="button" data-close>Close pass</button></div>
-  <p>It may be for another pop-up, or bought in the last few minutes. It opens here by itself once it arrives.</p>
+  <p>This pass may be for another pop-up or a recent purchase. It opens automatically once synced.</p>
   <button class="btn primary" type="button" data-sync>Sync now</button>
   ${check}`,
     };
@@ -250,12 +251,12 @@ export function guestPanel({ selection, view: v, popup, now, handedHere, checkin
   const hours = doorHours(popup, now);
   const swaps = g.lines
     .map(
-      (l) => `<label class="field"><span>Swap one ${esc(l.name)} for</span>
-      <select data-swap="${esc(l.slug)}"><option value="">No swap</option>${popup.flavours
+      (l) => `<label class="field"><span>Replace 1 ${esc(l.name)} with</span>
+      <select data-swap="${esc(l.slug)}"><option value="">No replacement</option>${popup.flavours
         .filter((f) => f.slug !== l.slug)
         .map((f) => {
           const left = v.stock.find((s) => s.slug === f.slug)?.left ?? 0;
-          return `<option value="${esc(f.slug)}" ${left > 0 ? "" : "disabled"}>${esc(f.name)} (${left} free)</option>`;
+          return `<option value="${esc(f.slug)}" ${left > 0 ? "" : "disabled"}>${esc(f.name)} (${left} available)</option>`;
         })
         .join("")}</select></label>`,
     )
@@ -264,8 +265,8 @@ export function guestPanel({ selection, view: v, popup, now, handedHere, checkin
     g.status !== "paid"
       ? ""
       : `${hours.open ? "" : `<p class="door-hours">${esc(hours.message)}</p>`}
-  <button class="btn primary big" type="button" data-redeem ${hours.open ? "" : "disabled"}>Hand over ${slices(g.slices)}</button>
-  ${popup.flavours.length > 1 ? `<details class="door-swap"><summary>A slice is damaged? Swap it</summary>${swaps}</details>` : ""}`;
+  <button class="btn primary big" type="button" data-redeem ${hours.open ? "" : "disabled"}>Mark ${slices(g.slices)} as collected</button>
+  ${popup.flavours.length > 1 ? `<details class="door-swap"><summary>Replace damaged slice</summary>${swaps}</details>` : ""}`;
   return {
     // Handed over just now on this phone is good news, so it isn't drawn in the warning colour of "already collected".
     status: g.status === "collected" && handedHere && g.handovers <= 1 ? "handed" : g.status,
@@ -274,11 +275,11 @@ export function guestPanel({ selection, view: v, popup, now, handedHere, checkin
     <button class="btn small" type="button" data-close>Close pass</button></div>
   ${statusLine(g, handedHere)}
   <ul class="door-lines">${linesList(g.lines, [], popup.flavours)}</ul>
-  ${g.status === "collected" && g.swappedIn?.length ? `<p class="door-swapped">Swapped in for damaged slices: ${swappedText(g.swappedIn, popup.flavours)}.</p>` : ""}
+  ${g.status === "collected" && g.swappedIn?.length ? `<p class="door-swapped">Replacements for damaged slices: ${swappedText(g.swappedIn, popup.flavours)}.</p>` : ""}
   ${handover}
   ${g.status === "unpaid" ? check : ""}
-  <p class="muted small">Whoever shows the pass collects it. A friend collecting is fine.</p>
-  ${g.status === "collected" ? `<div class="door-guest__foot"><button class="btn small quiet" type="button" data-undo>Undo hand-over</button></div>` : ""}`,
+  <p class="muted small">Anyone holding the pass can collect.</p>
+  ${g.status === "collected" ? `<div class="door-guest__foot"><button class="btn small quiet" type="button" data-undo>Undo collection</button></div>` : ""}`,
   };
 }
 
@@ -286,7 +287,7 @@ export function guestPanel({ selection, view: v, popup, now, handedHere, checkin
 const STANDING = {
   paid: ["Paid", "ready"],
   collected: ["Collected", "go"],
-  unpaid: ["Not paid", "stop"],
+  unpaid: ["Unpaid", "stop"],
   cancelled: ["Cancelled", "stop"],
 };
 
@@ -303,7 +304,7 @@ const RESULTS = 8;
 export function resultsList(query, v) {
   const typed = query.trim().length;
   if (!typed) return "";
-  if (typed === 1) return `<li class="muted">Type one more letter or number.</li>`;
+  if (typed === 1) return `<li class="muted">Enter at least 2 characters.</li>`;
   const hits = findGuests(query, v.guests);
   const more = hits.length - RESULTS;
   return hits.length
@@ -313,8 +314,8 @@ export function resultsList(query, v) {
           (g) =>
             `<li><button type="button" data-guest="${esc(g.id)}"><b>${esc(g.name)}</b> <span class="muted spaced"><span>${esc(g.id)}</span> <span>${slices(g.slices)}</span></span> ${standingPill(g.status)}</button></li>`,
         )
-        .join("") + (more > 0 ? `<li class="muted">${more} more. Type more of the name or code.</li>` : "")
-    : `<li class="muted">No pass matches. Check the spelling, or try the last four digits of their phone.</li>`;
+        .join("") + (more > 0 ? `<li class="muted">${more} more results. Refine your search.</li>` : "")
+    : `<li class="muted">No passes found. Check the spelling or try the last 4 digits of the phone number.</li>`;
 }
 
 /** How long the bar offers to take back a walk-in, right where it was tapped. The tally can undo it later. */
@@ -337,7 +338,7 @@ export function walkinBar(v, popup, now, myWalkins = []) {
   }<div class="door-walkins__row">${v.stock
     .map(
       (s) =>
-        `<button class="btn" type="button" data-walkin="${esc(s.slug)}" ${s.left > 0 && hours.open ? "" : "disabled"}><span>+1 ${esc(s.name)}<span class="sr-only"> walk-in slice, </span></span><small>${s.left === 0 ? "None free" : `${s.left} free`}</small></button>`,
+        `<button class="btn" type="button" data-walkin="${esc(s.slug)}" ${s.left > 0 && hours.open ? "" : "disabled"}><span>+1 ${esc(s.name)}<span class="sr-only"> walk-in slice, </span></span><small>${s.left === 0 ? "Sold out" : `${s.left} available`}</small></button>`,
     )
     .join("")}</div>`;
 }
@@ -361,8 +362,8 @@ export function tally(v, myWalkins) {
   <ul class="door-stock">${v.stock
     .map(
       (s) => `<li>
-      <div><strong>${esc(s.name)}</strong><span class="muted small">${onPasses(s)}, ${s.walkins} walk-in${s.replacements ? `, ${s.replacements} swapped` : ""}</span></div>
-      <span class="door-left ${s.left === 0 ? "is-out" : ""}">${s.left === 0 ? "None free" : `${s.left} free`}</span>
+      <div><strong>${esc(s.name)}</strong><span class="muted small">${onPasses(s)}, ${s.walkins} walk-in${s.replacements ? `, ${s.replacements} replaced` : ""}</span></div>
+      <span class="door-left ${s.left === 0 ? "is-out" : ""}">${s.left === 0 ? "Sold out" : `${s.left} available`}</span>
       <button class="btn small" type="button" data-unwalkin="${esc(s.slug)}" ${myWalkins.some((w) => w.slug === s.slug) ? "" : "disabled"}>Undo last walk-in<span class="sr-only"> of ${esc(s.name)}</span></button>
     </li>`,
     )
@@ -371,4 +372,4 @@ export function tally(v, myWalkins) {
 
 /** @param {string[]} issues */
 export const issuesList = (issues) =>
-  `<h2>Check these</h2><ul>${issues.map((i) => `<li>${esc(i)}</li>`).join("")}</ul><button class="btn small" type="button" data-clear-issues>Clear warnings</button>`;
+  `<h2>Warnings</h2><ul>${issues.map((i) => `<li>${esc(i)}</li>`).join("")}</ul><button class="btn small" type="button" data-clear-issues>Clear warnings</button>`;

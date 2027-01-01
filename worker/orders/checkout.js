@@ -27,9 +27,9 @@ export const buyerOf = (body) => ({
  * @returns {Result<{ customer: { name: string, email: string, phone: string } }>}
  */
 export function checkBuyer({ name, email, phone }) {
-  if (!name) return fail("invalid", "Please add your name.", "name");
-  if (!isEmail(email)) return fail("invalid", "Please check your email address.", "email");
-  if (!phone) return fail("invalid", "Please check your phone number, for example 012 345 6789.", "phone");
+  if (!name) return fail("invalid", "Enter your name.", "name");
+  if (!isEmail(email)) return fail("invalid", "Enter a valid email address.", "email");
+  if (!phone) return fail("invalid", "Enter a valid phone number, e.g. 012 345 6789.", "phone");
   return { ok: true, customer: { name, email, phone } };
 }
 
@@ -90,6 +90,6 @@ export async function openPayment(env, order, products, earlier = []) {
       error: errorName(error),
     });
     await cancelUnpaid(env, placed, "system", new Date());
-    return fail("upstream", "We couldn’t start the payment. Please try again in a minute.");
+    return fail("upstream", "Payment couldn’t be started. Try again in a minute.");
   }
 }

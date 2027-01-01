@@ -23,7 +23,7 @@ function show(collection) {
   blurb.textContent = chip?.dataset.blurb ?? "";
   blurb.hidden = !blurb.textContent;
   empty.hidden = shown > 0;
-  status.textContent = shown ? `${shown} ${shown === 1 ? "cake" : "cakes"}` : "Nothing in this collection right now";
+  status.textContent = shown ? `${shown} ${shown === 1 ? "cake" : "cakes"}` : "No cakes in this collection";
   chip?.scrollIntoView({ block: "nearest", inline: "nearest" });
   history.replaceState(history.state, "", collection ? `/shop?c=${collection}#menu` : "/shop#menu");
   // Keep the chips where they are; only bring the grid's top back into view if it scrolled away.

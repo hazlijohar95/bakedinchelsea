@@ -21,12 +21,12 @@ export function momentsAhead(popup, waitlist, now) {
     const closes = cutoffAt(popup);
     moments.push(
       { what: "Early access opens", at: earlyFrom(popup) },
-      { what: "Open to everyone", at: popup.opensAt },
+      { what: "Pre-orders open to everyone", at: popup.opensAt },
       // With no cut-off of its own, pre-orders close as the pop-up starts, which the last line already says.
       { what: "Pre-orders close", at: Date.parse(closes) < Date.parse(popup.startsAt) ? closes : null },
     );
   }
-  moments.push({ what: "The pop-up", at: popup.startsAt });
+  moments.push({ what: "Pop-up starts", at: popup.startsAt });
   return moments
     .flatMap(({ what, at }) => (at && Date.parse(at) > now.getTime() ? [{ what, at }] : []))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));

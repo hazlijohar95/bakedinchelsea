@@ -180,7 +180,7 @@ test("someone signed in saves days and removes them, and nobody else can", async
   const page = (await visit("/account/dates", { cookie })).body;
   assert.match(page, /Mum’s &lt;b&gt;birthday/);
   assert.match(page, /12 March/);
-  assert.match((await visit("/account", { cookie })).body, /Dates to remember/);
+  assert.match((await visit("/account", { cookie })).body, /Date reminders/);
 
   for (const form of [
     { label: "", day: "1", month: "1" },
@@ -193,7 +193,7 @@ test("someone signed in saves days and removes them, and nobody else can", async
   assert.match(twice.body, /already saved/);
   for (let day = 1; day <= 8; day++)
     assert.equal((await add({ label: `Day ${day}`, day: `${day}`, month: "1" })).status, 303);
-  assert.match((await add({ label: "Eleventh", day: "9", month: "1" })).body, /up to 10 dates/);
+  assert.match((await add({ label: "Eleventh", day: "9", month: "1" })).body, /Limit of 10 dates reached/);
   assert.equal((await add({ label: "Day 8", day: "8", month: "1" })).status, 303, "already saved, so not one too many");
 
   const [first] = (await occasionsOf(h.db, WHO)).filter((o) => o.month === 3);
@@ -234,10 +234,10 @@ test("the link in a reminder stops it without signing in, but only once its butt
   assert.match((await visit(link)).body, /Stop this reminder\?/);
   assert.equal((await occasionsOf(h.db, WHO)).length, 1, "a mail app opening the link changes nothing");
   assert.equal((await visit(link, { form: {}, origin: "https://evil.example" })).status, 403);
-  assert.match((await visit(link, { form: {} })).body, /We won’t remind you again/);
+  assert.match((await visit(link, { form: {} })).body, /Reminder stopped/);
   assert.equal((await occasionsOf(h.db, WHO)).length, 0);
   assert.equal(await h.db.prepare("SELECT COUNT(*) AS n FROM notifications").first("n"), 0);
-  assert.match((await visit(link)).body, /We won’t remind you again/);
+  assert.match((await visit(link)).body, /Reminder stopped/);
 });
 
 // ---- Birthday points ----

@@ -27,15 +27,15 @@ function DeleteCake() {
       {"slug" in removable ? (
         <>
           <p>
-            It's hidden and nobody has ordered it. Deleting removes its copy, prices and photo choices. This can't be
-            undone.
+            This cake is hidden and has no orders. Deleting it removes its description, prices and photo selection. This
+            action can't be undone.
           </p>
           <ActionForm action={deleteCake} hidden={{ slug }} className="row">
             <button type="submit" className="btn danger solid">
               Delete cake
             </button>
             <Link className="btn" to="/menu/$slug" params={{ slug }} activeOptions={{ exact: true }}>
-              Keep it
+              Cancel
             </Link>
           </ActionForm>
         </>
@@ -45,10 +45,10 @@ function DeleteCake() {
           {shown ? (
             <ActionForm action={hideCake} hidden={{ slug }} className="row">
               <button type="submit" className="btn primary">
-                Hide it
+                Hide cake
               </button>
               <Link className="btn" to="/menu/$slug" params={{ slug }} activeOptions={{ exact: true }}>
-                Keep it on the menu
+                Cancel
               </Link>
             </ActionForm>
           ) : (

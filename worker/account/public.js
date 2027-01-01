@@ -62,15 +62,14 @@ const carried = (url) => (nextOf(url) === HOME ? "" : `?next=${wanted(url)}`);
 /** The sign-in page, with a word on how they got there. @param {URL} url @param {string} flag */
 const signInUrl = (url, flag) => `${HOME}?${flag}${carried(url).replace("?", "&")}`;
 
-const WRONG_CODE = "That code isn’t right. Check the email and try again.";
-const CODE_OVER = "That code has run out. Get a new one below.";
-const ASK_AGAIN = "That code has run out. Ask for a new one.";
+const WRONG_CODE = "Incorrect code. Check the email and try again.";
+const CODE_OVER = "Code expired. Request a new one below.";
+const ASK_AGAIN = "Code expired. Request a new one.";
 
 /** @param {Request} request */
 const fromScript = (request) => request.headers.get("accept")?.includes("application/json") ?? false;
 
-const NO_CODES =
-  "We’ve sent all the codes we can for today. Links in our earlier emails still work, or try again tomorrow.";
+const NO_CODES = "Daily code limit reached. Use a link from an earlier email, or try again tomorrow.";
 
 /** @param {number} ms */
 const inMinutes = (ms) => (ms <= 60_000 ? "in a minute" : `in ${Math.ceil(ms / 60_000)} minutes`);
@@ -80,7 +79,7 @@ const show = (url, title, body, { status = 200, cookie = null } = {}) =>
   page(
     shell({
       title: `${title} · Baked in Chelsea`,
-      description: "Your place on the waitlist, your passes and your receipts.",
+      description: "Your waitlist status, passes and receipts.",
       body,
       url,
       script: "account.js",
@@ -101,14 +100,14 @@ export async function accountRoutes(request, env, ctx, url) {
   // The same, from an email about a pop-up. Mail apps post here too, for their own unsubscribe button (RFC 8058).
   const news = /^\/account\/news\/stop\/([\w-]{1,60})$/.exec(path);
   if (request.method === "POST") {
-    if (!sameOrigin(request)) return json({ error: "Please sign in from bakedinchelsea.com." }, { status: 403 });
+    if (!sameOrigin(request)) return json({ error: "Sign in from bakedinchelsea.com." }, { status: 403 });
     if (stop) {
       await removeOccasion(env.DB, stop[1], now);
       return show(url, "Reminder stopped", stopPage(true));
     }
     if (news) {
       await stopNews(env.DB, news[1]);
-      return show(url, "Emails stopped", stopNewsPage(true));
+      return show(url, "Unsubscribed", stopNewsPage(true));
     }
     if (path === DATES) return addDate(request, env, url, now);
     if (path === `${DATES}/remove`) return removeDate(request, env, now);
@@ -137,8 +136,8 @@ export async function accountRoutes(request, env, ctx, url) {
     );
   }
 
-  if (stop) return show(url, "Stop a reminder", stopPage(!(await occasionExists(env.DB, stop[1]))));
-  if (news) return show(url, "Stop pop-up emails", stopNewsPage(!(await getsNews(env.DB, news[1]))));
+  if (stop) return show(url, "Stop reminder", stopPage(!(await occasionExists(env.DB, stop[1]))));
+  if (news) return show(url, "Unsubscribe from pop-up emails", stopNewsPage(!(await getsNews(env.DB, news[1]))));
 
   const receipt = /^\/account\/receipt\/(BIC-[A-Z0-9]{6})$/.exec(path);
   const details = path === `${HOME}/details`;
@@ -148,7 +147,7 @@ export async function accountRoutes(request, env, ctx, url) {
   const cookie = session.renewal;
   if (path === HOME && nextOf(url) !== HOME) return redirect(nextOf(url), cookie ? { "set-cookie": cookie } : {});
   if (path === DATES)
-    return show(url, "Dates to remember", await dates(env, session, now, { saved: url.searchParams.has("saved") }), {
+    return show(url, "Date reminders", await dates(env, session, now, { saved: url.searchParams.has("saved") }), {
       cookie,
     });
   if (details) {
@@ -177,14 +176,14 @@ async function signedOut(request, env, url, now) {
   if (waiting?.live && !searchParams.has("new")) {
     const wait = searchParams.has("recent") ? await codeWait(env.DB, email, await clientKeyOf(request, env), now) : 0;
     const another = wait === Number.POSITIVE_INFINITY ? "tomorrow" : inMinutes(wait);
-    const note = wait ? `That code is still the one to use. You can get another ${another}.` : "";
+    const note = wait ? `Your current code is still valid. You can request another ${another}.` : "";
     return signIn(env, url, { sentTo: email, note });
   }
   return signIn(env, url, {
     sentTo: null,
     email,
     error: waiting && !waiting.live && !searchParams.has("new") ? ASK_AGAIN : "",
-    note: searchParams.has("out") ? "You’re signed out." : "",
+    note: searchParams.has("out") ? "You’ve been signed out." : "",
   });
 }
 
@@ -212,7 +211,7 @@ async function askForCode(request, env, ctx, url, now) {
       : show(url, "Sign in", signIn(env, url, { sentTo: null, email, error }), { status });
   /** @param {string} to @param {HeadersInit} [headers] */
   const go = (to, headers) => (script ? json({ ok: true, url: to }, { headers }) : redirect(to, headers));
-  if (!isEmail(email)) return refuse("Enter your email, like name@example.com.", 400);
+  if (!isEmail(email)) return refuse("Enter a valid email address, e.g. name@example.com.", 400);
   const clientKey = await clientKeyOf(request, env);
   const room = await codeRoom(env.DB, clientKey, now);
   if (room === "full") {
@@ -227,12 +226,12 @@ async function askForCode(request, env, ctx, url, now) {
     const waitMs = await codeWait(env.DB, email, clientKey, now);
     if (waitMs === Number.POSITIVE_INFINITY)
       return refuse(
-        "We’ve sent all the codes we can to that address today. Links in our earlier emails still work, or try again tomorrow.",
+        "Daily code limit reached for this address. Use a link from an earlier email, or try again tomorrow.",
         429,
       );
     const wait = inMinutes(waitMs);
     return refuse(
-      `We sent a code to that address a short while ago. It only works in the browser that asked for it. You can get one here ${wait}.`,
+      `A code was sent to this address recently. It only works in the browser that requested it. You can request a new one ${wait}.`,
       429,
     );
   }
@@ -249,7 +248,7 @@ async function askForCode(request, env, ctx, url, now) {
   }
   const went = await deliverCode(env, issued, codeEmail(env));
   if (went === "full") return refuse(NO_CODES, 503);
-  if (went === "failed") return refuse("We couldn’t send the email just now. Please try again in a few minutes.", 503);
+  if (went === "failed") return refuse("The email couldn’t be sent. Try again in a few minutes.", 503);
   return asked();
 }
 
@@ -278,8 +277,8 @@ async function changeDetails(request, env, url, now) {
   const values = { name: field(form, "name", 100), phone: field(form, "phone", 30), updates: form.has("updates") };
   const phone = normalisePhone(values.phone);
   const errors = {
-    name: values.name ? "" : "Please add your name.",
-    phone: phone ? "" : "Please check your phone number, for example 012 345 6789.",
+    name: values.name ? "" : "Enter your name.",
+    phone: phone ? "" : "Enter a valid phone number, e.g. 012 345 6789.",
   };
   if (errors.name || !phone)
     return show(url, "My details", detailsPage({ email: session.email, values, errors }), { status: 400 });
@@ -323,14 +322,14 @@ async function addDate(request, env, url, now) {
   };
   /** @param {string} error */
   const refuse = async (error) =>
-    show(url, "Dates to remember", await dates(env, session, now, { values, error }), { status: 400 });
-  if (!values.label && !own) return refuse("Say what the day is, like “Mum’s birthday”.");
-  if (!isYearDay(values)) return refuse("Choose a day and a month that go together.");
+    show(url, "Date reminders", await dates(env, session, now, { values, error }), { status: 400 });
+  if (!values.label && !own) return refuse("Enter a label, e.g. “Mum’s birthday”.");
+  if (!isYearDay(values)) return refuse("Select a valid day and month.");
   const label = own ? "My birthday" : values.label;
   if (!(await addOccasion(env.DB, { ...values, label, email: session.email, emailKey: session.emailKey }, now)))
     return refuse(
       own
-        ? "Your birthday is already saved. Remove it first to change it."
+        ? "Your birthday is already saved. Remove it before adding a new one."
         : `You can save up to ${OCCASIONS_MAX} dates.`,
     );
   return redirect(`${DATES}?saved`, session.renewal ? { "set-cookie": session.renewal } : {});

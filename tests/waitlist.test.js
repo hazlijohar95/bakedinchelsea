@@ -479,9 +479,9 @@ test("the form asks only about what its published pop-up sells: those cakes, and
   const one = await get("/waitlist", { cookie: "waitlist_cake=mango-cream" });
   assert.deepEqual(valuesOf(one.text, "flavours"), ["The Black Forest", "The Vamp", "Surprise me"]);
   assert.deepEqual(valuesOf(one.text, "slices"), [], "one each leaves nothing to ask");
-  assert.match(one.text, /It’s one slice each\./);
+  assert.match(one.text, /Limit of one slice per person\./);
   assert.match(one.text, /1 of 4/);
-  assert.match(one.text, /Four quick questions/);
+  assert.match(one.text, /Four short questions/);
   assert.match(one.text, /data-cake="(?:black-forest|the-vamp)"/, "nobody builds a cake the pop-up won't have");
   const joined = await join({ flavours: ["The Vamp"], slices: undefined });
   assert.equal(joined.status, 200);
@@ -559,7 +559,7 @@ test("joining: stored once, an email with a code, the count only once there are 
   assert.match(page.text, /name="ref" value="ABC234"/, "the share code is carried into the form");
   assert.match(page.text, /Black Forest/);
   assert.match(page.text, /Surprise me/);
-  assert.doesNotMatch(page.text, /people are already waiting/, "no count below 25");
+  assert.doesNotMatch(page.text, /people have joined/, "no count below 25");
 
   const joined = await join({ why: "My sister's birthday, she loved the black forest at the first one." });
   assert.equal(joined.status, 200, JSON.stringify(joined.body));
@@ -617,8 +617,8 @@ test("joining again updates the answers only with the same phone, and emails ano
   assert.equal((await entryOf("aisha@example.com")).slices, 4);
   assert.equal((await entryOf("aisha@example.com")).name, "Aisha R.");
   assert.equal(emails.length, 1, "not another code in the same minute");
-  assert.match(again.body.html, /only works in the browser that asked for it/, "and it doesn't say one was sent");
-  assert.doesNotMatch(again.body.html, /We’ve emailed|class="code-form"/);
+  assert.match(again.body.html, /only works in the browser that requested it/, "and it doesn't say one was sent");
+  assert.doesNotMatch(again.body.html, /A verification code was sent|class="code-form"/);
   await codesWereEarlier();
   await join({ slices: "4" });
   assert.equal(mailsTo("aisha@example.com", /^\d{6} is your/).length, 2);
@@ -707,7 +707,7 @@ test("confirmation emails: a few at once per network, the rest by the cron, and 
     await join({ email: "n0@example.com", phone: "011 4000 0000", cake: "mango-cream" }, { from: "203.0.113.7" }),
     await join({ email: "new@example.com", phone: "011 4000 9999", cake: "mango-cream" }, { from: "203.0.113.7" }),
   ].map((r) => r.body.html.replace(/data-signup="[^"]*"|\w+@example\.com/g, ""));
-  assert.match(stranger, /may take a little while[\s\S]*class="code-form"/);
+  assert.match(stranger, /may be delayed[\s\S]*class="code-form"/);
   assert.equal(known, stranger, "on a busy network, nothing tells who was already on the list");
   await sql().prepare("DELETE FROM waitlist_entries WHERE email = 'new@example.com'").run();
   emails = emails.slice(0, 30);
@@ -728,7 +728,7 @@ test("confirmation emails: a few at once per network, the rest by the cron, and 
   assert.equal(full.status, 200);
   assert.ok(await entryOf("full@example.com"), "stored all the same");
   assert.equal(emails.length, 0, "the day's have run out");
-  assert.match(full.body.html, /may take a little while/, "and it doesn't say one has gone");
+  assert.match(full.body.html, /may be delayed/, "and it doesn't say one has gone");
 });
 
 test("an address that keeps failing waits longer each time, and holds nobody else up", async () => {
@@ -791,7 +791,7 @@ test("a refused field comes back by name, and without JavaScript the page is dra
 
   const plain = await join({ phone: "12", why: "Because <b>cake</b>" }, { json: false });
   assert.equal(plain.status, 400);
-  assert.match(plain.body, /Check your phone number/);
+  assert.match(plain.body, /Enter a valid phone number/);
   assert.match(plain.body, /Because &lt;b&gt;cake&lt;\/b&gt;/, "kept, and escaped");
   assert.match(plain.body, /value="aisha@example.com"/);
 
@@ -922,7 +922,7 @@ test("an invitation can be taken back once the pass it bought is cancelled", asy
   await run(invite, { waitlistId: "waitlist-01", ids: [id] });
   const bought = await buy({ invite: { w: id, k: access_key } });
   await pay(bought.body.orderId);
-  assert.match((await run(revoke, { id })).error ?? "", /used for a pass/);
+  assert.match((await run(revoke, { id })).error ?? "", /already been used/);
   await sql().prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?").bind(bought.body.orderId).run();
   assert.match((await run(revoke, { id })).to ?? "", /invite_revoked/);
   assert.equal((await buy({ invite: { w: id, k: access_key } })).status, 403);
@@ -933,7 +933,7 @@ test("invitations: refused until the pop-up can take early pre-orders", async ()
   await openWaitlist({ popupId: null });
   await threeSignups();
   const noPopup = await inviteNext(1);
-  assert.match(noPopup.error, /Choose the pop-up/);
+  assert.match(noPopup.error, /No linked pop-up/);
 
   await run(saveWaitlist, {
     waitlistId: "waitlist-01",
@@ -947,7 +947,7 @@ test("invitations: refused until the pop-up can take early pre-orders", async ()
   });
   assert.equal((await sql().prepare("SELECT popup_id FROM waitlists").first()).popup_id, "popup-02");
   const noEarly = await inviteNext(1);
-  assert.match(noEarly.error, /no early access/);
+  assert.match(noEarly.error, /Early access isn't configured/);
   assert.equal((await sql().prepare("SELECT COUNT(*) AS n FROM priority_list").first()).n, 1, "only Nadia's own place");
 });
 
@@ -1026,9 +1026,9 @@ test("an invitee buys in early access with their link; nobody else can, and the 
   // Opening the invitation again after paying leads to the pass, not to a second pre-order with her details filled in.
   const reopened = await popupRoutes(new Request(pageUrl), env, ctx, pageUrl);
   const paidHtml = (await reopened?.text()) ?? "";
-  assert.match(paidHtml, /You’ve pre-ordered, Cara/);
+  assert.match(paidHtml, /Pre-order confirmed/);
   assert.match(paidHtml, new RegExp(`/pass/${bought.body.orderId}\\?k=`));
-  assert.doesNotMatch(paidHtml, /id="pop-form"|has-bar|Tap a slice above/);
+  assert.doesNotMatch(paidHtml, /id="pop-form"|has-bar|Select a slice above/);
 
   // Nadia hasn't bought: her page carries her own invitation link, ready to copy or send on WhatsApp.
   const nadiaPage = await loadWaitlistEntry(signedIn(), (await entryOf("nadia@example.com")).id);
@@ -1039,7 +1039,7 @@ test("an invitee buys in early access with their link; nobody else can, and the 
 
   // A used invitation stays; an unused one can be taken back, and then it no longer gets anyone in.
   const used = await run(revoke, { id: cara.id });
-  assert.match(used.error, /used for a pass/);
+  assert.match(used.error, /already been used/);
   const nadia = await entryOf("nadia@example.com");
   assert.ok("to" in (await run(revoke, { id: nadia.id })));
   assert.equal(
@@ -1090,7 +1090,7 @@ test("the cron sends invitations in batches, reminds in the last hours, and send
 
   // "Not this time" only after the close, and only to the three not invited.
   const early = await run(declineRest, { waitlistId: "waitlist-01" });
-  assert.match(early.error, /Wait until the waitlist closes/);
+  assert.match(early.error, /only be sent after the waitlist closes/);
   await sql()
     .prepare("UPDATE waitlists SET closes_at = ?")
     .bind(myt(Date.now() - MIN))
@@ -1311,7 +1311,10 @@ test("inviting the next few again, after an answer that never came, invites nobo
 
   // One of them invited from their own page meanwhile: the rest of the batch still goes.
   assert.match((await run(invite, { ...press, ids: v.plan.ids.slice(1, 3) })).to ?? "", /m=invited(&|$)/);
-  assert.match((await run(invite, { waitlistId: "waitlist-01", which: "next" })).error ?? "", /Choose who to invite/);
+  assert.match(
+    (await run(invite, { waitlistId: "waitlist-01", which: "next" })).error ?? "",
+    /Select at least one entry to invite/,
+  );
 });
 
 test("signups go twelve months after their waitlist closed, with their emails' ledger rows", async () => {
@@ -1351,7 +1354,7 @@ test("ticked people can be shortlisted together, even before invitations can go"
   assert.ok(aside.to?.includes("m=set_aside"), JSON.stringify(aside));
   assert.equal((await entryOf("first@example.com")).pick, -1);
   const refused = await run(actOnTicked, { waitlistId: "waitlist-01", do: "invite", ids });
-  assert.match(refused.error ?? "", /Choose the pop-up/, "inviting still waits for the pop-up");
+  assert.match(refused.error ?? "", /No linked pop-up/, "inviting still waits for the pop-up");
   assert.equal(
     (await sql().prepare("SELECT COUNT(*) AS n FROM priority_list WHERE waitlist_entry_id IS NOT NULL").first()).n,
     0,
@@ -1461,21 +1464,21 @@ test("slices kept for the priority list: only the list may take them, until pre-
   // Both invited press Pay at the same moment, for the one slice that isn't kept.
   const tries = await Promise.all([buy({ ...ben, ...oneSlice }), buy({ ...cara, ...oneSlice })]);
   assert.deepEqual(tries.map((t) => t.status).sort(), [200, 409]);
-  assert.match(tries.find((t) => t.status === 409)?.body.error, /kept for the priority list.*open to everyone/);
+  assert.match(tries.find((t) => t.status === 409)?.body.error, /reserved for the priority list.*open to everyone/);
   const loser = tries[0].status === 409 ? ben : cara;
   await pay(tries.find((t) => t.status === 200)?.body.orderId);
 
   const url = new URL(`${ORIGIN}/popups/popup-02?w=${loser.invite.w}&k=${loser.invite.k}`);
   const theirs = (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
-  assert.match(theirs, /The last slices are kept for the priority list/);
-  assert.match(theirs, /None left for now/);
+  assert.match(theirs, /Remaining slices are reserved for the priority list/);
+  assert.match(theirs, /Currently unavailable/);
   const api = new URL(`${ORIGIN}/api/popups/popup-02`);
   const live = await (await popupRoutes(new Request(api), env, ctx, api))?.json();
   assert.deepEqual([live.phase, live.flavours[0].left, live.flavours[0].forOthers], ["early", 2, 0]);
 
   // No more invitations or reminders for slices they couldn't take.
   await join({ email: "dee@example.com", phone: "011 2000 0009", name: "Dee" });
-  assert.match((await inviteNext(1)).error ?? "", /only slices left are the 2/);
+  assert.match((await inviteNext(1)).error ?? "", /remaining 2 slices are reserved/);
   emails = [];
   await runWaitlistSchedules(env, new Date(Date.now() + 3 * HOUR + MIN));
   assert.deepEqual(emails, []);
@@ -1531,7 +1534,7 @@ test("a pop-up's emails can be read, added to and tested before any goes, and ca
   env.EMAIL.send = async () => {
     throw new Error("down");
   };
-  assert.match((await run(sendTest, { id: "popup-02", kind: "priority_open" })).error ?? "", /couldn't be sent/);
+  assert.match((await run(sendTest, { id: "popup-02", kind: "priority_open" })).error ?? "", /failed to send/);
 });
 
 test("an email that fails is shown to Marina and tried again", async () => {
@@ -1587,7 +1590,7 @@ test("setting aside someone invited is refused, so an open invitation never hide
   const cara = await entryOf("cara@example.com");
   await run(invite, { waitlistId: "waitlist-01", ids: [cara.id] });
   const refused = await run(pickEntry, { waitlistId: "waitlist-01", id: cara.id, pick: "-1" });
-  assert.match(refused.error ?? "", /Take back/);
+  assert.match(refused.error ?? "", /Revoke it first/);
   assert.equal((await entryOf("cara@example.com")).pick, 0);
 });
 
@@ -1638,7 +1641,7 @@ test("the waitlist's pop-up can't be swapped while people hold invitations to it
   };
   for (const popupId of ["popup-03", ""]) {
     const refused = await run(saveWaitlist, { ...fields, popupId });
-    assert.match(refused.error ?? "", /2 people hold invitations to Pop-up №2/);
+    assert.match(refused.error ?? "", /Pop-up №2 has 2 active invitations/);
   }
   await setPopupStatus(env.DB, "popup-02", ["published"], "cancelled", new Date());
   const after = await loadWaitlistSettings(signedIn(), "waitlist-01");
@@ -1659,10 +1662,10 @@ test("someone told 'not this time' is skipped by the next wave, and can still be
     .bind(myt(Date.now() - MIN))
     .run();
   await run(declineRest, { waitlistId: "waitlist-01" });
-  assert.match((await inviteNext(1)).error ?? "", /Choose who to invite/, "nobody is next");
+  assert.match((await inviteNext(1)).error ?? "", /Select at least one entry to invite/, "nobody is next");
   const cara = await entryOf("cara@example.com");
   const old = await run(invite, { waitlistId: "waitlist-01", which: "next", ids: [cara.id] });
-  assert.match(old.error ?? "", /already invited, set aside/, "nor from a page drawn before they were told");
+  assert.match(old.error ?? "", /already invited, excluded/, "nor from a page drawn before they were told");
   assert.ok("to" in (await run(invite, { waitlistId: "waitlist-01", ids: [cara.id] })));
   assert.equal(invitationsTo("cara@example.com"), 1);
 });
@@ -1725,14 +1728,14 @@ test("while its waitlist is open, a pop-up's page asks people to join, and nobod
   assert.match(page, /href="\/waitlist#join">Join the waitlist</);
   assert.match(page, /About 60 slices<[\s\S]*Up to 4 each</);
   assert.match(page, /aria-current="step"[^>]*><strong>Join the waitlist/);
-  assert.match(page, /The priority list chooses first[\s\S]*Invited guests choose next[\s\S]*Open to everyone/);
+  assert.match(page, /Priority list access[\s\S]*Invited guest access[\s\S]*Open to everyone/);
   assert.match(page, /class="[^"]*has-bar/);
   assert.doesNotMatch(page, /id="pop-form"|data-step|\d+ left/);
   assert.equal((await popupState("popup-02")).waitlist.phase, "open");
 
   await openWaitlist({ popupId: "popup-02", opensIn: DAY });
   const before = await popupHtml("/popups/popup-02");
-  assert.match(before, /See the waitlist/);
+  assert.match(before, /View waitlist/);
   assert.doesNotMatch(before, /Join the waitlist<\/a>/);
 });
 
@@ -1753,7 +1756,7 @@ test("once invitations are out, invitees get the form and everyone else sees whe
   await openWaitlist({ popupId: "popup-02", closesIn: -MIN });
 
   const page = await popupHtml("/popups/popup-02");
-  assert.match(page, /aria-current="step"[^>]*><strong>The priority list chooses first/);
+  assert.match(page, /aria-current="step"[^>]*><strong>Priority list access/);
   assert.doesNotMatch(page, /id="pop-form"|Join the waitlist<\/a>|has-bar/);
 
   const cara = await entryOf("cara@example.com");
@@ -1780,9 +1783,9 @@ test("announced before its flavours are listed, a pop-up still leads to the wait
   const page = await popupHtml("/popups/popup-02");
   assert.match(page, /Join the waitlist<\/a>/);
   assert.match(page, /After the waitlist, while slices last/);
-  assert.doesNotMatch(page, /No pre-orders for this one/);
+  assert.doesNotMatch(page, /Walk-in only/);
   await openWaitlist({ popupId: "popup-02", closesIn: -MIN });
-  assert.match(await popupHtml("/popups/popup-02"), /No pre-orders for this one/);
+  assert.match(await popupHtml("/popups/popup-02"), /Walk-in only/);
 });
 
 test("pre-orders can't open to everyone while the waitlist is open, from the pop-up or the waitlist", async () => {
@@ -1790,7 +1793,7 @@ test("pre-orders can't open to everyone while the waitlist is open, from the pop
   await openWaitlist({ popupId: "popup-02" });
   await setPopupStatus(env.DB, "popup-02", ["published"], "draft", new Date());
   const refused = await run(publishPopup, { id: "popup-02" });
-  assert.match(refused.error ?? "", /waitlist is open until .*Open pre-orders after it closes/);
+  assert.match(refused.error ?? "", /must open after the .* waitlist closes/);
   assert.equal(refused.field, "opens");
 
   await openWaitlist({ popupId: "popup-02", closesIn: 12 * HOUR });
@@ -1802,7 +1805,7 @@ test("pre-orders can't open to everyone while the waitlist is open, from the pop
   const fields = { waitlistId: "waitlist-01", title, opensDate: opens.date, opensTime: opens.time, flavours };
   const later = new Date(Date.now() + 3 * DAY).toISOString().slice(0, 10);
   const longer = await run(saveWaitlist, { ...fields, closesDate: later, closesTime: "23:59", popupId: "popup-02" });
-  assert.match(longer.error ?? "", /open to everyone .* before this waitlist closes/);
+  assert.match(longer.error ?? "", /must close before .* pre-orders open to everyone/);
   assert.equal(longer.field, "closesDate");
   const same = { ...fields, closesDate: closes.date, closesTime: closes.time, popupId: "popup-02" };
   assert.ok("to" in (await run(saveWaitlist, { ...same, title: "Renamed" })));

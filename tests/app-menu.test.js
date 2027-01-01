@@ -138,7 +138,7 @@ test("adding a cake never overwrites an existing one", async () => {
   };
   const clash = await addCake(h.ctx(), form(fields));
   assert.ok("error" in clash);
-  assert.match(clash.error, /already a cake called Black Forest/);
+  assert.match(clash.error, /named Black Forest already exists/);
   assert.equal(clash.field, "name");
   assert.equal((await getProduct(h.db, "black-forest")).prices["9in"], 48000);
   const added = await addCake(h.ctx(), form({ ...fields, name: "Kaya Toast" }));
@@ -157,7 +157,7 @@ test("a cake can't use a photo that isn't on file, and the form says which one",
   const result = await addCake(h.ctx(), form(cakeForm({ photo: ["11_november17", "13_nowhere"] })));
   assert.deepEqual(result, {
     field: "images",
-    error: '"13_nowhere" isn\'t in site/assets/img in both sizes. Untick it, or add the files.',
+    error: '"13_nowhere" isn\'t in site/assets/img in both sizes. Deselect it, or add the files.',
   });
   assert.equal(await getProduct(h.db, "kaya-toast"), null);
 });
@@ -184,7 +184,7 @@ test("names without Latin letters, the name New, and repeated names each get a f
   assert.equal(to(await addCake(h.ctx(), form(cakeForm({ name: "New" })))), "/admin/menu/new-cake?m=added");
   assert.deepEqual(await addCake(h.ctx(), form(cakeForm({ name: "  black forest " }))), {
     field: "name",
-    error: "There's already a cake called Black Forest. Pick a different name.",
+    error: "A cake named Black Forest already exists. Enter a different name.",
   });
 });
 
@@ -230,7 +230,7 @@ test("a hidden cake nobody ordered can be deleted after a confirmation; others c
   assert.equal(to(deleted), "/admin/menu?m=cake_deleted");
   assert.equal(await getProduct(h.db, "kaya-toast"), null);
 
-  assert.deepEqual((await loadCake(h.ctx(), "black-forest")).removable, { why: "To delete this cake, hide it first." });
+  assert.deepEqual((await loadCake(h.ctx(), "black-forest")).removable, { why: "Hide this cake before deleting it." });
   const refused = await deleteCake(h.ctx(), form({ slug: "black-forest" }));
   assert.equal(to(refused), "/admin/menu/black-forest/delete", "back to the confirmation, which says why");
   assert.ok(await getProduct(h.db, "black-forest"), "a cake on the menu isn't deleted");
@@ -245,7 +245,7 @@ test("a hidden cake nobody ordered can be deleted after a confirmation; others c
   await book(h.db, { id: "BIC-SOLD23", date: addDays(today(), 4), slot: "11-13" });
   const { removable } = await loadCake(h.ctx(), "black-forest");
   assert.ok("why" in removable);
-  assert.match(removable.why, /This cake has been ordered/);
+  assert.match(removable.why, /This cake has existing orders/);
   await deleteCake(h.ctx(), form({ slug: "black-forest" }));
   assert.ok(await getProduct(h.db, "black-forest"), "a cake that was sold stays");
 });
@@ -340,7 +340,7 @@ test("a hidden cake saves as she types; one on the menu doesn't", async () => {
   const again = await autosaveCake(h.ctx(), form({ ...formOf(before), tagline: "New line", base: versionOf(draft) }));
   assert.ok("saved" in again, "a retry of a save that got through isn't a conflict");
   const other = await autosaveCake(h.ctx(), form({ ...formOf(before), tagline: "Old tab", base: versionOf(draft) }));
-  assert.match(other.error, /changed somewhere else/);
+  assert.match(other.error, /updated elsewhere/);
   assert.equal((await getProduct(h.db, "caramel-walnut")).tagline, "New line");
 
   // Two saves whose answers never came: the cake is the first of them, and the editor knows only the version before.
@@ -354,7 +354,7 @@ test("a hidden cake saves as she types; one on the menu doesn't", async () => {
   const bad = await autosaveCake(h.ctx(), form({ ...formOf(before), price_9in: "lots", base: now }));
   assert.equal(bad.field, "price_9in");
   const shown = await getProduct(h.db, "black-forest");
-  assert.match((await autosaveCake(h.ctx(), form(formOf(shown)))).error, /on the menu now/);
+  assert.match((await autosaveCake(h.ctx(), form(formOf(shown)))).error, /has been published/);
   assert.match((await autosaveCake(h.ctx(), form({ ...formOf(shown), slug: "nope" }))).error, /deleted/);
 });
 
@@ -373,7 +373,7 @@ test("a cake saved in another tab isn't overwritten, and putting one on the menu
   const base = versionOf((await loadCake(h.ctx(), "black-forest")).draft);
   await saveCake(h.ctx(), form({ ...formOf(before), tagline: "First tab", base }));
   const second = await saveCake(h.ctx(), form({ ...formOf(before), price_9in: "1", base }));
-  assert.match(second.error, /changed somewhere else/);
+  assert.match(second.error, /updated elsewhere/);
   assert.equal((await getProduct(h.db, "black-forest")).tagline, "First tab");
 
   await h.db.prepare("UPDATE products SET active = 0 WHERE slug = 'black-forest'").run();

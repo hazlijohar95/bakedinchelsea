@@ -469,7 +469,7 @@ test("the per-person limit holds across checkouts by email and phone together, a
   await buyAndPay({ email: "Aisha.R@gmail.com", phone: "012-345 6789", lines: [{ slug: "mango", qty: 2 }] });
   const both = await buy({ email: "aishar+again@gmail.com", phone: "+60 12-345 6789" });
   assert.equal(both.status, 409);
-  assert.match(both.body.error, /already have 2 slices/);
+  assert.match(both.body.error, /limit per person for this pop-up \(2 slices\)/);
   // One of the two is easily known: refusing over it would tell a stranger who has a pass, and use up someone's limit.
   telegrams = [];
   const samePhone = await buyAndPay({ email: "someone.else@example.com", phone: "012-345 6789" });
@@ -518,7 +518,7 @@ test("one network can't hold most of a pop-up unpaid, nor by letting checkouts l
   assert.deepEqual([first.status, (await two(2)).status], [200, 200]);
   const refused = await two(3);
   assert.equal(refused.status, 429);
-  assert.match(refused.body.error, /already checkouts open from your connection/);
+  assert.match(refused.body.error, /Too many open checkouts from your connection/);
   assert.equal((await buy({ email: "z@example.com", phone: "0139999999" })).status, 200, "nobody else is held up");
 
   await pay(first.body.orderId);
@@ -563,7 +563,7 @@ test("going back and checking out again replaces the unpaid checkout instead of 
 
   const lost = await buy({ replaces: { id: "BIC-AAAAAA", key: "" }, lines: [{ slug: "mango", qty: 2 }] });
   assert.equal(lost.status, 409, "without its secret, nothing is replaced");
-  assert.match(lost.body.error, /already have a checkout open/);
+  assert.match(lost.body.error, /already have an open checkout/);
 
   const stranger = await buy({ phone: "0199999999", lines: [{ slug: "mango", qty: 1 }] });
   assert.equal(stranger.status, 200, "a checkout nobody has paid for doesn't use up the limit of the email it names");
@@ -603,7 +603,7 @@ test("a checkout changed again and again runs out of time instead of holding sli
   await back(second.body.orderId, 37);
   const third = await buy();
   assert.equal(third.status, 409);
-  assert.match(third.body.error, /as long as we can hold it/);
+  assert.match(third.body.error, /can no longer be changed/);
   assert.equal(await statusOf(second.body.orderId), "pending_payment", "and can still be paid");
 });
 
@@ -620,7 +620,7 @@ test("a checkout paid while it was being changed stands, and the new one is stop
   };
   const second = await buy({ lines: [{ slug: "mango", qty: 1 }] });
   assert.equal(second.status, 409);
-  assert.match(second.body.error, /just paid for your earlier checkout/);
+  assert.match(second.body.error, /earlier checkout has been paid/);
   assert.equal(await statusOf(first.body.orderId), "paid");
   const holding = (await passesOf(env.DB, "popup-02", new Date())).filter((x) => x.status === "pending_payment");
   assert.deepEqual(holding, [], "nothing else is left holding slices");
@@ -645,7 +645,7 @@ test("a change that is refused leaves the buyer's checkout as it was", async () 
     ],
   });
   assert.equal(change.status, 409);
-  assert.match(change.body.error, /Black Forest has just sold out/);
+  assert.match(change.body.error, /Black Forest is sold out/);
   assert.equal(await statusOf(first.body.orderId), "pending_payment", "the first checkout still holds its slices");
   const firstPayment = (await getOrder(env.DB, first.body.orderId))?.paymentId;
   assert.equal(chip.get(firstPayment), "created", "and can still be paid");
@@ -726,7 +726,7 @@ test("back from the payment page, the tab can ask where its checkout stands and 
 
 test("when every collection time is full, the page says so, though slices are left", async () => {
   await createPopup("popup-02", { windowMinutes: 20, windowCapacity: 1 });
-  const note = /id="pop-full" (hidden)?>All the collection times are full\. Walk-ins are welcome/;
+  const note = /id="pop-full" (hidden)?>All collection times are full\. Walk-ins are welcome/;
   assert.equal(note.exec((await visit("/popups/popup-02")).text)?.[1], "hidden");
   await env.DB.prepare("UPDATE popups SET ends_at = ?")
     .bind(myt(hourFrom(Date.now() + 3 * DAY) + 20 * MIN))
@@ -743,7 +743,7 @@ test("once pre-orders have closed, each flavour's count is what's at the table, 
   await buyAndPay({ lines: [{ slug: "black-forest", qty: 6 }] });
   const soldOut = (await visit("/popups/popup-02")).text;
   assert.match(soldOut, /Pre-orders are sold out/);
-  assert.doesNotMatch(soldOut, /at the table right now|\d left/, "the slices aren't there yet");
+  assert.doesNotMatch(soldOut, /available on-site now|\d left/, "the slices aren't there yet");
 
   const counts = async () =>
     [...(await visit("/popups/popup-02")).text.matchAll(/data-left >([^<]+)</g)].map((m) => m[1]);
@@ -755,7 +755,7 @@ test("once pre-orders have closed, each flavour's count is what's at the table, 
     .bind(myt(Date.now() - 2 * MIN))
     .run();
   assert.deepEqual(await counts(), ["Sold out", "6 left"]);
-  assert.match((await visit("/popups/popup-02")).text, /<span data-at-table>6<\/span> slices at the table right now/);
+  assert.match((await visit("/popups/popup-02")).text, /<span data-at-table>6<\/span> slices available on-site now/);
 });
 
 test("a personal link's greeting fits the moment: before pre-orders, during them, and gone after", async () => {
@@ -767,14 +767,11 @@ test("a personal link's greeting fits the moment: before pre-orders, during them
   await createPopup("popup-02", { opensAt: myt(Date.now() + 2 * DAY), earlyHours: 24 });
   const page = async () => (await visit(`/popups/popup-02?p=${ben}`)).text;
   const before = await page();
-  assert.match(
-    before,
-    /Your early access opens <strong>[^<]+<\/strong>, before everyone else\. Open this link again then/,
-  );
+  assert.match(before, /Early access opens <strong>[^<]+<\/strong>\. Use this link again when access opens/);
   assert.doesNotMatch(before, /filled in your details/, "there is no form yet");
 
   await env.DB.prepare("UPDATE popups SET early_hours = 72").run();
-  assert.match(await page(), /Your early access is open[\s\S]*filled in your details/);
+  assert.match(await page(), /Early access is open[\s\S]*details are pre-filled/);
 
   await env.DB.prepare("UPDATE popups SET opens_at = ?, cutoff_at = ?")
     .bind(myt(Date.now() - HOUR), myt(Date.now() - 2 * MIN))
@@ -789,7 +786,7 @@ test("a collection window takes only its capacity", async () => {
   assert.equal((await buy({ email: "a@example.com", phone: "0121111111", windowId: "20" })).status, 200);
   const full = await buy({ email: "b@example.com", phone: "0122222222", windowId: "20" });
   assert.equal(full.status, 409);
-  assert.match(full.body.error, /filled up/);
+  assert.match(full.body.error, /now full/);
   assert.equal((await buy({ email: "b@example.com", phone: "0122222222", windowId: "40" })).status, 200);
   assert.equal((await buy({ email: "c@example.com", phone: "0123333333", windowId: "7" })).status, 400);
 });
@@ -1030,7 +1027,7 @@ test("each slice opens what's in it, and names the nuts its allergens forget", a
     assert.match(caramelo, /Allergens:<\/strong> Egg, dairy, gluten\./);
     assert.doesNotMatch(caramelo, /rm20/, "notes on ordering a whole cake stay off a slice");
     const vamp = sheet(page, "the-vamp");
-    assert.match(vamp, /haven’t written this one up yet/);
+    assert.match(vamp, /No description available/);
     assert.match(vamp, /Every cake contains egg, dairy and gluten/);
     assert.doesNotMatch(vamp, /Contains nuts/);
   }
@@ -1066,10 +1063,10 @@ test("paying leads to a pass that says it worked, and only while it's ready", as
     const url = new URL(path, ORIGIN);
     return (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
   };
-  assert.doesNotMatch(await read(to), /You’re in/, "back from CHIP without paying");
+  assert.doesNotMatch(await read(to), /Order confirmed/, "back from CHIP without paying");
   await pay(orderId);
-  assert.match(await read(to), /You’re in, /);
-  assert.doesNotMatch(await read(to.replace("&paid", "")), /You’re in/, "opened again from the email");
+  assert.match(await read(to), /Order confirmed/);
+  assert.doesNotMatch(await read(to.replace("&paid", "")), /Order confirmed/, "opened again from the email");
 });
 
 test("a pass is a bearer ticket on its own page, offline-ready, with a calendar file", async () => {
@@ -1080,7 +1077,7 @@ test("a pass is a bearer ticket on its own page, offline-ready, with a calendar 
   const page = await (await popupRoutes(new Request(url), env, ctx, url)).text();
   assert.match(page, /<svg class="qr"/);
   assert.match(page, new RegExp(`<p class="pass__code"><span class="visually-hidden">Pass code </span>${id}</p>`));
-  assert.match(page, /Whoever shows this pass collects the slices/);
+  assert.match(page, /Anyone presenting this pass can collect/);
   assert.match(page, /\/js\/shop\/pass\.js/);
   const popup = await getPopup(env.DB, "popup-02");
   assert.ok(popup);
@@ -1210,12 +1207,12 @@ test("stock can't be edited below what is sold, and a pop-up with sales can't be
   const popup = await getPopup(env.DB, "popup-02");
   const tooFew = await run(savePopup, editForm(popup, { flavourStock: ["6", "1"] }));
   assert.ok("errors" in tooFew);
-  assert.match(tooFew.errors["flavour-1"], /Mango & Cream can't go below 2 slices/);
+  assert.match(tooFew.errors["flavour-1"], /Mango & Cream stock can't be less than 2/);
   assert.equal((await getPopup(env.DB, "popup-02")).flavours[1].stock, 6);
 
   const unpublish = await run(unpublishPopup, { id: "popup-02" });
   assert.ok("error" in unpublish);
-  assert.match(unpublish.error, /can't be unpublished\. Cancel it instead/);
+  assert.match(unpublish.error, /can't be unpublished\. Cancel the pop-up instead/);
   assert.equal((await getPopup(env.DB, "popup-02")).status, "published");
 
   // The same check runs inside the update, so a pass bought mid-edit can't be edited away.
@@ -1271,7 +1268,7 @@ test("five stamps open the next pop-up early, to whoever is signed in with that 
   );
   const no = await askEarly("b@example.com", "0122222222", { cookie });
   assert.equal(no.early, false);
-  assert.match(no.message, /details don’t have early access\.[\s\S]*Pre-orders open to everyone/);
+  assert.match(no.message, /No early access found for these details\.[\s\S]*Pre-orders open to everyone/);
   assert.equal((await askEarly("aisha@example.com", "0199999999", { cookie })).early, false, "nor another phone");
   const nullUrl = new URL(`${ORIGIN}/api/popup-early`);
   const nullBody = await popupRoutes(
@@ -1288,7 +1285,7 @@ test("five stamps open the next pop-up early, to whoever is signed in with that 
 
   const stranger = await buy({ email: "b@example.com", phone: "0122222222" });
   assert.equal(stranger.status, 403);
-  assert.match(stranger.body.error, /don’t have early access/);
+  assert.match(stranger.body.error, /No early access found/);
   const signedOut = await buy({ email: "aisha@example.com", phone: "012 345 6789" });
   assert.equal(signedOut.status, 403);
   const holder = await buy({ email: "aisha@example.com", phone: "012 345 6789", cookie });
@@ -1655,7 +1652,7 @@ test("a pass can't be cancelled once the pop-up has ended, and a failed cancella
     .run();
   const late = await run(cancelPass, { id: "popup-02", order: aisha });
   assert.ok("error" in late);
-  assert.match(late.error, /has ended, so .* can't be cancelled/);
+  assert.match(late.error, /can't be cancelled because the pop-up has ended/);
   assert.equal(await statusOf(aisha), "paid");
   assert.equal((await popupPage("popup-02")).passes?.cancellable, false, "no Cancel pass on the page");
 });
@@ -1824,7 +1821,7 @@ test("the priority list opens the next pop-up early, once, to whoever is signed 
   assert.deepEqual(await askEarly("cara@example.com", "0188888888", { cookie: cara }), { early: true, onList: true });
   const stranger = await askEarly("x@example.com", "0177777777");
   assert.equal(stranger.early, false);
-  assert.match(stranger.message, /don’t have early access/);
+  assert.match(stranger.message, /No early access found/);
 
   const refused = await buy({ email: "x@example.com", phone: "0177777777" });
   assert.equal(refused.status, 403);
@@ -1986,7 +1983,7 @@ test("once the list is told, only the list can order: everyone else still sees t
   );
   await fiveStamps("aisha@example.com", "+60123456789");
   await createPopup("popup-02", { opensAt: myt(Date.now() + 2 * DAY), earlyHours: 24 });
-  assert.match(await openLink("popup-02", ben), /Your early access opens/);
+  assert.match(await openLink("popup-02", ben), /Early access opens/);
   await run(emailPriority, { popupId: "popup-02" });
 
   /** @param {string} path */
@@ -1997,12 +1994,12 @@ test("once the list is told, only the list can order: everyone else still sees t
   const theirs = await openLink("popup-02", ben);
   assert.match(theirs, /id="pop-form"/);
   assert.match(theirs, /data-phase="early" data-for-list/);
-  assert.match(theirs, /Your early access is open until/);
+  assert.match(theirs, /Early access is open until/);
   const everyones = await (await get("/popups/popup-02")).text();
   assert.doesNotMatch(everyones, /id="pop-form"/);
   assert.match(everyones, /data-phase="upcoming"/);
-  assert.match(everyones, /The priority list chooses first <span class="pop-now">Now/);
-  assert.match(everyones, /On the priority list\? Open the link we sent you/);
+  assert.match(everyones, /Priority list access <span class="pop-now">Now/);
+  assert.match(everyones, /On the priority list\? Open your invitation link/);
   assert.match(await (await get("/popups/popup-02?early")).text(), /id="pop-form"/, "they said they are on it");
   const live = await (await get("/api/popups/popup-02")).json();
   assert.deepEqual([live.phase, live.selling, live.listPhase], ["upcoming", false, "early"]);
@@ -2052,7 +2049,7 @@ test("Marina can tell one person: only they hear and only they can order, and th
   assert.doesNotMatch(hers, /data-for-list|id="pop-form"/);
   const url = new URL(`${ORIGIN}/popups/popup-02?early`);
   const early = (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
-  assert.doesNotMatch(early, /data-for-list|id="pop-form"|On the priority list\?/, "nothing changes for the public");
+  assert.doesNotMatch(early, /data-for-list|id="pop-form"|Priority list\?/, "nothing changes for the public");
 
   const refused = await buyByLink(cara, { email: "cara@example.com", phone: "0133333333" });
   assert.equal(refused.status, 409);
@@ -2136,7 +2133,7 @@ test("the pop-up's page compares the groups, from joining to collecting", async 
   await buy({ email: "eve@example.com", phone: "0155555555" });
   assert.deepEqual((await popupPage("popup-02")).groups, [
     { name: "Priority list", joined: 2, invited: 1, paid: 1, collected: 0 },
-    { name: "Everyone else", joined: null, invited: null, paid: 1, collected: 1 },
+    { name: "General", joined: null, invited: null, paid: 1, collected: 1 },
   ]);
   await run(removePriority, { id: ben });
   assert.equal((await popupPage("popup-02")).groups[0].paid, 1, "his pass still counts as the list's");
@@ -2514,7 +2511,7 @@ test("people on one phone company's address don't block each other: not on the l
     const bought = await buyByLink(place, { email: `p${i}@example.com`, phone }, from);
     assert.equal(bought.status, 200, bought.body.error);
   }
-  // Open to everyone now. The places above are still being paid for, and don't count against the network.
+  // Pre-orders open to everyone now. The places above are still being paid for, and don't count against the network.
   await env.DB.prepare("UPDATE popups SET opens_at = ? WHERE id = 'popup-02'")
     .bind(myt(Date.now() - HOUR))
     .run();

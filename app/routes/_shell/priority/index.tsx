@@ -30,8 +30,8 @@ type Entry = List["entries"][number];
 
 /** The list's tabs: who each shows. */
 const SHOWS: Record<ShowId, { label: string; has: (e: Entry) => boolean }> = {
-  all: { label: "Everyone", has: () => true },
-  waiting: { label: "Not ordered yet", has: (e) => !e.usedBy && e.telling !== "bought" },
+  all: { label: "All", has: () => true },
+  waiting: { label: "Not ordered", has: (e) => !e.usedBy && e.telling !== "bought" },
   failed: { label: "Email failed", has: (e) => !e.usedBy && e.telling === "failed" },
 };
 
@@ -43,14 +43,14 @@ function EarlyNotice({ next, now }: { next: Next; now: string }) {
   if (!next)
     return (
       <p className="notice" role="note">
-        No pop-up is coming up. Give the next one early access, and everyone here can pre-order first.
+        No upcoming pop-up. Priority list customers can pre-order first at any pop-up with early access.
       </p>
     );
   const link = <A href={`/admin/popups/${next.id}`}>{next.title}</A>;
   if (!next.earlyFrom)
     return (
       <p className="notice is-warning" role="note">
-        {link} has no early access, so this list can't order first. Set when pre-orders open and the early access hours.
+        Early access isn't configured for {link}. Set the pre-order opening time and early access hours.
       </p>
     );
   return (
@@ -60,10 +60,10 @@ function EarlyNotice({ next, now }: { next: Next; now: string }) {
       {next.listReserve ? null : (
         <p className="with-help">
           <A className="tap" href={`/admin/popups/${next.id}`}>
-            Keep some slices for this list
+            Reserve slices for the priority list
           </A>
-          <Help id="help-reserve" about="keeping slices">
-            None are kept now, so others with early access could take them all.
+          <Help id="help-reserve" about="reserved slices">
+            No slices are reserved. Other early access customers can buy the full allocation.
           </Help>
         </p>
       )}
@@ -86,16 +86,16 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
     <section className="card stack" aria-labelledby="tell-h">
       <div className="section-bar">
         <div className="with-help">
-          <h2 id="tell-h">Tell them</h2>
-          <Help id="help-tell" about="these emails">
-            Each gets their own link, which lets them in whatever details they type.{" "}
+          <h2 id="tell-h">Invitations</h2>
+          <Help id="help-tell" about="invitations">
+            Each customer receives a unique early access link.{" "}
             {emails.started
-              ? "They can pre-order now. Emails go in batches, every 10 minutes. Anyone you add or correct is emailed straight away. Whoever hasn't ordered gets a last call 12 hours before everyone can."
-              : "They can pre-order as soon as you press the button. To tell just one person, open their page."}
+              ? "Pre-order access is enabled. Emails are sent in batches every 10 minutes. New and corrected entries are emailed immediately. Customers who haven't ordered receive a final reminder 12 hours before pre-orders open to everyone."
+              : "Sending enables pre-orders immediately. To invite one customer, open their entry."}
           </Help>
         </div>
         <A className="tap" href={`/admin/popups/${next.id}/emails`}>
-          See the emails
+          Preview emails
         </A>
       </div>
       {emails.started ? (
@@ -104,7 +104,7 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
             <strong>
               {emails.told} of {emails.of}
             </strong>{" "}
-            emailed that they can pre-order
+            invitations sent
           </p>
           <Meter of={emails.of} parts={[{ n: emails.told, tone: "sold" }]} />
         </div>
@@ -113,9 +113,9 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
           <button
             type="submit"
             className="btn primary"
-            data-confirm={`${left ? `Email ${people} about` : "Open"} ${next.title}${left ? "" : " to the whole list"}? They can pre-order and pay straight away. Check its date, price and times first.`}
+            data-confirm={`${left ? `Send ${next.title} invitations to ${people}` : `Enable ${next.title} pre-orders for the entire list`}? Customers can order and pay immediately. Check the date, price and times first.`}
           >
-            {left ? `Email ${people}` : "Let them all pre-order now"}
+            {left ? `Send ${left === 1 ? "invitation" : `${left} invitations`}` : "Enable pre-orders"}
           </button>
         </ActionForm>
       )}
@@ -125,16 +125,13 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
             <A href="/admin/priority?show=failed" stay>
               {failed} {failed === 1 ? "email" : "emails"}
             </A>{" "}
-            didn't get through. Correct the address on their page and we email them again, or send their link on
-            WhatsApp.
+            failed. Correct the address to resend automatically, or share the link via WhatsApp.
           </span>
         </p>
       ) : null}
       {byHand.length ? (
         <details className="fold">
-          <summary>
-            {byHand.length} to tell yourself, with no email or one that failed: send their link on WhatsApp
-          </summary>
+          <summary>{byHand.length} to contact manually via WhatsApp (no email or delivery failed)</summary>
           <div className="row">
             {byHand.map((e) => (
               <a
@@ -156,21 +153,21 @@ function TellThem({ next, emails, entries }: Pick<List, "emails" | "entries"> & 
 }
 
 const TELLING: Record<NonNullable<Entry["telling"]>, { text: string; waits?: boolean }> = {
-  sent: { text: "Emailed" },
+  sent: { text: "Invited" },
   failed: { text: "Email failed", waits: true },
-  bought: { text: "Has a pass" },
-  no_slices: { text: "Not emailed yet", waits: true },
-  waiting: { text: "Not emailed yet", waits: true },
+  bought: { text: "Has pass" },
+  no_slices: { text: "Not invited", waits: true },
+  waiting: { text: "Not invited", waits: true },
 };
 
 function UsedPill({ entry }: { entry: Entry }) {
   if (!entry.usedBy) {
     const telling = entry.telling && TELLING[entry.telling];
     if (telling) return <span className={telling.waits ? "pill wait" : "pill"}>{telling.text}</span>;
-    return entry.letIn ? <span className="pill">Can pre-order</span> : null;
+    return entry.letIn ? <span className="pill">Access enabled</span> : null;
   }
   return entry.usedBy.status === "pending_payment" ? (
-    <span className="pill wait">Paying now</span>
+    <span className="pill wait">Payment pending</span>
   ) : (
     <span className="pill done">Pre-ordered</span>
   );
@@ -213,7 +210,7 @@ function Entries({ entries, query, show }: { entries: Entry[]; query: string; sh
     <>
       <div className="list-tools">
         <SearchBox
-          label="Find someone on the list"
+          label="Search the priority list"
           placeholder="Name, phone, email or note"
           query={query}
           href={(q) => `/admin/priority${q ? `?q=${encodeURIComponent(q)}` : ""}`}
@@ -222,7 +219,7 @@ function Entries({ entries, query, show }: { entries: Entry[]; query: string; sh
       {query ? (
         <Matching query={query} found={found.length > 0} />
       ) : (
-        <nav className="chips" aria-label="Which people">
+        <nav className="chips" aria-label="Priority list filters">
           {SHOW_IDS.map((id) => (
             <A
               key={id}
@@ -251,7 +248,7 @@ function Entries({ entries, query, show }: { entries: Entry[]; query: string; sh
           </ul>
         </>
       ) : query ? null : (
-        <Calm>{show === "failed" ? "Every email got through." : "Everyone has ordered."}</Calm>
+        <Calm>{show === "failed" ? "No failed emails." : "All customers have ordered."}</Calm>
       )}
     </>
   );
@@ -264,8 +261,8 @@ function AddForm({ emailed }: { emailed: boolean }) {
     <ActionForm action={addPriority} hidden={{ id }} className="card stack">
       <EntryFields
         entry={{ name: "", phone: "", email: "", note: "" }}
-        submit="Add to the list"
-        emailed={emailed ? "We email them their link as soon as you add them." : undefined}
+        submit="Add customer"
+        emailed={emailed ? "The pre-order link is emailed as soon as the customer is added." : undefined}
       />
     </ActionForm>
   );
@@ -286,10 +283,10 @@ function PriorityList() {
           aria-controls="add"
           onClick={() => setAdding(!adding)}
         >
-          {adding ? "Done adding" : "Add someone"}
+          {adding ? "Close" : "Add customer"}
         </button>
       </header>
-      <section id="add" className="add-panel" aria-label="Add someone" hidden={!adding}>
+      <section id="add" className="add-panel" aria-label="Add customer" hidden={!adding}>
         {/* A new form after each one added, so the boxes are empty for the next person. */}
         <AddForm key={v.entries.map((e) => e.id).join()} emailed={v.emails?.started ?? false} />
       </section>
@@ -298,7 +295,7 @@ function PriorityList() {
       {v.entries.length ? (
         <Entries entries={v.entries} query={q.trim()} show={show} />
       ) : (
-        <Calm>Nobody on the list yet.</Calm>
+        <Calm>No customers on the priority list.</Calm>
       )}
     </Page>
   );

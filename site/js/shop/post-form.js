@@ -29,9 +29,9 @@ async function post(form) {
       await response.json().catch(() => ({}))
     );
     if (response.ok && data.url) return { url: data.url };
-    return { error: data.error ?? "Something went wrong. Please try again.", errors: data.errors ?? {} };
+    return { error: data.error ?? "Something went wrong. Try again.", errors: data.errors ?? {} };
   } catch {
-    return { error: "We couldn’t reach the site. Check your connection and try again.", errors: {} };
+    return { error: "Connection failed. Check your connection and try again.", errors: {} };
   }
 }
 

@@ -25,8 +25,8 @@ function state() {
   const text = plaqueOn.checked ? cleanMessage(message.value) : "";
   const count = Math.min(QTY_MAX, Math.max(1, Math.round(Number(qty.value) || 1)));
   if (!size)
-    return { missing: "Choose a size", focus: /** @type {HTMLElement} */ (form.querySelector('input[name="size"]')) };
-  if (plaqueOn.checked && !text) return { missing: "Write your plaque message", focus: message };
+    return { missing: "Select a size", focus: /** @type {HTMLElement} */ (form.querySelector('input[name="size"]')) };
+  if (plaqueOn.checked && !text) return { missing: "Enter plaque message", focus: message };
   const unitPriceSen = Number(size.dataset.price) + (text ? plaqueSen : 0);
   return {
     line: {
@@ -45,7 +45,7 @@ function state() {
 function render() {
   if (!form.dataset.open) return;
   const s = state();
-  cta.textContent = s.line ? "Add to box" : s.missing;
+  cta.textContent = s.line ? "Add to cart" : s.missing;
   if (s.line) {
     amount.textContent = rm(s.line.unitPriceSen * s.line.qty);
     detail.textContent = `${s.line.qty > 1 ? `${s.line.qty} × ` : ""}${s.line.sizeLabel}${s.line.message ? " and plaque" : ""}`;
@@ -105,7 +105,7 @@ form.addEventListener("submit", (event) => {
   if (!s.line) {
     if (s.focus === message) {
       message.setAttribute("aria-invalid", "true");
-      error.textContent = "Write your plaque message, or untick the plaque.";
+      error.textContent = "Enter a plaque message, or remove the plaque.";
     }
     // The button is pinned to the bottom of a phone screen, far from what it asks for, so bring that into view.
     s.focus?.scrollIntoView({ block: "center", behavior: smooth() ? "smooth" : "auto" });

@@ -61,8 +61,8 @@ function QuoteForm({ v }: { v: RequestData }) {
   const [asked, setAsked] = useState("");
   return (
     <section className="card">
-      <h2>{v.again ? "Send the quote again" : "Send a quote"}</h2>
-      <p className="hint">The customer gets an email with a payment link.</p>
+      <h2>{v.again ? "Resend quote" : "Send quote"}</h2>
+      <p className="hint">The customer will receive an email with a payment link.</p>
       <ActionForm
         action={quoteRequest}
         hidden={{ id: v.request.id, ...(asked ? { [CONFIRM_FIELD]: asked } : {}) }}
@@ -94,7 +94,7 @@ function QuoteForm({ v }: { v: RequestData }) {
           )}
         </Field>
         <SlotChoices slots={v.settings.slots} chosen={v.draft.pickupSlot} />
-        <Field label="Cake description on the quote" name="description">
+        <Field label="Description (shown on the quote)" name="description">
           {(c) => <input type="text" maxLength={200} required {...c} defaultValue={v.draft.description} />}
         </Field>
         <ConfirmAlert stale={!asked} />
@@ -106,7 +106,7 @@ function QuoteForm({ v }: { v: RequestData }) {
             sent.current = e.currentTarget.form ? quoteKey(new FormData(e.currentTarget.form)) : "";
           }}
         >
-          {asked ? "Yes, send it" : v.again ? "Send the quote again" : "Send quote"}
+          {asked ? "Confirm and send" : v.again ? "Resend quote" : "Send quote"}
         </button>
       </ActionForm>
     </section>
@@ -126,24 +126,24 @@ function RequestPage() {
         {v.state === "to_quote" ? null : <StatePill state={v.state} />}
       </header>
       <p className="lede">
-        Wants a cake for <strong>{v.wanted}</strong>
+        Requested for <strong>{v.wanted}</strong>
         {v.passed ? (
           <>
             {" "}
-            <span className="date-passed">That date has passed.</span>
+            <span className="date-passed">Date passed</span>
           </>
         ) : null}
       </p>
       <div className="split">
         <div className="split-main">
           <section className="card">
-            <h2>What they asked for</h2>
+            <h2>Request details</h2>
             <p className="prewrap">{r.design || "No design notes."}</p>
             <dl className="facts">
               <Fact label="Servings" value={r.servings} />
               <Fact label="Flavour" value={r.flavour} />
               <Fact label="Budget" value={r.budget} />
-              <Fact label="Sent" value={v.sent} />
+              <Fact label="Submitted" value={v.sent} />
             </dl>
           </section>
           {v.quote ? (
@@ -153,15 +153,15 @@ function RequestPage() {
               {v.quote.what ? <p className="muted">{v.quote.what}</p> : null}
               <p>
                 <Link className="tap" to="/orders/$id" params={{ id: v.quote.orderId }}>
-                  Open the order
+                  View order
                 </Link>
               </p>
             </section>
           ) : null}
           {v.decline ? (
             <section className="card stack">
-              <h2>Let them know</h2>
-              <p className="hint">They haven't been emailed. Send them this.</p>
+              <h2>Notify customer</h2>
+              <p className="hint">The customer hasn't been notified. Send this message:</p>
               <p className="quote-text">{v.decline.text}</p>
               <div className="contact">
                 {v.decline.whatsapp ? (
@@ -185,7 +185,7 @@ function RequestPage() {
               <button
                 type="submit"
                 className="btn small danger"
-                data-confirm={`Decline ${r.name}'s request? Their account will say you can't make it, and you'll get a message to send them next.`}
+                data-confirm={`Decline request from ${r.name}? Their account will show it as declined. No email is sent: a message to send manually appears next.`}
               >
                 Decline request
               </button>

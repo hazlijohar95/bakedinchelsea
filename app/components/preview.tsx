@@ -100,14 +100,12 @@ export function WithPreview<T>({
             Close
           </button>
         </div>
-        {drawn?.missing.length ? (
-          <p className="preview__missing">Still to fill in: {drawn.missing.join(", ")}.</p>
-        ) : null}
-        {failed ? <p className="preview__missing">The preview didn't load. Check your connection and reload.</p> : null}
+        {drawn?.missing.length ? <p className="preview__missing">Missing: {drawn.missing.join(", ")}</p> : null}
+        {failed ? <p className="preview__missing">Preview failed to load. Check your connection and reload.</p> : null}
         {lib ? (
           <iframe
             ref={frame}
-            title="The page as customers will see it"
+            title="Page preview"
             // No scripts run in it, and same-origin lets this page draw in it and it load the shop's fonts.
             sandbox="allow-same-origin"
             srcDoc={lib.previewShell(stylesheet)}

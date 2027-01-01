@@ -68,13 +68,13 @@ function WaitlistFields({ v, values, submit }: { v: View; values: Values; submit
         </div>
       </fieldset>
       <Field
-        label="Invitations are for"
+        label="Linked pop-up"
         name="popupId"
-        help="The pop-up invitees pre-order at. It needs an opening time and early access hours: invitees buy in that early window."
+        help="Invited customers pre-order from this pop-up during early access. It needs a pre-order opening time and early access hours."
       >
         {(c) => (
           <select {...c} defaultValue={values.popupId}>
-            <option value="">Not chosen yet</option>
+            <option value="">None selected</option>
             {v.popups.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.title}, {dateTime(p.startsAt)}
@@ -85,9 +85,9 @@ function WaitlistFields({ v, values, submit }: { v: View; values: Values; submit
         )}
       </Field>
       <Field
-        label="Flavour choices"
+        label="Flavour options"
         name="flavours"
-        help={`One per line, up to 20. Leave empty to offer ${v.offeredAt ? `what's at ${v.offeredAt}` : "the menu, or the pop-up's cakes once it's published"}: ${v.offered.join(", ")}. “Surprise me” is always added.`}
+        help={`One per line, up to 20. Leave blank to use ${v.offeredAt ? `the flavours from ${v.offeredAt}` : "the menu, or the pop-up's flavours once it's published"}: ${v.offered.join(", ")}. “Surprise me” is always included.`}
       >
         {(c) => <textarea rows={5} {...c} defaultValue={values.flavours} />}
       </Field>
@@ -112,7 +112,7 @@ function WaitlistSettings() {
   };
   const create = (
     <ActionForm action={createWaitlist} className="card stack" noValidate ids="next-">
-      <WaitlistFields v={v} values={blank} submit="Save the new waitlist" />
+      <WaitlistFields v={v} values={blank} submit="Create waitlist" />
     </ActionForm>
   );
   return (
@@ -122,7 +122,7 @@ function WaitlistSettings() {
           Waitlist
         </Link>
       </p>
-      <h1>{w ? `${headingOf(w.title)} waitlist settings` : "Start a waitlist"}</h1>
+      <h1>{w ? `${headingOf(w.title)} waitlist settings` : "Create waitlist"}</h1>
       {w ? (
         // Each waitlist has a form of its own, or opening another from the list below would leave this one's values in it.
         <ActionForm key={w.id} action={saveWaitlist} hidden={{ waitlistId: w.id }} className="card stack" noValidate>
@@ -132,8 +132,8 @@ function WaitlistSettings() {
       {w ? (
         // Folded away: she is here to change this one, and two of the same form in a row are easy to mix up.
         <details className="wl-next">
-          <summary className="btn">Start the next waitlist</summary>
-          <p className="muted">The page keeps showing the current waitlist until the new one opens.</p>
+          <summary className="btn">Create next waitlist</summary>
+          <p className="muted">The current waitlist stays live until the new one opens.</p>
           {create}
         </details>
       ) : (

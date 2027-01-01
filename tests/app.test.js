@@ -510,13 +510,13 @@ test("To sort out lists problems first and folds a long queue of requests into o
   assert.deepEqual(
     items.map((i) => [i.tone, i.title, i.href]),
     [
-      ["problem", "Refund or bake for Ravi", "/admin/orders/BIC-AAAAAA"],
-      ["problem", "Send Priya the payment link", "/admin/orders/BIC-BBBBBB"],
-      ["problem", "Did Aisyah collect?", "/admin/orders/BIC-CCCCCC"],
-      ["todo", "Quote R1's custom cake", "/admin/requests/1"],
-      ["todo", "Quote R2's custom cake", "/admin/requests/2"],
-      ["todo", "Quote R3's custom cake", "/admin/requests/3"],
-      ["todo", "2 more requests to quote", "/admin/requests"],
+      ["problem", "Refund or reinstate order for Ravi", "/admin/orders/BIC-AAAAAA"],
+      ["problem", "Send payment link to Priya", "/admin/orders/BIC-BBBBBB"],
+      ["problem", "Confirm collection: Aisyah", "/admin/orders/BIC-CCCCCC"],
+      ["todo", "Send custom cake quote to R1", "/admin/requests/1"],
+      ["todo", "Send custom cake quote to R2", "/admin/requests/2"],
+      ["todo", "Send custom cake quote to R3", "/admin/requests/3"],
+      ["todo", "2 more requests awaiting a quote", "/admin/requests"],
     ],
   );
   assert.deepEqual(needsYou({ refunds: [], failedEmails: [], uncollected: [], requests: [], requestCount: 0 }), []);
@@ -544,7 +544,7 @@ test("To sort out folds a pop-up's refunds into one row that leads to its refund
     items.map((i) => [i.title, i.href, i.detail]),
     [
       ["Refund 3 passes, RM180", "/admin/popups/telawi#refunds", "Slice night"],
-      ["Refund Holder BIC-P4 RM60", "/admin/popups/row#refunds", "Sunday slices pass. Cancelled after paying."],
+      ["Refund RM60 to Holder BIC-P4", "/admin/popups/row#refunds", "Sunday slices pass. Cancelled after payment."],
     ],
   );
 });
@@ -580,9 +580,9 @@ test("Today finds its problems in the database, and each one clears when the ord
   assert.deepEqual(
     before.inbox.map((i) => [i.title, i.detail.split(".")[0]]),
     [
-      ["Refund or bake for Ravi", "RM258"],
-      ["Tell Priya the order is booked", "Confirmation email didn't send"],
-      ["Did Jason collect?", `Due ${shortDate(addDays(today, -1))}, not marked collected`],
+      ["Refund or reinstate order for Ravi", "RM258"],
+      ["Notify Priya: order confirmed", "Confirmation email failed"],
+      ["Confirm collection: Jason", `Due ${shortDate(addDays(today, -1))}`],
     ],
   );
   assert.equal(before.news?.title, "1 new order since yesterday");
@@ -594,7 +594,7 @@ test("Today finds its problems in the database, and each one clears when the ord
   const after = await loadToday(db, now);
   assert.deepEqual(
     after.inbox.map((i) => i.title),
-    ["Refund or bake for Ravi"],
+    ["Refund or reinstate order for Ravi"],
     "money for a cancelled order stays until its window passes",
   );
 });

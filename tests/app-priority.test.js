@@ -62,9 +62,9 @@ test("Marina keeps the list in the admin: add, check, correct and remove", async
   assert.equal(list.next?.earlyFrom, null, "warns that the next pop-up has no early window");
 
   const bad = refusal(await addPriority(h.ctx(), form({ name: "Ben", phone: "12", email: "" })));
-  assert.deepEqual(bad, { error: "Check the phone number, for example 012 345 6789.", field: "phone" });
+  assert.deepEqual(bad, { error: "Enter a valid phone number, e.g. 012 345 6789.", field: "phone" });
   const none = refusal(await addPriority(h.ctx(), form({ name: "Ben", phone: "", email: "" })));
-  assert.match(none.error, /Add a phone number or an email/);
+  assert.match(none.error, /Enter a phone number or an email/);
   assert.equal(refusal(await addPriority(h.ctx(), form({ name: "", phone: "0122222222" }))).field, "name");
   assert.equal(refusal(await addPriority(h.ctx(), form({ name: "Ben", email: "ben@" }))).field, "email");
 

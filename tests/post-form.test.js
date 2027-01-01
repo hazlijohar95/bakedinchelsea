@@ -16,7 +16,7 @@ afterEach(() => {
 
 /** A form with a button and a check that answers `token()`, and what became of it. */
 function setup(token = () => "good") {
-  const button = { disabled: false, textContent: "Email me a code" };
+  const button = { disabled: false, textContent: "Send code" };
   let submit;
   const form = {
     action: "/account/sign-in",
@@ -64,8 +64,8 @@ test("a refusal, an answer that isn't ours and no connection are each said, and 
   await f.send();
   assert.deepEqual(f.shown.filter(Boolean), [
     "Enter your email.",
-    "Something went wrong. Please try again.",
-    "We couldn’t reach the site. Check your connection and try again.",
+    "Something went wrong. Try again.",
+    "Connection failed. Check your connection and try again.",
   ]);
-  assert.deepEqual([f.button.disabled, f.button.textContent, f.went], [false, "Email me a code", []]);
+  assert.deepEqual([f.button.disabled, f.button.textContent, f.went], [false, "Send code", []]);
 });

@@ -209,7 +209,7 @@ test("says who it's from, why they get it and who we are, with her words and a o
   assert.equal(mail.headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click");
   assert.ok(mail.html.includes(link) && mail.text.includes(link));
 
-  assert.match((await visit(link)).body, /Stop emails about pop-ups\?/);
+  assert.match((await visit(link)).body, /Unsubscribe from pop-up emails\?/);
   await popup("popup-03");
   assert.equal((await view("popup-03")).waiting, 1, "opening the link changes nothing");
   assert.equal((await visit(link, { method: "POST", headers: { origin: "https://evil.example" } })).status, 403);
@@ -217,7 +217,7 @@ test("says who it's from, why they get it and who we are, with her words and a o
   const body = new URLSearchParams({ "List-Unsubscribe": "One-Click" });
   assert.equal((await visit(link, { method: "POST", body })).status, 200);
   assert.equal((await view("popup-03")).waiting, 0);
-  assert.match((await visit(link)).body, /We won’t email you about pop-ups/);
+  assert.match((await visit(link)).body, /Unsubscribed from pop-up emails/);
 });
 
 test("an address Resend refuses waits; Resend being down stops the run and loses nobody", async () => {
@@ -247,7 +247,7 @@ test("an address Resend refuses waits; Resend being down stops the run and loses
 });
 
 test("what stops it is said on the page, and refused by the button", async () => {
-  assert.match((await view()).blocked?.why ?? "", /Nobody to tell yet/);
+  assert.match((await view()).blocked?.why ?? "", /No subscribers to email/);
   await profile("agreed@example.com");
   await popup("popup-04", {}, false);
   assert.match((await view("popup-04")).blocked?.why ?? "", /Publish/);

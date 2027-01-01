@@ -118,7 +118,7 @@ test("adding the same cake, size and message merges lines, and past the maximum 
   assert.ok(result.ok);
   const refused = addLine(result.lines, line({ qty: 3 }));
   assert.ok(!refused.ok);
-  assert.match(refused.error, /up to 5 of the same cake, and your box already has 3/);
+  assert.match(refused.error, /limit is 5 per cake\. Your cart already has 3/);
   result = addLine(result.lines, line({ qty: 2 }));
   assert.ok(result.ok);
   assert.equal(result.lines.length, 1);
@@ -199,7 +199,7 @@ test("a paid order page empties only the box that became that order", () => {
 });
 
 test("checkout's details checks agree with the server's", () => {
-  assert.equal(detailsError("name", "  "), "Add your name.");
+  assert.equal(detailsError("name", "  "), "Enter your name.");
   assert.equal(detailsError("name", "Mia"), "");
   for (const email of ["mia@gmail.com", "a.b+c@sub.example.my", "a@b", "a b@c.com", "mia@", "a@b.my?cc=x@y.my", ""]) {
     assert.equal(detailsError("email", email) === "", isEmail(email), email);
@@ -620,11 +620,11 @@ test("the shop says the notice it needs in words, and nothing when it needs none
   };
   const one = await said(1);
   assert.ok(one.includes("Baked for the day you choose, at least 1 day ahead."));
-  assert.ok(one.includes("Choose a day at least 1 day ahead and a time."));
+  assert.ok(one.includes("Select a date at least 1 day ahead and a time."));
   assert.ok(one.includes("Order at least 1 day ahead"));
   const none = await said(0);
   assert.ok(none.includes("Baked for the day you choose. Collect in"));
-  assert.ok(none.includes("Choose a day and a time."));
+  assert.ok(none.includes("Select a date and a time."));
   assert.doesNotMatch(none, /days? ahead/);
 });
 
@@ -687,7 +687,7 @@ test("an order page needs its key, and shows the address only once paid", async 
   await db.prepare("UPDATE orders SET status = 'expired' WHERE id = 'BIC-AB2CD3'").run();
   const lapsed = await get(`/order/BIC-AB2CD3?k=${"K".repeat(24)}`);
   assert.ok(
-    lapsed.text.includes('<a href="/checkout">order again</a>'),
+    lapsed.text.includes('<a href="/checkout">Order again</a>'),
     "their box is still full, so back to checkout",
   );
 });
@@ -699,7 +699,7 @@ test("a custom request is checked, saved with a REQ- id, and Marina is told", as
 
   const bad = await post({ name: "<script>", email: "nope" });
   assert.equal(bad.response?.status, 400);
-  assert.ok(bad.text.includes("Please check your email address."));
+  assert.ok(bad.text.includes("Enter a valid email address."));
   assert.ok(bad.text.includes('value="&lt;script&gt;"'));
   assert.ok(bad.text.includes('aria-describedby="email-error" aria-invalid="true"'));
   assert.ok(bad.text.includes('aria-describedby="name-error">'), "every field can say what's wrong with it");
@@ -716,10 +716,10 @@ test("a custom request is checked, saved with a REQ- id, and Marina is told", as
     }),
   });
   assert.deepEqual(JSON.parse(script.text), {
-    error: "Please fix the 2 fields marked above.",
+    error: "Fix 2 errors above to continue.",
     errors: {
-      email: "Please check your email address.",
-      flavour: "Tell us a little about the flavours or the design.",
+      email: "Enter a valid email address.",
+      flavour: "Enter flavour or design details.",
     },
   });
 

@@ -31,11 +31,11 @@ Server functions are served under `/admin/_fn/…`, behind the same gate. They r
 
 **Look and layout**: a screen is built from the same few parts, so a new one should need no new CSS.
 
-- `.room` is a block of the shop's colour at the top of a screen, once: yellow for Today, pink (`.is-blush`) for a pop-up. A screen that is mostly a list, such as the waitlist, has a plain `.page-head`, so the list starts near the top. `.figures` are the big numbers inside it, and in Today's section on the next pop-up.
-- `.split` is a main column (`.split-main`) with a narrower one beside it (`.split-side`) from 1100px. On a phone they stack in the order they are written, so put first what she needs first. Today puts the day's orders first there, under a line that counts what is in **To sort out**; an order says its cake and plaque in a line above the button that acts on them (`.order-gist`).
+- `.room` is a block of the shop's colour at the top of a screen, once: yellow for the Dashboard, pink (`.is-blush`) for a pop-up. A screen that is mostly a list, such as the waitlist, has a plain `.page-head`, so the list starts near the top. `.figures` are the big numbers inside it, and in the Dashboard's section on the next pop-up.
+- `.split` is a main column (`.split-main`) with a narrower one beside it (`.split-side`) from 1100px. On a phone they stack in the order they are written, so put first what she needs first. The Dashboard puts the day's orders first there, under a line that counts what is in **Action required**; an order says its cake and plaque in a line above the button that acts on them (`.order-gist`).
 - `.card` is a section under a hairline; `.panel` is a filled box in the side column. `.panel.is-next` is yellow and holds the one next step.
 - `.rows` is a list of things to open. Add `.table` and a `--lanes` rule to make each row one line on a wide screen.
-- `.pill` says where something stands, in the colours of `TONE`. Show one only when it isn't what the list already implies: Upcoming leaves out "To bake", Past leaves out "Collected". Give a screen one `.btn.primary`, and label buttons with what they do ("Mark ready"), not with a status.
+- `.pill` says where something stands, in the colours of `TONE`. Show one only when it isn't what the list already implies: Upcoming leaves out "Confirmed", Past leaves out "Collected". Give a screen one `.btn.primary`, and label buttons with what they do ("Mark as ready"), not with a status.
 - Say each thing once, and only if she needs it to act. Facts on one line are separated by space (`.spaced`), not by dots or bars, and icons come from `Icon.tsx`, not from characters such as ★ or ↑.
 - A long list has one `SearchBox` and one `Pager`. A search runs on Enter, sits in the page's address and looks through everything, so its results replace the tabs. One that finds more than it shows says so. The Orders search also finds a pop-up pass by its number, and leads to it in its pop-up. The cross in the box clears it. Tabs are `<A stay>`, so tapping one changes the list and leaves the page where it is.
 - A refused form says one complaint beside its field, and nowhere else. Several are listed at the top, each a link to its field (`FormAlert`). A second form on a page with the same fields needs `ids`, so labels and links reach its own.
@@ -43,7 +43,7 @@ Server functions are served under `/admin/_fn/…`, behind the same gate. They r
 - Who can pre-order a pop-up when is `WhoWhen` (`app/components/early.tsx`), the steps on a line with those happening now marked **Now**, the same on the pop-up, the waitlist and the priority list.
 - How full something is gets a `Meter` (`ui.tsx`): a flavour's slices, a day's cakes, emails sent. Always write the number beside it, because a screen reader skips the bar. Raspberry is sold or done, yellow is held or unpaid, dark is sold at the table.
 - `headingOf()` writes a title for the display font, which has no "№".
-- A field has a label. `hint` is for a live fact or a consequence ("3 cakes booked so far"), and always shows. `help` is for an explanation, and waits behind the question mark beside the label (`Help` in `ui.tsx`). A section's explanation waits beside its heading the same way (`.with-help`), so no screen opens with a paragraph. What a button is about to do belongs in its `data-confirm`.
+- A field has a label. `hint` is for a live fact or a consequence ("3 cakes booked"), and always shows. `help` is for an explanation, and waits behind the question mark beside the label (`Help` in `ui.tsx`). A section's explanation waits beside its heading the same way (`.with-help`), so no screen opens with a paragraph. What a button is about to do belongs in its `data-confirm`.
 - Every row that opens has the chevron, on a wide screen too, and so does every `<details>`.
 - Colours, text sizes and corners come from the tokens. After changing `admin.css`, run `node tools/asset-version.mjs`.
 
@@ -56,7 +56,7 @@ The sidebar's groups, set apart by space, are `NAV_GROUPS` in `worker/admin/ui.j
 - `{ to: "/admin/orders/BIC-ABC234?m=moved" }`: where to go next. `?m=` names one of the messages in `FLASH` (`worker/admin/ui.js`), so a link can't make the admin say anything else.
 - `{ error, field? }`: what was wrong with the form. It stays on screen beside the named field, with what she typed.
 
-An id an action works on comes from a hidden field, not from the URL. `ActionForm` sends the `hidden` fields with the form, and the pressed button's own `name`/`value` too. After a rejected form it focuses the field the error names (`#f-<field>`). A form with something typed and not saved asks before she leaves, and any other form's action on the page asks first too. While an action is on its way, saving a note first included, a second tap does nothing. `guard={false}` turns that off, for a form with nothing to lose or its own guard. A private note saves itself instead of asking (`useSaveOnLeave`). A screen that opens another record of its own kind (`/waitlist/$id` to a friend's page, or only `?w=` changing) isn't drawn afresh, so a form there needs the record's id as its `key`, or it keeps the last one's typing. `noValidate` leaves checking to the server, which lists every problem at once.
+An id an action works on comes from a hidden field, not from the URL. `ActionForm` sends the `hidden` fields with the form, and the pressed button's own `name`/`value` too. After a rejected form it focuses the field the error names (`#f-<field>`). A form with something typed and not saved asks before she leaves, and any other form's action on the page asks first too. While an action is on its way, saving a note first included, a second tap does nothing. `guard={false}` turns that off, for a form with nothing to lose or its own guard. An internal note saves itself instead of asking (`useSaveOnLeave`). A screen that opens another record of its own kind (`/waitlist/$id` to a friend's page, or only `?w=` changing) isn't drawn afresh, so a form there needs the record's id as its `key`, or it keeps the last one's typing. `noValidate` leaves checking to the server, which lists every problem at once.
 
 A loader that finds nothing returns `null`, and its server function throws `notFound()`. The page then says so inside the frame, with a button to the section's list; `app/routes/_shell/$.tsx` does the same for an address no screen has. One that belongs at another address returns `{ to }` or `{ redirect }`, and its server function throws `redirect()`.
 
@@ -86,11 +86,36 @@ A loader that finds nothing returns `null`, and its server function throws `notF
 
 **New routes**: while `npm run dev` runs, the route generator rewrites `app/routeTree.gen.ts` and fills an empty new route file with a placeholder. Write the file's content in one go, then check it wasn't replaced.
 
-**Today and pop-ups**: the next published pop-up has its own section on Today until its day, when it moves into the day's list with **Door mode**. The section has the waitlist's numbers until slices can be ordered, then the slices', and the dates still to come (`worker/domain/launch.js`). It leads the page on a day with nothing to hand over, and sits below the day's cakes otherwise. When the waitlist says to invite people, that is under **To sort out**, with the numbers the waitlist page and the morning digest use (`invitesToMake`).
+**Dashboard and pop-ups**: the next published pop-up has its own section on the Dashboard until its day, when it moves into the day's list with **Check-in**. The section has the waitlist's numbers until slices can be ordered, then the slices', and the dates still to come (`worker/domain/launch.js`). It leads the page on a day with nothing to hand over, and sits below the day's cakes otherwise. When the waitlist says to invite people, that is under **Action required**, with the numbers the waitlist page and the morning digest use (`invitesToMake`).
 
 **Crashes**: an error nothing else catches in the browser goes to `POST /admin/crash` (`app/lib/crash-watch.js`), which logs `browser_error` and tells Marina on Telegram. It sends the error's name, the code locations and the page's address, never the message or the query string. Without signal, the last one is kept on the device and sent later.
 
 **Types**: TypeScript in `app/`, JSDoc in `worker/`. Import worker types with `import type`. No `any` in any spelling, no `as unknown as`, and no `@ts-ignore`.
+
+## Wording
+
+Use the terms people know from other software, in the admin and on the customer pages. Brand copy (the home page, the story, cake descriptions, emails) keeps Marina's voice; labels, buttons, statuses, hints, errors and confirmations don't.
+
+- Labels are short noun phrases ("Internal note", "Daily capacity (cakes)"). Buttons are a verb and what it acts on ("Send quote", "Mark as refunded").
+- Messages say what happened, then what to do: "Connection failed. Check your connection and try again."
+- No "we", no "straight away", "sort out" or "let them know", and no asides. Name the person by role ("the customer") or not at all.
+- A confirmation names the action and its effect: "Revoke the invitation? The link will no longer grant early access."
+- One word for one thing:
+
+| Use                         | Not                                       |
+| --------------------------- | ----------------------------------------- |
+| Dashboard                   | Today                                     |
+| Action required             | To sort out                               |
+| Confirmed, Expired, No-show | To bake, Not paid in time, Didn't collect |
+| Mark as collected           | Hand over                                 |
+| Check-in, pass list         | Door mode, guest list                     |
+| Refund due                  | Refund owed                               |
+| Exclude, Restore            | Not this time, Bring back                 |
+| Revoke                      | Take back                                 |
+| Walk-in reserve, reserved   | Keep for walk-ins, kept                   |
+| Publish, Hide               | Put on the menu, Take off the menu        |
+| Cart                        | Box                                       |
+| Select, Enter               | Pick, Add your, Type                      |
 
 ## Running it
 

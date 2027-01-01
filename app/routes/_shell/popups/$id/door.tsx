@@ -8,7 +8,7 @@ import { getDoor } from "../../../../server/door";
 export const Route = createFileRoute("/_shell/popups/$id/door")({
   staticData: { section: "popups" },
   loader: ({ params }) => getDoor({ data: { id: params.id } }),
-  head: ({ loaderData }) => title(loaderData ? `Door · ${loaderData.title}` : "Door"),
+  head: ({ loaderData }) => title(loaderData ? `Check-in · ${loaderData.title}` : "Check-in"),
   component: DoorRoute,
 });
 

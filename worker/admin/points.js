@@ -68,19 +68,19 @@ export async function savePoints(c, form) {
   };
   /** @param {keyof typeof POINTS_BOUNDS} name @param {string} what @returns {FormError} */
   const range = (name, what) => ({
-    error: `${what} has to be a whole number from ${POINTS_BOUNDS[name].min} to ${POINTS_BOUNDS[name].max}.`,
+    error: `${what} must be a whole number from ${POINTS_BOUNDS[name].min} to ${POINTS_BOUNDS[name].max}.`,
     field: name,
   });
   const perTen = whole("perTen");
-  if (perTen === null) return range("perTen", "Points for every RM10");
+  if (perTen === null) return range("perTen", "Points earned per RM10");
   const maxPercent = whole("maxPercent");
-  if (maxPercent === null) return range("maxPercent", "The most of an order");
+  if (maxPercent === null) return range("maxPercent", "Maximum redemption");
   const expiryMonths = whole("expiryMonths");
-  if (expiryMonths === null) return range("expiryMonths", "Months");
+  if (expiryMonths === null) return range("expiryMonths", "Points expiry");
   const minimum = field(form, "minOrder", 12);
   const minOrderSen = /^(rm)?\s*0*(\.0*)?$/i.test(minimum) ? 0 : parseRm(minimum);
   if (minOrderSen === null || minOrderSen > POINTS_BOUNDS.minOrderSen.max)
-    return { error: "Enter the smallest order in ringgit, like 100, or leave it empty.", field: "minOrder" };
+    return { error: "Enter a minimum order value in ringgit, e.g. 100, or leave blank.", field: "minOrder" };
   const doubleDays = form.getAll("doubleDay").map(Number);
   const known = new Set(menu.map((p) => p.slug));
   const doubleCakes = form.getAll("doubleCake").filter((s) => typeof s === "string" && known.has(s));

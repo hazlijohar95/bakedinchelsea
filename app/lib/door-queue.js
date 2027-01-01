@@ -17,12 +17,12 @@ import { timeOf } from "./door-view.js";
 /** Taps per sync. The server answers as many as fit its query budget and the rest go next time. */
 export const BATCH = 25;
 
-export const SIGNED_OUT = "Signed out. Open the admin in a new tab, sign in, then come back.";
-export const REFUSED = "The shop couldn't take the taps just now. Trying again shortly.";
-export const NO_STORAGE = "This browser can't save the guest list. Keep signal on, or use another phone.";
+export const SIGNED_OUT = "Session expired. Sign in from a new tab, then return to this page.";
+export const REFUSED = "Sync failed. Retrying shortly.";
+export const NO_STORAGE = "Offline storage is unavailable in this browser. Stay online or use another device.";
 export const CAMERA_FAILED =
-  "The camera didn't start. Allow camera access in the browser's settings, or type the code instead.";
-const CANCELLED = "This pop-up is cancelled. Nothing more is recorded.";
+  "Camera unavailable. Allow camera access in your browser settings, or enter the pass number.";
+const CANCELLED = "This pop-up is cancelled. Check-in is disabled.";
 
 /**
  * The next sync's taps, oldest first, and the form field that carries them. What only this phone needs (which
@@ -46,23 +46,23 @@ export function notesFor(r, item) {
   if (item.type === "redeem") {
     if (r.outcome === "already_collected")
       issues.push(
-        `${item.orderId} was already collected${r.collectedAt ? ` at ${timeOf(r.collectedAt)}` : ""}, before this hand-over at ${timeOf(item.at)}. The slices may have gone out twice.`,
+        `${item.orderId} was already collected${r.collectedAt ? ` at ${timeOf(r.collectedAt)}` : ""}, before this check-in at ${timeOf(item.at)}. Possible duplicate collection.`,
       );
     else if (r.outcome === "not_paid")
-      issues.push(`${item.orderId} wasn't paid when it was handed over at ${timeOf(item.at)}.`);
+      issues.push(`${item.orderId} was checked in at ${timeOf(item.at)} but isn't paid.`);
     else if (r.outcome === "cancelled")
-      issues.push(`${item.orderId} is cancelled, but was handed over at ${timeOf(item.at)}.`);
+      issues.push(`${item.orderId} was checked in at ${timeOf(item.at)} but is cancelled.`);
     else if (r.outcome === "outside_hours")
-      issues.push(`${item.orderId} was tapped outside the pop-up's hours, so it wasn't recorded.`);
+      issues.push(`${item.orderId} was checked in outside check-in hours and wasn't recorded.`);
     else if (r.outcome === "unknown") issues.push(`${item.orderId} isn't a pass for this pop-up.`);
     if (r.detail) issues.push(`${item.orderId}: ${r.detail}`);
     return { issues, forgetWalkin: false };
   }
   if (item.type === "walkin" && r.outcome !== "recorded") {
     if (r.outcome === "none_left")
-      issues.push(`A walk-in slice at ${timeOf(item.at)} wasn't counted because none of that flavour was free.`);
+      issues.push(`The walk-in sale at ${timeOf(item.at)} wasn't recorded: flavour out of stock.`);
     else if (r.outcome === "outside_hours")
-      issues.push(`A walk-in slice at ${timeOf(item.at)} was tapped outside the pop-up's hours, so it wasn't counted.`);
+      issues.push(`The walk-in sale at ${timeOf(item.at)} wasn't recorded: outside check-in hours.`);
     else if (r.outcome === "cancelled") issues.push(CANCELLED);
     return { issues, forgetWalkin: true };
   }
@@ -78,18 +78,18 @@ export function notesFor(r, item) {
  */
 export function syncLine({ loaded, problem, syncing, manual, waiting, at }) {
   if (loaded && !problem && syncing && !waiting && !manual) return null;
-  const taps = `${waiting} tap${waiting === 1 ? "" : "s"}`;
+  const taps = `${waiting} change${waiting === 1 ? "" : "s"}`;
   const text = !loaded
-    ? (problem ?? "Loading the guest list…")
+    ? (problem ?? "Loading passes…")
     : problem
-      ? `${problem}${waiting ? ` ${taps} saved on this phone.` : ""}`
+      ? `${problem}${waiting ? ` ${taps} saved on this device.` : ""}`
       : syncing
         ? waiting
-          ? `Sending ${taps}…`
-          : "Checking…"
+          ? `Syncing ${taps}…`
+          : "Syncing…"
         : waiting
-          ? `${taps} saved on this phone, waiting for signal.`
-          : `All synced at ${timeOf(new Date(at).toISOString())}.`;
+          ? `${taps} saved on this device, pending sync.`
+          : `Last synced ${timeOf(new Date(at).toISOString())}.`;
   return { state: problem ? "problem" : waiting ? "waiting" : "synced", text };
 }
 

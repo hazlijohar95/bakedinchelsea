@@ -29,10 +29,10 @@ import { whatsapp, withFlash } from "./ui.js";
 
 /** @type {Record<QuoteState, { label: string, tone: string, canQuote: boolean, canDecline: boolean }>} */
 export const QUOTE_STATE = {
-  to_quote: { label: "To quote", tone: "go", canQuote: true, canDecline: true },
-  waiting: { label: "Waiting for payment", tone: "wait", canQuote: false, canDecline: false },
+  to_quote: { label: "Awaiting quote", tone: "go", canQuote: true, canDecline: true },
+  waiting: { label: "Awaiting payment", tone: "wait", canQuote: false, canDecline: false },
   paid: { label: "Paid", tone: "done", canQuote: false, canDecline: false },
-  lapsed: { label: "Quote lapsed", tone: "off", canQuote: true, canDecline: true },
+  lapsed: { label: "Quote expired", tone: "off", canQuote: true, canDecline: true },
   declined: { label: "Declined", tone: "off", canQuote: true, canDecline: false },
   cancelled: { label: "Order cancelled", tone: "off", canQuote: false, canDecline: false },
 };
@@ -67,13 +67,12 @@ export const quoteDraftFromForm = (source) => {
  */
 export function quoteFromDraft(d, settings, today) {
   const totalSen = parseRm(d.amount);
-  if (totalSen === null) return { ok: false, field: "amount", error: "Enter the price, like 380 or 380.50." };
+  if (totalSen === null) return { ok: false, field: "amount", error: "Enter a price, e.g. 380 or 380.50." };
   if (!isDate(d.pickupDate) || d.pickupDate < today)
-    return { ok: false, field: "pickupDate", error: "Choose a collection date from today on." };
+    return { ok: false, field: "pickupDate", error: "Select today or a future date." };
   if (!settings.slots.some((s) => s.id === d.pickupSlot))
-    return { ok: false, field: "pickupSlot", error: "Choose a collection time." };
-  if (!d.description)
-    return { ok: false, field: "description", error: "Describe the cake in a line, as the customer will see it." };
+    return { ok: false, field: "pickupSlot", error: "Select a collection time." };
+  if (!d.description) return { ok: false, field: "description", error: "Enter a description." };
   return {
     ok: true,
     quote: { totalSen, pickupDate: d.pickupDate, pickupSlot: d.pickupSlot, description: d.description },
@@ -141,16 +140,16 @@ function quoteSummary(r, state, settings) {
   const slot = settings.slots.find((s) => s.id === q.pickupSlot)?.label ?? q.pickupSlot;
   const what = {
     to_quote: "",
-    waiting: `Waiting for payment${q.holdUntil ? ` until ${dateTime(q.holdUntil)}` : ""}.`,
-    paid: "Paid. The order is in your list.",
-    lapsed: "Not paid in time, so the quote lapsed. You can send it again below.",
+    waiting: `Awaiting payment${q.holdUntil ? `. Expires ${dateTime(q.holdUntil)}` : ""}.`,
+    paid: "Paid. Added to Orders.",
+    lapsed: "Quote expired unpaid. You can resend it below.",
     declined: "",
-    cancelled: "The order was cancelled.",
+    cancelled: "Order cancelled.",
   }[state];
   const day = isDate(q.pickupDate) ? shortDate(q.pickupDate) : q.pickupDate;
   return {
     orderId: q.orderId,
-    text: `${rm(q.totalSen)} for ${q.description || "the cake"}, collected ${day}${slot ? `, ${slot}` : ""}.`,
+    text: `${rm(q.totalSen)} for ${q.description || "custom cake"}. Collection ${day}${slot ? `, ${slot}` : ""}.`,
     what,
   };
 }
@@ -267,8 +266,8 @@ export async function quoteRequest(c, form) {
   if (field(form, CONFIRM_FIELD, 60) !== quoteKey(form)) {
     const { totalSen, pickupDate, pickupSlot } = parsed.quote;
     const slot = settings.slots.find((s) => s.id === pickupSlot)?.label ?? pickupSlot;
-    const warning = overWarning(await dayLoad(c, pickupDate, settings), 1, "Quoting it");
-    const question = `Send ${request.name} a quote for ${rm(totalSen)}, collecting ${longDate(pickupDate)}, ${slot}?`;
+    const warning = overWarning(await dayLoad(c, pickupDate, settings), 1);
+    const question = `Send a ${rm(totalSen)} quote to ${request.name}? Collection: ${longDate(pickupDate)}, ${slot}.`;
     return { error: warning ? `${question} ${warning}` : question, field: CONFIRM_FIELD };
   }
   const result = await c.deps.orders.quote(c.env, { requestId: request.id, ...parsed.quote }, c.act);

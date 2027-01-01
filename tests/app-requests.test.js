@@ -114,7 +114,7 @@ test("a quote needs a price, a date from today and a real slot", async () => {
       description: "Chocolate floral",
     }),
   );
-  assert.deepEqual(rejected, { error: "Enter the price, like 380 or 380.50.", field: "amount" });
+  assert.deepEqual(rejected, { error: "Enter a price, e.g. 380 or 380.50.", field: "amount" });
   assert.equal(quotes.length, 1);
   assert.equal(quotes[0].actor, ADMIN);
   assert.equal(quotes[0].quote.totalSen, 42000);
@@ -151,7 +151,7 @@ test("a quote asks before it goes: the price, the day, and whether the day has r
   const asked = await quoteRequest(h.ctx(), form(typed));
   assert.ok("error" in asked);
   assert.equal(asked.field, CONFIRM_FIELD);
-  assert.match(asked.error, /^Send Hana Yusof a quote for RM38, collecting .+, 11am–1pm\?$/);
+  assert.match(asked.error, /^Send a RM38 quote to Hana Yusof\? Collection: .+, 11am–1pm\.$/);
   assert.equal(await orderCount(h), 0, "nothing is sent yet");
 
   const yes = quoteKey(form(typed));
@@ -160,10 +160,7 @@ test("a quote asks before it goes: the price, the day, and whether the day has r
 
   await setDayOverride(h.db, typed.pickupDate, 0, "Family wedding");
   const closed = await quoteRequest(h.ctx(), form(typed));
-  assert.match(
-    "error" in closed ? closed.error : "",
-    /is closed \(Family wedding\)\. Quoting it adds 1 cake anyway\.$/,
-  );
+  assert.match("error" in closed ? closed.error : "", /is closed \(Family wedding\)\. This adds 1 cake\.$/);
   landed(await quoteRequest(h.ctx(), saidYes(typed)));
   assert.equal(await orderCount(h), 1);
 });
@@ -181,7 +178,7 @@ test("requests: a declined request can still be quoted", async () => {
   await declineRequest(h.ctx(), form({ id: "REQ-DEC234" }));
   const page = await loadRequest(h.ctx(), "REQ-DEC234");
   assert.equal(page?.state, "declined");
-  assert.equal(page?.canQuote, true, "the page offers Send a quote");
+  assert.equal(page?.canQuote, true, "the page offers Send quote");
   assert.equal(page?.again, false);
   printed = [];
   const sent = await quoteRequest(h.ctx(), quoteForm("REQ-DEC234"));
@@ -203,13 +200,13 @@ test("requests: a quote that lapsed unpaid says so and can be sent again as it w
   assert.equal(list.answered.find((r) => r.id === "REQ-LAP234")?.state, "waiting");
   let page = await loadRequest(h.ctx(), "REQ-LAP234");
   assert.equal(page?.canQuote, false, "no quote form while it waits for payment");
-  assert.match(page?.quote?.what ?? "", /^Waiting for payment until /);
+  assert.match(page?.quote?.what ?? "", /^Awaiting payment\. Expires /);
 
   await h.db.prepare("UPDATE orders SET status = 'expired' WHERE id = ?").bind(orderId).run();
   page = await loadRequest(h.ctx(), "REQ-LAP234");
   assert.equal(page?.state, "lapsed");
   assert.equal(page?.canQuote, true);
-  assert.equal(page?.again, true, "the button says Send the quote again");
+  assert.equal(page?.again, true, "the button says Resend quote");
   assert.equal(page?.draft.amount, "420", "last time's price is filled in");
   assert.equal(page?.draft.pickupDate, collectDay());
   assert.equal(page?.draft.description, "Chocolate floral");
@@ -237,7 +234,7 @@ test("requests: the list and the page say when a quote was paid, with a link to 
   const page = await loadRequest(h.ctx(), "REQ-PAY234");
   assert.match(page?.quote?.text ?? "", /^RM420(\.00)? for Chocolate floral/);
   assert.equal(page?.quote?.orderId, orderId);
-  assert.equal(page?.quote?.what, "Paid. The order is in your list.");
+  assert.equal(page?.quote?.what, "Paid. Added to Orders.");
   assert.deepEqual(await quoteRequest(h.ctx(), quoteForm("REQ-PAY234")), { to: "/admin/requests/REQ-PAY234" });
   assert.equal(await orderCount(h), 1, "a paid quote can't be quoted twice");
 });
@@ -309,13 +306,13 @@ test("requests: the quote form shows what is booked on the collection day, and f
       )
       .bind(`BIC-DAY22${i + 2}`, collectDay(), cakes, new Date().toISOString(), new Date().toISOString())
       .run();
-  assert.match((await loadRequest(h.ctx(), "REQ-DAY234"))?.dayHint ?? "", /^Booked that day: 3 cakes/);
+  assert.match((await loadRequest(h.ctx(), "REQ-DAY234"))?.dayHint ?? "", /^3 of \d+ cakes booked$/);
   const other = new Date(Date.now() + 11 * DAY + 8 * HOUR).toISOString().slice(0, 10);
   const checked = await loadDayLoad(h.ctx(), other);
-  assert.match(checked.hint ?? "", /^Booked that day: 0 cakes/);
+  assert.match(checked.hint ?? "", /0 (of \d+ )?cakes booked$/);
   assert.equal(checked.load?.booked, 0);
   const yesterday = addDays(todayInMalaysia(new Date()), -1);
-  assert.equal((await loadDayLoad(h.ctx(), yesterday)).hint, "That day has passed. Pick one from today.");
+  assert.equal((await loadDayLoad(h.ctx(), yesterday)).hint, "Select today or a future date.");
   assert.deepEqual(await loadDayLoad(h.ctx(), ""), { load: null, hint: undefined });
 });
 

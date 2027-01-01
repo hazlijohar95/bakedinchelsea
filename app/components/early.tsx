@@ -5,8 +5,8 @@ import { dateTime } from "../../worker/domain/dates.js";
  * What a confirmation says happens to the people invited. `from`: when their emails go, if they wait for early access
  * to open.
  */
-export const inviteEmails = (from: string | null, who = "Each gets") =>
-  `${who} an email with their own link${from ? ` on ${dateTime(from)}, when early access opens` : " now"}.`;
+export const inviteEmails = (from: string | null, who = "Each person") =>
+  `${who} will be emailed a unique link${from ? ` on ${dateTime(from)}, when early access opens` : " now"}.`;
 
 /**
  * Who can pre-order a pop-up when, as steps on a line with those happening now marked. The priority list has a step of its
@@ -31,19 +31,21 @@ export function WhoWhen({
   if (!from || !until) return null;
   const at = Date.parse(now);
   const listOnly = listOpen && at < Date.parse(from);
-  const list = `Priority list${kept ? ` (${count(kept, "slice")} kept)` : ""}`;
+  const list = `Priority list${kept ? ` (${count(kept, "slice")} reserved)` : ""}`;
   const steps = [
-    ...(listOnly ? [{ when: "", on: true, who: list, detail: "By the link we sent them" }] : []),
+    ...(listOnly ? [{ when: "", on: true, who: list, detail: "Via their invitation link" }] : []),
     {
       when: from,
       on: at >= Date.parse(from) && at < Date.parse(until),
       who: "Early access",
-      detail: listOnly ? "Waitlist invites, five-stamp guests" : `${list}, waitlist invites, five-stamp guests`,
+      detail: listOnly
+        ? "Waitlist invitations, five-stamp customers"
+        : `${list}, waitlist invitations, five-stamp customers`,
     },
     { when: until, on: at >= Date.parse(until), who: "Everyone", detail: "" },
   ];
   return (
-    <ol className="who-when" aria-label="Who can pre-order, and from when">
+    <ol className="who-when" aria-label="Pre-order access schedule">
       {steps.map((s) => (
         <li key={s.who} aria-current={s.on ? "step" : undefined}>
           <span className="who-when__who">

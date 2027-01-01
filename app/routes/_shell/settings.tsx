@@ -119,26 +119,25 @@ function WebsiteSwitch({ website: { shows, popup }, done }: { website: Website; 
   const choices = [
     {
       value: "popup",
-      name: "Just the pop-up",
+      name: "Pop-up only",
       icon: "popups",
-      what: popup ?? "Publish a pop-up first",
-      ask: `Show just the pop-up? Visitors won't see the cakes, custom cakes or the box until you switch back. Nothing is deleted.`,
+      what: popup ?? "No published pop-up",
+      ask: "Switch the website to pop-up only? Cakes, custom cake requests and the cart are hidden until you switch back. No data is deleted.",
     },
     {
       value: "shop",
-      name: "The whole shop",
+      name: "Full shop",
       icon: "menu",
       what: "Cakes and pop-ups",
-      ask: "Bring the whole shop back? Visitors will see the cakes straight away.",
+      ask: "Switch the website to the full shop? Cakes become visible immediately.",
     },
   ] as const;
   return (
     <section className="panel setup-site" aria-labelledby="setup-site">
       <div className="setup-site__head">
-        <h2 id="setup-site">The website shows</h2>
+        <h2 id="setup-site">Website mode</h2>
         <a className="tap" href="/" target="_blank" rel="noopener">
-          See it
-          <span className="sr-only"> (opens in a new tab)</span>
+          View website<span className="sr-only"> (opens in a new tab)</span>
         </a>
       </div>
       <div className="setup-site__choices">
@@ -165,7 +164,7 @@ function WebsiteSwitch({ website: { shows, popup }, done }: { website: Website; 
         })}
       </div>
       {shows === "popup" && !popup ? (
-        <p className="setup-site__note">No pop-up is published, so visitors see the whole shop until one is.</p>
+        <p className="setup-site__note">No published pop-up. Visitors see the full shop until one is published.</p>
       ) : null}
     </section>
   );
@@ -188,24 +187,24 @@ function OrdersSwitch({
   return (
     <section
       className={`panel setup-switch ${!open ? "is-paused" : soon && !putAway ? "is-soon" : "is-open"}`}
-      aria-label="Taking orders"
+      aria-label="Order status"
     >
       <p className="setup-state">
         {!open ? (
           <>
-            <strong>Everything is paused.</strong> Nobody can pay.
+            <strong>All orders paused.</strong> Checkout is disabled.
           </>
         ) : putAway ? (
           <>
-            <strong>Pop-up slices only.</strong> The cakes are put away.
+            <strong>Accepting pop-up orders only.</strong> Cakes are hidden.
           </>
         ) : soon ? (
           <>
-            <strong>Cake orders open soon.</strong> Customers can browse, not pay. Slices sell as normal.
+            <strong>Cake orders: coming soon.</strong> Customers can browse but not order. Pop-up orders are open.
           </>
         ) : (
           <>
-            <strong>Taking orders</strong> for cakes and pop-up slices.
+            <strong>Accepting orders</strong> for cakes and pop-ups.
           </>
         )}
       </p>
@@ -215,9 +214,9 @@ function OrdersSwitch({
             <button
               type="submit"
               className="btn"
-              data-confirm={soon ? "Open cake orders now? Customers can pay straight away." : undefined}
+              data-confirm={soon ? "Open cake orders? Customers can order and pay immediately." : undefined}
             >
-              {soon ? "Open cake orders" : "Back to opening soon"}
+              {soon ? "Open cake orders" : "Set to coming soon"}
             </button>
           </ActionForm>
         ) : null}
@@ -227,11 +226,11 @@ function OrdersSwitch({
             className="btn"
             data-confirm={
               open
-                ? "Pause everything? Customers can't pay for anything until you resume. Orders already paid for aren't changed."
+                ? "Pause all orders? Checkout is disabled until you resume. Existing orders aren't affected."
                 : undefined
             }
           >
-            {open ? "Pause everything" : "Resume"}
+            {open ? "Pause all orders" : "Resume orders"}
           </button>
         </ActionForm>
       </div>
@@ -344,19 +343,24 @@ function SettingsForm({
         }}
       >
         <section className="card stack">
-          <h2>How much you take on</h2>
+          <h2>Capacity</h2>
           <div className="row top">
             <NumberField
-              label="Cakes a day"
+              label="Daily capacity (cakes)"
               name="dailyCapacity"
-              help="Change a single day in the Calendar."
+              help="Override individual days in the Calendar."
               draft={d}
             />
-            <NumberField label="Days' notice" name="leadDays" help="The soonest a customer can collect." draft={d} />
+            <NumberField
+              label="Minimum notice (days)"
+              name="leadDays"
+              help="Days between ordering and the earliest collection date."
+              draft={d}
+            />
           </div>
         </section>
         <section className="card stack">
-          <h2>When customers collect</h2>
+          <h2>Collection schedule</h2>
           <fieldset className="field">
             <legend>Days</legend>
             <div className="choices">
@@ -370,10 +374,10 @@ function SettingsForm({
           </fieldset>
           <fieldset className="field" id="times">
             <legend className="with-help">
-              Times{" "}
-              <Help id="help-times" about="collection times">
-                Customers see these as you type them. A time you remove goes when you save. Type one in its box to keep
-                it.
+              Time slots{" "}
+              <Help id="help-times" about="time slots">
+                Labels appear to customers exactly as entered. Removed time slots are deleted when you save. Re-enter a
+                label to keep the slot.
               </Help>
             </legend>
             <ol className="setup-slots">
@@ -381,7 +385,7 @@ function SettingsForm({
                 const name = `slot-${i}`;
                 const error = errorFor(name);
                 const booked = s.id ? (upcoming[s.id] ?? 0) : 0;
-                const label = s.label || `Time ${i + 1}`;
+                const label = s.label || `time slot ${i + 1}`;
                 const describedBy = [booked ? `h-${name}` : "", error ? `e-${name}` : ""].filter(Boolean).join(" ");
                 return (
                   // biome-ignore lint/suspicious/noArrayIndexKey: a box is its place in the list, redrawn whole on a change
@@ -392,7 +396,7 @@ function SettingsForm({
                       name="slotLabel"
                       id={`f-${name}`}
                       maxLength={40}
-                      aria-label={`Collection time ${i + 1}`}
+                      aria-label={`Time slot ${i + 1}`}
                       aria-describedby={describedBy || undefined}
                       aria-invalid={error ? true : undefined}
                       placeholder={s.id && !s.label ? "Removed" : ""}
@@ -430,7 +434,7 @@ function SettingsForm({
                     {booked ? (
                       <span className="pill" id={`h-${name}`}>
                         {count(booked, "order")}
-                        <span className="sr-only"> upcoming at this time</span>
+                        <span className="sr-only"> upcoming in this time slot</span>
                       </span>
                     ) : null}
                     {error ? (
@@ -453,7 +457,7 @@ function SettingsForm({
                       name="slotLabel"
                       id={`f-${name}`}
                       maxLength={40}
-                      aria-label="New collection time"
+                      aria-label="New time slot"
                       placeholder="e.g. 6–8pm"
                       defaultValue=""
                       aria-invalid={error ? true : undefined}
@@ -469,32 +473,32 @@ function SettingsForm({
               })}
             </ol>
             <button type="button" className="btn small setup-add" onClick={(e) => change(e, "add")}>
-              Add another time
+              Add time slot
             </button>
           </fieldset>
         </section>
         <section className="card stack">
-          <h2>Where customers collect</h2>
-          <SettingsField label="Area shown before paying" name="pickupArea">
+          <h2>Collection address</h2>
+          <SettingsField label="Area (shown before payment)" name="pickupArea">
             {(control) => <input type="text" maxLength={80} required {...control} defaultValue={d.pickupArea} />}
           </SettingsField>
-          <SettingsField label="Full address sent after paying" name="pickupAddress">
+          <SettingsField label="Full address (sent after payment)" name="pickupAddress">
             {(control) => <textarea rows={3} maxLength={300} {...control} defaultValue={d.pickupAddress} />}
           </SettingsField>
         </section>
         <section className="card stack">
           <h2>Receipts</h2>
           <SettingsField
-            label="Your business details"
+            label="Business details"
             name="receiptDetails"
-            help="At the top of every receipt: the registered name, the SSM number and the address. Empty shows only Baked in Chelsea."
+            help="Shown at the top of receipts: registered name, SSM number and address. If blank, receipts show only Baked in Chelsea."
           >
             {(control) => <textarea rows={3} maxLength={300} {...control} defaultValue={d.receiptDetails} />}
           </SettingsField>
         </section>
         <section className="card stack">
           <h2>Chocolate plaque</h2>
-          <SettingsField label="Price" name="plaquePrice" className="narrow" help="Use 0 to make it free.">
+          <SettingsField label="Price" name="plaquePrice" className="narrow" help="Enter 0 for free.">
             {(control) => <MoneyInput control={control} defaultValue={d.plaquePrice} />}
           </SettingsField>
         </section>
@@ -502,30 +506,30 @@ function SettingsForm({
           <summary>Advanced</summary>
           <div className="stack">
             <NumberField
-              label="Booking window, in days"
+              label="Booking window (days)"
               name="windowDays"
-              help="How far ahead customers can book."
+              help="How far in advance customers can book."
               draft={d}
             />
             <NumberField
-              label="Checkout hold, in minutes"
+              label="Checkout hold (minutes)"
               name="holdMinutes"
-              help="How long an unpaid checkout keeps its cakes counted against the day."
+              help="How long an unpaid checkout reserves capacity."
               draft={d}
             />
             <NumberField
-              label="Quote lasts, in days"
+              label="Quote validity (days)"
               name="quoteDays"
-              help="How long a custom-cake quote stays payable, unless its collection day comes first."
+              help="Quotes expire after this period or on the collection date, whichever is earlier."
               draft={d}
             />
           </div>
         </details>
         <div className="save-bar">
-          <p className="save-line">{unsaved ? "Not saved yet." : ""}</p>
+          <p className="save-line">{unsaved ? "Unsaved changes" : ""}</p>
           {/* The server checks every field and lists every problem at once, so the browser doesn't stop at one. */}
           <button type="submit" className="btn primary" formNoValidate>
-            Save settings
+            Save changes
           </button>
         </div>
       </ActionForm>

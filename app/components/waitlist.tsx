@@ -26,9 +26,11 @@ export function Known({ e }: { e: Known }) {
   return (
     <span className="wl-known">
       {state === "bought" ? <span className="pill ready">Pre-ordered</span> : null}
-      {state === "paying" ? <span className="pill wait">Paying now</span> : null}
-      {e.invited && !state ? <span className="pill go">{e.inviteSent ? "Invited" : "Invite waiting"}</span> : null}
-      {e.declined ? <span className="pill off">Told not this time</span> : null}
+      {state === "paying" ? <span className="pill wait">Payment pending</span> : null}
+      {e.invited && !state ? (
+        <span className="pill go">{e.inviteSent ? "Invited" : "Invitation scheduled"}</span>
+      ) : null}
+      {e.declined ? <span className="pill off">Not selected</span> : null}
       {e.confirmed ? null : <span className="pill off">Email not confirmed</span>}
     </span>
   );
@@ -38,15 +40,15 @@ export function Known({ e }: { e: Known }) {
 export const recordOf = (e: Known) =>
   [
     e.priority ? "Priority list" : "",
-    e.stamps ? (e.stamps === 1 ? "Came to a pop-up" : `Came to ${e.stamps} pop-ups`) : "",
+    e.stamps ? (e.stamps === 1 ? "Attended 1 pop-up" : `Attended ${e.stamps} pop-ups`) : "",
     e.customer ? "Cake customer" : "",
-    e.referrals ? `Brought ${count(e.referrals, "friend")}` : "",
+    e.referrals ? count(e.referrals, "referral") : "",
     ...e.hints,
   ].filter(Boolean);
 
 /** A labelled bar per answer, widest first. Shares are of everyone who joined. */
 export function Bars({ items, label }: { items: { label: string; count: number; share: number }[]; label: string }) {
-  if (!items.length) return <p className="muted">No answers yet.</p>;
+  if (!items.length) return <p className="muted">No responses yet.</p>;
   return (
     <ul className="wl-bars" aria-label={label}>
       {items.map((i) => (
@@ -89,7 +91,7 @@ export function PickButtons({
         value={pick === 1 ? "0" : "1"}
         className="btn small"
         aria-pressed={pick === 1}
-        aria-label={`${pick === 1 ? "Take off the shortlist" : "Shortlist"}: ${name}`}
+        aria-label={`${pick === 1 ? "Remove from shortlist" : "Shortlist"}: ${name}`}
       >
         <Icon name="star" />
         {pick === 1 ? "Shortlisted" : "Shortlist"}
@@ -101,9 +103,9 @@ export function PickButtons({
           value={pick === -1 ? "0" : "-1"}
           className="btn small quiet"
           aria-pressed={pick === -1}
-          aria-label={`${pick === -1 ? "Bring back" : "Not this time"}: ${name}`}
+          aria-label={`${pick === -1 ? "Restore" : "Exclude"}: ${name}`}
         >
-          {pick === -1 ? "Bring back" : "Not this time"}
+          {pick === -1 ? "Restore" : "Exclude"}
         </button>
       )}
     </ActionForm>
@@ -127,7 +129,7 @@ export function InviteOne({
       <button
         type="submit"
         className="btn small primary"
-        data-confirm={`Invite them? ${inviteEmails(emailsFrom, "They get")}`}
+        data-confirm={`Send invitation? ${inviteEmails(emailsFrom, "This person")}`}
       >
         Invite
       </button>
@@ -143,7 +145,7 @@ export function SendInvite({
   url,
   message,
   phone,
-  hint = "Didn't get the email? Send them their link yourself.",
+  hint = "Share the link manually if the email wasn't received.",
 }: {
   url: string;
   message: string;
@@ -164,12 +166,12 @@ export function SendInvite({
     <div className="stack wl-send">
       <p className="hint">{hint}</p>
       <label className="sr-only" htmlFor="invite-link">
-        Their own link
+        Invitation link
       </label>
       <input id="invite-link" type="text" readOnly value={url} onFocus={(event) => event.currentTarget.select()} />
       <div className="row">
         <button type="button" className="btn" onClick={copy}>
-          {copied === "done" ? "Copied" : copied === "failed" ? "Select the link and copy" : "Copy link"}
+          {copied === "done" ? "Copied" : copied === "failed" ? "Copy failed. Select the link to copy it" : "Copy link"}
         </button>
         {phone ? (
           <a className="btn wa" href={whatsapp(phone, message)} target="_blank" rel="noopener">

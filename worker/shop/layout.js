@@ -131,21 +131,21 @@ export function header({ shop = false } = {}) {
   return html`<header class="nav">
   <a class="nav__brand" href="/"><img class="nav__logo" src="/assets/brand/logo.svg" width="163" height="39" alt="Baked in Chelsea, home"></a>
   <nav class="nav__menu" id="site-menu" popover aria-label="Main">
-    <button class="nav__close icon-btn" type="button" popovertarget="site-menu" popovertargetaction="hide">${raw(icon("close"))}<span class="visually-hidden">Close the menu</span></button>
+    <button class="nav__close icon-btn" type="button" popovertarget="site-menu" popovertargetaction="hide">${raw(icon("close"))}<span class="visually-hidden">Close menu</span></button>
     <ul class="nav__links">
       <li class="${shop ? "nav__shop" : "nav__phone"}"><a href="/shop">Cakes</a></li>
       <li><a href="/#popups">Pop-ups</a></li>
       <li><a href="/custom">Custom cakes</a></li>
       <li><a href="/#story">Story</a></li>
       <li class="nav__quiet"><a href="/account">My account</a></li>
-      <li class="nav__phone nav__quiet"><a href="/faq/">Questions</a></li>
+      <li class="nav__phone nav__quiet"><a href="/faq/">FAQ</a></li>
       <li class="nav__phone nav__quiet"><a href="/contact/">Contact</a></li>
     </ul>
   </nav>
   <div class="nav__end">
     ${
       shop
-        ? html`<a class="box-btn" href="/checkout" id="box-open" aria-haspopup="dialog" aria-controls="box">${raw(icon("box"))}<span class="box-btn__label">Your box</span><span class="box-btn__count" id="box-count" hidden>0</span></a>`
+        ? html`<a class="box-btn" href="/checkout" id="box-open" aria-haspopup="dialog" aria-controls="box">${raw(icon("box"))}<span class="box-btn__label">Cart</span><span class="box-btn__count" id="box-count" hidden>0</span></a>`
         : html`<a class="btn btn--ink btn--sm nav__cta" href="/shop">Order a cake</a>`
     }
     <button class="nav__toggle icon-btn" type="button" popovertarget="site-menu">${raw(icon("menu"))}<span class="visually-hidden">Menu</span></button>
@@ -157,10 +157,10 @@ export function header({ shop = false } = {}) {
 const popupHeader = () => html`<header class="nav">
   <a class="nav__brand" href="/"><img class="nav__logo" src="/assets/brand/logo.svg" width="163" height="39" alt="Baked in Chelsea, home"></a>
   <nav class="nav__menu" id="site-menu" popover aria-label="Main">
-    <button class="nav__close icon-btn" type="button" popovertarget="site-menu" popovertargetaction="hide">${raw(icon("close"))}<span class="visually-hidden">Close the menu</span></button>
+    <button class="nav__close icon-btn" type="button" popovertarget="site-menu" popovertargetaction="hide">${raw(icon("close"))}<span class="visually-hidden">Close menu</span></button>
     <ul class="nav__links">
-      <li><a href="/">The pop-up</a></li>
-      <li><a href="/#questions">Questions</a></li>
+      <li><a href="/">Pop-up</a></li>
+      <li><a href="/#questions">FAQ</a></li>
       <li><a href="/contact/">Contact</a></li>
       <li class="nav__quiet"><a href="/account">My account</a></li>
     </ul>
@@ -182,7 +182,7 @@ const FOOT_LINKS = [
     ["/brands/", "Brand kit"],
   ],
   [
-    ["/faq/", "Questions"],
+    ["/faq/", "FAQ"],
     ["/allergens/", "Allergens"],
     ["/contact/", "Contact"],
   ],
@@ -190,8 +190,8 @@ const FOOT_LINKS = [
 /** The same three columns while the website shows just the pop-up. */
 const POPUP_FOOT_LINKS = [
   [
-    ["/", "The pop-up"],
-    ["/#questions", "Questions"],
+    ["/", "Pop-up"],
+    ["/#questions", "FAQ"],
   ],
   [
     ["/allergens/", "Allergens"],
@@ -269,16 +269,16 @@ export const withoutShop = (markup, path) =>
 function drawer() {
   return html`<dialog class="box" id="box" aria-labelledby="box-title">
   <div class="box__head">
-    <h2 class="h3" id="box-title">Your box</h2>
-    <form method="dialog"><button class="icon-btn" type="submit" aria-label="Close your box">${raw(icon("close"))}</button></form>
+    <h2 class="h3" id="box-title">Cart</h2>
+    <form method="dialog"><button class="icon-btn" type="submit" aria-label="Close cart">${raw(icon("close"))}</button></form>
   </div>
   <div class="box__status" id="box-status" role="status"></div>
   <div class="box__body" id="box-body"></div>
   <div class="box__foot" id="box-foot" hidden>
     <p class="total"><span>Subtotal</span><span id="box-subtotal"></span></p>
-    <p class="box__note">Choose a collection day and pay on the next page.</p>
-    <a class="btn btn--ink btn--block" href="/checkout" id="box-checkout">Choose a collection day</a>
-    <form class="box__more" method="dialog"><button class="link-btn" type="submit">Keep browsing</button></form>
+    <p class="box__note">Select a collection date and pay at checkout.</p>
+    <a class="btn btn--ink btn--block" href="/checkout" id="box-checkout">Checkout</a>
+    <form class="box__more" method="dialog"><button class="link-btn" type="submit">Continue shopping</button></form>
   </div>
 </dialog>`;
 }

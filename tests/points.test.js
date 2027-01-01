@@ -313,13 +313,13 @@ test("points are refused to anyone but their owner, and past what the rules allo
     assert.match(answer.body.error, why);
   };
   await refused({ points: 100 }, "", /Sign in/);
-  await refused({ points: 100 }, await signedIn("eve@example.com"), /account’s email, eve@example\.com/);
-  await refused({ points: 321 }, cookie, /points have changed/);
-  for (const points of [-10, 1.5, "100", null]) await refused({ points }, cookie, /points have changed/);
+  await refused({ points: 100 }, await signedIn("eve@example.com"), /account email, eve@example\.com/);
+  await refused({ points: 321 }, cookie, /points balance has changed/);
+  for (const points of [-10, 1.5, "100", null]) await refused({ points }, cookie, /points balance has changed/);
   await setRules({ minOrderSen: 48001 });
-  await refused({ points: 100 }, cookie, /points have changed/);
+  await refused({ points: 100 }, cookie, /points balance has changed/);
   await setRules({ on: false });
-  await refused({ points: 100 }, cookie, /points have changed/);
+  await refused({ points: 100 }, cookie, /points balance has changed/);
   assert.equal(await balance(), 320);
 });
 
@@ -330,7 +330,7 @@ test("two checkouts can't use the same points, and one that replaces another can
   assert.equal(first.status, 200, first.body.error);
   const elsewhere = await checkout({ points: 320 }, { cookie, ip: "10.9.9.9" });
   assert.equal(elsewhere.status, 400);
-  assert.match(elsewhere.body.error, /points have changed/);
+  assert.match(elsewhere.body.error, /points balance has changed/);
   const replaces = {
     id: first.body.orderId,
     key: new URL(first.body.orderUrl, ORIGIN).searchParams.get("k"),
@@ -430,8 +430,8 @@ test("the account shows points with what they're worth, and nothing at all while
   await move(await place(), "paid");
   const { body } = await see(accountRoutes, "/account", cookie);
   assert.match(body, /320 points, RM16 off/);
-  assert.match(body, /300 points more/);
-  assert.match(body, /From Marina/);
+  assert.match(body, /300 points<\/strong> pending/);
+  assert.match(body, /Points added/);
   assert.doesNotMatch(body, /a gift/, "the reason is Marina's");
   assert.doesNotMatch(body, /passport/i, "no stamps, no stamp card");
   await setRules({ on: false });
@@ -441,7 +441,7 @@ test("the account shows points with what they're worth, and nothing at all while
 test("checkout offers points to whoever is signed in, and signing in leads back to it", async () => {
   await give(320);
   const cookie = await signedIn();
-  assert.match((await see(shopRoutes, "/checkout", cookie)).body, /You have 320 points, worth RM16/);
+  assert.match((await see(shopRoutes, "/checkout", cookie)).body, /Balance: 320 points \(RM16\)/);
   const guest = (await see(shopRoutes, "/checkout")).body;
   assert.match(guest, /href="\/account\?next=checkout"/);
   assert.doesNotMatch(guest, /id="use-points"/);
@@ -457,10 +457,10 @@ test("a receipt and an order page show what the points took off", async () => {
   const id = await place({ totalSen: 28000, pointsSpent: 400, discountSen: 2000, pointsEarn: 280 });
   await move(id, "paid");
   const receipt = (await see(accountRoutes, `/account/receipt/${id}`, await signedIn())).body;
-  assert.match(receipt, /400 points used<\/th><td>−RM20/);
+  assert.match(receipt, /400 points redeemed<\/th><td>−RM20/);
   assert.match(receipt, /Total paid<\/th><td>RM280/);
   const page = (await see(shopRoutes, `/order/${id}?k=key`)).body;
-  assert.match(page, /400 points used<\/span><span>−RM20/);
+  assert.match(page, /400 points redeemed<\/span><span>−RM20/);
   assert.match(page, /earn 280 points when you collect/);
 });
 
@@ -527,7 +527,7 @@ test("Marina adds and takes off points with a reason, once a form, and never bel
   assert.deepEqual(
     history.map((e) => [e.title, e.points, e.reason]),
     [
-      ["Taken off", -1000, "Sorry"],
+      ["Deducted", -1000, "Sorry"],
       ["Added", 1000, "Sorry"],
     ],
   );

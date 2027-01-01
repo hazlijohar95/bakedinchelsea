@@ -29,19 +29,19 @@ const LATELY_DAYS = 30;
  */
 function codeText(code, waitMs, now) {
   if (!code || code.usedAt || now.getTime() - Date.parse(code.sentAt) >= DAY_MS) return null;
-  const sent = `They were emailed a code on ${dateTime(code.sentAt)}`;
+  const sent = `Sign-in code sent ${dateTime(code.sentAt)}`;
   const next =
     waitMs === Number.POSITIVE_INFINITY
-      ? "They've had all the codes we send to one address in a day, so the next is tomorrow."
+      ? "Daily code limit reached. The next code is available tomorrow."
       : waitMs > 0
-        ? `They can ask for another at ${clock(new Date(now.getTime() + waitMs).toISOString())}.`
+        ? `Next code available at ${clock(new Date(now.getTime() + waitMs).toISOString())}.`
         : "";
   const became =
     code.tries >= CODE_TRIES
-      ? `${sent} and typed it wrong ${CODE_TRIES} times, so it has stopped working.`
+      ? `${sent}. Blocked after ${CODE_TRIES} failed attempts.`
       : Date.parse(code.expiresAt) <= now.getTime()
-        ? `${sent} and didn't use it in time.`
-        : `${sent} and haven't used it yet. It works until ${clock(code.expiresAt)}, in the browser that asked for it.`;
+        ? `${sent}. Expired unused.`
+        : `${sent}. Not used yet. Valid until ${clock(code.expiresAt)}, only in the browser that requested it.`;
   return [became, next].filter(Boolean).join(" ");
 }
 
@@ -63,7 +63,7 @@ export async function loadAccount(c, email) {
     firstSeen: seen && dayMonthYear(seen.first),
     lastSeen: seen && dayMonthYear(seen.last),
     code: codeText(use.code, wait, c.now),
-    saved: saved && `Saved ${dayMonthYear(saved.at)} by ${saved.by === "customer" ? "them" : saved.by}.`,
+    saved: saved && `Last updated ${dayMonthYear(saved.at)} by ${saved.by === "customer" ? "the customer" : saved.by}`,
     /** Birthdays and anniversaries they asked to be reminded of. Never the id: it is the key to a reminder's link. */
     dates: occasions.map((o) => ({ label: o.label, day: `${o.day} ${monthName(o.month)}` })),
   };
@@ -79,7 +79,7 @@ export async function loadAccountsUse(c) {
   return { ...counts, days: LATELY_DAYS, codes, codesMax: limit.total };
 }
 
-const GONE = { error: "That customer isn't there any more." };
+const GONE = { error: "Customer not found." };
 
 /**
  * Whose account a form is about: `id` is any record of theirs, as in their page's address.
@@ -100,9 +100,9 @@ export async function saveCustomerDetails(c, form) {
   const who = await whose(c, form);
   if (!who) return GONE;
   const name = field(form, "name", 100);
-  if (!name) return { error: "Add their name.", field: "name" };
+  if (!name) return { error: "Enter a name.", field: "name" };
   const phone = normalisePhone(field(form, "phone", 30));
-  if (!phone) return { error: "Check the phone number, for example 012 345 6789.", field: "phone" };
+  if (!phone) return { error: "Enter a valid phone number, e.g. 012 345 6789.", field: "phone" };
   await correctDetails(c.env.DB, { ...who, name, phone, by: c.admin }, c.now.toISOString());
   return { to: withFlash(who.page, "saved") };
 }

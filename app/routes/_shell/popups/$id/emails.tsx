@@ -27,23 +27,23 @@ type OnToggle = (kind: string, open: boolean) => void;
 const AUDIENCES = [
   {
     audience: "list",
-    heading: "To the priority list",
-    words: "Your own words to the priority list",
-    help: "They go near the top of the first email, not the last call.",
+    heading: "Priority list",
+    words: "Custom message",
+    help: "Shown near the top of the invitation. Not included in the final reminder.",
     sent: { to: "/priority", label: "Priority list" },
   },
   {
     audience: "waitlist",
-    heading: "To people invited from the waitlist",
-    words: "Your own words to people you invite",
-    help: "They go near the top of the invitation, not the last call.",
+    heading: "Waitlist invitations",
+    words: "Custom message",
+    help: "Shown near the top of the invitation. Not included in the final reminder.",
     sent: { to: "/waitlist", label: "Waitlist" },
   },
   {
     audience: "news",
-    heading: "To everyone who asked to hear about pop-ups",
-    words: "Your own words to everyone who asked",
-    help: "They go near the top. Say what's new this time: a flavour, the place, why you're doing it.",
+    heading: "Pop-up email subscribers",
+    words: "Custom message",
+    help: "Shown near the top of the email.",
     sent: null,
   },
 ] as const;
@@ -74,7 +74,7 @@ function EmailFrame({ email }: { email: Email }) {
     <iframe
       ref={frame}
       className="email-frame"
-      title={`${email.name}, as it will be sent`}
+      title={`${email.name} preview`}
       srcDoc={email.html}
       sandbox="allow-same-origin"
       tabIndex={-1}
@@ -102,7 +102,7 @@ function EmailCard({ email, v, open, onToggle }: { email: Email; v: View; open: 
           <EmailFrame email={email} key={email.html} />
           <ActionForm action={sendTestEmail} hidden={{ id: v.popup.id, kind: email.kind }}>
             <button type="submit" className="btn">
-              Send me a test<span className="sr-only"> of “{email.name}”</span>
+              Send test email<span className="sr-only"> for “{email.name}”</span>
             </button>
           </ActionForm>
         </div>
@@ -121,8 +121,8 @@ function SendNews({ v }: { v: View }) {
       {started ? (
         <p>
           Sent to <strong>{people(sent)}</strong>
-          {waiting && !blocked ? `, and ${waiting} still to go. They leave in batches, every ten minutes.` : "."}
-          {failed ? ` ${people(failed)} couldn't be reached so far. Those are tried again.` : ""}
+          {waiting && !blocked ? `. ${waiting} remaining, sent in batches every 10 minutes.` : "."}
+          {failed ? ` Failed: ${failed}. Retrying automatically.` : ""}
         </p>
       ) : null}
       {blocked ? (
@@ -132,7 +132,7 @@ function SendNews({ v }: { v: View }) {
             <>
               {" "}
               <Link className="tap" to="/settings">
-                Your business details, in Settings
+                Go to Settings
               </Link>
             </>
           ) : null}
@@ -141,17 +141,16 @@ function SendNews({ v }: { v: View }) {
       {started || blocked ? null : (
         <>
           <p>
-            Goes to <strong>{people(waiting)}</strong> who ticked “Email me about future pop-ups”. Anyone with a pass,
-            on this pop-up's waitlist or with early access is left out, since they already know. Each email has a link
-            to stop them.
+            Recipients: <strong>{people(waiting)}</strong> subscribed to pop-up emails. Customers with a pass, a
+            waitlist entry or early access for this pop-up are excluded. Each email includes an unsubscribe link.
           </p>
           <ActionForm action={sendPopupNews} hidden={{ id: v.popup.id }}>
             <button
               type="submit"
               className="btn primary"
-              data-confirm={`Email ${people(waiting)} about ${v.popup.title}? It can't be taken back.`}
+              data-confirm={`Send the ${v.popup.title} email to ${people(waiting)}? This action can't be undone.`}
             >
-              Email {people(waiting)}
+              Send to {people(waiting)}
             </button>
           </ActionForm>
         </>
@@ -184,14 +183,13 @@ function Emails() {
       <header className="page-head">
         <div className="with-help">
           <h1>Emails</h1>
-          <Help id="help-emails" about="these emails">
-            “Aisha” stands in for the customer's name. Emails to the priority list and to people you invite have the
-            customer's own link, which lets them order early. Tests go to {v.you}, and their button opens the pop-up's
-            page as anyone sees it.
+          <Help id="help-emails" about="email previews">
+            Previews use the sample name “Aisha”. Priority list and waitlist emails include a unique early access link.
+            Test emails are sent to {v.you} and link to the public pop-up page.
           </Help>
         </div>
       </header>
-      <p className="lede">Read each one, and send yourself a test, before it goes.</p>
+      <p className="lede">Preview and test each email before sending.</p>
       {AUDIENCES.map(({ audience, heading, words, help, sent }) => {
         const emails = v.emails.filter((e) => e.audience === audience);
         if (!emails.length) return null;
@@ -212,7 +210,7 @@ function Emails() {
               </Field>
               <div>
                 <button type="submit" className="btn">
-                  Save and see it<span className="sr-only"> in the email</span>
+                  Save and preview
                 </button>
               </div>
             </ActionForm>
@@ -221,9 +219,8 @@ function Emails() {
             ))}
             {sent ? (
               <p>
-                Ready?{" "}
                 <Link className="tap" to={sent.to}>
-                  Send them from {sent.label}
+                  Send from {sent.label}
                 </Link>
               </p>
             ) : (

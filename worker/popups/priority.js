@@ -48,15 +48,16 @@ const draftFromForm = (form) => ({
  * @param {PriorityFields} d @returns {{ ok: true, fields: PriorityFields } | { ok: false, error: FormError }}
  */
 export function priorityFields(d) {
-  if (!d.name) return { ok: false, error: { error: "Add their name.", field: "name" } };
+  if (!d.name) return { ok: false, error: { error: "Enter a name.", field: "name" } };
   const phone = d.phone ? normalisePhone(d.phone) : "";
   if (phone === null)
-    return { ok: false, error: { error: "Check the phone number, for example 012 345 6789.", field: "phone" } };
-  if (d.email && !isEmail(d.email)) return { ok: false, error: { error: "Check the email address.", field: "email" } };
+    return { ok: false, error: { error: "Enter a valid phone number, e.g. 012 345 6789.", field: "phone" } };
+  if (d.email && !isEmail(d.email))
+    return { ok: false, error: { error: "Enter a valid email address.", field: "email" } };
   if (!phone && !d.email)
     return {
       ok: false,
-      error: { error: "Add a phone number or an email, so their link can be sent to them.", field: "phone" },
+      error: { error: "Enter a phone number or an email address.", field: "phone" },
     };
   return { ok: true, fields: { name: d.name, phone, email: d.email, note: d.note } };
 }
@@ -68,9 +69,7 @@ export function priorityFields(d) {
  */
 function typo(f, form) {
   const meant = f.email && field(form, KEEP_EMAIL, 254).toLowerCase() !== f.email ? suggestEmail(f.email) : null;
-  return meant
-    ? { error: `Did you mean ${meant}? If ${f.email} is right, press the button again.`, field: "email" }
-    : null;
+  return meant ? { error: `Did you mean ${meant}? To keep ${f.email}, submit again.`, field: "email" } : null;
 }
 
 /**
@@ -202,11 +201,9 @@ export async function loadPriorityEntry(c, id) {
 async function popupToTell(c, form) {
   const next = (await nextPopup(c))?.popup;
   if (!next || next.id !== field(form, "popupId", 40))
-    return { error: "The next pop-up has changed. Refresh the page and check it first." };
-  if (next.status !== "published")
-    return { error: `Publish ${next.title} first, so its page is there when the emails arrive.` };
-  if (!linkable(next, c.now))
-    return { error: `${next.title} has no early access left, so there's nothing to tell them.` };
+    return { error: "The next pop-up has changed. Reload the page and review it before sending." };
+  if (next.status !== "published") return { error: `Publish ${next.title} before sending invitations.` };
+  if (!linkable(next, c.now)) return { error: `Early access for ${next.title} has ended or isn't configured.` };
   return { popup: next };
 }
 
@@ -251,7 +248,7 @@ export async function emailPriorityOne(c, form) {
   const e = ENTRY.test(id) ? await getPriorityEntry(c.env.DB, id, c.now) : null;
   // Removed in another tab, or given a new link: its address says it's gone.
   if (!e) return { to: ENTRY.test(id) ? `/admin/priority/${id}` : "/admin/priority" };
-  if (e.usedBy) return { error: `${e.name} has already used their early access.` };
+  if (e.usedBy) return { error: `${e.name} has already used early access.` };
   const next = await popupToTell(c, form);
   if ("error" in next) return next;
   const sentAt = field(form, "sentAt", 40);

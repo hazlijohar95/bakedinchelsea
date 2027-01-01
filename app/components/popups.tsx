@@ -46,13 +46,13 @@ import { WithPreview } from "./preview";
 
 const PHASES: Record<Phase, { label: string; tone: string }> = {
   draft: { label: "Draft", tone: "wait" },
-  upcoming: { label: "Pre-orders not open yet", tone: "go" },
+  upcoming: { label: "Scheduled", tone: "go" },
   early: { label: "Early access", tone: "go" },
   open: { label: "Pre-orders open", tone: "go" },
   sold_out: { label: "Sold out", tone: "ready" },
   closed: { label: "Pre-orders closed", tone: "ready" },
-  live: { label: "On now", tone: "warm" },
-  done: { label: "Done", tone: "done" },
+  live: { label: "Live", tone: "warm" },
+  done: { label: "Ended", tone: "done" },
   cancelled: { label: "Cancelled", tone: "off" },
 };
 
@@ -64,12 +64,12 @@ export function PhasePill({ phase }: { phase: Phase }) {
 export function PassStatus({ pass }: { pass: { status: Status; handovers: number } }) {
   if (pass.status === "collected")
     return pass.handovers > 1 ? (
-      <span className="pill off">Handed over twice</span>
+      <span className="pill off">Duplicate collection</span>
     ) : (
       <span className="pill done">Collected</span>
     );
   if (pass.status === "paid") return null;
-  if (pass.status === "pending_payment") return <span className="pill wait">Paying</span>;
+  if (pass.status === "pending_payment") return <span className="pill wait">Payment pending</span>;
   return <span className="pill off">Cancelled</span>;
 }
 
@@ -86,8 +86,8 @@ export function TableScroll({ label, children }: { label: string; children: Reac
 
 // ---- Unsaved changes ----
 
-const LEAVE = "You have changes that aren't saved. Leave without saving them?";
-const GO_ON = "Your changes to the details aren't saved. Go on without them?";
+const LEAVE = "You have unsaved changes. Leave without saving?";
+const GO_ON = "You have unsaved changes to the details. Continue without saving?";
 
 /**
  * Keeps typing in the editor from being lost. Leaving the page asks first. Another form on the page (Publish, a pass's
@@ -210,8 +210,7 @@ export function useEditorGuard(loaded: unknown, onSubmit?: () => void) {
     (action: Action): Action =>
       async (opts) => {
         if (dirty.current && flush.current && !(await flush.current())) {
-          if (!window.confirm(GO_ON))
-            return { error: "Your changes to the details aren't saved yet. Check them below." };
+          if (!window.confirm(GO_ON)) return { error: "You have unsaved changes to the details. Review them below." };
           asked.current = true;
         }
         going();
@@ -239,7 +238,7 @@ const ICON_LABELS: Record<Icon, string> = {
 };
 
 const WINDOW_CHOICES = [
-  ["0", "None, any time"],
+  ["0", "None"],
   ["15", "Every 15 minutes"],
   ["20", "Every 20 minutes"],
 ] as const;
@@ -385,7 +384,7 @@ function Rows({
         {add}
       </button>
       <p className="hint" data-full hidden={!state.full}>
-        That's as many as there's room for.
+        Maximum reached.
       </p>
     </div>
   );
@@ -771,8 +770,8 @@ export function PopupEditor(props: EditorProps) {
       {restored ? (
         <p className="notice popup-kept" role="status">
           {restored === "behind"
-            ? "This is what you typed before, kept on this device. The pop-up has been saved somewhere else since, so check it first."
-            : "This is what you typed before, kept on this device."}{" "}
+            ? "Unsaved changes restored from this device. This pop-up was updated elsewhere since, so review before saving."
+            : "Unsaved changes restored from this device."}{" "}
           {isDraft && restored === "behind" ? (
             <button
               type="button"
@@ -782,39 +781,39 @@ export function PopupEditor(props: EditorProps) {
                 touch();
               }}
             >
-              Use this
+              Keep changes
             </button>
           ) : null}{" "}
           <button type="button" className="btn quiet small" onClick={startAgain}>
-            {isNew ? "Start again" : "Go back to what's saved"}
+            {isNew ? "Discard" : "Revert to saved"}
           </button>
         </p>
       ) : null}
       <fieldset className="card stack">
-        <legend className="popup-legend">Name and place</legend>
+        <legend className="popup-legend">Basic details</legend>
         {text("title", "Title", { required: true, maxLength: 80, placeholder: "Pop-up No. 2" })}
         {text("venue", "Venue", { required: true, maxLength: 120, placeholder: "Paolo Paolo @ The Five" })}
         {text("area", "Area", { required: true, maxLength: 120, placeholder: "Bangsar, Kuala Lumpur" })}
         <details className="popup-more" open={Boolean(errors.id || errors.mapsQuery) || undefined}>
-          <summary>{isNew ? "Web address and map" : "Map"}</summary>
+          <summary>{isNew ? "URL and map" : "Map"}</summary>
           <div className="stack">
             {isNew ? (
               <>
                 {text(
                   "id",
-                  "Web address",
+                  "URL",
                   {
                     pattern: "[a-z0-9][a-z0-9-]{1,39}",
                     autoCapitalize: "off",
                     spellCheck: false,
-                    placeholder: "made from the title",
+                    placeholder: "generated from the title",
                   },
-                  "It can't change later. Leave it empty to make one from the title.",
+                  "Can't be changed later. Leave blank to generate from the title.",
                 )}
                 <Live out="address" text={sum.address} className="popup-live--note" />
               </>
             ) : null}
-            {text("mapsQuery", "Google Maps link or search", { placeholder: "The venue and area" })}
+            {text("mapsQuery", "Google Maps link or search", { placeholder: "Defaults to the venue and area" })}
           </div>
         </details>
       </fieldset>
@@ -851,7 +850,7 @@ export function PopupEditor(props: EditorProps) {
 
       <fieldset className="card stack">
         <legend className="popup-legend">
-          On its page <span className="muted">(optional)</span>
+          Page content <span className="muted">(optional)</span>
         </legend>
         <details
           className="cover-pick"
@@ -865,7 +864,7 @@ export function PopupEditor(props: EditorProps) {
             </span>
             <span className="cover-pick__text">
               <strong>Cover</strong>
-              <span className="muted">{d.cover ? photoLabel(d.cover) : "None: the page shows the date"}</span>
+              <span className="muted">{d.cover ? photoLabel(d.cover) : "None (the date is shown instead)"}</span>
             </span>
             <span className="btn quiet cover-pick__change" aria-hidden="true">
               Change
@@ -900,7 +899,7 @@ export function PopupEditor(props: EditorProps) {
         </details>
         <fieldset className="field">
           <legend>Notes</legend>
-          <Rows state={shown.notes} add="Add a note" onAdd={(el) => add("notes", el)}>
+          <Rows state={shown.notes} add="Add note" onAdd={(el) => add("notes", el)}>
             {d.notes.map((n: NoteRow, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: rows are fixed in number and posted in this order.
               <div className="popup-note" data-row hidden={!shown.notes.shown[i]} key={i}>
@@ -925,7 +924,7 @@ export function PopupEditor(props: EditorProps) {
         </fieldset>
         <fieldset className="field" id="f-partners" {...invalid("partners")}>
           <legend>Partners</legend>
-          <Rows state={shown.partners} add="Add a partner" onAdd={(el) => add("partners", el)}>
+          <Rows state={shown.partners} add="Add partner" onAdd={(el) => add("partners", el)}>
             {d.partners.map((x: PartnerRow, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: rows are fixed in number and posted in this order.
               <div className="popup-partner" data-row hidden={!shown.partners.shown[i]} key={i}>
@@ -942,7 +941,7 @@ export function PopupEditor(props: EditorProps) {
                   placeholder="Coffee by"
                   value={x.label}
                   onChange={(e) => setRow("partners", i, { label: e.currentTarget.value })}
-                  aria-label={`Partner ${i + 1}: what they bring`}
+                  aria-label={`Partner ${i + 1}: label`}
                 />
                 <input
                   type="text"
@@ -981,7 +980,7 @@ export function PopupEditor(props: EditorProps) {
             <span>Flavour</span>
             <span>Slices</span>
           </div>
-          <Rows state={shown.flavours} add="Add a flavour" onAdd={(el) => add("flavours", el)}>
+          <Rows state={shown.flavours} add="Add flavour" onAdd={(el) => add("flavours", el)}>
             {d.flavours.map((f: FlavourRow, i) => {
               const key = `flavour-${i}`;
               return (
@@ -1039,7 +1038,7 @@ export function PopupEditor(props: EditorProps) {
           ))}
         </datalist>
         <div className="popup-grid popup-grid--money">
-          <EditorField label="Price a slice" name="price" errors={errors}>
+          <EditorField label="Price per slice" name="price" errors={errors}>
             {(c) => (
               <span className="money">
                 <span aria-hidden="true">RM</span>
@@ -1055,9 +1054,9 @@ export function PopupEditor(props: EditorProps) {
               </span>
             )}
           </EditorField>
-          {number("perPersonMax", "Most per person", 1, 20)}
-          {number("walkinReserve", "Keep for walk-ins", 0, 2000)}
-          {number("listReserve", "Keep for the priority list", 0, 2000)}
+          {number("perPersonMax", "Limit per person", 1, 20)}
+          {number("walkinReserve", "Walk-in reserve", 0, 2000)}
+          {number("listReserve", "Priority list reserve", 0, 2000)}
         </div>
         <Live out="slices" text={sum.slices.text} className={sum.slices.warn ? "popup-live--warn" : ""} status />
         <Live out="list" text={sum.list?.text ?? null} className={sum.list?.warn ? "popup-live--warn" : ""} status />
@@ -1070,10 +1069,10 @@ export function PopupEditor(props: EditorProps) {
           {moment("cutoff", "Pre-orders close")}
         </div>
         <EditorField
-          label="Early access, in hours"
+          label="Early access (hours)"
           name="earlyHours"
           className="narrow"
-          help="Waitlist invites and five-stamp passport holders can order this long before everyone else. The priority list can from when you email them. 0 turns it off for all of them."
+          help="How long before general opening waitlist invitees and five-stamp customers can pre-order. Priority list customers can pre-order as soon as they're invited. Enter 0 to disable early access."
           errors={errors}
         >
           {(c) => (
@@ -1095,7 +1094,7 @@ export function PopupEditor(props: EditorProps) {
           <EditorField
             label="Collection windows"
             name="windowMinutes"
-            help={published ? "Fixed once passes are sold: each pass is booked into its window." : undefined}
+            help={published ? "Can't be changed once passes are sold." : undefined}
             errors={errors}
           >
             {(c) => (
@@ -1126,7 +1125,7 @@ export function PopupEditor(props: EditorProps) {
       </fieldset>
       {isDraft ? (
         <section className="card stack" aria-labelledby="ready-h">
-          <h2 id="ready-h">Before you publish</h2>
+          <h2 id="ready-h">Publishing checklist</h2>
           {todo.length ? (
             <ul className="popup-todo">
               {todo.map((t) => (
@@ -1136,26 +1135,26 @@ export function PopupEditor(props: EditorProps) {
               ))}
             </ul>
           ) : (
-            <p>Everything is filled in.</p>
+            <p>Ready to publish.</p>
           )}
         </section>
       ) : null}
       {tells ? (
         <p className="notice" role="status">
-          Saving emails {props.holders === 1 ? "the 1 person" : `all ${props.holders} people`} with a pass about the new
-          time or place.
+          Saving will notify {props.holders === 1 ? "1 pass holder" : `${props.holders} pass holders`} of the new time
+          or venue by email.
         </p>
       ) : null}
       <div className="save-bar">
         {isDraft ? (
-          <SaveLine state={state} clean="Saves as you type" />
+          <SaveLine state={state} clean="Changes save automatically" />
         ) : (
           <p className="save-line">
             {isNew
-              ? "Kept on this device until you create it"
+              ? "Saved on this device only"
               : JSON.stringify(d) === JSON.stringify(withRows(props.draft))
-                ? "On the website now"
-                : "Not on the website until you save"}
+                ? "Live"
+                : "Unsaved changes"}
           </p>
         )}
         {open}
@@ -1170,7 +1169,7 @@ export function PopupEditor(props: EditorProps) {
           </button>
         ) : (
           <button type="submit" className="btn primary" data-confirm={isDraft ? publishQuestion(d, sum) : undefined}>
-            {isNew ? "Create draft" : isDraft ? "Publish" : "Save to the website"}
+            {isNew ? "Create draft" : isDraft ? "Publish" : "Save changes"}
           </button>
         )}
       </div>
@@ -1200,9 +1199,9 @@ export function PopupEditor(props: EditorProps) {
 function publishQuestion(d: PopupDraft, sum: ReturnType<typeof summarise>) {
   const opens = sum.timeline.find((t) => t.label === "Pre-orders open");
   return [
-    `Publish ${d.title.trim() || "this pop-up"}? It goes on the website straight away.`,
+    `Publish ${d.title.trim() || "this pop-up"}? It will be visible on the website immediately.`,
     sum.when ?? "",
-    opens ? `Pre-orders open ${opens.text}.` : "Walk-in only: it takes no pre-orders.",
+    opens ? `Pre-orders open ${opens.text}.` : "Walk-in only. No pre-orders.",
   ]
     .filter(Boolean)
     .join("\n\n");

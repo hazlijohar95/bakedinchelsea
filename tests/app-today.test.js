@@ -77,19 +77,19 @@ async function launching(people) {
 }
 
 const invites = (/** @type {Awaited<ReturnType<typeof loadToday>>} */ t) =>
-  t.inbox.filter((i) => i.title.startsWith("Invite "));
+  t.inbox.filter((i) => / waitlist invitations?$/.test(i.title));
 
 test("while the waitlist is open, Today counts who joined and lists every date to come", async () => {
   const { today } = await launching(3);
   const t = await today("2027-01-03T20:00:00+08:00");
   assert.deepEqual(t.launch?.figures, [
-    { n: 3, label: "on the waitlist" },
-    { n: 2, label: "new since yesterday" },
+    { n: 3, label: "waitlist signups" },
+    { n: 2, label: "new in the last 24 hours" },
   ]);
   assert.equal(t.launch?.days, 34);
   assert.deepEqual(
     t.launch?.ahead.map((m) => m.what),
-    ["Waitlist closes", "Early access opens", "Open to everyone", "Pre-orders close", "The pop-up"],
+    ["Waitlist closes", "Early access opens", "Pre-orders open to everyone", "Pre-orders close", "Pop-up starts"],
   );
   assert.equal(Date.parse(t.launch?.ahead[1].at ?? ""), Date.parse("2027-01-08T20:00:00+08:00"));
   assert.deepEqual(invites(t), [], "nobody to invite while people can still join");
@@ -99,24 +99,24 @@ test("once the waitlist closes, inviting is a thing to sort out until it's done 
   const { h, ids, today } = await launching(3);
   const closed = await today("2027-01-08T09:00:00+08:00");
   const [invite] = invites(closed);
-  assert.equal(invite.title, "Invite 3 people to the pop-up");
+  assert.equal(invite.title, "Send 3 waitlist invitations");
   assert.equal(invite.href, "/admin/waitlist");
-  assert.match(invite.detail, /^8 slices not spoken for\. Everyone can order from Sun,? 10 Jan/);
-  assert.deepEqual(closed.launch?.figures, [{ n: 3, label: "on the waitlist" }]);
+  assert.match(invite.detail, /^8 slices unallocated\. Pre-orders open to everyone Sun,? 10 Jan/);
+  assert.deepEqual(closed.launch?.figures, [{ n: 3, label: "waitlist signups" }]);
 
   await inviteEntries(h.db, "waitlist-09", ids, "popup-02", new Date("2027-01-08T10:00:00+08:00"));
   const asked = await today("2027-01-08T21:00:00+08:00");
   assert.deepEqual(invites(asked), []);
   assert.deepEqual(asked.launch?.figures, [
-    { n: 0, label: "slices on passes" },
-    { n: 8, label: "left to pre-order" },
+    { n: 0, label: "slices sold or held" },
+    { n: 8, label: "available to pre-order" },
     { n: 3, label: "invited" },
   ]);
   const open = await today("2027-01-11T09:00:00+08:00");
   assert.deepEqual(invites(open), []);
   assert.deepEqual(
     open.launch?.ahead.map((m) => m.what),
-    ["Pre-orders close", "The pop-up"],
+    ["Pre-orders close", "Pop-up starts"],
   );
 });
 
@@ -124,7 +124,7 @@ test("the run-up ends when the pop-up's day comes, and Door mode takes over", as
   const { today } = await launching(1);
   const eve = await today("2027-02-05T20:00:00+08:00");
   assert.equal(eve.launch?.days, 1);
-  assert.deepEqual(eve.launch?.figures[1], { n: 10, label: "left for walk-ins" });
+  assert.deepEqual(eve.launch?.figures[1], { n: 10, label: "available for walk-ins" });
   const day = await today("2027-02-06T09:00:00+08:00");
   assert.equal(day.launch, null);
   assert.deepEqual(
@@ -145,6 +145,6 @@ test("a draft isn't announced, and a pop-up without a waitlist or pre-orders sho
   assert.deepEqual(launch?.figures, []);
   assert.deepEqual(
     launch?.ahead.map((m) => m.what),
-    ["The pop-up"],
+    ["Pop-up starts"],
   );
 });

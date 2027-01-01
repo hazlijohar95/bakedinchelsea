@@ -91,7 +91,7 @@ if (bar) {
     const words = /** @type {HTMLElement} */ (bar.querySelector(".bar__amount"));
     words.replaceChildren(
       Object.assign(document.createElement("strong"), { textContent: "You’re on the list" }),
-      Object.assign(document.createElement("span"), { textContent: "we’ll email if you’re invited" }),
+      Object.assign(document.createElement("span"), { textContent: "invitations are sent by email" }),
     );
     bar.classList.add("join-bar--joined");
   };
@@ -137,7 +137,7 @@ if (form) {
   const chosenWindow = () =>
     /** @type {HTMLInputElement | null} */ (form.querySelector('input[name="windowId"]:checked'))?.value ?? "";
 
-  const LABELS = { name: "Add the name for the pass", email: "Add your email", phone: "Add your phone number" };
+  const LABELS = { name: "Enter a name for the pass", email: "Enter your email", phone: "Enter your phone number" };
 
   /**
    * What still stands between the customer and paying, in page order.
@@ -148,24 +148,24 @@ if (form) {
       return { label: "Collection times are full", error: timesFull.textContent ?? "", focus: () => null };
     if (total() === 0)
       return {
-        label: "Choose a slice",
-        error: "Choose a slice.",
+        label: "Select a slice",
+        error: "Select a slice.",
         focus: () =>
           form.querySelector('.pop-flavour [data-step="1"]:not([aria-disabled="true"]), .pop-flavour input:enabled'),
       };
     if (windowsGroup && !chosenWindow())
       return {
-        label: "Choose a time to collect",
-        error: "Choose a time to collect.",
+        label: "Select a collection time",
+        error: "Select a collection time.",
         focus: () => windowsGroup.querySelector("input:not(:disabled)"),
       };
     const problem = details.firstProblem();
     if (problem) return { ...problem, label: LABELS[problem.input] };
     if (early.state === "checking")
-      return { label: "Checking early access…", error: "Checking your early access. One moment.", focus: () => null };
+      return { label: "Checking early access…", error: "Checking early access…", focus: () => null };
     if (early.state === "no")
       return {
-        label: "No early access yet",
+        label: "No early access",
         error: early.message,
         input: "email",
         focus: () => details.field("email"),
@@ -250,7 +250,7 @@ if (form) {
       const q = qty.get(slug) ?? 0;
       const l = left.get(slug) ?? 0;
       /** @type {HTMLElement} */ (row.querySelector("[data-left]")).textContent =
-        l > 0 ? `${l} left` : kept.has(slug) ? "None left for now" : "Sold out";
+        l > 0 ? `${l} left` : kept.has(slug) ? "Currently unavailable" : "Sold out";
       row.classList.toggle("is-chosen", q > 0);
       row.classList.toggle("is-out", l === 0);
       const pick = /** @type {HTMLInputElement | null} */ (row.querySelector('input[name="slice"]'));
@@ -271,7 +271,7 @@ if (form) {
     limit?.classList.toggle("is-reached", n >= max);
     const next = missing();
     pay.disabled = submitting;
-    pay.textContent = submitting ? "Taking you to payment…" : (next?.label ?? `Pay ${rm(n * price)}`);
+    pay.textContent = submitting ? "Redirecting to payment…" : (next?.label ?? `Pay ${rm(n * price)}`);
     /** @type {HTMLElement} */ ($("pop-amount")).hidden = n === 0;
     /** @type {HTMLElement} */ ($("pop-count")).textContent = `${n} slice${n === 1 ? "" : "s"}`;
     /** @type {HTMLElement} */ ($("pop-total")).textContent = rm(n * price);
@@ -356,7 +356,7 @@ if (form) {
     if (!box || !words) return;
     if (mine) {
       const one = mine.lines.reduce((n, l) => n + l.qty, 0) === 1;
-      const text = `Your ${one ? "slice is" : "slices are"} held until ${mine.until}. ${selling ? "Finish paying, or choose again below." : "Finish paying to get your pass."}`;
+      const text = `Your ${one ? "slice is" : "slices are"} held until ${mine.until}. ${selling ? "Complete payment, or change your selection below." : "Complete payment to receive your pass."}`;
       // Screen readers read this out when it changes, so not at every refresh.
       if (words.textContent !== text) words.textContent = text;
       /** @type {HTMLAnchorElement} */ (box.querySelector("a")).href = mine.link;
@@ -377,9 +377,9 @@ if (form) {
     const change = Object.assign(document.createElement("a"), {
       className: "link-btn",
       href: "/account/details",
-      textContent: "Change my details",
+      textContent: "Edit details",
     });
-    $("saved")?.replaceChildren("Filled in from your account. ", change);
+    $("saved")?.replaceChildren("Using your account details. ", change);
     checkEarly();
     render();
   };
@@ -399,7 +399,7 @@ if (form) {
     // The count and total sit in the pay bar, away from the stepper, so a screen reader hears them here.
     const n = total();
     /** @type {HTMLElement} */ ($("pop-status")).textContent =
-      `${n} slice${n === 1 ? "" : "s"}, ${rm(n * price)}${n >= max ? `. That’s the limit of ${max}.` : ""}`;
+      `${n} slice${n === 1 ? "" : "s"}, ${rm(n * price)}${n >= max ? `. Limit of ${max} reached.` : ""}`;
   });
   form.addEventListener("input", (event) => {
     const target = /** @type {HTMLInputElement} */ (event.target);
@@ -435,7 +435,9 @@ if (form) {
     }
     if (kept.size && [...left.values()].every((n) => n === 0) && live.phase === "early" && !saidKept) {
       saidKept = true;
-      fail(`The last slices are kept for the priority list. Any left over open to everyone ${form.dataset.opens}.`);
+      fail(
+        `Remaining slices are reserved for the priority list. Unsold slices open to everyone ${form.dataset.opens}.`,
+      );
     }
     for (const w of counts.windows) {
       const input = /** @type {HTMLInputElement | null} */ (
@@ -516,12 +518,12 @@ if (form) {
       }
       submitting = false;
       newBotCheck();
-      fail(data.error ?? "Something went wrong. Please try again.");
+      fail(data.error ?? "Something went wrong. Try again.");
       if (response.status === 409) setTimeout(refresh, KEPT_MS);
     } catch {
       submitting = false;
       newBotCheck();
-      fail("We couldn’t reach the shop. Check your connection and try again.");
+      fail("Connection failed. Check your connection and try again.");
     }
     render();
     // The button was disabled while the order was sent, which drops focus; give it back beside the error.

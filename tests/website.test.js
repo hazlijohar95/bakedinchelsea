@@ -198,20 +198,24 @@ test("cakes can't be ordered or asked for while the shop is put away", async () 
   await show("popup");
   const order = await post("/api/orders", "application/json", "{}");
   assert.equal(order.status, 403);
-  assert.match(JSON.parse(order.text).error, /only selling slices/);
+  assert.match(JSON.parse(order.text).error, /Whole cake orders aren’t available yet/);
   const custom = await post("/custom", "application/x-www-form-urlencoded", "name=A");
   assert.equal(custom.status, 403);
-  assert.match(JSON.parse(custom.text).error, /only selling slices/, "for the form's script");
+  assert.match(JSON.parse(custom.text).error, /Whole cake orders aren’t available yet/, "for the form's script");
   const plain = await visit("/custom", {
     method: "POST",
     body: new URLSearchParams("name=A"),
     headers: { origin: ORIGIN },
   });
   assert.equal(plain.status, 403);
-  assert.match(plain.text, /<h1[^>]*>Slices only, for now<[\s\S]*href="\/">See the pop-up/);
+  assert.match(plain.text, /<h1[^>]*>Cake orders unavailable<[\s\S]*href="\/">View pop-up/);
   await show("shop");
   const after = await post("/api/orders", "application/json", "{}");
-  assert.doesNotMatch(after.text, /only selling slices/, "the shop answers for itself again at once");
+  assert.doesNotMatch(
+    after.text,
+    /Whole cake orders aren’t available yet/,
+    "the shop answers for itself again at once",
+  );
 });
 
 test("the pop-up shown is the next one, then the last one until there's another", async () => {
@@ -234,7 +238,10 @@ test("with no pop-up to show, visitors get the whole shop whatever she chose", a
   await show("popup");
   assert.match((await visit("/")).text, /href="\/shop"/);
   assert.equal((await visit("/shop")).status, 200);
-  assert.doesNotMatch((await post("/api/orders", "application/json", "{}")).text, /only selling slices/);
+  assert.doesNotMatch(
+    (await post("/api/orders", "application/json", "{}")).text,
+    /Whole cake orders aren’t available yet/,
+  );
 });
 
 test("the static pages stay up without the database, and it's logged", async () => {
@@ -285,7 +292,7 @@ test("Marina switches it in Settings, once there's a pop-up to show", async () =
   const h = adminHarness();
   await noPopups(h.db);
   assert.deepEqual((await loadSettings(h.ctx())).website, { shows: "shop", popup: null });
-  assert.match(String((await setWebsite(h.ctx(), form({ website: "popup" }))).error), /Publish a pop-up first/);
+  assert.match(String((await setWebsite(h.ctx(), form({ website: "popup" }))).error), /Publish a pop-up before/);
   await popup("next", 30, {}, h.db);
   assert.equal(landed(await setWebsite(h.ctx(), form({ website: "popup" }))).search, "?m=website_popup");
   assert.deepEqual((await loadSettings(h.ctx())).website, { shows: "popup", popup: "Pop-up next" });

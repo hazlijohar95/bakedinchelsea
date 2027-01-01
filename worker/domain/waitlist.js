@@ -31,10 +31,10 @@ export const BEEN = /** @type {const} */ ({
 export const SOURCES = /** @type {const} */ ({
   instagram: "Instagram",
   threads: "Threads",
-  friend: "From a friend",
-  popup: "At a pop-up",
-  press: "News or a blog",
-  other: "Somewhere else",
+  friend: "Friend",
+  popup: "Pop-up event",
+  press: "News or blog",
+  other: "Other",
 });
 
 /** Slices they would want, as far as the pop-up lets one person buy. 4 stands for "4 or more" where it allows more. */
@@ -235,31 +235,28 @@ export function parseSignup(read, readAll, rules) {
   if (flavours.some((f) => !offered.has(f)))
     return {
       ok: false,
-      error: "The cakes have changed since you opened this page. Refresh it, then choose again.",
+      error: "The cake options have changed. Refresh the page and select again.",
       field: "flavours",
     };
-  if (flavours.length === 0)
-    return { ok: false, error: "Choose at least one cake, or Surprise me.", field: "flavours" };
+  if (flavours.length === 0) return { ok: false, error: "Select at least one option.", field: "flavours" };
   if (flavours.length > FLAVOURS_MAX)
-    return { ok: false, error: `Choose up to ${FLAVOURS_MAX} cakes.`, field: "flavours" };
+    return { ok: false, error: `Select up to ${FLAVOURS_MAX} cakes.`, field: "flavours" };
   // With one each there is nothing to ask. A page opened before the limit came down can still send more than it.
   const most = Math.max(...rules.slices);
   const wanted = most === 1 ? 1 : Number(str(read("slices"), 2));
   if (!(/** @type {readonly number[]} */ (SLICES).includes(wanted)))
-    return { ok: false, error: "Choose how many slices you'd like.", field: "slices" };
+    return { ok: false, error: "Select a number of slices.", field: "slices" };
   const why = tidy(str(read("why"), WHY_MAX * 2)).slice(0, WHY_MAX);
   const typedSource = str(read("source"), 20);
-  if (typedSource && !isSource(typedSource))
-    return { ok: false, error: "Choose how you heard about us.", field: "source" };
+  if (typedSource && !isSource(typedSource)) return { ok: false, error: "Select an option.", field: "source" };
   const source = isSource(typedSource) ? typedSource : "";
   const name = tidy(str(read("name"), 100)).replace(/\n/g, " ");
-  if (!name) return { ok: false, error: "Add your name.", field: "name" };
-  if (hasLink(name))
-    return { ok: false, error: "Write just your name, with a space after any full stop.", field: "name" };
+  if (!name) return { ok: false, error: "Enter your name.", field: "name" };
+  if (hasLink(name)) return { ok: false, error: "Enter a valid name, without links.", field: "name" };
   const email = str(read("email"), 254).toLowerCase();
-  if (!rules.isEmail(email)) return { ok: false, error: "Check your email address.", field: "email" };
+  if (!rules.isEmail(email)) return { ok: false, error: "Enter a valid email address.", field: "email" };
   const phone = rules.normalisePhone(str(read("phone"), 30));
-  if (!phone) return { ok: false, error: "Check your phone number, for example 012 345 6789.", field: "phone" };
+  if (!phone) return { ok: false, error: "Enter a valid phone number, e.g. 012 345 6789.", field: "phone" };
   const updates =
     ["1", "on", "true", "yes"].includes(str(read("updates"), 5).toLowerCase()) || read("updates") === true;
   const ref = str(read("ref"), 12).toUpperCase();
@@ -324,23 +321,23 @@ export const WEIGHTS = /** @type {const} */ ({
 export function scoreOf(s) {
   /** @type {{ label: string, points: number }[]} */
   const parts = [];
-  if (s.priority) parts.push({ label: "On the priority list", points: WEIGHTS.priority });
+  if (s.priority) parts.push({ label: "Priority list", points: WEIGHTS.priority });
   const stamps = Math.min(s.stamps, WEIGHTS.stampsCounted);
   if (stamps)
     parts.push({
-      label: `Collected at ${stamps === 1 ? "a pop-up" : `${s.stamps} pop-ups`}`,
+      label: `Attended ${stamps === 1 ? "1 pop-up" : `${s.stamps} pop-ups`}`,
       points: stamps * WEIGHTS.stamp,
     });
-  if (s.customer) parts.push({ label: "Has ordered a whole cake", points: WEIGHTS.customer });
-  if (s.confirmed) parts.push({ label: "Confirmed their email", points: WEIGHTS.confirmed });
+  if (s.customer) parts.push({ label: "Cake customer", points: WEIGHTS.customer });
+  if (s.confirmed) parts.push({ label: "Email confirmed", points: WEIGHTS.confirmed });
   const referrals = Math.min(s.referrals, WEIGHTS.referralsCounted);
   if (referrals)
     parts.push({
-      label: `Brought ${s.referrals} friend${s.referrals === 1 ? "" : "s"}`,
+      label: `${s.referrals} referral${s.referrals === 1 ? "" : "s"}`,
       points: referrals * WEIGHTS.referral,
     });
   const why = WEIGHTS.why.find(([chars]) => s.whyLength >= chars);
-  if (why) parts.push({ label: "Answered why", points: why[1] });
+  if (why) parts.push({ label: "Reason given", points: why[1] });
   return { total: parts.reduce((n, p) => n + p.points, 0), parts };
 }
 

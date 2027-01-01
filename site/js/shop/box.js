@@ -49,12 +49,12 @@ export function addLine(lines, line) {
     if (existing.qty + added.qty > QTY_MAX)
       return {
         ok: false,
-        error: `You can order up to ${QTY_MAX} of the same cake, and your box already has ${existing.qty}.`,
+        error: `The limit is ${QTY_MAX} per cake. Your cart already has ${existing.qty}.`,
       };
     return { ok: true, lines: lines.map((l) => (l === existing ? { ...l, qty: l.qty + added.qty } : l)) };
   }
   if (lines.length >= LINES_MAX) {
-    return { ok: false, error: "Your box is full. Send us a custom request for bigger orders." };
+    return { ok: false, error: "Your cart is full. Submit a custom request for larger orders." };
   }
   return { ok: true, lines: [...lines, added] };
 }

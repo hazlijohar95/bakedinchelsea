@@ -138,7 +138,7 @@ export async function shopRoutes(request, env, ctx, url) {
       return page(
         shell({
           title: "Checkout · Baked in Chelsea",
-          description: "Choose your collection day and pay.",
+          description: "Select a collection date and pay.",
           body: checkoutPage(days.settings, checkoutDays(days), joinable, {
             turnstileSiteKey: env.TURNSTILE_SITE_KEY,
             member,
@@ -178,8 +178,7 @@ export async function shopRoutes(request, env, ctx, url) {
     }
 
     case "custom-post": {
-      if (!sameOrigin(request))
-        return new Response("Please send your request from bakedinchelsea.com.", { status: 403 });
+      if (!sameOrigin(request)) return new Response("Submit your request from bakedinchelsea.com.", { status: 403 });
       const parsed = parseRequestForm(await request.formData().catch(() => new FormData()), now);
       const script = request.headers.get("accept")?.includes("application/json");
       if (!parsed.ok) {
@@ -227,9 +226,9 @@ function notFound(url) {
       description: "This page doesn’t exist.",
       body: html`<section class="panel-note panel-note--solo">
   <div>
-    <h1 class="shop-title shop-title--sm">We couldn’t find that.</h1>
-    <p>The cake may have left the menu, or the link is incomplete.</p>
-    <a class="btn btn--ink" href="/shop">See the menu</a>
+    <h1 class="shop-title shop-title--sm">Page not found</h1>
+    <p>This cake may no longer be available, or the link is incomplete.</p>
+    <a class="btn btn--ink" href="/shop">Browse cakes</a>
   </div>
 </section>`,
       url,

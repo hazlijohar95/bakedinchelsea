@@ -84,7 +84,7 @@ Marina gets a Telegram message, in the same chat as new orders, for problems a p
 | Late payment on pass `BIC-…`       | Once per pass, when a pop-up pass is paid after its hold lapsed                                                                                                                                    | If it names a flavour over stock, find the slices, or cancel the pass and refund it.   |
 | Not enough slices for pass `BIC-…` | Once per pass, when its payment oversells a flavour on it                                                                                                                                          | Find the slices, or cancel the pass and refund it.                                     |
 
-The cron tries a pass's failed cancellation or change email again every ten minutes, and takes it off Today once it goes.
+The cron tries a pass's failed cancellation or change email again every ten minutes, and takes it off the Dashboard once it goes.
 
 Alerts need `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Without them, alerts only reach the logs. An alert is recorded in the database before it is sent, which is how it is limited to once an hour. When the database itself is down, no alert can be sent, and only `/api/health` shows it. An external uptime monitor on `/api/health` covers that case.
 
@@ -227,8 +227,8 @@ The history reaches back days, and the privacy notice keeps paid orders for seve
 
 1. Get the order id from the customer (it starts `BIC-`). Otherwise, find their payment in the CHIP dashboard: its reference is the order id.
 2. Open the order in `/admin`.
-3. **Status is To bake (paid).** The payment worked and the email didn't send. Marina should already have an "Email not sent" alert. With no alert, the Worker stopped before it could send, and the next ten-minute run sends it. Otherwise, look for `email_failed` with that order id. If the email domain isn't onboarded, follow the runbook below. Then reply to the customer yourself with their order details.
-4. **Status is Waiting for payment or Not paid in time, but CHIP shows it paid.** Our callback failed. The payment check confirms it within ten minutes, so wait for the next run. If the admin still doesn't show it as To bake after that, look for `payment_callback_failed` or `chip_unreachable`, then replay the callback by hand:
+3. **Status is Confirmed (paid).** The payment worked and the email didn't send. Marina should already have an "Email not sent" alert. With no alert, the Worker stopped before it could send, and the next ten-minute run sends it. Otherwise, look for `email_failed` with that order id. If the email domain isn't onboarded, follow the runbook below. Then reply to the customer yourself with their order details.
+4. **Status is Unpaid or Expired, but CHIP shows it paid.** Our callback failed. The payment check confirms it within ten minutes, so wait for the next run. If the admin still doesn't show it as Confirmed after that, look for `payment_callback_failed` or `chip_unreachable`, then replay the callback by hand:
 
    ```bash
    curl -X POST https://bakedinchelsea.com/api/chip/callback -H 'content-type: application/json' -d '{"id":"<CHIP purchase id>"}'
@@ -242,12 +242,12 @@ The history reaches back days, and the privacy notice keeps paid orders for seve
 Symptoms:
 
 - Marina gets a "CHIP isn't answering" alert.
-- Checkout shows "We couldn't start the payment".
+- Checkout shows "Payment couldn't be started".
 - `payment_not_opened`, `payment_callback_failed` and `chip_unreachable` events appear in the logs.
 
 What to do:
 
-1. Pause ordering in `/admin` settings, **Pause everything**. The menu stays visible and nobody can pay, for cakes or pop-up slices.
+1. Pause ordering in `/admin` settings, **Pause all orders**. The menu stays visible and nobody can pay, for cakes or pop-up slices.
 2. When CHIP is back, turn ordering on again.
 3. Once CHIP answers again, the payment check confirms orders from the last 24 hours that were paid during the outage, 25 per run. Orders whose hold lapsed meanwhile are still accepted, and their alert warns about capacity. Half an hour after CHIP recovers, compare paid purchases in the CHIP dashboard with the admin, and replay a callback by hand for any order that still isn't Paid, or that is older than 24 hours.
 
@@ -281,7 +281,7 @@ The sender address is `orders@bakedinchelsea.com`. It's set in `cloudflare.confi
 ### A pop-up day
 
 1. The evening before, the Telegram prep list arrives once pre-orders close: slices per flavour and passes per collection time.
-2. At the venue, open **Pop-ups** > the pop-up > **Door mode** while there is still signal, and keep the page open. It downloads the guest list and works without signal from then on.
+2. At the venue, open **Pop-ups** > the pop-up > **Check-in** while there is still signal, and keep the page open. It downloads the pass list and works without signal from then on.
 3. Scan a pass, or type its code, the customer's name or the last four digits of their phone. Tap **Hand over**. A pass that shows "Already collected" in red was handed over before: check with the customer before giving anything.
 4. Tap **+1 walk-in** for every slice sold without a pass. The button refuses once only slices on passes are left, so a pass holder never arrives to find their slice gone.
 5. The sync status at the top says how many taps are waiting. Leave the page open until it says "All synced". Anything under **Check these** after a sync is a conflict to look at: a pass handed over on two phones, a walk-in that didn't fit, or a pass that wasn't paid.

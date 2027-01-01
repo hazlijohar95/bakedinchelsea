@@ -34,10 +34,10 @@ function PointsPanel({ id, points: p }: { id: string; points: PointsView }) {
     <section className="panel" aria-labelledby="points-h">
       <h2 id="points-h">Points</h2>
       <p>
-        <strong>{pointsText(p.balance)}</strong>, worth {rm(worthSen(p.balance))}
-        {p.coming ? `. ${pointsText(p.coming)} more once they collect` : ""}.
+        <strong>{pointsText(p.balance)}</strong> ({rm(worthSen(p.balance))})
+        {p.coming ? `. Pending collection: ${pointsText(p.coming)}` : ""}
       </p>
-      {p.lastsUntil ? <p className="muted">They last until {dayMonthYear(p.lastsUntil)}.</p> : null}
+      {p.lastsUntil ? <p className="muted">Expires {dayMonthYear(p.lastsUntil)}</p> : null}
       {p.history.length ? (
         <details className="fold">
           <summary>History</summary>
@@ -62,12 +62,12 @@ function PointsPanel({ id, points: p }: { id: string; points: PointsView }) {
         </details>
       ) : null}
       <details className="fold">
-        <summary>Add or take off points</summary>
+        <summary>Adjust points</summary>
         <ActionForm action={changePoints} hidden={{ id, ref: p.ref }} className="stack">
-          <Field label="How many" name="points" className="narrow">
+          <Field label="Points" name="points" className="narrow">
             {(control) => <input type="text" inputMode="numeric" autoComplete="off" required {...control} />}
           </Field>
-          <Field label="Why" name="reason" hint="The customer sees the change, not the reason.">
+          <Field label="Reason" name="reason" hint="Internal only. Customers see the adjustment, not the reason.">
             {(control) => <input type="text" maxLength={200} autoComplete="off" required {...control} />}
           </Field>
           <div className="row">
@@ -75,7 +75,7 @@ function PointsPanel({ id, points: p }: { id: string; points: PointsView }) {
               Add
             </button>
             <button type="submit" className="btn small" name="way" value="take">
-              Take off
+              Deduct
             </button>
           </div>
         </ActionForm>
@@ -107,28 +107,23 @@ function Customer() {
             <Contact phone={v.phone} email={v.email} />
             {(v.name && !v.confirmed.name) || (v.phone && !v.confirmed.phone) ? (
               <p className="muted">
-                Not confirmed: nobody has paid or confirmed their email with{" "}
-                {v.name && !v.confirmed.name
-                  ? v.phone && !v.confirmed.phone
-                    ? "this name and phone"
-                    : "this name"
-                  : "this phone"}
-                . Check before using.
+                Unverified{" "}
+                {v.name && !v.confirmed.name ? (v.phone && !v.confirmed.phone ? "name and phone" : "name") : "phone"}:
+                no payment or confirmed email on record.
               </p>
             ) : null}
             {v.otherPhones.length ? (
-              <p className="muted">Not confirmed, so check before using: {v.otherPhones.join(", ")}.</p>
+              <p className="muted">Unverified phone numbers: {v.otherPhones.join(", ")}</p>
             ) : null}
             {v.samePhone.length ? (
               <p className="muted">
-                Same phone, another email:{" "}
+                Other customers with this phone:{" "}
                 {v.samePhone.map((p, i) => (
                   <span key={p.id}>
                     {i ? ", " : ""}
                     <A href={`/admin/customers/${p.id}`}>{p.name}</A>
                   </span>
                 ))}
-                .
               </p>
             ) : null}
           </section>
@@ -151,14 +146,14 @@ function Customer() {
               hidden={{ name: v.name, phone: v.confirmed.phone, email: v.email, note: "" }}
             >
               <button type="submit" className="btn small">
-                Add to the priority list
+                Add to priority list
               </button>
             </ActionForm>
           )}
         </div>
         <div className="split-main">
           <h2>History</h2>
-          {v.deeds.length ? null : <p className="muted">Nothing yet, only an account.</p>}
+          {v.deeds.length ? null : <p className="muted">No activity.</p>}
           <ul className="rows">
             {v.deeds.map((d) => (
               <li key={d.id}>
@@ -166,7 +161,7 @@ function Customer() {
                   <span className="row-text">
                     <strong>{d.title}</strong>
                     {d.detail ? <span>{d.detail}</span> : null}
-                    {d.note ? <span className="break">Private note: {d.note}</span> : null}
+                    {d.note ? <span className="break">Internal note: {d.note}</span> : null}
                     <span className="muted">{dateTime(d.at)}</span>
                   </span>
                   {d.pill ? <span className={`pill ${d.pill.tone}`}>{d.pill.label}</span> : null}

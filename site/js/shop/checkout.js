@@ -66,7 +66,7 @@ function selectable(date) {
   return day?.status === "open" && day.remaining >= cakes();
 }
 
-const STATUS_TEXT = { open: "available", full: "full", closed: "closed", short: "not enough room for your box" };
+const STATUS_TEXT = { open: "available", full: "full", closed: "closed", short: "not enough capacity for your order" };
 
 /**
  * Replace a container's markup without losing the focus inside it, as a background recheck can redraw the calendar
@@ -152,12 +152,12 @@ function renderPoints() {
   if (usePoints) {
     usePoints.disabled = usable === 0;
     $("use-points-label").textContent = usable
-      ? `Use ${pointsText(usable)} for ${rm(worthSen(usable))} off`
-      : "Use my points";
+      ? `Redeem ${pointsText(usable)} for ${rm(worthSen(usable))} off`
+      : "Redeem points";
     $("use-points-note").textContent =
       !usable && points.rules.minOrderSen > 0
-        ? `Points can be used on orders from ${rm(points.rules.minOrderSen)}.`
-        : `You have ${pointsText(points.balance)}, worth ${rm(worthSen(points.balance))}.`;
+        ? `Minimum order to redeem points: ${rm(points.rules.minOrderSen)}.`
+        : `Balance: ${pointsText(points.balance)} (${rm(worthSen(points.balance))})`;
     $("points-off").hidden = spent === 0;
     $("points-off-amount").textContent = `−${rm(worthSen(spent))}`;
   }
@@ -165,7 +165,7 @@ function renderPoints() {
   const earn = pointsFor(order, points.rules);
   const plain = pointsFor(order, { ...points.rules, doubleDays: [], doubleCakes: [], doubleBirthday: false });
   $("points-earn").textContent = earn
-    ? `You’ll earn ${pointsText(earn)}${earn > plain ? ", with double points," : ""} worth ${rm(worthSen(earn))} off a later cake.`
+    ? `You’ll earn ${pointsText(earn)}${earn > plain ? " (double points)" : ""}, worth ${rm(worthSen(earn))} on a future order.`
     : "";
 }
 
@@ -182,7 +182,7 @@ function renderStrip() {
     .join("");
   $("strip-text").innerHTML =
     `<strong>${esc(what)}${lines.length === 1 && count > 1 ? ` × ${count}` : ""}</strong><span>${rm(subtotalSen)}</span>`;
-  $("order-strip").setAttribute("aria-label", `Your order: ${what}, ${rm(subtotalSen)}. Edit your box`);
+  $("order-strip").setAttribute("aria-label", `Your order: ${what}, ${rm(subtotalSen)}. Edit cart`);
 }
 
 function renderSummary() {
@@ -199,24 +199,24 @@ function renderSummary() {
     )
     .join("");
   const slot = api?.slots.find((s) => s.id === state.slot)?.label;
-  $("summary-when").textContent = state.date ? `${longDate(state.date)}${slot ? `, ${slot}` : ""}` : "Choose a day";
-  $("summary-where").textContent = api ? `${api.pickupArea}. We send the exact address once you’ve paid.` : "";
+  $("summary-when").textContent = state.date ? `${longDate(state.date)}${slot ? `, ${slot}` : ""}` : "Select a date";
+  $("summary-where").textContent = api ? `${api.pickupArea}. The full address is sent after payment.` : "";
   $("summary-total").textContent = total;
   $("bar-total").textContent = total;
   $("bar-when").textContent = state.date ? `${shortDate(state.date)}${slot ? `, ${slot}` : ""}` : "Total";
   const next = missing();
   pay.textContent = state.submitting
-    ? "Taking you to payment…"
+    ? "Redirecting to payment…"
     : state.offline
       ? navigator.onLine
-        ? "Can’t reach the shop"
+        ? "Connection lost"
         : "You’re offline"
       : (next?.label ?? `Pay ${total}`);
   pay.disabled = state.submitting || state.offline;
   $("pay-offline").hidden = !state.offline;
 }
 
-const LABELS = { name: "Add your name", email: "Add your email", phone: "Add your phone number" };
+const LABELS = { name: "Enter your name", email: "Enter your email", phone: "Enter your phone number" };
 
 /**
  * The next thing the customer has to do, in page order. `label` goes on the pay button; `error` is shown beside the
@@ -226,14 +226,14 @@ const LABELS = { name: "Add your name", email: "Add your email", phone: "Add you
 function missing() {
   if (!state.date)
     return {
-      label: "Choose a collection day",
-      error: "Choose a collection day.",
+      label: "Select a collection date",
+      error: "Select a collection date.",
       focus: () => $("cal").querySelector('input[name="date"]:not(:disabled)'),
     };
   if (!state.slot)
     return {
-      label: "Choose a collection time",
-      error: "Choose a collection time.",
+      label: "Select a collection time",
+      error: "Select a collection time.",
       focus: () => $("slots").querySelector("input"),
     };
   const problem = details.firstProblem();
@@ -306,9 +306,9 @@ function renderHint() {
   $("day-hint").innerHTML =
     fits || !anyOpen
       ? api.leadDays
-        ? `Orders need ${api.leadDays} ${api.leadDays === 1 ? "day’s" : "days’"} notice.`
+        ? `Minimum notice: ${api.leadDays} ${api.leadDays === 1 ? "day" : "days"}.`
         : ""
-      : `<strong>Your box has ${cakes()} cakes, more than we can bake for any open day.</strong> <button class="link-btn" type="button" data-edit-box>Edit your box</button> or <a href="/custom">send a custom request</a>.`;
+      : `<strong>Your cart has ${cakes()} cakes, which exceeds the capacity of every available day.</strong> <button class="link-btn" type="button" data-edit-box>Edit cart</button> or <a href="/custom">submit a custom request</a>.`;
 }
 
 /** Ask for the days again without leaving the form, so nothing being typed loses focus. */
@@ -486,7 +486,7 @@ form.addEventListener("submit", async (event) => {
       $("soon-title").focus();
       return;
     }
-    const message = data.error ?? "Something went wrong. Please try again.";
+    const message = data.error ?? "Something went wrong. Try again.";
     $("pay-error").textContent = message;
     if (data.prices) repriceBox(data.prices);
     else if (response.status === 409) {
@@ -505,7 +505,7 @@ form.addEventListener("submit", async (event) => {
     }
   } catch {
     newBotCheck();
-    $("pay-error").textContent = "We couldn’t reach the shop. Check your connection and try again.";
+    $("pay-error").textContent = "Connection failed. Check your connection and try again.";
   }
   state.submitting = false;
   renderSummary();

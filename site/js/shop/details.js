@@ -20,13 +20,13 @@ export const isPhone = (value) => /^(?:\+\d{8,15}|60\d{8,11}|0\d{8,10})$/.test(v
 /** What's wrong with one details field, or "" when it's fine. @param {keyof Details} id @param {string} raw */
 export function detailsError(id, raw) {
   const value = raw.trim();
-  if (id === "name") return value ? "" : "Add your name.";
+  if (id === "name") return value ? "" : "Enter your name.";
   if (id === "email") {
-    if (!value) return "Add your email address.";
-    return isEmail(value) ? "" : "Check your email address, for example name@example.com.";
+    if (!value) return "Enter your email address.";
+    return isEmail(value) ? "" : "Enter a valid email address, e.g. name@example.com.";
   }
-  if (!value) return "Add your phone number.";
-  return isPhone(value) ? "" : "Check your phone number, for example 012 345 6789.";
+  if (!value) return "Enter your phone number.";
+  return isPhone(value) ? "" : "Enter a valid phone number, e.g. 012 345 6789.";
 }
 
 const DETAILS_KEY = "bic.details";

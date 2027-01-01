@@ -79,7 +79,7 @@ test("someone who has only signed in has a page of their own, whose address hold
   await signIn(h, "phone", 3);
   const { customers, total } = await loadCustomers(h.ctx(NOW), {});
   assert.equal(total, 1);
-  assert.equal(customers[0].summary, "Only an account so far");
+  assert.equal(customers[0].summary, "Account only");
   assert.match(customers[0].id, /^[0-9a-f-]{36}$/);
   const page = await customer(h, customers[0].id);
   assert.deepEqual([page.name, page.email, page.phone, page.deeds], ["", MIA.email, "", []]);
@@ -99,8 +99,8 @@ test("the list of people who use their account puts the last visit first, with h
   assert.deepEqual(
     v.customers.map((p) => [p.email, p.here]),
     [
-      ["ben@example.com", "Last here 27 December 2026"],
-      [MIA.email, "Last here 19 November 2026"],
+      ["ben@example.com", "Last active 27 December 2026"],
+      [MIA.email, "Last active 19 November 2026"],
     ],
   );
   assert.deepEqual(v.use, { ever: 2, lately: 1, days: 30, codes: 0, codesMax: FORM_LIMITS.account_code.total });
@@ -115,19 +115,19 @@ test("what became of a sign-in code: waiting, run out, typed wrong too often, or
     (await loadCustomer(h.ctx(new Date(NOW.getTime() + ms)), "REQ-ABC234"))?.account?.code;
   assert.equal(await code(0), null, "never asked for one");
   await issueCode(h.db, MIA.email, NOW, { clientKey: null });
-  assert.match((await code(1000)) ?? "", /haven't used it yet\. It works until 12:15pm.* They can ask for another at/);
+  assert.match((await code(1000)) ?? "", /Not used yet\. Valid until 12:15pm.* Next code available at/);
   assert.doesNotMatch(
     (await code(BUSY_GAP_MS)) ?? "",
     /another/,
     "once they can ask again there's nothing to wait for",
   );
-  assert.match((await code(CODE_TTL_MS)) ?? "", /didn't use it in time/);
+  assert.match((await code(CODE_TTL_MS)) ?? "", /Expired unused/);
   assert.equal(await code(DAY), null, "yesterday's is no news");
   const row = await h.db.prepare("SELECT id_hash, code_hash FROM account_codes").first();
   const attempt = (/** @type {string} */ hash) =>
     tryCode(h.db, String(row?.id_hash), hash, NOW.toISOString(), CODE_TRIES);
   for (let i = 0; i < CODE_TRIES; i++) await attempt("wrong");
-  assert.match((await code(1000)) ?? "", /typed it wrong 5 times/);
+  assert.match((await code(1000)) ?? "", /Blocked after 5 failed attempts/);
   await h.db.prepare("UPDATE account_codes SET tries = 0").run();
   await attempt(String(row?.code_hash));
   assert.equal(await code(1000), null, "they're in");
@@ -163,7 +163,7 @@ test("putting a name or phone right fills in their next order, says who did it, 
   const id = joined?.id ?? "";
   await h.db.prepare("UPDATE waitlist_entries SET confirmed_at = ?").bind(ago(8)).run();
   const save = (/** @type {Record<string, string>} */ f) => saveCustomerDetails(h.ctx(NOW), form({ id, ...f }));
-  assert.deepEqual(await save({ name: "", phone: "012 345 6789" }), { error: "Add their name.", field: "name" });
+  assert.deepEqual(await save({ name: "", phone: "012 345 6789" }), { error: "Enter a name.", field: "name" });
   assert.equal(Reflect.get(await save({ name: "Mia Tan", phone: "123" }), "field"), "phone");
   assert.equal((await customer(h, id)).name, "Mai Tan", "a refused form saves nothing");
 
@@ -172,7 +172,7 @@ test("putting a name or phone right fills in their next order, says who did it, 
   assert.deepEqual(await detailsOf(h.db, MIA.emailKey), { name: "Mia Tan", phone: "+60123456789", updates: true });
   const page = await customer(h, id);
   assert.deepEqual([page.name, page.phone], ["Mia Tan", "+60123456789"]);
-  assert.equal(page.account?.saved, `Saved 29 December 2026 by ${ADMIN}.`);
+  assert.equal(page.account?.saved, `Last updated 29 December 2026 by ${ADMIN}`);
   assert.equal(page.account?.lastSeen, null, "Marina saving isn't them signing in");
   const listed = await loadCustomers(h.ctx(NOW), {});
   assert.deepEqual([listed.total, listed.customers[0].name, listed.customers[0].id], [1, "Mia Tan", id]);
@@ -182,7 +182,7 @@ test("putting a name or phone right fills in their next order, says who did it, 
   assert.deepEqual(await detailsOf(h.db, MIA.emailKey), { name: "Mia Tan", phone: "+60123456789", updates: false });
 
   await saveDetails(h.db, { ...MIA, name: "Mia T", phone: "+60123456789", updates: true }, NOW.toISOString());
-  assert.equal((await customer(h, id)).account?.saved, "Saved 29 December 2026 by them.");
+  assert.equal((await customer(h, id)).account?.saved, "Last updated 29 December 2026 by the customer");
   assert.equal((await customer(h, id)).updates, true, "only they can turn it back on");
 });
 

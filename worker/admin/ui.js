@@ -11,7 +11,7 @@ import { html } from "../http.js";
 /** @typedef {import("../domain/order.js").Standing} Standing */
 /** @typedef {import("../domain/settings.js").Settings} Settings */
 /** @typedef {"today" | "orders" | "calendar" | "requests" | "customers" | "points" | "popups" | "waitlist" | "priority" | "menu" | "settings" | "more"} Section */
-/** @typedef {"Daily" | "People" | "Shop"} NavGroup */
+/** @typedef {"Operations" | "Customers" | "Shop"} NavGroup */
 /** A rejected form: what to say, and the field to say it beside. @typedef {{ error: string, field?: string }} FormError */
 
 const MONTHS = [
@@ -49,14 +49,14 @@ export function photoLabel(stem) {
  * @type {{ id: Section, href: string, label: string, place: "main" | "rare" | "more", group: NavGroup | "" }[]}
  */
 export const NAV = [
-  { id: "today", href: "/admin", label: "Today", place: "main", group: "Daily" },
-  { id: "orders", href: "/admin/orders", label: "Orders", place: "main", group: "Daily" },
-  { id: "calendar", href: "/admin/calendar", label: "Calendar", place: "main", group: "Daily" },
-  { id: "requests", href: "/admin/requests", label: "Custom requests", place: "rare", group: "Daily" },
-  { id: "customers", href: "/admin/customers", label: "Customers", place: "rare", group: "People" },
-  { id: "points", href: "/admin/points", label: "Points", place: "rare", group: "People" },
-  { id: "waitlist", href: "/admin/waitlist", label: "Waitlist", place: "rare", group: "People" },
-  { id: "priority", href: "/admin/priority", label: "Priority list", place: "rare", group: "People" },
+  { id: "today", href: "/admin", label: "Dashboard", place: "main", group: "Operations" },
+  { id: "orders", href: "/admin/orders", label: "Orders", place: "main", group: "Operations" },
+  { id: "calendar", href: "/admin/calendar", label: "Calendar", place: "main", group: "Operations" },
+  { id: "requests", href: "/admin/requests", label: "Custom requests", place: "rare", group: "Operations" },
+  { id: "customers", href: "/admin/customers", label: "Customers", place: "rare", group: "Customers" },
+  { id: "points", href: "/admin/points", label: "Points", place: "rare", group: "Customers" },
+  { id: "waitlist", href: "/admin/waitlist", label: "Waitlist", place: "rare", group: "Customers" },
+  { id: "priority", href: "/admin/priority", label: "Priority list", place: "rare", group: "Customers" },
   { id: "popups", href: "/admin/popups", label: "Pop-ups", place: "rare", group: "Shop" },
   { id: "menu", href: "/admin/menu", label: "Menu", place: "rare", group: "Shop" },
   { id: "settings", href: "/admin/settings", label: "Settings", place: "rare", group: "Shop" },
@@ -64,7 +64,7 @@ export const NAV = [
 ];
 
 /** The sidebar's groups, in order. "More" is in none of them. @type {NavGroup[]} */
-export const NAV_GROUPS = ["Daily", "People", "Shop"];
+export const NAV_GROUPS = ["Operations", "Customers", "Shop"];
 
 /** The daily jobs while the website shows just the pop-up: no cakes are being ordered, so the pop-up is the work. @type {Section[]} */
 const POPUP_DAILY = ["today", "popups", "waitlist"];
@@ -98,74 +98,73 @@ export const KEEP_EMAIL = "keepEmail";
 export const FLASH = {
   saved: "Saved.",
   moved: "Order updated.",
-  undone: "Undone.",
-  all_baking: "They're all marked as baking.",
-  some_baking: "Some of those had already changed, so they were left alone. This is how they stand now.",
-  stale: "That order had already changed. This is how it stands now.",
-  quoted: "Quote sent. The customer has an email with the payment link.",
+  undone: "Change undone.",
+  all_baking: "All orders marked as baking.",
+  some_baking: "Some orders were already updated and weren't changed. Showing the current status.",
+  stale: "This order was already updated. Showing the current status.",
+  quoted: "Quote sent with a payment link.",
   declined: "Request declined.",
-  added: "It's on the menu.",
-  cake_hidden: "It's hidden. Customers can't see it now.",
-  added_hidden: "Cake saved. It stays hidden until you put it on the menu.",
+  added: "Cake published.",
+  cake_hidden: "Cake hidden.",
+  added_hidden: "Cake saved as hidden. Publish it to add it to the menu.",
   cake_deleted: "Cake deleted.",
   popup_created: "Pop-up saved as a draft.",
-  published: "Published. The pop-up is on the website.",
-  unpublished: "Back to draft. The pop-up is off the website.",
-  popup_cancelled: "Pop-up cancelled. Pass holders are being emailed.",
+  published: "Pop-up published.",
+  unpublished: "Pop-up unpublished and returned to draft.",
+  popup_cancelled: "Pop-up cancelled. Pass holders are being notified by email.",
   deleted: "Draft deleted.",
-  priority_added: "Added to the priority list.",
-  priority_added_emailed: "Added, and emailed their link. They can pre-order now.",
-  priority_added_unsent: "Added, but their email didn't send. Check the address below.",
-  priority_saved_emailed: "Saved, and emailed their link to the address you gave. They can pre-order now.",
-  priority_saved_unsent: "Saved, but their email didn't send. Check the address below.",
-  priority_removed: "Removed from the priority list.",
-  priority_emailed: "Their emails go out over the next few minutes, a batch at a time.",
-  priority_emailed_one: "Emailed. They can pre-order now, and nobody else was told.",
-  priority_not_emailed: "Nothing was sent just now. This is how it stands, and you can send their link yourself.",
-  priority_email_failed: "Their email didn't send. Check the address below, or send their link yourself.",
-  priority_let_in: "They can pre-order now. Send them their link.",
-  email_note_saved: "Saved. Your words are in the emails below, and in every one still to go.",
-  email_note_removed: "Your words are out of the emails still to go.",
-  news_started: "On their way. The emails start going out within ten minutes.",
-  email_test_sent: "Test sent to you, and nobody else.",
-  invited: "Invited. Their emails go out over the next few minutes, a batch at a time.",
-  invited_later: "Invited. Their emails go out when early access opens, so their links work straight away.",
-  invited_already: "They were already invited, so nobody was invited again.",
-  shortlisted: "Shortlisted. They're at the top of the list now.",
-  set_aside: "Set aside, and not emailed. They're under Not this time if you change your mind.",
-  invite_revoked: "Invitation taken back. They can't pre-order early with it any more.",
-  declines_queued: "“Not this time” emails are on their way to everyone not invited, a batch every 10 minutes.",
-  waitlist_created: "Waitlist saved. It opens on its own at the time you set.",
+  priority_added: "Customer added to the priority list.",
+  priority_added_emailed: "Customer added and invitation sent.",
+  priority_added_unsent: "Customer added, but the invitation failed to send. Check the email address below.",
+  priority_saved_emailed: "Changes saved and invitation sent to the new address.",
+  priority_saved_unsent: "Changes saved, but the invitation failed to send. Check the email address below.",
+  priority_removed: "Customer removed from the priority list.",
+  priority_emailed: "Invitations queued. Emails are sent in batches over the next few minutes.",
+  priority_emailed_one: "Invitation sent. Pre-order access enabled.",
+  priority_not_emailed: "No email was sent. Showing the current status. You can share the link manually.",
+  priority_email_failed: "Invitation failed to send. Check the email address below or share the link manually.",
+  priority_let_in: "Pre-order access enabled. Share the link with the customer.",
+  email_note_saved: "Custom message saved. It applies to all unsent emails.",
+  email_note_removed: "Custom message removed from all unsent emails.",
+  news_started: "Emails queued. Sending starts within 10 minutes.",
+  email_test_sent: "Test email sent to your address.",
+  invited: "Invitations queued. Emails are sent in batches over the next few minutes.",
+  invited_later: "Invitations scheduled. Emails are sent when early access opens.",
+  invited_already: "Already invited. No new invitations sent.",
+  shortlisted: "Added to shortlist.",
+  set_aside: "Excluded. No email sent. View under Excluded to restore.",
+  invite_revoked: "Invitation revoked.",
+  declines_queued: "“Not selected” emails queued. Sent in batches every 10 minutes.",
+  waitlist_created: "Waitlist created. It opens automatically at the scheduled time.",
   noted: "Note saved.",
   note_cleared: "Note removed.",
-  day_note: "Note saved. The day is still closed; Open this day takes orders again.",
-  unchanged: "Nothing changed.",
-  changed: "Order changed. The customer has an email with the new details.",
-  refunded: "Marked refunded. The customer has an email saying it's on its way.",
-  order_refund_sent: "Refunded through CHIP. The customer has an email saying it's on its way.",
-  order_refund_pending:
-    "Refund sent to CHIP, which is still processing it. The customer has an email saying it's on its way.",
-  refund_kept: "Closed without a refund. The customer wasn't emailed.",
-  refund_sent: "Refunded through CHIP.",
-  refund_pending: "Refund sent to CHIP. CHIP is still processing it.",
-  pass_cancelled: "Pass cancelled. Its holder has been emailed, and its refund is listed below.",
-  reinstated: "Back to To bake. The customer has their booking confirmation.",
-  resent: "Email sent again.",
-  resend_failed: "It didn't send this time either. Message them on WhatsApp instead.",
-  duplicated: "Copied into a new draft a week or more later. Check the date, then publish.",
-  orders_paused: "Paused. Nobody can pay, for cakes or pop-up slices. The menu stays up.",
-  orders_resumed: "Resumed.",
-  cakes_open: "Cake orders are open. Customers can pay now.",
-  cakes_soon: "Cake orders open soon. Customers can browse and fill a box, but not pay.",
-  website_popup: "The website now shows just the pop-up. The shop is put away, not deleted.",
-  website_shop: "The whole shop is back on the website.",
-  points_on: "Points are on. New orders earn them, and customers can see them.",
-  points_off: "Points are off. Customers can't see, earn or use them. Balances are kept.",
+  day_note: "Note saved. The day remains closed.",
+  unchanged: "No changes made.",
+  changed: "Order updated. Customer notified by email.",
+  refunded: "Marked as refunded. Customer notified by email.",
+  order_refund_sent: "Refund issued via CHIP. Customer notified by email.",
+  order_refund_pending: "Refund submitted to CHIP and processing. Customer notified by email.",
+  refund_kept: "Closed without refund. Customer not notified.",
+  refund_sent: "Refund issued via CHIP.",
+  refund_pending: "Refund submitted to CHIP and processing.",
+  pass_cancelled: "Pass cancelled. Customer notified by email. Issue the refund below.",
+  reinstated: "Order reinstated. Confirmation email sent.",
+  resent: "Email resent.",
+  resend_failed: "Email failed again. Contact the customer via WhatsApp.",
+  duplicated: "Pop-up duplicated as a draft with a new date. Check the date before publishing.",
+  orders_paused: "All orders paused. Checkout is disabled.",
+  orders_resumed: "Orders resumed.",
+  cakes_open: "Cake orders opened.",
+  cakes_soon: "Cake orders set to coming soon. Checkout is disabled for cakes.",
+  website_popup: "Website switched to pop-up only.",
+  website_shop: "Website switched to full shop.",
+  points_on: "Points enabled.",
+  points_off: "Points disabled. Balances are kept.",
   points_given: "Points added.",
-  points_taken: "Points taken off.",
-  updates_stopped: "Stopped. They won't get emails about future pop-ups.",
-  customer_signed_out: "Signed out on every device. They need a new code to sign in again.",
-  saved_overbooked: "Saved. More cakes are booked than this day now takes; they stay booked.",
+  points_taken: "Points deducted.",
+  updates_stopped: "Customer unsubscribed from pop-up emails.",
+  customer_signed_out: "Customer signed out of all devices.",
+  saved_overbooked: "Saved. This day is overbooked. Existing orders aren't affected.",
 };
 
 /** The message `?m=` asks for, if it is one of FLASH. @param {string | null | undefined} key */
@@ -174,33 +173,34 @@ export const flashText = (key) =>
 
 /** @param {string} link */
 export const signinEmail = (link) => ({
-  subject: "Your sign-in link for Baked in Chelsea",
-  text: `Tap to sign in to the shop admin:\n\n${link}\n\nThe link works once, for 15 minutes. If you didn't ask for it, ignore this email.`,
-  html: html`<p>Tap to sign in to the shop admin:</p>
+  subject: "Sign in to Baked in Chelsea admin",
+  text: `Sign in to the admin:\n\n${link}\n\nThis link can be used once and expires in 15 minutes. If you didn't request it, ignore this email.`,
+  html: html`<p>Sign in to the admin:</p>
 <p><a href="${link}" style="display:inline-block;background:#231b38;color:#fffaed;text-decoration:none;padding:14px 22px;border-radius:999px">Sign in</a></p>
-<p style="color:#5e564d">The link works once, for 15 minutes. If you didn't ask for it, ignore this email.</p>`.value,
+<p style="color:#5e564d">This link can be used once and expires in 15 minutes. If you didn't request it, ignore this email.</p>`
+    .value,
 });
 
 // ---- Shared bits ----
 
 /** Which people the Customers list shows. @type {Record<import("../db/customers.js").CustomerFilter, string>} */
 export const CUSTOMER_FILTERS = {
-  all: "Everyone",
-  regulars: "Regulars",
-  waitlist: "On a waitlist",
-  accounts: "Use their account",
+  all: "All",
+  regulars: "Repeat customers",
+  waitlist: "Waitlist",
+  accounts: "With account",
 };
 
-/** What each status is called in the admin: what Marina does next, not the database's word for it. @type {Record<Standing, string>} */
+/** What each status is called in the admin. @type {Record<Standing, string>} */
 export const STATUS_LABEL = {
   pending_payment: "Unpaid",
-  paid: "To bake",
+  paid: "Confirmed",
   baking: "Baking",
   ready: "Ready",
   collected: "Collected",
-  expired: "Not paid in time",
+  expired: "Expired",
   cancelled: "Cancelled",
-  no_show: "Didn't collect",
+  no_show: "No-show",
 };
 
 /** @type {Record<Standing, string>} */

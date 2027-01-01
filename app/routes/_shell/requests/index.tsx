@@ -42,7 +42,11 @@ function RequestRows({ rows }: { rows: RequestRow[] }) {
             </span>
             <span className="cell-extra">{r.flavour}</span>
             <span className="cell-status">
-              {r.state === "to_quote" ? <span className="muted">Asked {r.asked}</span> : <StatePill state={r.state} />}
+              {r.state === "to_quote" ? (
+                <span className="muted">Submitted {r.asked}</span>
+              ) : (
+                <StatePill state={r.state} />
+              )}
             </span>
             <Icon name="chevron" />
           </Link>
@@ -69,7 +73,7 @@ function Requests() {
         <h1>Custom requests</h1>
       </header>
       <h2 className="section-head">
-        To quote
+        Awaiting quote{" "}
         {v.toQuote.length ? (
           <>
             {" "}
@@ -82,16 +86,21 @@ function Requests() {
       ) : (
         <Calm check>
           {v.answered.length || v.at.quote > 1 || v.at.page > 1
-            ? "Every request has an answer."
-            : "No requests yet. They arrive here when someone fills in the custom cake form."}
+            ? "No requests awaiting a quote."
+            : "No custom requests yet."}
         </Calm>
       )}
-      <Pager label="Pages to quote" page={v.at.quote} more={v.moreToQuote} href={(n) => pageOf(v.at, "quote", n)} />
+      <Pager
+        label="Awaiting quote pages"
+        page={v.at.quote}
+        more={v.moreToQuote}
+        href={(n) => pageOf(v.at, "quote", n)}
+      />
       {v.answered.length || v.at.page > 1 ? (
         <>
-          <h2 className="section-head">Answered</h2>
+          <h2 className="section-head">Responded</h2>
           <RequestRows rows={v.answered} />
-          <Pager label="Pages answered" page={v.at.page} more={v.moreAnswered} href={(n) => pageOf(v.at, "page", n)} />
+          <Pager label="Responded pages" page={v.at.page} more={v.moreAnswered} href={(n) => pageOf(v.at, "page", n)} />
         </>
       ) : null}
     </Page>

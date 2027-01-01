@@ -53,8 +53,8 @@ async function newsPreview(c, p, note) {
   return {
     kind: "popup_news",
     audience: "news",
-    name: "The next pop-up",
-    when: "When you press Email below. Anyone who asks later gets it too, until pre-orders close.",
+    name: "Pop-up announcement",
+    when: "Sent when you select Send below. New subscribers also receive it until pre-orders close.",
     mail,
     stopUrl: mail.stopUrl,
   };
@@ -86,15 +86,15 @@ async function earlyEmails(c, p, notes) {
     {
       kind: "priority_open",
       audience: list,
-      name: "It's your turn",
-      when: "When you press Email on the Priority list page, or on one person's. They can pre-order from then on.",
+      name: "Invitation",
+      when: "Sent from the Priority list page or an individual entry. Enables pre-orders immediately.",
       mail: yourTurnNow(SAMPLE, p, site, notes.list),
     },
     {
       kind: "priority_last",
       audience: list,
-      name: "Last call",
-      when: `By itself from ${lastCallFrom}, to anyone emailed who hasn't pre-ordered.`,
+      name: "Final reminder",
+      when: `Sent automatically from ${lastCallFrom} to invited customers who haven't pre-ordered.`,
       mail: lastTurn(SAMPLE, p, site),
     },
     ...(waitlist
@@ -102,8 +102,8 @@ async function earlyEmails(c, p, notes) {
           {
             kind: /** @type {const} */ ("waitlist_invite"),
             audience: invited,
-            name: "You're invited",
-            when: `When you invite people on the Waitlist page, from ${dateTime(from)}. Anyone you invite before then gets it then.`,
+            name: "Invitation",
+            when: `Sent when you invite entries from the Waitlist page. Invitations made before ${dateTime(from)} are sent at that time.`,
             mail: invitation(
               SAMPLE,
               p,
@@ -117,8 +117,8 @@ async function earlyEmails(c, p, notes) {
           {
             kind: /** @type {const} */ ("waitlist_nudge"),
             audience: invited,
-            name: "Last call",
-            when: `By itself from ${lastCallFrom}, to anyone invited who hasn't pre-ordered.`,
+            name: "Final reminder",
+            when: `Sent automatically from ${lastCallFrom} to invited customers who haven't pre-ordered.`,
             mail: lastCall(SAMPLE, p, site),
           },
         ]
@@ -138,13 +138,12 @@ async function newsOf(c, p) {
     liveState(c.env.DB, p, c.now),
   ]);
   const blocked = (/** @type {string} */ why, settings = false) => ({ ...counts, blocked: { why, settings } });
-  if (p.status === "draft") return blocked("Publish the pop-up first, so its page is there when the emails arrive.");
-  if (live.phase === "sold_out") return blocked("It's sold out, so nobody new is being told.");
-  if (!worthTelling(live.phase)) return blocked("It's too late to tell people about this pop-up.");
+  if (p.status === "draft") return blocked("Publish the pop-up before sending this email.");
+  if (live.phase === "sold_out") return blocked("Sending is disabled because the pop-up is sold out.");
+  if (!worthTelling(live.phase)) return blocked("Sending is disabled because pre-orders are closed.");
   if (!receiptDetails.trim())
-    return blocked("These emails must say who you are: add your registered name and address first.", true);
-  if (!counts.started && !counts.waiting)
-    return blocked("Nobody to tell yet. People who tick “Email me about future pop-ups” show up here.");
+    return blocked("Business details are required in these emails. Add your registered name and address.", true);
+  if (!counts.started && !counts.waiting) return blocked("No subscribers to email.");
   return { ...counts, blocked: null };
 }
 
@@ -180,12 +179,12 @@ export async function saveNote(c, form) {
   const audience = field(form, "audience", 10);
   if (!ID.test(id) || !(await getPopup(c.env.DB, id))) return { to: "/admin/popups" };
   if (audience !== "list" && audience !== "waitlist" && audience !== "news")
-    return { error: "Refresh the page and try again." };
+    return { error: "Reload the page and try again." };
   // A box for each on one page, so each has its own name.
   const box = `note_${audience}`;
   const typed = form.get(box);
   const note = typeof typed === "string" ? typed.replace(/\r\n?/g, "\n").trim() : "";
-  if (note.length > NOTE_MAX) return { error: `Keep it to ${NOTE_MAX} characters.`, field: box };
+  if (note.length > NOTE_MAX) return { error: `Message must be ${NOTE_MAX} characters or fewer.`, field: box };
   await saveEmailNote(c.env.DB, id, audience, note);
   return { to: withFlash(pageOf(id), note ? "email_note_saved" : "email_note_removed") };
 }
@@ -197,7 +196,7 @@ export async function sendTest(c, form) {
   const popup = ID.test(id) ? await getPopup(c.env.DB, id) : null;
   if (!popup) return { to: "/admin/popups" };
   const email = (await emailsOf(c, popup)).find((e) => e.kind === kind);
-  if (!email) return { error: "That email isn't sent for this pop-up any more. Refresh the page." };
+  if (!email) return { error: "This email is no longer available for this pop-up. Reload the page." };
   try {
     const mail = { ...email.mail, to: c.admin, subject: `Test: ${email.mail.subject}` };
     // The way the real one goes, so a test shows that way works.
@@ -206,7 +205,7 @@ export async function sendTest(c, form) {
     else await sendKind(c.env, email.kind, mail);
   } catch (error) {
     logEvent("email_failed", { ref: `test:${kind}`, error: errorName(error) });
-    return { error: "The test couldn't be sent. Nobody else was emailed. Try again in a few minutes." };
+    return { error: "Test email failed to send. Try again in a few minutes." };
   }
   return { to: withFlash(pageOf(id), "email_test_sent") };
 }

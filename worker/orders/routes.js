@@ -41,7 +41,7 @@ export async function orderApi(request, env, _ctx, url) {
   if (url.pathname === "/api/days" && request.method === "GET")
     return json(checkoutDays(await availability(env, new Date())));
   if (url.pathname === "/api/orders" && request.method === "POST") {
-    if (!sameOrigin(request)) return json({ error: "Please order from bakedinchelsea.com." }, { status: 403 });
+    if (!sameOrigin(request)) return json({ error: "Order from bakedinchelsea.com." }, { status: 403 });
     return placeOrder(request, env);
   }
   const back = url.pathname.match(/^\/order\/(BIC-[A-Z0-9]{6})\/return$/);
@@ -70,7 +70,7 @@ export const orderPath = (order) => `/${order.kind === "popup" ? "pass" : "order
 /** Where paying leads. A pass says it worked, once; on one that isn't paid after all, the mark does nothing. @param {Parameters<typeof orderPath>[0]} order */
 const paidPath = (order) => `${orderPath(order)}${order.kind === "popup" ? "&paid" : ""}`;
 
-const POINTS_CHANGED = "Your points have changed since you opened this page. Refresh it and check the total again.";
+const POINTS_CHANGED = "Your points balance has changed. Refresh the page and review the total.";
 
 /**
  * The points a checkout asks to use, once they've been checked: only by whoever is signed in, on an order with their
@@ -83,10 +83,10 @@ async function pointsAsked(env, session, { asked, email, subtotalSen, rules }, n
   if (asked === undefined || asked === 0) return { points: 0 };
   if (typeof asked !== "number" || !Number.isSafeInteger(asked) || asked < 0)
     return { error: POINTS_CHANGED, status: 400 };
-  if (!session) return { error: "Sign in to your account again to use your points.", status: 401 };
+  if (!session) return { error: "Session expired. Sign in again to use points.", status: 401 };
   if (emailKey(email) !== session.emailKey)
     return {
-      error: `Your points can only be used on an order with your account’s email, ${session.email}.`,
+      error: `Points can only be redeemed on orders placed with your account email, ${session.email}.`,
       status: 400,
     };
   const balance = await pointsForCheckout(env.DB, session.emailKey, now);
@@ -98,7 +98,7 @@ async function pointsAsked(env, session, { asked, email, subtotalSen, rules }, n
 /** @param {Request} request @param {Env} env */
 async function placeOrder(request, env) {
   const body = await jsonBody(request);
-  if (!body) return json({ error: "Something went wrong. Please refresh and try again." }, { status: 400 });
+  if (!body) return json({ error: "Something went wrong. Refresh the page and try again." }, { status: 400 });
   const now = new Date();
   const buyer = buyerOf(body);
   const { email } = buyer;
@@ -114,10 +114,10 @@ async function placeOrder(request, env) {
     listProducts(env.DB),
     liveHolds(env.DB, { clientKey, replaces: replacedCheckout(body.replaces) }, now),
   ]);
-  if (!settings.ordersOpen) return json({ error: "Ordering is paused for now. Check back soon." }, { status: 400 });
+  if (!settings.ordersOpen) return json({ error: "Ordering is temporarily paused. Try again later." }, { status: 400 });
   // Everything up to here works as if the shop were open. `soon` has checkout say so kindly instead of as an error.
   if (settings.cakeOrders === "soon")
-    return json({ error: "Cake orders open soon. We can’t take payment just yet.", soon: true }, { status: 403 });
+    return json({ error: "Cake orders aren’t open yet.", soon: true }, { status: 403 });
 
   const priced = priceCart(body.lines, new Map(menu.map((p) => [p.slug, p])), settings);
   if (!priced.ok) return json({ error: priced.error }, { status: 400 });
@@ -126,7 +126,7 @@ async function placeOrder(request, env) {
   if (typeof body.subtotalSen === "number" && body.subtotalSen !== priced.totalSen)
     return json(
       {
-        error: "Some prices have changed since you filled your box. Check your order, then pay again.",
+        error: "Some prices have changed. Review your order before paying.",
         prices: priced.lines.map(({ slug, size, message, unitPriceSen }) => ({ slug, size, message, unitPriceSen })),
       },
       { status: 409 },
@@ -136,26 +136,29 @@ async function placeOrder(request, env) {
   if (!checked.ok) return json({ error: checked.error }, { status: 400 });
   // A time or a day that has gone since the page opened is a conflict, so checkout asks for the days again.
   if (!settings.slots.some((s) => s.id === pickupSlot))
-    return json({ error: "Please choose a collection time." }, { status: 409 });
+    return json({ error: "Select a collection time." }, { status: 409 });
 
   // A customer who goes back and checks out again replaces their earlier checkout instead of holding two days. It has
   // to be theirs (see OWN_CHECKOUT in db/rows.js): knowing someone's email and phone isn't enough to cancel theirs.
   const mine = holds.filter((h) => h.own);
   if (clientKey && holds.length - mine.length >= OPEN_CHECKOUTS_PER_CLIENT) {
     return json(
-      { error: "There are already checkouts open from your connection. Finish paying for those, or try again later." },
+      {
+        error:
+          "Too many open checkouts from your connection. Complete them or wait for them to expire, then try again.",
+      },
       { status: 429 },
     );
   }
 
   const day = isDate(pickupDate) ? days.find((d) => d.date === pickupDate) : undefined;
-  if (!day || day.status === "closed") return json({ error: "Please choose another collection day." }, { status: 409 });
+  if (!day || day.status === "closed") return json({ error: "Select another collection day." }, { status: 409 });
   const remaining = day.remaining + mine.filter((h) => h.pickupDate === day.date).reduce((n, h) => n + h.cakes, 0);
   if (remaining < priced.cakes) {
     const error =
       remaining === 0
-        ? "That day has just filled up. Please choose another."
-        : `We can bake ${remaining} more cake${remaining === 1 ? "" : "s"} for that day. Please choose another day or fewer cakes.`;
+        ? "This day is now fully booked. Select another day."
+        : `Only ${remaining} cake${remaining === 1 ? "" : "s"} available for this day. Select another day or reduce the quantity.`;
     return json({ error }, { status: 409 });
   }
   const unpaid = holds.filter((h) => !h.own && h.pickupDate === day.date).reduce((n, h) => n + h.cakes, 0);
@@ -165,7 +168,7 @@ async function placeOrder(request, env) {
   if (clientKey && unpaid + priced.cakes > most)
     return json(
       {
-        error: `You can order up to ${most} cake${most === 1 ? "" : "s"} for that day here. For more, send Marina a custom request.`,
+        error: `Online orders are limited to ${most} cake${most === 1 ? "" : "s"} for this day. For larger orders, submit a custom request.`,
       },
       { status: 409 },
     );
@@ -213,14 +216,14 @@ async function placeOrder(request, env) {
     // Another checkout of theirs, on another device, may be holding the points.
     if (spend.points && (await pointsOf(env.DB, emailKey(email), now)).balance < spend.points)
       return json({ error: POINTS_CHANGED }, { status: 400 });
-    return json({ error: "That day has just filled up. Please choose another." }, { status: 409 });
+    return json({ error: "This day is now fully booked. Select another day." }, { status: 409 });
   }
 
   // With points used, CHIP is given one line at the price left to pay, so its total can't differ from ours.
   const products = discountSen
     ? [
         {
-          name: `${priced.lines.map((l) => `${l.qty} × ${l.name}`).join(", ")}, after ${rm(discountSen)} off with points`,
+          name: `${priced.lines.map((l) => `${l.qty} × ${l.name}`).join(", ")}, after ${rm(discountSen)} points discount`,
           priceSen: totalSen,
           qty: 1,
         },

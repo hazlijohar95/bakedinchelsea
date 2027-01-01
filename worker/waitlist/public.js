@@ -104,7 +104,7 @@ export async function waitlistRoutes(request, env, ctx, url) {
   }
   if (path === "/waitlist" && get) return showPage(request, env, url, null, null);
   if (path === "/waitlist" && request.method === "POST") {
-    if (!sameOrigin(request)) return json({ error: "Please join from bakedinchelsea.com." }, { status: 403 });
+    if (!sameOrigin(request)) return json({ error: "Join from bakedinchelsea.com." }, { status: 403 });
     return join(request, env, ctx, url);
   }
   if (path === "/waitlist/confirm" && get) return confirm(request, env, url);
@@ -241,7 +241,7 @@ async function readJoin(request) {
 /** @param {Request} request @param {Env} env @param {ExecutionContext} ctx @param {URL} url */
 async function join(request, env, ctx, url) {
   const input = await readJoin(request);
-  if (!input) return json({ error: "Something went wrong. Please refresh and try again." }, { status: 400 });
+  if (!input) return json({ error: "Something went wrong. Refresh the page and try again." }, { status: 400 });
   const cake = String(input.read("cake") ?? "");
   /** @param {string} error @param {string} field @param {number} status */
   const refuse = (error, field, status) =>
@@ -253,10 +253,10 @@ async function join(request, env, ctx, url) {
 
   const now = new Date();
   const w = await currentWaitlist(env.DB, now);
-  if (!w) return refuse("There’s no waitlist open right now.", "", 404);
+  if (!w) return refuse("No waitlist is currently open.", "", 404);
   const phase = waitlistPhase(w, now);
   if (phase === "before") return refuse(`The waitlist isn’t open yet.`, "", 409);
-  if (phase === "closed") return refuse("The waitlist has closed. Thank you for wanting a slice.", "", 409);
+  if (phase === "closed") return refuse("The waitlist is closed.", "", 409);
 
   const { offer } = await offerFor(env, w);
   /**
@@ -307,7 +307,7 @@ async function join(request, env, ctx, url) {
   ]);
   const busy = joins >= AT_ONCE_PER_NETWORK || !joinedRoom || codes === "full";
   const joined = await joinWaitlist(env.DB, w.id, parsed.value, clientKey, now, link);
-  if (!joined) return refuse("The waitlist has closed. Thank you for wanting a slice.", "", 409);
+  if (!joined) return refuse("The waitlist is closed.", "", 409);
   const outgoing = {
     id: joined.id,
     waitlistId: w.id,
@@ -367,7 +367,7 @@ async function confirm(request, env, url) {
   return page(
     shell({
       title: "Waitlist · Baked in Chelsea",
-      description: "Your place on the waitlist.",
+      description: "Your waitlist entry.",
       body: confirmPage(
         {
           ok,

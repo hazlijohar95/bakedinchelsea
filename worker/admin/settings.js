@@ -161,40 +161,39 @@ export function settingsFromDraft(d, current) {
   /** @param {keyof typeof BOUNDS} key @param {string} what */
   const number = (key, what) => {
     const n = bounded(d[key], key);
-    if (n === null) need(key, `${what} is a whole number from ${BOUNDS[key].min} to ${BOUNDS[key].max}.`);
+    if (n === null) need(key, `${what} must be a whole number from ${BOUNDS[key].min} to ${BOUNDS[key].max}.`);
     return n;
   };
 
-  const dailyCapacity = number("dailyCapacity", "Cakes a day");
-  const leadDays = number("leadDays", "Days' notice");
+  const dailyCapacity = number("dailyCapacity", "Daily capacity");
+  const leadDays = number("leadDays", "Minimum notice");
 
   const live = d.slots.map((s, i) => ({ ...s, field: `slot-${i}` })).filter((s) => s.label);
-  if (live.length === 0) need("slot-0", "Add at least one collection time.");
+  if (live.length === 0) need("slot-0", "Add at least one time slot.");
   /** @type {Map<string, string>} */
   const seen = new Map();
   const ids = new Set();
   for (const s of live) {
-    if (s.id && (!SLOT_ID.test(s.id) || ids.has(s.id)))
-      need(s.field, "Write each collection time the way customers should read it.");
+    if (s.id && (!SLOT_ID.test(s.id) || ids.has(s.id))) need(s.field, "Enter a label for each time slot.");
     else if (s.label.length > 40) need(s.field, `Keep "${s.label}" under 40 characters.`);
-    else if (seen.has(sameTime(s.label))) need(s.field, `"${s.label}" is listed twice. Change or clear one.`);
+    else if (seen.has(sameTime(s.label))) need(s.field, `Duplicate time slot: "${s.label}".`);
     seen.set(sameTime(s.label), s.field);
     ids.add(s.id);
   }
 
   const plaquePriceSen = ZERO.test(d.plaquePrice) ? 0 : parseRm(d.plaquePrice);
-  if (!d.pickupArea) need("pickupArea", "Add the area customers see before paying.");
-  else if (d.pickupArea.length > 80) need("pickupArea", "Keep the area under 80 characters.");
-  if (d.pickupAddress.length > 300) need("pickupAddress", "Keep the address under 300 characters.");
-  if (d.receiptDetails.length > 300) need("receiptDetails", "Keep the receipt details under 300 characters.");
+  if (!d.pickupArea) need("pickupArea", "Enter an area.");
+  else if (d.pickupArea.length > 80) need("pickupArea", "Area must be 80 characters or fewer.");
+  if (d.pickupAddress.length > 300) need("pickupAddress", "Address must be 300 characters or fewer.");
+  if (d.receiptDetails.length > 300) need("receiptDetails", "Business details must be 300 characters or fewer.");
   if (plaquePriceSen === null || plaquePriceSen > 100_000)
-    need("plaquePrice", "Enter the plaque price, like 10 or 10.50. Use 0 to make it free.");
+    need("plaquePrice", "Enter a plaque price, e.g. 10 or 10.50. Enter 0 for free.");
 
   const windowDays = number("windowDays", "Booking window");
   if (windowDays !== null && leadDays !== null && windowDays <= leadDays)
-    need("windowDays", "The booking window has to be longer than the days' notice.");
+    need("windowDays", "Booking window must be longer than the minimum notice.");
   const holdMinutes = number("holdMinutes", "Checkout hold");
-  const quoteDays = number("quoteDays", "Quote lasts");
+  const quoteDays = number("quoteDays", "Quote validity");
 
   if (
     errors.length ||
@@ -270,20 +269,21 @@ function assignSlotIds(rows, current) {
 export function settingsNotices(s, bookings) {
   const notices = [];
   if (s.pickupWeekdays.length === 0)
-    notices.push("No collection days are ticked, so customers can only book days you open in the Calendar.");
+    notices.push("No collection days selected. Customers can only book days opened in the Calendar.");
   if (s.dailyCapacity === 0 && s.pickupWeekdays.length > 0)
-    notices.push("Cakes a day is 0, so customers can only book days you open in the Calendar.");
-  if (!s.pickupAddress) notices.push("The full address is empty, so paid customers aren't told where to collect.");
+    notices.push("Daily capacity is 0. Customers can only book days opened in the Calendar.");
+  if (!s.pickupAddress)
+    notices.push("Full address is blank. Customers won't receive a collection address after payment.");
   for (const b of bookings) {
     const now = s.slots.find((slot) => slot.id === b.slot);
     const booked = b.label ?? s.retiredSlots.find((r) => r.id === b.slot)?.label ?? b.slot;
     if (!now) {
       notices.push(
-        `${count(b.orders, "upcoming order")} ${b.orders === 1 ? "is" : "are"} booked for ${booked}, a time you removed. They keep that time.`,
+        `${count(b.orders, "upcoming order")} still ${b.orders === 1 ? "uses" : "use"} the removed time slot ${booked}.`,
       );
     } else if (b.label !== null && sameTime(b.label) !== sameTime(now.label)) {
       notices.push(
-        `${count(b.orders, "upcoming order")} ${b.orders === 1 ? "was" : "were"} booked for ${b.label}, now called ${now.label}. They keep ${b.label}.`,
+        `${count(b.orders, "upcoming order")} still ${b.orders === 1 ? "shows" : "show"} ${b.label}, renamed to ${now.label}.`,
       );
     }
   }
@@ -320,8 +320,7 @@ export async function loadSettings(c) {
   };
 }
 
-const STALE =
-  "Settings have changed since you opened this page, so nothing was saved. Reload it to see them as they are now, then make your change again.";
+const STALE = "Settings were updated elsewhere. Your changes weren't saved. Reload the page and try again.";
 
 /** The long form as stored, to tell a save over it from one over an older page. @param {SettingsDraft} d */
 export const settingsVersion = (d) => JSON.stringify(d);
@@ -373,7 +372,7 @@ export async function setCakeOrders(c, form) {
 export async function setWebsite(c, form) {
   const website = field(form, "website", 5) === "popup" ? "popup" : "shop";
   const [current, site] = await Promise.all([getSettings(c.env.DB), websiteNow(c.env.DB, c.now)]);
-  if (website === "popup" && !site.popup) return { error: "Publish a pop-up first, so there's something to show." };
+  if (website === "popup" && !site.popup) return { error: "Publish a pop-up before switching to pop-up only." };
   await saveSettings(c.env.DB, { ...current, website });
   return { to: withFlash("/admin/settings", website === "popup" ? "website_popup" : "website_shop") };
 }

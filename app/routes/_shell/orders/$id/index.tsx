@@ -34,17 +34,17 @@ function Payment({ order, kept }: { order: Order; kept: boolean }) {
     return (
       <p className="muted">
         Paid {dateTime(order.paidAt)}
-        {kept ? ". Closed without a refund" : order.refundedAt ? `. Refunded ${dateTime(order.refundedAt)}` : ""}
+        {kept ? ". Closed without refund" : order.refundedAt ? `. Refunded ${dateTime(order.refundedAt)}` : ""}
       </p>
     );
   }
   if (order.status === "pending_payment") {
     return (
       <>
-        <p className="muted">Not paid yet.{order.holdUntil ? ` Held until ${dateTime(order.holdUntil)}.` : ""}</p>
+        <p className="muted">Awaiting payment.{order.holdUntil ? ` Hold expires ${dateTime(order.holdUntil)}.` : ""}</p>
         {order.paymentUrl ? (
           <p className="muted">
-            Payment link to send them:{" "}
+            Payment link:{" "}
             <a href={order.paymentUrl} className="break">
               {order.paymentUrl}
             </a>
@@ -53,17 +53,17 @@ function Payment({ order, kept }: { order: Order; kept: boolean }) {
       </>
     );
   }
-  if (kept) return <p className="muted">Closed without a refund.</p>;
+  if (kept) return <p className="muted">Closed without refund.</p>;
   if (order.refundedAt) return <p className="muted">Refunded {dateTime(order.refundedAt)}</p>;
-  return <p className="muted">Not paid.</p>;
+  return <p className="muted">Unpaid.</p>;
 }
 
 /** Why the policy gives back what it does, for the day the order was cancelled. */
 function policyText({ days, percent }: NonNullable<NonNullable<OrderView["refund"]>["policy"]>, total: string) {
   const notice = days === 0 ? "on the collection day" : `${count(days, "day")} before collection`;
-  if (percent === 100) return `Cancelled ${notice}, so your refund policy gives back all of it.`;
-  const share = percent === 0 ? "gives nothing back" : `gives back ${percent}%`;
-  return `Cancelled ${notice}, so your refund policy ${share}. If you were the one who cancelled, it promises the full ${total}.`;
+  if (percent === 100) return `Cancelled ${notice}. Refund policy: full refund.`;
+  const share = percent === 0 ? "no refund" : `${percent}%`;
+  return `Cancelled ${notice}. Refund policy: ${share} if the customer cancelled, ${total} if the shop cancelled.`;
 }
 
 /** The amount to send back through CHIP, starting at what the policy says. The button says the amount as it stands. */
@@ -73,7 +73,7 @@ function RefundForm({ order, start }: { order: Order; start: number }) {
   const say = sen === null ? "Refund" : `Refund ${rm(sen)}`;
   return (
     <ActionForm action={refundOrder} hidden={{ id: order.id }} className="refund-form" guard={false}>
-      <Field label="Amount to refund" name="amount" className="narrow">
+      <Field label="Refund amount" name="amount" className="narrow">
         {(control) => (
           <span className="money">
             <span aria-hidden="true">RM</span>
@@ -95,7 +95,7 @@ function RefundForm({ order, start }: { order: Order; start: number }) {
         data-confirm={
           sen === null || sen > order.totalSen
             ? undefined
-            : `${say} to ${nameOf(order)} through CHIP? It goes back to the card or account they paid with, and they get an email that it's on its way.`
+            : `${say} to ${nameOf(order)} via CHIP? The refund goes to the original payment method and the customer is notified by email.`
         }
       >
         {say}
@@ -113,12 +113,14 @@ function RefundNotice({ order, refund }: { order: Order; refund: NonNullable<Ord
     <div className="alert order-alert">
       {policy ? (
         <p>
-          <strong>Refund owed.</strong> They paid {total}. {policyText(policy, total)}
+          <strong>Refund due.</strong> Paid: {total}. {policyText(policy, total)}
         </p>
       ) : (
         <p>
-          <strong>Paid after you cancelled.</strong> {total} arrived for this order.{" "}
-          {bakeable ? "Refund it, or bake it after all." : "Its day has passed, so it can only be refunded."}
+          <strong>Payment received after cancellation.</strong> Paid: {total}.{" "}
+          {bakeable
+            ? "Issue a refund or reinstate the order."
+            : "The collection date has passed, so the order can only be refunded."}
         </p>
       )}
       {late && bakeable ? (
@@ -126,10 +128,10 @@ function RefundNotice({ order, refund }: { order: Order; refund: NonNullable<Ord
           {overDay ? <p>{overDay}</p> : null}
           <ActionForm action={reinstateOrder} hidden={{ id: order.id }}>
             <button type="submit" className="btn small">
-              Bake it after all
+              Reinstate order
             </button>
           </ActionForm>
-          <p className="hint">Baking it emails the customer their booking confirmation.</p>
+          <p className="hint">Reinstating emails the customer an order confirmation.</p>
         </div>
       ) : null}
       {order.paymentId ? <RefundForm order={order} start={policy ? policy.sen : order.totalSen} /> : null}
@@ -138,9 +140,9 @@ function RefundNotice({ order, refund }: { order: Order; refund: NonNullable<Ord
           <button
             type="submit"
             className="btn small quiet"
-            data-confirm={`Have you already sent ${name} their refund in the CHIP portal? Marking it refunded emails them that it is on its way.`}
+            data-confirm={`Mark as refunded? Use this only if the refund to ${name} was already issued in the CHIP portal. The customer will be notified by email.`}
           >
-            Already refunded in CHIP
+            Mark as refunded
           </button>
         </ActionForm>
         {late ? null : (
@@ -148,9 +150,9 @@ function RefundNotice({ order, refund }: { order: Order; refund: NonNullable<Ord
             <button
               type="submit"
               className="btn small quiet"
-              data-confirm={`Keep the ${total} and close this without a refund? ${name} isn't emailed.`}
+              data-confirm={`Close without refund? The shop keeps ${total}. ${name} won't be notified.`}
             >
-              Close without a refund
+              Close without refund
             </button>
           </ActionForm>
         )}
@@ -200,7 +202,7 @@ function NoteForm({ order }: { order: Order }) {
   const leaving = useSaveOnLeave(saveOrderNote, hidden);
   return (
     <ActionForm action={saveOrderNote} hidden={hidden} className="card stack note-form" {...leaving}>
-      <Field label="Private note" name="note">
+      <Field label="Internal note" name="note">
         {(control) => (
           // Keyed by the saved note, so the box shows it again after a save or someone else's change.
           <textarea key={order.adminNote} rows={2} maxLength={NOTE_MAX} {...control} defaultValue={order.adminNote} />
@@ -260,7 +262,7 @@ function OrderPage() {
   useEffect(() => {
     if (noticeKey) noticeRef.current?.focus();
   }, [noticeKey]);
-  const cakes = order.items.reduce((n, i) => n + i.qty, 0);
+
   return (
     // A message about this order shows in the page, where focus lands; any other ?m= shows in the usual place.
     <Page flash={notice ? null : undefined}>
@@ -301,8 +303,8 @@ function OrderPage() {
               ) : null}
               {v.noShow ? (
                 <>
-                  <MoveForm id={id} from={standing} to="no_show" back={here} label="Didn't collect" cls="small" />
-                  <p className="hint">No email goes out.</p>
+                  <MoveForm id={id} from={standing} to="no_show" back={here} label="Mark as no-show" cls="small" />
+                  <p className="hint">The customer won't be notified.</p>
                 </>
               ) : null}
             </section>
@@ -314,11 +316,11 @@ function OrderPage() {
         </div>
         <div className="split-main">
           <section className="card">
-            <h2>{cakes === 1 ? "The cake" : "The cakes"}</h2>
+            <h2>Items</h2>
             <ItemList items={order.items} prices />
             {order.note ? (
               <p className="note">
-                <span className="note-label">Customer's note</span>
+                <span className="note-label">Customer note</span>
                 {order.note}
               </p>
             ) : null}
@@ -334,14 +336,14 @@ function OrderPage() {
             {order.kind === "custom" && order.requestId ? (
               <p>
                 <A className="tap" href={`/admin/requests/${order.requestId}`}>
-                  See the custom request
+                  View custom request
                 </A>
               </p>
             ) : null}
             <div className="row order-tools">
               {v.editable ? (
                 <Link className="btn small" to="/orders/$id/edit" params={{ id }}>
-                  Change day, time or plaque
+                  Edit order
                 </Link>
               ) : null}
               {v.printable ? <PrintButton /> : null}
@@ -349,7 +351,7 @@ function OrderPage() {
           </section>
           <NoteForm order={order} />
           <details className="card fold">
-            <summary>Order number and history</summary>
+            <summary>Order details and history</summary>
             <dl className="facts">
               <div>
                 <dt>Order number</dt>

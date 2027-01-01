@@ -53,13 +53,13 @@ export function EntryFields({ entry, submit, emailed }: { entry: PriorityFields;
         <Field
           label="Phone"
           name="phone"
-          help="Their pre-order has to use every detail written here, so leave out one you can't read."
+          help="The pre-order must match every detail entered here. Leave blank if unsure."
         >
           {(c) => <input type="tel" maxLength={30} autoComplete="off" {...c} defaultValue={entry.phone} />}
         </Field>
         <EmailField value={entry.email} help={emailed} />
       </div>
-      <Field label="Private note" name="note">
+      <Field label="Internal note" name="note">
         {(c) => <input type="text" maxLength={200} autoComplete="off" {...c} defaultValue={entry.note} />}
       </Field>
       <div>

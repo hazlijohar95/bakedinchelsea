@@ -28,7 +28,7 @@ async function registerWorker() {
     if (!updating || /^\/(?:checkout$|waitlist$|pass\/)/.test(location.pathname)) return;
     note({
       id: "app-update",
-      text: "A new version of the shop is ready.",
+      text: "A new version is available.",
       action: { label: "Refresh", run: () => location.reload() },
       dismissible: true,
     });
@@ -48,7 +48,7 @@ function showNetwork() {
   if (!navigator.onLine) {
     note({
       id: "app-network",
-      text: `You’re offline. Pages you’ve opened still work${popupOnly ? "" : ", and your box is saved"}.`,
+      text: `You’re offline. Previously opened pages are still available${popupOnly ? "" : " and your cart is saved"}.`,
     });
     return;
   }
@@ -100,9 +100,9 @@ function iosSheet() {
     body: `<ol class="howto">
   <li><span class="howto__icon">${SHARE}</span><span>Tap <strong>Share</strong> in Safari’s toolbar.</span></li>
   <li><span class="howto__icon">${ADD}</span><span>Scroll down and choose <strong>Add to Home Screen</strong>.</span></li>
-  <li><span class="howto__icon howto__icon--app"><img src="/assets/icons/icon-192.png" width="40" height="40" alt=""></span><span>Tap <strong>Add</strong>. The shop opens from your Home Screen like an app.</span></li>
+  <li><span class="howto__icon howto__icon--app"><img src="/assets/icons/icon-192.png" width="40" height="40" alt=""></span><span>Tap <strong>Add</strong>. The app opens from your Home Screen.</span></li>
 </ol>
-<button class="btn btn--ink btn--block" type="submit" form="sheet-done" autofocus>Got it</button>
+<button class="btn btn--ink btn--block" type="submit" form="sheet-done" autofocus>Done</button>
 <form id="sheet-done" method="dialog"></form>`,
   });
 }
@@ -117,17 +117,17 @@ function installCard(offer, moment) {
   card.dataset.install = "";
   rememberEntry(card);
   card.setAttribute("aria-labelledby", "install-title");
-  const title = moment === "paid-order" ? "Keep this order on your home screen" : "Add the shop to your home screen";
+  const title = moment === "paid-order" ? "Track this order from your home screen" : "Install the app";
   const body =
     moment === "paid-order"
-      ? "Open it in one tap to see where your cake is."
-      : "Your box and your orders, one tap away. It works offline too.";
+      ? "Quick access to your order status."
+      : "Quick access to your cart and orders, including offline.";
   card.innerHTML = `<div class="app-card__art" aria-hidden="true"><img src="/assets/icons/icon-192.png" width="56" height="56" alt=""></div>
 <div class="app-card__main">
   <h2 class="h4" id="install-title">${title}</h2>
   <p class="app-card__text">${body}</p>
   <div class="app-card__actions">
-    <button class="btn btn--ink btn--sm" type="button" data-act="install">${offer === "ios" ? "Show me how" : "Add to home screen"}</button>
+    <button class="btn btn--ink btn--sm" type="button" data-act="install">${offer === "ios" ? "View steps" : "Add to home screen"}</button>
     <button class="btn btn--sm" type="button" data-act="dismiss">Not now</button>
   </div>
 </div>`;
@@ -203,7 +203,7 @@ function refreshOnReturn() {
 /** What My orders says about an order that isn't simply booked. */
 const STATUS_NOTE = new Map([
   ["pending_payment", "Awaiting payment"],
-  ["expired", "Not paid"],
+  ["expired", "Expired"],
   ["cancelled", "Cancelled"],
 ]);
 /** An order that won't be collected. One still unpaid after its day was never paid. @param {import("./orders.js").MyOrder} o @param {string} today */
@@ -227,8 +227,8 @@ function myOrdersPage() {
   let pass = false;
   const forget = `
 <div class="orders__forget">
-  <p>On a shared phone? Remove your orders and details from it. Nothing is cancelled, and your emails still have every link.</p>
-  <button class="btn" type="button" id="forget">Forget this device</button>
+  <p>Using a shared device? Remove your orders and details from this browser. Your orders won’t be cancelled.</p>
+  <button class="btn" type="button" id="forget">Clear device data</button>
 </div>`;
   const render = () => {
     const orders = loadOrders(storage);
@@ -236,9 +236,9 @@ function myOrdersPage() {
     if (!orders.length) {
       root.innerHTML = `<div class="orders-empty">
   <img src="/assets/art/story/boxes.svg" width="260" height="200" alt="">
-  <h2 class="h3" tabindex="-1">No orders on this device yet</h2>
-  <p>${popupOnly ? "Your pop-up pass is in your account." : "When you order here, you can follow it from this page."}</p>
-  ${popupOnly ? '<a class="btn btn--ink" href="/account">Open my account</a>' : '<a class="btn btn--ink" href="/shop">See the cakes</a>'}
+  <h2 class="h3" tabindex="-1">No orders on this device</h2>
+  <p>${popupOnly ? "Your pop-up pass is in your account." : "Orders placed on this device appear here."}</p>
+  ${popupOnly ? '<a class="btn btn--ink" href="/account">Go to my account</a>' : '<a class="btn btn--ink" href="/shop">Browse cakes</a>'}
 </div>${pass || remembers(storage) ? forget : ""}`;
       document.getElementById("forget")?.addEventListener("click", confirmForget);
       return;
@@ -246,7 +246,7 @@ function myOrdersPage() {
     const item = (/** @type {import("./orders.js").MyOrder} */ o) => {
       const unpaid = o.status === "pending_payment" && o.date < today;
       const when = ended(o, today) ? "For" : o.date >= today ? "Collect" : "Collected";
-      const status = unpaid ? "Not paid" : (STATUS_NOTE.get(o.status) ?? "");
+      const status = unpaid ? "Expired" : (STATUS_NOTE.get(o.status) ?? "");
       return `<li><a class="my-order" href="${esc(o.url)}">
   <span class="my-order__art" aria-hidden="true">${icon("bag")}</span>
   <span class="my-order__main">
@@ -259,17 +259,17 @@ function myOrdersPage() {
     };
     const upcoming = orders.filter((o) => o.date >= today && !ended(o, today)).reverse();
     const earlier = orders.filter((o) => o.date < today || ended(o, today));
-    root.innerHTML = `${upcoming.length ? `<h2 class="h4">Coming up</h2><ul class="orders__list">${upcoming.map(item).join("")}</ul>` : ""}
-${earlier.length ? `<h2 class="h4">Earlier</h2><ul class="orders__list">${earlier.map(item).join("")}</ul>` : ""}${forget}`;
+    root.innerHTML = `${upcoming.length ? `<h2 class="h4">Upcoming</h2><ul class="orders__list">${upcoming.map(item).join("")}</ul>` : ""}
+${earlier.length ? `<h2 class="h4">Past</h2><ul class="orders__list">${earlier.map(item).join("")}</ul>` : ""}${forget}`;
     document.getElementById("forget")?.addEventListener("click", confirmForget);
   };
   const confirmForget = () =>
     openSheet({
-      title: "Forget this device?",
-      body: `<p>This signs you out and removes your orders, passes, box and details from this browser. Nothing is cancelled, and your emails still have every link.</p>
+      title: "Clear device data?",
+      body: `<p>This signs you out and removes your orders, passes, cart and details from this browser. Your orders won’t be cancelled and remain accessible from your emails.</p>
 <div class="sheet__actions">
-  <button class="btn btn--ink" type="button" data-forget autofocus>Remove everything</button>
-  <button class="btn" type="submit" form="sheet-keep">Keep it</button>
+  <button class="btn btn--ink" type="button" data-forget autofocus>Clear data</button>
+  <button class="btn" type="submit" form="sheet-keep">Cancel</button>
 </div>
 <form id="sheet-keep" method="dialog"></form>`,
       wire: (sheet) =>
@@ -287,10 +287,10 @@ ${earlier.length ? `<h2 class="h4">Earlier</h2><ul class="orders__list">${earlie
           /** @type {HTMLElement | null} */ (document.querySelector("#my-orders h2"))?.focus();
           note(
             signedOut
-              ? { id: "app-forgot", text: "Your orders and details were removed from this device.", dismissible: true }
+              ? { id: "app-forgot", text: "Device data cleared.", dismissible: true }
               : {
                   id: "app-forgot",
-                  text: "Your orders and details were removed, but we couldn’t sign you out. If you have an account, open it and sign out there.",
+                  text: "Device data cleared, but sign-out failed. Sign out from your account page.",
                   dismissible: true,
                 },
           );

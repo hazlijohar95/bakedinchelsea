@@ -45,29 +45,29 @@ const fact = (name, body) => `<li class="row">${icon(name)}<span>${body}</span><
 const emptyState = () => `
   <div class="event event--quiet">
     <div>
-      <h3 class="h3">No pop-up on the calendar yet</h3>
-      <p class="muted">Whole cakes are in the shop.</p>
+      <h3 class="h3">No upcoming pop-ups</h3>
+      <p class="muted">Whole cakes are available in the shop.</p>
     </div>
-    <a class="btn" href="/shop">See the cakes</a>
+    <a class="btn" href="/shop">Browse cakes</a>
   </div>`;
 
 const preorderLabel = (phase) =>
   phase === "open"
     ? "Pre-order slices"
     : phase === "upcoming" || phase === "early"
-      ? "See the flavours"
-      : "See what’s left";
+      ? "View flavours"
+      : "View availability";
 
 /** The waitlist a pop-up's card should lead with: its own, until it closes. */
 const joinable = (popup) => (popup?.waitlist && popup.waitlist.phase !== "closed" ? popup.waitlist : null);
-const waitlistLabel = (waitlist) => (waitlist.phase === "open" ? "Join the waitlist" : "See the waitlist");
+const waitlistLabel = (waitlist) => (waitlist.phase === "open" ? "Join the waitlist" : "View waitlist");
 const waitlistWhen = (waitlist) =>
   waitlist.phase === "open"
     ? `Open until ${format.date.format(new Date(waitlist.closesAt))}`
     : `Opens ${format.date.format(new Date(waitlist.opensAt))}`;
 
 function unavailableState() {
-  return `<p class="muted">We couldn’t load the pop-up calendar just now. <a href="${escapeHtml(SITE.links.instagram)}" ${external}>Instagram</a> has the latest.</p>`;
+  return `<p class="muted">Pop-ups failed to load. See <a href="${escapeHtml(SITE.links.instagram)}" ${external}>Instagram</a> for the latest dates.</p>`;
 }
 
 /** Published pop-ups from the shop, or null if it can't be reached. */
@@ -152,12 +152,12 @@ function popupCard(next, phase) {
           ${fact("clock", cover ? `${day.join(" ")}, ${timeRange(next)}` : timeRange(next))}
           ${fact("pin", `${escapeHtml(next.venue)}<br><span class="muted">${escapeHtml(next.area)}</span>`)}
           ${notes}${partners}
-          ${waitlist ? fact("mail", `Waitlist<br><span class="muted">${waitlistWhen(waitlist)}. Invited guests choose first.</span>`) : ""}
+          ${waitlist ? fact("mail", `Waitlist<br><span class="muted">${waitlistWhen(waitlist)}. Invited guests get early access.</span>`) : ""}
           ${opens ? fact("slice", `Pre-orders open to everyone<br><span class="muted">${format.short.format(opens)}, ${shortTime(opens)}</span>`) : ""}
         </ul>
         <div class="actions">
           ${waitlist ? `<a class="btn btn--ink" href="${escapeHtml(waitlist.url)}">${waitlistLabel(waitlist)}</a>` : ""}
-          ${next.url && (next.preorders || waitlist) ? `<a class="btn${waitlist ? "" : " btn--ink"}" href="${escapeHtml(next.url)}">${next.preorders ? preorderLabel(next.phase) : "See the pop-up"}</a>` : ""}
+          ${next.url && (next.preorders || waitlist) ? `<a class="btn${waitlist ? "" : " btn--ink"}" href="${escapeHtml(next.url)}">${next.preorders ? preorderLabel(next.phase) : "View pop-up"}</a>` : ""}
           ${waitlist ? "" : `<a class="btn${next.preorders || live ? "" : " btn--ink"}" href="${escapeHtml(mapsUrl(next))}" ${external}>Directions<span class="visually-hidden"> (opens in a new tab)</span></a>`}
           <button class="btn" type="button" id="add-cal">Add to calendar</button>
         </div>
