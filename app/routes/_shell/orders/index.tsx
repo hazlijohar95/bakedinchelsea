@@ -105,6 +105,7 @@ function ShowList({ v }: { v: OrdersView }) {
         page={v.page}
         more={v.older}
         href={(page) => `/admin/orders?show=${v.show}${page > 1 ? `&page=${page}` : ""}`}
+        top="filters"
       />
     </>
   );
@@ -127,7 +128,7 @@ function Orders() {
         <SearchResults v={v} />
       ) : (
         <>
-          <nav className="chips" aria-label="Order filters">
+          <nav className="chips" aria-label="Order filters" id="filters">
             {SHOW_IDS.map((id) => {
               const n = v.counts[id];
               return (

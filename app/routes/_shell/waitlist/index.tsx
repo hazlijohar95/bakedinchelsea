@@ -9,7 +9,7 @@ import { WhoWhen } from "../../../components/early";
 import { ActionForm, Field } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
 import { broughtText, FriendDots, SAME_NETWORK } from "../../../components/insights";
-import { Matching, Pager, SearchBox } from "../../../components/list";
+import { Matching, Pager, rowId, SearchBox, usePlace } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
 import { A, Calm, Help, headingOf, Meter } from "../../../components/ui";
 import { InviteButtons, Invitees, InviteNow, Known, recordOf } from "../../../components/waitlist";
@@ -294,10 +294,11 @@ function Referrer({ e, brought }: { e: Row; brought: Brought }) {
   );
 }
 
-/** `place`: the number in front, their rank unless the tab has an order of its own. */
-function EntryRow({ e, place }: { e: Row; place: number }) {
+/** `place`: the number in front, their rank unless the tab has an order of its own. `last`: she just came back from them. */
+function EntryRow({ e, place, last }: { e: Row; place: number; last: boolean }) {
+  const look = [e.pick === 1 && "is-picked", e.pick === -1 && "is-passed", last && "is-last"].filter(Boolean);
   return (
-    <li className={`wl-row${e.pick === 1 ? " is-picked" : ""}${e.pick === -1 ? " is-passed" : ""}`}>
+    <li id={rowId(e.id)} className={["wl-row", ...look].join(" ")}>
       {e.canInvite || e.canOpen ? (
         <label className="wl-row__tick">
           <input
@@ -347,6 +348,12 @@ function EntryRow({ e, place }: { e: Row; place: number }) {
 
 function Entries({ v }: { v: Ready }) {
   const back = href(v, {});
+  const last = usePlace(
+    "waitlist",
+    back,
+    v.rows.map((e) => e.id),
+    PAGE_SIZE,
+  );
   const list = useRef<HTMLOListElement>(null);
   const [ticked, setTicked] = useState(0);
   /** Those of them not invited yet. The others are invited for when early access opens, and can only be invited now. */
@@ -368,11 +375,22 @@ function Entries({ v }: { v: Ready }) {
   // Referrers are in order of the friends they brought, so they are numbered by that.
   const placeOf = (e: Row, i: number) => (e.brought ? (v.page - 1) * PAGE_SIZE + i + 1 : e.rank);
   const tickable = v.rows.some((r) => r.canInvite || r.canOpen);
+  const pager = (label: string) => (
+    <Pager
+      label={label}
+      page={v.page}
+      pages={v.pages}
+      href={(page) => href(v, { page: String(page) })}
+      top="people"
+      rangeOf={(page) => `${(page - 1) * PAGE_SIZE + 1} to ${Math.min(page * PAGE_SIZE, v.total)}`}
+    />
+  );
   return (
     <>
+      {pager("Pages")}
       <ol className="wl-rows" ref={list} onChange={recount}>
         {v.rows.map((e, i) => (
-          <EntryRow key={e.id} e={e} place={placeOf(e, i)} />
+          <EntryRow key={e.id} e={e} place={placeOf(e, i)} last={e.id === last} />
         ))}
       </ol>
       {tickable ? (
@@ -400,7 +418,7 @@ function Entries({ v }: { v: Ready }) {
           )}
         </ActionForm>
       ) : null}
-      <Pager page={v.page} pages={v.pages} href={(page) => href(v, { page: String(page) })} />
+      {pager("Pages, below the list")}
     </>
   );
 }

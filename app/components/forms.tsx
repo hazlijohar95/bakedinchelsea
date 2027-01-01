@@ -46,7 +46,8 @@ const pathOf = (url: URL) => url.pathname.replace(/\/+$/, "");
  * may be out of date, so they are dropped. Landing back on this page, it reloads before the address changes, so the
  * action's message and the page as it now stands appear together. Landing elsewhere, that page loads as she goes, and
  * the frame, which stays on screen, refreshes its counts in the background. Then the nav's sections load afresh.
- * Landing back here with no message at the top to read, she keeps her place on the page.
+ * Landing back here with no message at the top to read, she keeps her place on the page. It takes this page's place in
+ * the history, so Back leads to where she came from, not to this page as it was before.
  */
 async function land(router: ReturnType<typeof useRouter>, href: string) {
   const here = new URL(window.location.href);
@@ -55,7 +56,11 @@ async function land(router: ReturnType<typeof useRouter>, href: string) {
   router.clearCache();
   if (stays) {
     await router.invalidate({ sync: true });
-    await router.navigate({ href, resetScroll: Boolean(there.searchParams.get("m") || there.hash) });
+    await router.navigate({
+      href,
+      replace: true,
+      resetScroll: Boolean(there.searchParams.get("m") || there.hash),
+    });
   } else {
     const left = Date.now();
     await router.navigate({ href });

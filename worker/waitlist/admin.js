@@ -86,6 +86,22 @@ function matches(q, e) {
   );
 }
 
+/**
+ * What a tab or a search lists, in its order. A search looks through everyone, whatever the tab.
+ * @param {Ranked[]} ranked @param {Live | null} live @param {{ show?: string, q?: string }} query
+ */
+function listing(ranked, live, query) {
+  const show = query.show && isShow(query.show) ? query.show : "all";
+  const q = (query.q ?? "").trim().slice(0, 100);
+  const referrers = referrersOf(ranked);
+  const listed = q
+    ? ranked.filter((e) => matches(q, e))
+    : show === "referrers"
+      ? referrers.map((r) => r.entry)
+      : ranked.filter((e) => shows(e, show, live));
+  return { show, q, referrers, listed };
+}
+
 /** The waitlist asked for, or the one running now, or the newest. @param {AdminCtx} c @param {string} [id] */
 async function chosenWaitlist(c, id) {
   const all = await listWaitlists(c.env.DB);
@@ -105,14 +121,7 @@ export async function loadWaitlist(c, query) {
     w.popupId ? livePopup(c.env.DB, w.popupId, c.now) : null,
   ]);
   const ranked = rank(entries);
-  const show = query.show && isShow(query.show) ? query.show : "all";
-  const q = (query.q ?? "").trim().slice(0, 100);
-  const referrers = referrersOf(ranked);
-  const listed = q
-    ? ranked.filter((e) => matches(q, e))
-    : show === "referrers"
-      ? referrers.map((r) => r.entry)
-      : ranked.filter((e) => shows(e, show, live));
+  const { show, q, referrers, listed } = listing(ranked, live, query);
   /** What each one's link has brought, for the tab about that. */
   const brought = new Map(show === "referrers" && !q ? referrers.map((r) => [r.entry.id, r.brought]) : []);
   const pages = Math.max(1, Math.ceil(listed.length / PAGE_SIZE));
@@ -222,6 +231,20 @@ export async function loadWaitlist(c, query) {
       scheduled: waiting.filter((e) => canOpen(e, live)).map((e) => e.id),
     },
   };
+}
+
+/**
+ * Everyone on all the pages of a list, in its order, for going from one person to the next.
+ * @param {AdminCtx} c @param {{ w?: string, show?: string, q?: string }} query
+ */
+export async function loadWaitlistOrder(c, query) {
+  const { w } = await chosenWaitlist(c, query.w);
+  if (!w) return [];
+  const [entries, live] = await Promise.all([
+    entriesOf(c.env.DB, w, c.now),
+    w.popupId ? livePopup(c.env.DB, w.popupId, c.now) : null,
+  ]);
+  return listing(rank(entries), live, query).listed.map((e) => e.id);
 }
 
 /** The Insights screen: what everyone on a waitlist adds up to, and what its pop-up has sold. @param {AdminCtx} c @param {string} [id] */

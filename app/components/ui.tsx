@@ -163,17 +163,19 @@ export function preloadSections(router: Router): () => void {
  * It navigates inside the app like a <Link>; where a route is known when writing the code, use <Link> for its types.
  * Like a <Link>, it starts loading the page as soon as she shows she means to go there: a finger landing on it, the
  * pointer resting on it, or keyboard focus, so the page is often there by the time the tap ends. `stay` is for a tab:
- * it changes the list under her finger, so the page doesn't go back to its top.
+ * it changes the list under her finger, so the page doesn't go back to its top. `replace` takes this page's place in the
+ * history, so Back leads past it.
  */
 export function A({
   href,
   stay = false,
+  replace = false,
   onClick,
   onMouseEnter,
   onTouchStart,
   onFocus,
   ...rest
-}: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; stay?: boolean }) {
+}: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; stay?: boolean; replace?: boolean }) {
   const router = useRouter();
   const inside = /^\/admin(?:[/?#]|$)/.test(href);
   function follow(event: MouseEvent<HTMLAnchorElement>) {
@@ -181,7 +183,7 @@ export function A({
     if (!inside || event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || rest.target) return;
     event.preventDefault();
-    void router.navigate({ href, resetScroll: !stay });
+    void router.navigate({ href, resetScroll: !stay, replace });
   }
   const preload = () => {
     if (inside && !rest.target) preloadHref(router, href);

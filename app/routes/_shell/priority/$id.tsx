@@ -1,6 +1,7 @@
-import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { createFileRoute, notFound } from "@tanstack/react-router";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import { ActionForm } from "../../../components/forms";
+import { BackToList } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
 import { EntryFields } from "../../../components/priority";
 import { A } from "../../../components/ui";
@@ -98,9 +99,9 @@ function PriorityEntry() {
   return (
     <Page>
       <p className="crumb">
-        <Link to="/priority" activeOptions={{ exact: true }}>
+        <BackToList list="priority" id={e.id} href="/admin/priority">
           Priority list
-        </Link>
+        </BackToList>
       </p>
       <h1>{e.name}</h1>
       <p className="lede">

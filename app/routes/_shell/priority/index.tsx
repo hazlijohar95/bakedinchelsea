@@ -4,7 +4,7 @@ import { whatsapp } from "../../../../worker/admin/shared/ui.js";
 import { WhoWhen } from "../../../components/early";
 import { ActionForm } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
-import { Matching, SearchBox } from "../../../components/list";
+import { Matching, rowId, SearchBox, usePlace } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
 import { EntryFields } from "../../../components/priority";
 import { A, Calm, Help, Meter } from "../../../components/ui";
@@ -190,9 +190,9 @@ function matches(e: Entry, query: string): boolean {
   return /^\d+$/.test(digits) && e.phone.replace(/\D/g, "").includes(digits);
 }
 
-function EntryRow({ e }: { e: Entry }) {
+function EntryRow({ e, last }: { e: Entry; last: boolean }) {
   return (
-    <li>
+    <li id={rowId(e.id)} className={last ? "is-last" : undefined}>
       <A className="row-link" href={`/admin/priority/${e.id}`}>
         <span className="cell-num">{e.position}</span>
         <span className="cell-name">{e.name}</span>
@@ -213,6 +213,12 @@ function EntryRow({ e }: { e: Entry }) {
 function Entries({ entries, query, show }: { entries: Entry[]; query: string; show: ShowId }) {
   // The whole list is already here, so finding someone needs no trip to the server. A search looks through everyone.
   const found = entries.filter((e) => (query ? matches(e, query) : SHOWS[show].has(e)));
+  const here = query ? `?q=${encodeURIComponent(query)}` : show === "all" ? "" : `?show=${show}`;
+  const last = usePlace(
+    "priority",
+    `/admin/priority${here}`,
+    found.map((e) => e.id),
+  );
   return (
     <>
       <div className="list-tools">
@@ -250,7 +256,7 @@ function Entries({ entries, query, show }: { entries: Entry[]; query: string; sh
           </div>
           <ul className="rows table priority-table">
             {found.map((e) => (
-              <EntryRow key={e.id} e={e} />
+              <EntryRow key={e.id} e={e} last={e.id === last} />
             ))}
           </ul>
         </>

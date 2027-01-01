@@ -37,6 +37,7 @@ import {
   loadWaitlist,
   loadWaitlistEntry,
   loadWaitlistInsights,
+  loadWaitlistOrder,
   loadWaitlistSettings,
   pickEntry,
   revoke,
@@ -852,6 +853,22 @@ async function bringFriends(code, names, confirmed = names.length, from = "") {
     if (i < confirmed) await get(`/waitlist/confirm?w=${e.id}&k=${e.access_key}`);
   }
 }
+
+test("going from person to person follows the list she came from, over all its pages", async () => {
+  await openWaitlist();
+  for (let i = 0; i < 52; i++)
+    await join({ name: `Person ${i}`, email: `p${i}@example.com`, phone: `012 ${String(2000000 + i)}` });
+  const pages = await Promise.all(["1", "2"].map((page) => loadWaitlist(signedIn(), { page })));
+  const listed = pages.flatMap((v) => ("rows" in v && v.rows ? v.rows.map((r) => r.id) : []));
+  assert.equal(listed.length, 52);
+  assert.deepEqual(await loadWaitlistOrder(signedIn(), {}), listed);
+
+  const { id } = await entryOf("p7@example.com");
+  assert.deepEqual(await loadWaitlistOrder(signedIn(), { q: "p7@example.com" }), [id]);
+  await run(pickEntry, { waitlistId: "waitlist-01", id, pick: "-1" });
+  assert.deepEqual(await loadWaitlistOrder(signedIn(), { show: "passed" }), [id]);
+  assert.ok(!(await loadWaitlistOrder(signedIn(), { show: "review" })).includes(id));
+});
 
 test("referrers are listed by the friends who confirmed, with what each link brought", async () => {
   await openWaitlist();

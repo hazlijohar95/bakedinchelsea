@@ -72,7 +72,7 @@ function Requests() {
       <header className="page-head">
         <h1>Custom requests</h1>
       </header>
-      <h2 className="section-head">
+      <h2 className="section-head" id="to-quote">
         Awaiting quote{" "}
         {v.toQuote.length ? (
           <>
@@ -95,12 +95,21 @@ function Requests() {
         page={v.at.quote}
         more={v.moreToQuote}
         href={(n) => pageOf(v.at, "quote", n)}
+        top="to-quote"
       />
       {v.answered.length || v.at.page > 1 ? (
         <>
-          <h2 className="section-head">Responded</h2>
+          <h2 className="section-head" id="responded">
+            Responded
+          </h2>
           <RequestRows rows={v.answered} />
-          <Pager label="Responded pages" page={v.at.page} more={v.moreAnswered} href={(n) => pageOf(v.at, "page", n)} />
+          <Pager
+            label="Responded pages"
+            page={v.at.page}
+            more={v.moreAnswered}
+            href={(n) => pageOf(v.at, "page", n)}
+            top="responded"
+          />
         </>
       ) : null}
     </Page>

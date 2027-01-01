@@ -7,6 +7,7 @@ import {
   loadWaitlist,
   loadWaitlistEntry,
   loadWaitlistInsights,
+  loadWaitlistOrder,
   loadWaitlistSettings,
   saveEntryNote as note,
   pickEntry as pick,
@@ -27,6 +28,10 @@ export const getWaitlist = createServerFn({ method: "GET" })
     page: maybe(d.page),
   }))
   .handler(({ data, context }) => loadWaitlist(signedIn(context), data));
+
+export const getWaitlistOrder = createServerFn({ method: "GET" })
+  .validator((d: { w?: string; show?: string; q?: string }) => ({ w: maybe(d.w), show: maybe(d.show), q: maybe(d.q) }))
+  .handler(({ data, context }) => loadWaitlistOrder(signedIn(context), data));
 
 export const getWaitlistEntry = createServerFn({ method: "GET" })
   .validator((d: { id: string }) => d)

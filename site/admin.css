@@ -3020,13 +3020,102 @@ body:has(.door) .main {
     display: none;
   }
 }
-/* The way to a long list's other pages. */
+/* The way to a long list's other pages, in one row on the narrowest phone. */
 .pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+.pager > .muted {
+  padding-inline: 8px;
+}
+.pager .btn,
+.steps .btn {
+  min-width: 44px;
+  padding-inline: 10px;
+  border-width: 1px;
+  border-color: var(--color-border-strong);
+}
+:is(.pager, .steps) .btn.is-off {
+  border-color: var(--color-border);
+  opacity: var(--opacity-disabled);
+  pointer-events: none;
+}
+:is(.pager, .steps) > .btn:not(:last-child) svg {
+  transform: scaleX(-1);
+}
+/* The page number is the phone's own picker, laid over the words. */
+.pager .pager__pick {
+  position: relative;
+  padding-inline: 16px 34px;
+  background: var(--color-background) var(--select-arrow) no-repeat right 12px center / 16px;
+  white-space: nowrap;
+}
+.pager__pick select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  /* Under 16px, an iPhone zooms in as it opens. */
+  font-size: 16px;
+  opacity: 0;
+  cursor: pointer;
+}
+.pager__pick:focus-within {
+  outline: 3px solid var(--color-foreground);
+  outline-offset: 2px;
+}
+@media (max-width: 379px) {
+  .pager {
+    gap: 4px;
+  }
+  .pager .btn {
+    min-width: 40px;
+    padding-inline: 6px;
+  }
+  .pager .pager__pick {
+    padding-inline: 12px 30px;
+    background-position-x: right 10px;
+  }
+  /* Their rank is just below. */
+  .steps > .muted {
+    display: none;
+  }
+}
+@media (max-width: 349px) {
+  .pager__word {
+    display: none;
+  }
+}
+/* Whom she just came back from. */
+.is-last {
+  margin-inline: -10px;
+  padding-inline: 10px;
+  background: var(--color-blush-tint);
+  box-shadow: inset 4px 0 0 var(--color-accent);
+}
+/* The way back to a list, and on to the next person in it. */
+.crumb-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 8px 16px;
-  margin: 16px 0 24px;
+  margin: 0 0 4px;
+}
+.crumb-bar .crumb {
+  min-width: 0;
+  margin: 0;
+}
+.steps {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 .start-all {

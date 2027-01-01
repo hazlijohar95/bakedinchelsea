@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { CUSTOMER_FILTERS } from "../../../../worker/admin/shared/ui.js";
 import { Icon } from "../../../components/Icon";
-import { Matching, Pager, SearchBox } from "../../../components/list";
+import { Matching, Pager, rowId, SearchBox, usePlace } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
 import { A, Calm } from "../../../components/ui";
 import { getCustomers } from "../../../server/customers";
@@ -43,6 +43,20 @@ function address(show: string, q: string, page = 1) {
 
 function Customers() {
   const v = Route.useLoaderData();
+  const last = usePlace(
+    "customers",
+    address(v.filter, v.query, v.page),
+    v.customers.map((p) => p.id),
+  );
+  const pager = (label: string) => (
+    <Pager
+      label={label}
+      page={v.page}
+      pages={v.pages}
+      href={(page) => address(v.filter, v.query, page)}
+      top="customers"
+    />
+  );
   return (
     <Page>
       <header className="page-head">
@@ -86,10 +100,11 @@ function Customers() {
           Daily sign-in email limit reached. New sign-ins are unavailable until tomorrow.
         </p>
       ) : null}
+      <div id="customers">{pager("Pages")}</div>
       {v.customers.length ? (
         <ul className="rows table customers-table">
           {v.customers.map((p) => (
-            <li key={p.id}>
+            <li key={p.id} id={rowId(p.id)} className={p.id === last ? "is-last" : undefined}>
               <A className="row-link" href={`/admin/customers/${p.id}`}>
                 <span className="cell-name">{p.name || p.phone || p.email}</span>
                 <span className="row-meta">
@@ -110,7 +125,7 @@ function Customers() {
       ) : v.query ? null : (
         <Calm>{v.page > 1 ? "No more customers." : EMPTY[v.filter]}</Calm>
       )}
-      <Pager page={v.page} pages={v.pages} href={(page) => address(v.filter, v.query, page)} />
+      {v.customers.length ? pager("Pages, below the list") : null}
     </Page>
   );
 }

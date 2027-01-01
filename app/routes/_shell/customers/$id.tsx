@@ -6,6 +6,7 @@ import { rm } from "../../../../worker/domain/money.js";
 import { AccountPanel } from "../../../components/account";
 import { ActionForm, Field } from "../../../components/forms";
 import { Icon } from "../../../components/Icon";
+import { BackToList } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
 import { A, Contact } from "../../../components/ui";
 import { getCustomer } from "../../../server/customers";
@@ -96,7 +97,9 @@ function Customer() {
   return (
     <Page>
       <p className="crumb">
-        <A href="/admin/customers">Customers</A>
+        <BackToList list="customers" id={v.id} href="/admin/customers">
+          Customers
+        </BackToList>
       </p>
       <h1 className="break">{nameOf(v)}</h1>
       {bought ? <p className="lede">{bought}</p> : null}

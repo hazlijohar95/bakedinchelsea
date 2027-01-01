@@ -1,11 +1,15 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
+import { PAGE_SIZE } from "../../../../worker/admin/shared/waitlist.js";
 import { dateTime } from "../../../../worker/domain/dates.js";
 import { ActionForm, Field, useSaveOnLeave } from "../../../components/forms";
+import { Icon } from "../../../components/Icon";
 import { broughtText, FriendDots, SAME_NETWORK } from "../../../components/insights";
+import { StepLink, usePlaceOf } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
 import { A, Contact } from "../../../components/ui";
 import { InviteNow, InviteOne, Known, PickButtons, SendInvite } from "../../../components/waitlist";
-import { getWaitlistEntry, revokeInvite, saveEntryNote } from "../../../server/waitlist";
+import { besideIn, hrefAt } from "../../../lib/place.js";
+import { getWaitlistEntry, getWaitlistOrder, revokeInvite, saveEntryNote } from "../../../server/waitlist";
 
 export const Route = createFileRoute("/_shell/waitlist/$id")({
   staticData: { section: "waitlist" },
@@ -47,6 +51,55 @@ function FriendNames({ label, friends }: { label: string; friends: { id: string;
   );
 }
 
+/** Everyone on all the pages of the list she came from. */
+const everyone = (search: URLSearchParams) =>
+  getWaitlistOrder({
+    data: {
+      w: search.get("w") ?? undefined,
+      show: search.get("show") ?? undefined,
+      q: search.get("q") ?? undefined,
+    },
+  });
+
+/**
+ * The way back to where she was in the list, and on to the people beside this one in it, so she can go through them
+ * without going back each time. Going on takes this page's place in the history: Back always leads to the list.
+ */
+function WhereInList({ id, waitlist }: { id: string; waitlist: { id: string; title: string } }) {
+  const kept = usePlaceOf("waitlist", id, everyone);
+  // Each waitlist has its own list.
+  const place = kept && new URLSearchParams(kept.href.split("?")[1]).get("w") === waitlist.id ? kept : null;
+  const at = place ? place.ids.indexOf(id) : -1;
+  const person = (by: number) => {
+    const next = place && besideIn(place.ids, id, by);
+    return next ? `/admin/waitlist/${next}` : null;
+  };
+  return (
+    <div className="crumb-bar">
+      <p className="crumb">
+        <A href={place ? hrefAt(place, id, PAGE_SIZE) : `/admin/waitlist?w=${waitlist.id}`}>
+          {waitlist.title} waitlist
+        </A>
+      </p>
+      {place && at >= 0 ? (
+        <nav className="steps" aria-label="People in this list">
+          {place.whole ? (
+            <span className="muted">
+              {(at + 1).toLocaleString("en-GB")} of {place.ids.length.toLocaleString("en-GB")}
+            </span>
+          ) : null}
+          <StepLink to={person(-1)} replace label="Previous person">
+            <Icon name="chevron" />
+          </StepLink>
+          <StepLink to={person(1)} replace label="Next person">
+            <Icon name="chevron" />
+          </StepLink>
+        </nav>
+      ) : null}
+    </div>
+  );
+}
+
 function WaitlistEntry() {
   const v = Route.useLoaderData();
   const e = v.entry;
@@ -61,11 +114,7 @@ function WaitlistEntry() {
   };
   return (
     <Page>
-      <p className="crumb">
-        <Link to="/waitlist" search={{ w: v.waitlist.id }} activeOptions={{ exact: true }}>
-          {v.waitlist.title} waitlist
-        </Link>
-      </p>
+      <WhereInList id={e.id} waitlist={v.waitlist} />
       <header className="page-head is-named">
         <h1>{e.name}</h1>
         <Known e={known} />
