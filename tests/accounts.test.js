@@ -178,7 +178,7 @@ const openWaitlist = (popupId = /** @type {string | null} */ (null), closesIn = 
     .run();
 
 /** A published pop-up, in early access unless `opensIn` says it has opened to everyone. */
-async function popup({ opensIn = DAY, listReserve = 0, id = "popup-02" } = {}) {
+async function popup({ opensIn = DAY, listReserve = 0, walkinReserve = 0, id = "popup-02" } = {}) {
   const start = Math.ceil(Date.now() / HOUR) * HOUR + 3 * DAY;
   const now = new Date(Date.now() - MIN);
   const fields = {
@@ -193,7 +193,7 @@ async function popup({ opensIn = DAY, listReserve = 0, id = "popup-02" } = {}) {
     cover: "",
     priceSen: 3000,
     perPersonMax: 4,
-    walkinReserve: 0,
+    walkinReserve,
     listReserve,
     opensAt: myt(Date.now() + opensIn),
     cutoffAt: null,
@@ -635,7 +635,7 @@ test("an invitation stays unsaid until early access opens, so it can be taken ba
 });
 
 test("once pre-orders have opened, someone not invited sees the pop-up, not that answers are being read", async () => {
-  await popup({ opensIn: 5 * HOUR });
+  await popup({ opensIn: 5 * HOUR, walkinReserve: 1 });
   await openWaitlist("popup-02");
   await browser().join();
   await openWaitlist("popup-02", -HOUR);
@@ -656,6 +656,10 @@ test("once pre-orders have opened, someone not invited sees the pop-up, not that
   const live = await at({ starts_at: -HOUR });
   assert.match(live, /On now<[\s\S]*Walk-ins are welcome/);
   for (const page of [closed, live]) assert.doesNotMatch(page, /under review|You’re on the waitlist/);
+  await sql().prepare("UPDATE popups SET walkin_reserve = 0").run();
+  const finished = (await b.get("/account")).body;
+  assert.match(finished, /Pre-orders finished<[\s\S]*The secret pop-up[\s\S]*href="\/account\/news"/);
+  assert.doesNotMatch(finished, /walk-ins/i);
   assert.match(
     (await (await signedIn("ben@example.com")).get("/account")).body,
     /No activity found/,
@@ -897,4 +901,61 @@ test("signing out everywhere ends every device of this account, and nobody else'
   assert.match((await phone.get("/account?out")).body, /You’ve been signed out\./);
   for (const b of [phone, laptop]) assert.match((await b.get("/account")).body, /Send code/);
   assert.match((await ben.get("/account")).body, /ben@example\.com/);
+});
+
+// ---- Hearing about the next pop-up ----
+
+const profileOf = (email = "aisha@example.com") =>
+  sql().prepare("SELECT * FROM account_profiles WHERE email_key = ?").bind(email).first();
+
+test("anyone can ask to hear about the next pop-up, and entering the code is what signs them up", async () => {
+  const b = browser();
+  const asked = (await b.get("/account/news")).body;
+  assert.match(asked, /<h1 class="h1">Hear about the next pop-up<[\s\S]*action="\/account\/sign-in\?next=news"/);
+  await b.form("/account/sign-in?next=news", { email: "aisha@example.com" });
+  assert.match((await b.get("/account/news")).body, /Entering it signs you up for emails about future pop-ups/);
+  assert.equal(await profileOf(), null, "typing an address signs nobody up");
+  await b.form("/account/code?next=news", { code: wrongCode() });
+  assert.equal(await profileOf(), null);
+  assert.equal((await b.form("/account/code?next=news", { code: lastCode() })).location, "/account/news");
+  assert.equal((await profileOf())?.updates, 1);
+  assert.match((await b.get("/account/news")).body, /You’re on the list<[\s\S]*aisha@example\.com/);
+});
+
+test("signing in for anything else asks for nothing, and someone signed in signs up with one button", async () => {
+  const b = await signedIn();
+  assert.equal(await profileOf(), null);
+  assert.match((await b.get("/account/news")).body, /action="\/account\/news"[\s\S]*>Email me</);
+  assert.equal(await profileOf(), null, "opening the page changes nothing");
+  assert.equal((await b.form("/account/news", {})).location, "/account/news");
+  assert.equal((await profileOf())?.updates, 1);
+  assert.equal((await browser().form("/account/news", {})).location, "/account/news", "signed out: asks for the email");
+});
+
+test("the link in a “not this time” email signs up its owner without a code, and no one else's does", async () => {
+  await openWaitlist();
+  await browser().join();
+  const { id, access_key: key } = await sql().prepare("SELECT * FROM waitlist_entries").first();
+  const b = browser();
+  assert.match((await b.get(`/account/news?w=${id}&k=${"x".repeat(key.length)}`)).body, /action="\/account\/sign-in/);
+  await b.form("/account/news", { w: id, k: "wrong" });
+  assert.equal(await profileOf(), null);
+
+  const page = (await b.get(`/account/news?w=${id}&k=${key}`)).body;
+  assert.match(page, /aisha@example\.com[\s\S]*>Email me</);
+  assert.equal(await profileOf(), null, "mail apps open links too");
+  const { location } = await b.form("/account/news", { w: id, k: key });
+  assert.equal(location, `/account/news?w=${id}&k=${key}`);
+  assert.match((await b.get(location ?? "")).body, /You’re on the list/);
+  assert.match((await b.get("/account")).body, /Sign in/, "it opens nothing else of theirs");
+});
+
+test("signing up without a name leaves what they gave elsewhere to fill in their details", async () => {
+  await openWaitlist();
+  const b = browser();
+  await b.join();
+  await b.form("/account/code", { code: lastCode() });
+  await b.form("/account/news", {});
+  const page = (await b.get("/account/details")).body;
+  assert.match(page, /value="Aisha Rahman"[\s\S]*name="updates" value="1" checked/);
 });

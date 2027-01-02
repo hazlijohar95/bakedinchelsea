@@ -26,6 +26,15 @@ An account holds passes, which work for whoever shows them, so typing an email n
 - The choice about emails is one choice: saving it also sets it on every waitlist signup of theirs. Marina can stop the emails for someone who asks, but only the customer can start them. Each of those emails has a link that stops them without signing in ([popups.md](popups.md), "Telling everyone who asked").
 - **Sign out everywhere** ends every device's sign-in, for a lost phone.
 
+## Hearing about the next pop-up
+
+`/account/news` is for someone with nothing to buy or join now. The pop-up's page, the waitlist's and the account lead there once pre-orders are over, and so does the "not this time" email.
+
+- **Signed out,** it asks for an email and sends the usual code. The page says that entering the code signs them up, and it does (`enterCode`).
+- **Signed in, or from the link in their "not this time" email,** it is one button. Opening the page changes nothing, because mail apps open links too.
+
+It turns on the same choice as **My details** (`startUpdates`), so the emails and their unsubscribe link are the ones in [popups.md](popups.md), "Telling everyone who asked". Someone with no details saved gets a profile without a name or phone, which everything that fills in details passes over. They show under **Customers**, on the Accounts tab, once they have signed in.
+
 ## Ordering again
 
 **Reorder**, on a past menu order, puts the same cakes in the box at today's menu and prices (`orderAgain` in `worker/domain/order.js`). A cake or size no longer sold is left out, and so are plaque messages, which were for that day. The button isn't there while the website shows just the pop-up.

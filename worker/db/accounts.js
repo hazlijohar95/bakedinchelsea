@@ -226,6 +226,15 @@ export async function purgeSignIns(db, at, dayFrom) {
  */
 
 /**
+ * Whether someone agreed to hear about future pop-ups, in their account or on a signup they confirmed, in SQL.
+ * @param {string} key  Their email key: a column or a placeholder.
+ */
+export const hearsNews = (
+  key,
+) => `(EXISTS (SELECT 1 FROM account_profiles a WHERE a.email_key = ${key} AND a.updates = 1)
+  OR EXISTS (SELECT 1 FROM waitlist_entries s WHERE s.email_key = ${key} AND s.updates = 1 AND s.confirmed_at IS NOT NULL))`;
+
+/**
  * What a customer saved, else what they gave last. An order they paid for or a signup they confirmed comes first:
  * anyone can type this email into a form. Blank where there is nothing.
  * @param {Database} db @param {string} emailKey @returns {Promise<AccountDetails>}
@@ -233,10 +242,10 @@ export async function purgeSignIns(db, at, dayFrom) {
 export async function detailsOf(db, emailKey) {
   const row = await db
     .prepare(
-      `SELECT d.name, d.phone, (EXISTS (SELECT 1 FROM account_profiles WHERE email_key = ?1 AND updates = 1)
-           OR EXISTS (SELECT 1 FROM waitlist_entries WHERE email_key = ?1 AND updates = 1 AND confirmed_at IS NOT NULL)) AS updates
+      `SELECT d.name, d.phone, ${hearsNews("?1")} AS updates
        FROM (
-         SELECT 0 AS after, name, phone, updated_at AS at FROM account_profiles WHERE email_key = ?1
+         SELECT CASE WHEN name = '' THEN 3 ELSE 0 END AS after, name, phone, updated_at AS at
+           FROM account_profiles WHERE email_key = ?1
          UNION ALL SELECT CASE WHEN o.paid_at IS NULL THEN 2 ELSE 1 END, o.name, o.phone, o.created_at
            FROM orders o WHERE o.email_key = ?1
          UNION ALL SELECT CASE WHEN confirmed_at IS NULL THEN 2 ELSE 1 END, name, phone, updated_at
@@ -281,6 +290,23 @@ const emailChoice = (db, emailKey, on) =>
 /** What a customer saves in their account. @param {Database} db @param {AccountDetails & { email: string, emailKey: string }} d @param {string} at */
 export async function saveDetails(db, d, at) {
   await db.batch([details(db, { ...d, by: "customer" }, at), ...emailChoice(db, d.emailKey, d.updates)]);
+}
+
+/**
+ * Someone asks to hear about future pop-ups, by an email they have shown is theirs. Someone with nothing saved gets a
+ * profile without a name or phone, which detailsOf passes over for any record that has them.
+ * @param {Database} db @param {{ email: string, emailKey: string }} who @param {string} at
+ */
+export async function startUpdates(db, { email, emailKey }, at) {
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO account_profiles (email_key, email, name, phone, updated_at, updated_by)
+         VALUES (?, ?, '', '', ?, 'customer') ON CONFLICT (email_key) DO NOTHING`,
+      )
+      .bind(emailKey, email, at),
+    ...emailChoice(db, emailKey, true),
+  ]);
 }
 
 /** Marina puts someone's name or phone right. @param {Database} db @param {Parameters<typeof details>[1]} d @param {string} at */

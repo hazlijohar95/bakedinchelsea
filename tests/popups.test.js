@@ -725,7 +725,7 @@ test("back from the payment page, the tab can ask where its checkout stands and 
 });
 
 test("when every collection time is full, the page says so, though slices are left", async () => {
-  await createPopup("popup-02", { windowMinutes: 20, windowCapacity: 1 });
+  await createPopup("popup-02", { windowMinutes: 20, windowCapacity: 1, walkinReserve: 1 });
   const note = /id="pop-full" (hidden)?>All collection times are full\. Walk-ins are welcome/;
   assert.equal(note.exec((await visit("/popups/popup-02")).text)?.[1], "hidden");
   await env.DB.prepare("UPDATE popups SET ends_at = ?")
@@ -777,8 +777,37 @@ test("a personal link's greeting fits the moment: before pre-orders, during them
     .bind(myt(Date.now() - HOUR), myt(Date.now() - 2 * MIN))
     .run();
   const closed = await page();
-  assert.match(closed, /Pre-orders are closed/);
+  assert.match(closed, /Pre-orders are finished\.<\/strong> Your invitation can no longer be used\./);
   assert.doesNotMatch(closed, /priority list, Ben|aren't open right now/);
+});
+
+test("with no slices kept for walk-ins, a pop-up whose pre-orders are over only says when to collect", async () => {
+  await createPopup("popup-02", { perPersonMax: 1 });
+  const id = await buyAndPay({ lines: [{ slug: "mango", qty: 1 }] });
+  const open = (await visit("/popups/popup-02")).text;
+  assert.match(open, /No\. Slices are sold by pre-order only\./);
+  assert.doesNotMatch(open, /walk-ins/i);
+
+  const at = (/** @type {string} */ column) =>
+    env.DB.prepare(`UPDATE popups SET ${column} = ?`)
+      .bind(myt(Date.now() - 2 * MIN))
+      .run();
+  await at("cutoff_at");
+  const closed = await visit("/popups/popup-02");
+  await at("starts_at");
+  const live = await visit("/popups/popup-02");
+  for (const { text } of [closed, live]) {
+    assert.match(text, /Pre-orders are finished\.<\/strong> If you have a pass, collect on \w+day \d+ \w+, /);
+    assert.match(text, /class="shop has-bar"[\s\S]*href="\/account\/news">Email me next time</);
+    assert.match(text, /The slices<[\s\S]*Mango &amp; Cream/, "pass holders can still look up the allergens");
+    assert.doesNotMatch(text, /walk-ins|\d left|available on-site|id="pop-form"|How to order|a slice<\/p>/i);
+  }
+  assert.equal((await buy({ email: "b@example.com", phone: "0122222222" })).body.error, "Pre-orders are closed.");
+
+  const pass = await getOrder(env.DB, id);
+  assert.equal(pass?.status, "paid", "a pass already paid for is untouched");
+  await at("ends_at");
+  assert.match((await visit("/popups/popup-02")).text, /has ended<[\s\S]*href="\/account\/news"/);
 });
 
 test("a collection window takes only its capacity", async () => {
@@ -798,14 +827,14 @@ test("the hold never outlasts the cut-off, and a checkout too close to it is ref
   const order = await getOrder(env.DB, bought.body.orderId);
   assert.ok(Date.parse(order.holdUntil) <= Date.parse(myt(Date.now() + 12 * MIN)));
 
-  await createPopup("popup-03", { cutoffAt: myt(Date.now() + 3 * MIN) });
+  await createPopup("popup-03", { cutoffAt: myt(Date.now() + 3 * MIN), walkinReserve: 1 });
   const late = await buy({ popupId: "popup-03", email: "b@example.com", phone: "0122222222" });
   assert.equal(late.status, 409);
   assert.match(late.body.error, /Walk-ins are welcome/);
 });
 
 test("after the cut-off, or once sold out, the API refuses and the page says walk-ins are welcome", async () => {
-  await createPopup("popup-02", { cutoffAt: myt(Date.now() - 2 * MIN) });
+  await createPopup("popup-02", { cutoffAt: myt(Date.now() - 2 * MIN), walkinReserve: 1 });
   const closed = await buy();
   assert.equal(closed.status, 409, closed.body.error);
   assert.equal(closed.body.error, "Pre-orders are closed. Walk-ins are welcome while slices last.");

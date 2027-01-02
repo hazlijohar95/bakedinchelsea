@@ -19,7 +19,7 @@ import { priorityFor, priorityPlace } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
 import { currentWaitlist, entryKeys, paidPassOf } from "../db/waitlist.js";
 import { shortMoment } from "../domain/dates.js";
-import { forList, liveWithout, publicView } from "../domain/live.js";
+import { forList, liveWithout, onlyCollecting, publicView } from "../domain/live.js";
 import { HELD_TOO_LONG, holdEnd, MIN_HOLD_MS, newAccessKey, newOrderId, replacedCheckout } from "../domain/order.js";
 import {
   cutoffAt,
@@ -34,6 +34,8 @@ import {
   preorderProblem,
   sliceWord,
   unpaidSlicesMax,
+  walkinsToo,
+  welcomesWalkins,
   windowsOf,
 } from "../domain/popup.js";
 import { popupWaitlist } from "../domain/waitlist.js";
@@ -155,11 +157,13 @@ function pageOf({ popup, view }, env, url, more) {
   const next =
     options.cancelled || view.phase === "done"
       ? "Follow along for the next one."
-      : view.waitlist?.phase === "open"
-        ? `Join the waitlist for a chance to choose your ${sliceWord(view.perPersonMax)} early.`
-        : view.preorders
-          ? `Pre-order your ${sliceWord(view.perPersonMax)}, then just collect.`
-          : "Walk in while slices last.";
+      : onlyCollecting(view)
+        ? "Pre-orders are finished."
+        : view.waitlist?.phase === "open"
+          ? `Join the waitlist for a chance to choose your ${sliceWord(view.perPersonMax)} early.`
+          : view.preorders
+            ? `Pre-order your ${sliceWord(view.perPersonMax)}, then just collect.`
+            : "Walk in while slices last.";
   return shell({
     title: `${popup.title} · Baked in Chelsea`,
     description: `${popup.title} at ${popup.venue}, ${popup.area}. ${next}`,
@@ -464,7 +468,10 @@ async function placePreorder(request, env) {
 
   const cutoff = Date.parse(cutoffAt(popup));
   if (cutoff - now.getTime() < MIN_HOLD_MS)
-    return refuse("Pre-orders are closing and there isn’t enough time to complete payment. Walk-ins are welcome.", 409);
+    return refuse(
+      `Pre-orders are closing and there isn’t enough time to complete payment.${walkinsToo(welcomesWalkins(popup))}`,
+      409,
+    );
   const held = holdEnd(
     now,
     settings.holdMinutes,
@@ -555,8 +562,9 @@ async function placePreorder(request, env) {
 /** @param {Popup} popup @param {import("../domain/popup.js").Phase} phase */
 export function closedMessage(popup, phase) {
   if (phase === "upcoming") return `Pre-orders open ${shortMoment(opensAt(popup))}.`;
-  if (phase === "sold_out") return "Pre-orders are sold out. Walk-ins are welcome while slices last.";
-  if (phase === "closed" || phase === "live") return "Pre-orders are closed. Walk-ins are welcome while slices last.";
+  const walkins = walkinsToo(welcomesWalkins(popup));
+  if (phase === "sold_out") return `Pre-orders are sold out.${walkins}`;
+  if (phase === "closed" || phase === "live") return `Pre-orders are closed.${walkins}`;
   if (phase === "cancelled") return "This pop-up is cancelled.";
   return "This pop-up has ended.";
 }

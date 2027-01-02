@@ -128,7 +128,7 @@ export async function codeWait(db, email, clientKey, now) {
 /**
  * Sign this browser in with the code typed into it. Returns the new session's cookie, or why not.
  * @param {Request} request @param {Env} env @param {string} typed @param {Date} now
- * @returns {Promise<{ cookie: string } | "wrong" | "over">}
+ * @returns {Promise<{ cookie: string, email: string, emailKey: string } | "wrong" | "over">}
  */
 export async function redeemCode(request, env, typed, now) {
   const secret = codeCookie(env).read(request);
@@ -145,7 +145,7 @@ export async function redeemCode(request, env, typed, now) {
     { ...who, idHash: await sha256Hex(id), expiresAt: later(now, SESSION_TTL_MS) },
     at,
   );
-  return { cookie: sessionCookie(env).set(id) };
+  return { cookie: sessionCookie(env).set(id), email: who.email, emailKey: who.emailKey };
 }
 
 /**

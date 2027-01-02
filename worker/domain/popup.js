@@ -99,8 +99,7 @@ export const DOOR_GRACE_MS = 2 * 60 * 60_000;
 // Policy shown at purchase, on the pass and in emails, one place to change each. Customers read these word for word, so
 // keep notes to Marina out of the text. Marina still has to confirm the no-show rule and the refund after a change; the
 // days a refund takes are the refunds page's (site/refunds/index.html).
-export const NO_SHOW_POLICY =
-  "Passes not collected by the end of the pop-up aren’t refunded, and the slices go to walk-ins.";
+export const NO_SHOW_POLICY = "Passes not collected by the end of the pop-up aren’t refunded.";
 export const BEARER_NOTE = "Anyone presenting this pass can collect. To send someone else, forward them the link.";
 export const REFUND_TIMING = "The money usually reaches you within 7 to 14 days, depending on your bank.";
 export const REFUND_ON_CHANGE = "If the new details don't work for you, reply to this email and we'll refund you.";
@@ -234,6 +233,15 @@ export function phaseOf(p, inv, now, { list = false } = {}) {
 
 /** A pop-up with no flavours, or with every slice kept for walk-ins, takes no pre-orders. @param {PopupFields} p */
 export const offersPreorders = (p) => p.flavours.reduce((n, f) => n + f.stock, 0) - p.walkinReserve > 0;
+
+/**
+ * Whether the website and emails may say walk-ins are welcome: only when Marina keeps slices for them, or sells nothing
+ * ahead. With no reserve, pre-orders can take every slice, so nobody is told to turn up for one. @param {PopupFields} p
+ */
+export const welcomesWalkins = (p) => p.walkinReserve > 0 || !offersPreorders(p);
+
+/** What follows "Pre-orders are closed." and the like. @param {boolean} walkins  See welcomesWalkins. */
+export const walkinsToo = (walkins) => (walkins ? " Walk-ins are welcome while slices last." : "");
 
 /**
  * The last call goes in the last hours of early access, to whoever was told at least a few hours before: the priority
@@ -587,7 +595,7 @@ export function preorderProblem(p, { inv, usage, kept }, order, person, onList) 
   }
   if (inv.poolLeft < order.slices)
     return inv.poolLeft === 0
-      ? "Pre-orders are sold out. Walk-ins are welcome while slices last."
+      ? `Pre-orders are sold out.${walkinsToo(welcomesWalkins(p))}`
       : `Only ${slicesText(inv.poolLeft)} available to pre-order. Reduce the quantity.`;
   const forOthers = leftForOthers({ inv, kept });
   if (!onList && forOthers < order.slices)

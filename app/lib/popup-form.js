@@ -298,6 +298,7 @@ export function summarise(v, now) {
             text: [
               `${count(total, "slice")}: ${preorder} for pre-orders${reserve ? `, ${reserve} reserved for walk-ins` : ""}.`,
               price ? `Maximum revenue: ${ringgit(total * price)}.` : "",
+              reserve ? "" : "With no walk-in reserve, the website says slices are by pre-order only.",
             ]
               .filter(Boolean)
               .join(" "),

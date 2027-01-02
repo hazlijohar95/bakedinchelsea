@@ -50,6 +50,7 @@ import { COVERED, cakeArt, room, roomStyle, scene } from "../shop/scene.js";
  * @property {string} cake  The cake drawn for this visitor, which they build. Its room is the page's colour.
  * @property {import("../domain/waitlist.js").Offer} offer  The cakes and slices to ask about.
  * @property {{ title: string, url: string } | null} popup  The pop-up it's for, once published.
+ * @property {boolean} over  That pop-up is cancelled or takes no more pre-orders, so no invitation is still to come.
  * @property {string} turnstileSiteKey
  * @property {Record<string, string>} carry  The share code and utm values the visitor arrived with.
  * @property {Refused | null} refused
@@ -276,10 +277,18 @@ function body(v) {
   <h2 class="h2">The waitlist opens ${shortMoment(v.waitlist.opensAt)}</h2>
   <p>It closes ${shortMoment(v.waitlist.closesAt)}. Joining early doesn’t affect selection.</p>
 </div>`;
+  const thanks = html`Thank you to everyone who joined${v.count >= SHOW_COUNT_FROM ? html`, all ${v.count.toLocaleString("en-GB")} of you` : ""}.`;
+  if (v.phase === "closed" && v.over)
+    return html`<div class="wl-panel">
+  <h2 class="h2">The waitlist is closed</h2>
+  <p>${thanks} Pre-orders${v.popup ? ` for ${v.popup.title}` : ""} are finished.</p>
+  <p><a class="btn btn--ink" href="/account/news">Email me next time</a></p>
+  ${v.popup ? html`<p><a href="${v.popup.url}">View ${v.popup.title}</a></p>` : ""}
+</div>`;
   if (v.phase === "closed")
     return html`<div class="wl-panel">
   <h2 class="h2">The waitlist is closed</h2>
-  <p>Thank you to everyone who joined${v.count >= SHOW_COUNT_FROM ? html`, all ${v.count.toLocaleString("en-GB")} of you` : ""}. Entries are under review. Invitations are sent by email.</p>
+  <p>${thanks} Entries are under review. Invitations are sent by email.</p>
   ${v.member ? html`<p><a class="btn btn--ink" href="/account">View my entry</a></p>` : v.popup ? html`<p><a class="btn btn--ink" href="${v.popup.url}">View ${v.popup.title}</a></p>` : ""}
 </div>`;
   if (v.member)
@@ -301,17 +310,21 @@ const steps = (v) => [
   ],
 ];
 
-/** @type {[string, string | Html][]} */
-const QUESTIONS = [
+/** What people ask. Once it has closed there is no joining and no moving up, only who is chosen. @param {PageView} v @returns {[string, string | Html][]} */
+const faq = (v) => [
   [
     "Is it first come, first served?",
     "No. Joining early doesn’t affect selection. Priority is given to the priority list, then returning customers, then other entries based on their answers.",
   ],
-  [
-    "How can I improve my chances?",
-    "Confirm your email with the code we send, then share your referral link. Each friend who joins and confirms their email moves you up (maximum 3).",
-  ],
-  ["What if I’m not invited?", "Remaining slices go on sale to everyone, including walk-ins."],
+  ...(v.phase === "closed"
+    ? []
+    : /** @type {[string, string][]} */ ([
+        [
+          "How can I improve my chances?",
+          "Confirm your email with the code we send, then share your referral link. Each friend who joins and confirms their email moves you up (maximum 3).",
+        ],
+      ])),
+  ["What if I’m not invited?", "Any slices left go on sale to everyone after early access."],
   [
     "I didn’t receive a code",
     html`Your entry is still saved. Check your spam folder or <a href="/account?new">request a new code</a>.`,
@@ -331,7 +344,7 @@ export function waitlistPage(v) {
       : ""
   }<article class="wl" data-phase="${v.phase}">
   <header class="billboard">
-    ${scene({ room: BUILDS[v.cake].room, cake: v.cake, format: "tall", title: ["Save me", "a slice."], line: html`${w.title} waitlist.<br>If you’re invited, you order early.`, evening: true })}
+    ${scene({ room: BUILDS[v.cake].room, cake: v.cake, format: "tall", title: ["Save me", "a slice."], line: v.over ? `${w.title} waitlist.` : html`${w.title} waitlist.<br>If you’re invited, you order early.`, evening: true })}
     <div class="billboard__actions">
       ${sideNote(v)}
       ${v.phase !== "open" ? "" : v.member ? html`<a class="btn btn--ink btn--lg" href="/account">Go to my account</a>` : html`<a class="btn btn--ink btn--lg" href="#join" id="wl-open">Join the waitlist</a>`}
@@ -349,11 +362,15 @@ export function waitlistPage(v) {
   </section>`
   }
 
-  <section class="wl-faq" aria-labelledby="wl-faq-title">
+  ${
+    v.phase === "closed" && v.over
+      ? ""
+      : html`<section class="wl-faq" aria-labelledby="wl-faq-title">
     <h2 class="h2" id="wl-faq-title">FAQ</h2>
     ${v.phase === "open" && v.count >= SHOW_COUNT_FROM ? html`<p><strong>${v.count.toLocaleString("en-GB")}</strong> people have joined.</p>` : ""}
-    ${QUESTIONS.map(([q, a]) => html`<details class="acc"><summary>${q}</summary><p>${a}</p></details>`)}
-  </section>
+    ${faq(v).map(([q, a]) => html`<details class="acc"><summary>${q}</summary><p>${a}</p></details>`)}
+  </section>`
+  }
 </article>`;
 }
 

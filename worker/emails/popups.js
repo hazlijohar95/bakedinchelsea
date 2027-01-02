@@ -13,6 +13,7 @@ import {
   STAMPS_FOR_REWARD,
   slicesText,
   sliceWord,
+  welcomesWalkins,
   whenText,
   windowsOf,
   windowText,
@@ -176,10 +177,14 @@ export function passCancelled(p, pass, siteUrl) {
     lede: `We're refunding your ${rm(pass.totalSen)} in full. There's nothing you need to do.`,
     blocks: [
       ...refundBlocks(p, pass),
-      {
-        kind: "text",
-        text: "Changed your mind? The pop-up still goes ahead, and walk-ins are welcome while slices last.",
-      },
+      ...(welcomesWalkins(p)
+        ? [
+            {
+              kind: /** @type {const} */ ("text"),
+              text: "Changed your mind? The pop-up still goes ahead, and walk-ins are welcome while slices last.",
+            },
+          ]
+        : []),
     ],
   });
 }

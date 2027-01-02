@@ -13,6 +13,7 @@ import {
   phaseOf,
   selling,
   usageWithout,
+  welcomesWalkins,
   windowsOf,
 } from "./popup.js";
 
@@ -71,6 +72,8 @@ export function publicView({ popup: p, usage, inv, kept, phase, listPhase }, wai
     asList: false,
     waitlist: phase === "upcoming" || phase === "early" ? waitlist : null,
     preorders: offersPreorders(p),
+    /** Whether to say walk-ins are welcome. */
+    walkins: welcomesWalkins(p),
     selling: selling(phase),
     priceSen: p.priceSen,
     perPersonMax: p.perPersonMax,
@@ -97,6 +100,12 @@ export function publicView({ popup: p, usage, inv, kept, phase, listPhase }, wai
 }
 
 /** @typedef {ReturnType<typeof publicView>} PublicPopup */
+
+/**
+ * Whether nothing can be bought any more, ahead or at the table: all that is left is for pass holders to collect.
+ * @param {Pick<PublicPopup, "phase" | "walkins">} v
+ */
+export const onlyCollecting = (v) => !v.walkins && (v.phase === "closed" || v.phase === "live");
 
 /**
  * The same, as someone Marina has let in already sees it: told on the priority list, or invited from the waitlist to

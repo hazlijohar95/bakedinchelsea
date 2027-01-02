@@ -11,13 +11,14 @@ import { holding, num, text } from "./rows.js";
 
 /**
  * Everyone who agreed, once each: in their account, or on a waitlist signup they confirmed. Anyone can type someone
- * else's address into a form, so a signup nobody confirmed doesn't count.
+ * else's address into a form, so a signup nobody confirmed doesn't count. Whoever asked at /account/news may have given no
+ * name there, so one from their signup comes first.
  */
 const AGREED = `SELECT DISTINCT ON (a.email_key) a.email_key, a.email, a.name FROM (
     SELECT 0 AS after, email_key, email, name, updated_at FROM account_profiles WHERE updates = 1
     UNION ALL SELECT 1, email_key, email, name, updated_at FROM waitlist_entries
       WHERE updates = 1 AND confirmed_at IS NOT NULL
-  ) AS a WHERE a.email <> '' ORDER BY a.email_key, a.after, a.updated_at DESC`;
+  ) AS a WHERE a.email <> '' ORDER BY a.email_key, a.name = '', a.after, a.updated_at DESC`;
 
 /**
  * Those of them who won't hear about this pop-up another way: they have no pass, didn't join its waitlist, weren't

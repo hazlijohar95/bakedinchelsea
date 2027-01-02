@@ -3,7 +3,15 @@
 // waitlist or bought something has one already, so there is no sign-up. Asking for a code answers the same for every
 // address, so nobody can find out who is a customer. docs/accounts.md explains it.
 
-import { confirmSignup, detailsOf, hasRecords, recordsOfAccount, saveDetails, signupLink } from "../db/accounts.js";
+import {
+  confirmSignup,
+  detailsOf,
+  hasRecords,
+  recordsOfAccount,
+  saveDetails,
+  signupLink,
+  startUpdates,
+} from "../db/accounts.js";
 import { listProducts } from "../db/menu.js";
 import { getsNews, stopNews } from "../db/news.js";
 import { addOccasion, occasionExists, occasionsOf, removeOccasion } from "../db/occasions.js";
@@ -12,17 +20,18 @@ import { passportOf } from "../db/passes.js";
 import { pointsOf } from "../db/points.js";
 import { listPopups } from "../db/popups.js";
 import { getSettings } from "../db/settings.js";
-import { currentWaitlist } from "../db/waitlist.js";
+import { currentWaitlist, entryKeys } from "../db/waitlist.js";
 import { websiteNow } from "../db/website.js";
 import { publicView } from "../domain/live.js";
 import { isYearDay, OCCASIONS_MAX } from "../domain/occasions.js";
-import { emailKey, passport } from "../domain/popup.js";
+import { emailKey, mailbox, passport } from "../domain/popup.js";
 import { clientKeyOf } from "../guard.js";
 import { field, isEmail, json, normalisePhone, page, redirect, sameOrigin } from "../http.js";
 import { liveState } from "../popups/live.js";
 import { logEvent } from "../security/log.js";
+import { sameSecret } from "../security/secrets.js";
 import { shell } from "../shop/layout.js";
-import { datesPage, stopNewsPage, stopPage } from "./dates.js";
+import { datesPage, newsPage, stopNewsPage, stopPage } from "./dates.js";
 import { codeEmail, codeRoom, deliverCode } from "./notify.js";
 import { accountPage, detailsPage, noReceipt, receiptPage, signInPage } from "./pages.js";
 import {
@@ -42,8 +51,10 @@ import {
 
 const HOME = "/account";
 const DATES = `${HOME}/dates`;
+/** Where someone asks to hear about the next pop-up. */
+const NEWS = `${HOME}/news`;
 /** The account's own pages that signing in can lead to. Nothing else gets through, so a link can't send anyone away. */
-const OWN_PAGE = /^(?:dates|details|receipt\/BIC-[A-Z0-9]{6})$/;
+const OWN_PAGE = /^(?:dates|details|news|receipt\/BIC-[A-Z0-9]{6})$/;
 /** What `?next=` says, or the page asked for while signed out. @param {URL} url */
 const wanted = (url) => {
   const path = url.pathname.replace(/\/+$/, "").slice(HOME.length + 1);
@@ -110,6 +121,7 @@ export async function accountRoutes(request, env, ctx, url) {
       await stopNews(env.DB, news[1]);
       return show(url, "Unsubscribed", stopNewsPage(true));
     }
+    if (path === NEWS) return askForNews(request, env, now);
     if (path === DATES) return addDate(request, env, url, now);
     if (path === `${DATES}/remove`) return removeDate(request, env, now);
     if (path === `${HOME}/sign-in`) return askForCode(request, env, ctx, url, now);
@@ -139,6 +151,15 @@ export async function accountRoutes(request, env, ctx, url) {
 
   if (stop) return show(url, "Stop reminder", stopPage(!(await occasionExists(env.DB, stop[1]))));
   if (news) return show(url, "Unsubscribe from pop-up emails", stopNewsPage(!(await getsNews(env.DB, news[1]))));
+
+  if (path === NEWS) {
+    const link = linkOf(url.searchParams);
+    const reader = await newsReader(request, env, link, now);
+    if (!reader) return show(url, "Hear about the next pop-up", await signedOut(request, env, url, now));
+    const { updates } = await detailsOf(env.DB, reader.emailKey);
+    const body = newsPage({ email: reader.email, on: updates, link });
+    return show(url, "Hear about the next pop-up", body, { cookie: reader.renewal });
+  }
 
   const receipt = /^\/account\/receipt\/(BIC-[A-Z0-9]{6})$/.exec(path);
   const details = path === `${HOME}/details`;
@@ -258,6 +279,8 @@ async function enterCode(request, env, url, now) {
   const script = fromScript(request);
   const result = await redeemCode(request, env, await typed(request, "code"), now);
   if (typeof result === "object") {
+    // The page that asked for the code said what entering it does.
+    if (wanted(url) === "news") await startUpdates(env.DB, result, now.toISOString());
     const headers = new Headers({ "set-cookie": result.cookie });
     headers.append("set-cookie", codeCookie(env).clear());
     return script ? json({ ok: true, url: nextOf(url) }, { headers }) : redirect(nextOf(url), headers);
@@ -268,6 +291,35 @@ async function enterCode(request, env, url, now) {
   const email = waiting?.email ?? "";
   const view = waiting?.live ? { sentTo: email, error: WRONG_CODE } : { sentTo: null, email, error: ASK_AGAIN };
   return show(url, "Sign in", signIn(env, url, view), { status: 400 });
+}
+
+/** The values of a waitlist signup's own link. @param {{ get(name: string): unknown }} values */
+const linkOf = (values) => {
+  const [w, k] = ["w", "k"].map((name) => String(values.get(name) ?? "").slice(0, 64));
+  return w && k ? { w, k } : null;
+};
+
+/**
+ * Who is asking to hear about the next pop-up: whoever a "not this time" email was sent to, by the link in it, or
+ * whoever is signed in here. Both have shown the address is theirs.
+ * @param {Request} request @param {Env} env @param {{ w: string, k: string } | null} link @param {Date} now
+ * @returns {Promise<{ email: string, emailKey: string, renewal: string | null } | null>}
+ */
+async function newsReader(request, env, link, now) {
+  const entry = link && (await entryKeys(env.DB, link.w));
+  if (entry?.email && sameSecret(link?.k ?? "", entry.accessKey))
+    return { email: mailbox(entry.email), emailKey: emailKey(entry.email), renewal: null };
+  return accountSession(request, env, now);
+}
+
+/** "Email me", on that page. @param {Request} request @param {Env} env @param {Date} now */
+async function askForNews(request, env, now) {
+  const link = linkOf(await request.formData().catch(() => new FormData()));
+  const reader = await newsReader(request, env, link, now);
+  if (!reader) return redirect(NEWS);
+  await startUpdates(env.DB, reader, now.toISOString());
+  const back = link ? `${NEWS}?${new URLSearchParams(link)}` : NEWS;
+  return redirect(back, reader.renewal ? { "set-cookie": reader.renewal } : {});
 }
 
 /** Save the name, phone and email choice for next time. @param {Request} request @param {Env} env @param {URL} url @param {Date} now */

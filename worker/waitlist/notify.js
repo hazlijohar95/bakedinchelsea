@@ -164,7 +164,8 @@ export async function runWaitlistSchedules(env, now) {
       "waitlist_regret",
       due.map(async (e) => {
         const [w, p] = await Promise.all([c.waitlist(e.waitlistId), e.popupId ? c.popup(e.popupId) : null]);
-        if (w) await waitlistEmail(env, "waitlist_regret", e, words.notThisTime(e, w, p, env.SITE_URL, now));
+        const soldOut = p !== null && (await c.live(p)).phase === "sold_out";
+        if (w) await waitlistEmail(env, "waitlist_regret", e, words.notThisTime(e, w, p, soldOut, env.SITE_URL, now));
       }),
     );
   }

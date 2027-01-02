@@ -1118,6 +1118,65 @@ test("after it closes nothing more lands", async () => {
   assert.equal(await entryOf("aisha@example.com"), null);
 });
 
+test("once it has closed the page asks for nothing, and once pre-orders are over it offers the next pop-up", async () => {
+  await earlyPopup("popup-02");
+  await openWaitlist({ opensIn: -5 * DAY, closesIn: -MIN, popupId: "popup-02" });
+  const choosing = (await get("/waitlist")).text;
+  assert.match(choosing, /Entries are under review[\s\S]*What if I’m not invited\?/);
+  assert.match(choosing, /content="The waitlist for [^"]+ is closed\."/);
+  assert.doesNotMatch(choosing, /improve my chances|account\/news/);
+
+  await sql()
+    .prepare("UPDATE popups SET opens_at = ?, cutoff_at = ?")
+    .bind(myt(Date.now() - HOUR), myt(Date.now() - MIN))
+    .run();
+  const over = (await get("/waitlist")).text;
+  assert.match(over, /The waitlist is closed<[\s\S]*are finished\.[\s\S]*href="\/account\/news"/);
+  assert.doesNotMatch(over, /under review|Invitations are sent|you order early|>FAQ<\/h2>/);
+
+  await sql().prepare("UPDATE popups SET status = 'cancelled', cutoff_at = NULL").run();
+  const off = (await get("/waitlist")).text;
+  assert.match(off, /Pre-orders are finished\.[\s\S]*href="\/account\/news"/);
+  assert.doesNotMatch(off, /under review|Invitations are sent/);
+});
+
+test("“not this time” mentions slices only while some can be bought, and offers the next pop-up", async () => {
+  await earlyPopup("popup-02");
+  await openWaitlist({ popupId: "popup-02" });
+  await join({ email: "a@example.com", phone: "0121111111", updates: "" });
+  await join({ email: "b@example.com", phone: "0122222222", updates: "1" });
+  await sql().prepare("UPDATE waitlist_entries SET confirmed_at = created_at").run();
+  const told = async () => {
+    await sql().prepare("DELETE FROM notifications WHERE kind = 'waitlist_regret'").run();
+    await sql().prepare("UPDATE waitlist_entries SET declined_at = NULL").run();
+    emails = [];
+    await run(declineRest, { waitlistId: "waitlist-01" });
+    assert.equal(emails.length, 2);
+    return Object.fromEntries(emails.map((m) => [m.to, m.text]));
+  };
+  await sql()
+    .prepare("UPDATE waitlists SET closes_at = ?")
+    .bind(myt(Date.now() - MIN))
+    .run();
+  const open = await told();
+  assert.match(open["a@example.com"], /pre-orders open to everyone/);
+  assert.doesNotMatch(open["a@example.com"], /walk-ins/, "none are kept for them");
+  await sql().prepare("UPDATE popups SET walkin_reserve = 1").run();
+  assert.match((await told())["a@example.com"], /walk-ins can buy what's left/);
+
+  await sql()
+    .prepare("UPDATE popups SET walkin_reserve = 0, opens_at = ?, cutoff_at = ?")
+    .bind(myt(Date.now() - HOUR), myt(Date.now() - MIN))
+    .run();
+  const over = await told();
+  const { id, access_key: key } = await entryOf("a@example.com");
+  for (const text of Object.values(over))
+    assert.doesNotMatch(text, /may still get|pre-orders|walk-ins|slices are left/i);
+  assert.ok(over["a@example.com"].includes(`/account/news?w=${id}&k=${key}`));
+  assert.match(over["b@example.com"], /We'll email you when the next pop-up is announced/);
+  assert.doesNotMatch(over["b@example.com"], /account\/news/, "she asked already");
+});
+
 // ---- Ranking, inviting and buying ----
 
 /** Three signups: a stranger who joined first, someone from the last pop-up's priority list, and a thoughtful answer. */

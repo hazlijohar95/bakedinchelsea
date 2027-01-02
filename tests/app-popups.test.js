@@ -542,7 +542,10 @@ test("editor: rows fold to the filled ones and one to type in, and the summaries
     valuesOfDraft(rows, { isNew: false, published: false, saved: { startsAt: v.popup.startsAt, cutoffAt: null } }),
     new Date(),
   );
-  assert.deepEqual(sum.slices, { text: "12 slices: 12 for pre-orders. Maximum revenue: RM360.", warn: false });
+  assert.deepEqual(sum.slices, {
+    text: "12 slices: 12 for pre-orders. Maximum revenue: RM360. With no walk-in reserve, the website says slices are by pre-order only.",
+    warn: false,
+  });
   assert.deepEqual(sum.timeline[0], { label: "Pre-orders open", text: "on publishing" });
   assert.equal(sum.address, null, "a saved pop-up's address can't change, so there's no preview");
 });

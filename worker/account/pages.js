@@ -5,10 +5,10 @@ import { icon } from "../../site/js/icons.js";
 import { qrSvg } from "../../site/js/qr.js";
 import { pointsText, worthSen } from "../../site/js/shop/points.js";
 import { dayMonthYear, fullMoment, isDate, longDate, shortMoment, todayInMalaysia } from "../domain/dates.js";
-import { forList } from "../domain/live.js";
+import { forList, onlyCollecting } from "../domain/live.js";
 import { rm } from "../domain/money.js";
 import { CONFIRMED, orderAgain, STATUSES } from "../domain/order.js";
-import { BEARER_NOTE, passStage, sliceWord, whenText, windowText } from "../domain/popup.js";
+import { BEARER_NOTE, passStage, sliceWord, walkinsToo, whenText, windowText } from "../domain/popup.js";
 import { slotText } from "../domain/settings.js";
 import { waitlistPhase } from "../domain/waitlist.js";
 import { passUrl } from "../emails/popups.js";
@@ -38,26 +38,28 @@ const REQUEST_DAYS = 60;
 /**
  * The box for the code once one is on its way to `sentTo`, else the box for the email it goes to.
  * @param {{ sentTo: string | null, email?: string, error?: string, note?: string, query?: string, turnstileSiteKey: string }} v
- *   `note`: something to know first. `query`: where to go once signed in, as "?next=…", or "".
+ *   `note`: something to know first. `query`: where to go once signed in, as "?next=…", or "". From "?next=news" the code
+ *   also signs them up to hear about the next pop-up, and the page says so.
  */
 export function signInPage({ sentTo, email = "", error = "", note = "", query = "", turnstileSiteKey }) {
   const said = note && html`<p class="notice" role="status">${note}</p>`;
+  const news = query === "?next=news";
   if (sentTo)
     return html`<article class="acct acct--slim">
   <h1 class="h1">Check your email</h1>
-  <p class="lede">Enter the 6-digit code sent to <strong class="acct__email">${sentTo}</strong>. It expires in 15 minutes and only works in this browser.</p>
+  <p class="lede">Enter the 6-digit code sent to <strong class="acct__email">${sentTo}</strong>. It expires in 15 minutes and only works in this browser.${news ? " Entering it signs you up for emails about future pop-ups." : ""}</p>
   ${said}
   ${codeForm(error, query)}
   <p class="muted">Didn’t receive it? Check your spam folder or <a href="/account?new${query.replace("?", "&")}">request a new code</a>.</p>
 </article>`;
   return html`<article class="acct acct--slim">
-  <h1 class="h1">Sign in</h1>
+  <h1 class="h1">${news ? "Hear about the next pop-up" : "Sign in"}</h1>
   ${said}
-  <p class="lede">View your waitlist status, passes and orders. We’ll email you a one-time code.</p>
+  <p class="lede">${news ? "We’ll email you when it’s announced. First, we’ll send a one-time code to check the address is yours." : "View your waitlist status, passes and orders. We’ll email you a one-time code."}</p>
   <form class="acct__sign-in" action="/account/sign-in${query}" method="post">
     <label class="field__label" for="email">Email</label>
     <input class="input" id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" required maxlength="254" value="${email}" aria-describedby="email-hint email-error" ${error ? raw('aria-invalid="true"') : ""}>
-    <p class="field__hint" id="email-hint">Use the email address from your order or waitlist signup.</p>
+    <p class="field__hint" id="email-hint">${news ? "You can unsubscribe at any time." : "Use the email address from your order or waitlist signup."}</p>
     <p class="field__error" id="email-error" role="alert" ${error ? "" : raw("hidden")}>${error}</p>
     ${botCheckWidget(turnstileSiteKey, { quiet: true, dark: true })}
     <button class="btn btn--ink" type="submit">Send code</button>
@@ -237,6 +239,7 @@ function wayIn(v, { signups, placeId, toldOf }, passport) {
  * @param {PublicPopup} v @param {WayIn | null} way @param {string | null} stampsPhone  See accountPage.
  */
 function popupCard(v, way, stampsPhone) {
+  if (onlyCollecting(v)) return missedCard(v);
   const onList = way?.onList ?? false;
   const choosing = v.phase === "early" || v.phase === "open";
   // Once it's open to everyone, nothing is kept for the list any more.
@@ -250,10 +253,10 @@ function popupCard(v, way, stampsPhone) {
         : v.phase === "open"
           ? html`Pre-order${v.cutoffAt ? html` until <strong>${shortMoment(v.cutoffAt)}</strong>,` : ""} while slices last.`
           : v.phase === "sold_out"
-            ? "Pre-orders are sold out. Walk-ins are welcome while slices last."
-            : "Pre-orders are closed. Walk-ins are welcome while slices last.";
+            ? `Pre-orders are sold out.${walkinsToo(v.walkins)}`
+            : `Pre-orders are closed.${walkinsToo(v.walkins)}`;
   return html`<section class="acct-card acct-card--blush" data-popup="${v.id}" data-phase="${v.phase}" ${onList ? raw("data-on-list") : ""} ${v.asList ? raw("data-for-list") : ""}>
-  <p class="label">${way?.label ?? (v.phase === "open" ? "Open now" : v.phase === "live" ? "On now" : "Walk-ins welcome")}</p>
+  <p class="label">${way?.label ?? (v.phase === "open" ? "Open now" : v.phase === "live" ? "On now" : v.walkins ? "Walk-ins welcome" : "Sold out")}</p>
   <h2 class="h2">${v.title}</h2>
   <p>${whenText({ startsAt: v.start, endsAt: v.end })}<br>${v.venue}, ${v.area}</p>
   <p>${when}</p>
@@ -263,6 +266,18 @@ function popupCard(v, way, stampsPhone) {
   ${way && choosing ? html`<p class="muted small">Slices aren’t reserved until checkout. Your ${way.once} is valid for one pre-order.</p>` : ""}
 </section>`;
 }
+
+/**
+ * A pop-up whose pre-orders are finished, with nothing for sale on the day, for someone who was on its waitlist or had
+ * a way in and has no pass.
+ * @param {PublicPopup} v
+ */
+const missedCard = (v) => html`<section class="acct-card" data-popup="${v.id}" data-phase="${v.phase}">
+  <p class="label">Pre-orders finished</p>
+  <h2 class="h2">${v.title}</h2>
+  <p>Slices were sold by pre-order only.</p>
+  <p class="acct-card__actions"><a class="btn btn--ink" href="/account/news">Email me next time</a></p>
+</section>`;
 
 /** @param {AccountSignup} s @param {PublicPopup | null} popup @param {string} siteUrl @param {Date} now */
 function waitlistCard(s, popup, siteUrl, now) {

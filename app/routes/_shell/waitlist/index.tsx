@@ -437,8 +437,8 @@ function Decline({ v }: { v: Ready }) {
       {waiting > 0 ? (
         <ActionForm action={declineRest} hidden={{ waitlistId: v.waitlist.id }}>
           <p className="hint">
-            Notifies the {count(waiting, "person", "people")} not invited, including when remaining slices go on sale.
-            Finish sending invitations first.
+            Notifies the {count(waiting, "person", "people")} not invited, and offers to email them about the next
+            pop-up. It mentions slices on sale only if there are any. Finish sending invitations first.
           </p>
           <div>
             <button

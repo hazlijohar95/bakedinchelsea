@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { accountRoutes } from "../worker/account/public.js";
+import { startUpdates } from "../worker/db/accounts.js";
 import { insertPassIfRoom } from "../worker/db/passes.js";
 import { deleteDraft, insertPopup, setPopupStatus } from "../worker/db/popups.js";
 import { insertPriorityEntry } from "../worker/db/priority.js";
@@ -329,4 +330,17 @@ test("the waitlist's emails and sign-in codes go by Resend too, an order's don't
   await assert.rejects(email(env, "account_code", "c2", "dina@example.com", mail));
   answer = () => 200;
   assert.ok(await email(env, "account_code", "c2", "dina@example.com", mail), "one that failed can go again");
+});
+
+test("someone who gave no name is greeted by the one on their signup, or by none", async () => {
+  await waitlist("waitlist-01", null);
+  const at = new Date().toISOString();
+  await signup("mei@example.com", "waitlist-01", true);
+  await startUpdates(h.db, { email: "mei@example.com", emailKey: "mei@example.com" }, at);
+  await startUpdates(h.db, { email: "new@example.com", emailKey: "new@example.com" }, at);
+  await start();
+  await cron();
+  const heading = Object.fromEntries(sent.map((s) => [s.mail.to[0], /another pop-up[^.]*\./i.exec(s.mail.text)?.[0]]));
+  assert.match(heading["mei@example.com"] ?? "", /another pop-up, Mei\.$/i);
+  assert.match(heading["new@example.com"] ?? "", /another pop-up\.$/i);
 });

@@ -20,7 +20,7 @@ import {
   menuCakes,
 } from "../db/waitlist.js";
 import { DRAWN } from "../domain/catalog.js";
-import { emailKey } from "../domain/popup.js";
+import { cutoffAt, emailKey } from "../domain/popup.js";
 import {
   flavourChoices,
   joinUrl,
@@ -175,6 +175,8 @@ async function showPage(request, env, url, refused, done, status = 200, cake = "
     count,
     offer,
     popup: popup?.status === "published" ? { title: popup.title, url: `/popups/${popup.id}` } : null,
+    over:
+      popup?.status === "cancelled" || (popup?.status === "published" && now.getTime() >= Date.parse(cutoffAt(popup))),
     turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? "",
     carry,
     refused,
@@ -188,7 +190,10 @@ async function showPage(request, env, url, refused, done, status = 200, cake = "
   return page(
     shell({
       title: `${w.title} waitlist · Baked in Chelsea`,
-      description: `Join ${theWaitlist(w.title)}. Slices are cut by hand, so invitations to pre-order go out by email. Not first come, first served.`,
+      description:
+        phase === "closed"
+          ? `The waitlist for ${w.title} is closed.`
+          : `Join ${theWaitlist(w.title)}. Slices are cut by hand, so invitations to pre-order go out by email. Not first come, first served.`,
       body: waitlistPage(view),
       url,
       script: "waitlist.js",

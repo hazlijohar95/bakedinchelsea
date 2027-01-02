@@ -4,6 +4,7 @@
 
 import { CONFIRMED, newAccessKey, randomCode } from "../domain/order.js";
 import { emailKey, mailbox } from "../domain/popup.js";
+import { hearsNews } from "./accounts.js";
 import { sendable } from "./ledger.js";
 import { holding, record } from "./rows.js";
 
@@ -736,11 +737,14 @@ export async function cancelledInvites(db, now, limit) {
   return results.map(toOutgoing);
 }
 
-/** "Not this time" emails Marina asked for that haven't gone. @param {Database} db @param {Date} now @param {number} limit */
+/**
+ * "Not this time" emails Marina asked for that haven't gone. `hears`: they get the emails about later pop-ups already.
+ * @param {Database} db @param {Date} now @param {number} limit @returns {Promise<(Outgoing & { hears: boolean })[]>}
+ */
 export async function declinesToSend(db, now, limit) {
   const { results } = await db
     .prepare(
-      `SELECT e.id, e.waitlist_id, e.access_key, e.code, e.name, e.email, w.popup_id
+      `SELECT e.id, e.waitlist_id, e.access_key, e.code, e.name, e.email, w.popup_id, ${hearsNews("e.email_key")} AS hears
        FROM waitlist_entries e JOIN waitlists w ON w.id = e.waitlist_id
        WHERE e.declined_at IS NOT NULL AND e.email <> '' AND ${LEFT_OUT}
          AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_regret' AND n.ref = e.id)
@@ -749,7 +753,7 @@ export async function declinesToSend(db, now, limit) {
     )
     .bind(now.toISOString(), limit)
     .all();
-  return results.map(toOutgoing);
+  return results.map((r) => ({ ...toOutgoing(r), hears: r.hears === 1 }));
 }
 
 /**

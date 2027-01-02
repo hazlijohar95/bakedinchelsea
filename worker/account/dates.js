@@ -103,6 +103,26 @@ export const stopPage = (gone) => html`<article class="acct acct--slim">
   }
 </article>`;
 
+/**
+ * Asking to hear about the next pop-up. `link`: they came from their "not this time" email, so the button sends its
+ * values back in place of a sign-in.
+ * @param {{ email: string, on: boolean, link: { w: string, k: string } | null }} v  `on`: they get these emails already.
+ */
+export const newsPage = ({ email, on, link }) => html`<article class="acct acct--slim">
+  <h1 class="h1">${on ? "You’re on the list" : "Hear about the next pop-up"}</h1>
+  <p class="lede">We’ll email <strong class="acct__email">${email}</strong> when the next pop-up is announced.</p>
+  ${
+    on
+      ? html`<p class="muted">Every one of those emails has a link to unsubscribe.</p>
+  <p><a class="btn" href="/">Back to the website</a></p>`
+      : html`<form action="/account/news" method="post">
+    ${link ? html`<input type="hidden" name="w" value="${link.w}"><input type="hidden" name="k" value="${link.k}">` : ""}
+    <button class="btn btn--ink" type="submit">Email me</button>
+  </form>
+  <p class="muted">You can unsubscribe at any time.</p>`
+  }
+</article>`;
+
 /** From the link in an email about a pop-up. @param {boolean} off  They have stopped, now or before. */
 export const stopNewsPage = (off) => html`<article class="acct acct--slim">
   <h1 class="h1">${off ? "Unsubscribed from pop-up emails" : "Unsubscribe from pop-up emails?"}</h1>

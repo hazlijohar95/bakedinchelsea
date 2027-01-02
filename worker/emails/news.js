@@ -41,7 +41,7 @@ export function nextPopup(reader, p, s, now, note = "") {
       subject: `${p.title}: ${whenText(p)}`,
       preheader: `${p.venue}, ${p.area}. ${howToBuy(p, now)}`,
       art: ART,
-      heading: `We're doing another pop-up, ${reader.name}.`,
+      heading: `We're doing another pop-up${reader.name && `, ${reader.name}`}.`,
       lede: "You asked to hear about the next one, so here it is.",
       blocks: [
         ...ownWords(note),

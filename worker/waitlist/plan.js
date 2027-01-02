@@ -73,12 +73,12 @@ export function inviteProblem(live, now) {
   const until = opensAt(p);
   if (!from || !until)
     return `Early access isn't configured for ${p.title}. Set the pre-order opening time and early access hours.`;
+  if (["closed", "live", "done", "cancelled"].includes(live.phase)) return `${p.title} isn't accepting pre-orders.`;
   if (now.getTime() >= Date.parse(until)) return `Pre-orders for ${p.title} are already open to everyone.`;
   // For someone let in already, which is the first an invitation could be used.
   if (live.listPhase === "sold_out") return `${p.title} is sold out.`;
   if (live.kept && !leftForOthers(live))
     return `The remaining ${live.kept} slices are reserved for the priority list. Add stock or reduce the priority list reserve to send more invitations.`;
-  if (["closed", "live", "done", "cancelled"].includes(live.phase)) return `${p.title} isn't accepting pre-orders.`;
   return null;
 }
 

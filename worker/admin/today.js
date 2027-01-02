@@ -11,7 +11,7 @@ import { addDays, daysBetween, todayInMalaysia } from "../domain/dates.js";
 import { momentsAhead } from "../domain/launch.js";
 import { liveOf } from "../domain/live.js";
 import { CONFIRMED } from "../domain/order.js";
-import { eventDate } from "../domain/popup.js";
+import { eventDate, welcomesWalkins } from "../domain/popup.js";
 import { invitesToMake } from "../waitlist/plan.js";
 import { bakingList } from "./calendar.js";
 import { failedEmails, needsYou, newsOf, REQUESTS_SHOWN, refundsOwed, uncollectedFrom } from "./inbox.js";
@@ -56,7 +56,7 @@ export function bakeNext(orders) {
  * @param {Live} live @param {{ total: number, lastDay: number, invited: number, closesAt: string } | null} waitlist
  * @param {Date} now @returns {Launch["figures"]}
  */
-function launchFigures({ inv, usage, phase }, waitlist, now) {
+function launchFigures({ popup, inv, usage, phase }, waitlist, now) {
   const onPasses = { n: usage.held, label: "slices sold or held" };
   const invited = waitlist?.invited ? [{ n: waitlist.invited, label: "invited" }] : [];
   if (phase === "upcoming") {
@@ -74,7 +74,7 @@ function launchFigures({ inv, usage, phase }, waitlist, now) {
   return [
     onPasses,
     phase === "closed"
-      ? { n: inv.left, label: "available for walk-ins" }
+      ? { n: inv.left, label: welcomesWalkins(popup) ? "available for walk-ins" : "not sold" }
       : { n: inv.poolLeft, label: "available to pre-order" },
     ...(phase === "early" ? invited : []),
   ];

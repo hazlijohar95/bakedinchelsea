@@ -6,7 +6,7 @@
 
 import { mapsUrl } from "../../site/js/maps.js";
 import { rm } from "../domain/money.js";
-import { cutoffAt, opensAt, sliceWord, whenText } from "../domain/popup.js";
+import { cutoffAt, opensAt, sliceWord, welcomesWalkins, whenText } from "../domain/popup.js";
 import { theWaitlist } from "../domain/waitlist.js";
 import { moment, ownWords, renderEmail } from "./layout.js";
 import { NEXT_POPUP } from "./popups.js";
@@ -30,6 +30,9 @@ export const shareOnWhatsApp = (w, link) =>
   `https://wa.me/?text=${encodeURIComponent(`I just joined the Baked in Chelsea ${w.title} waitlist. Join with my link: ${link}`)}`;
 /** The invitation's own link: it fills in their details on the pop-up page and is what lets them order early. @param {string} siteUrl @param {Pick<Outgoing, "id" | "accessKey">} e @param {string} popupId */
 export const inviteUrl = (siteUrl, e, popupId) => `${siteUrl}/popups/${popupId}?w=${e.id}&k=${e.accessKey}`;
+
+/** Asking to hear about the next pop-up, without signing in: the email it is in reached them. @param {string} siteUrl @param {Pick<Outgoing, "id" | "accessKey">} e */
+export const newsUrl = (siteUrl, e) => `${siteUrl}/account/news?w=${e.id}&k=${e.accessKey}`;
 
 /** The questions again, for the owner of this email: its two values let them change the answers. @param {string} siteUrl @param {Pick<Outgoing, "id" | "accessKey">} e */
 export const answersUrl = (siteUrl, e) => `${siteUrl}/waitlist?w=${e.id}&k=${e.accessKey}`;
@@ -178,27 +181,29 @@ export function invitationOff(p, siteUrl) {
 
 /**
  * How someone who wasn't invited can still get a slice, or null once they can't.
- * @param {Popup | null} p @param {Date} now
+ * @param {Popup | null} p @param {boolean} soldOut @param {Date} now
  */
-function stillAChance(p, now) {
+function stillAChance(p, soldOut, now) {
   const t = now.getTime();
   if (p?.status !== "published" || Date.parse(p.startsAt) <= t) return null;
   const until = opensAt(p);
-  const walkIns = "On the day, walk-ins can buy what's left at the table.";
-  if (until && Date.parse(until) > t)
-    return `If any slices are left after invitations, pre-orders open to everyone ${moment(until)}. ${walkIns}`;
-  return Date.parse(cutoffAt(p)) > t
-    ? `Pre-orders are open to everyone now, while slices last. ${walkIns}`
-    : `Pre-orders have closed. ${walkIns}`;
+  const walkIns = welcomesWalkins(p) ? "On the day, walk-ins can buy what's left at the table." : "";
+  const also = walkIns && ` ${walkIns}`;
+  if (soldOut || Date.parse(cutoffAt(p)) <= t) return walkIns && `Pre-orders have closed.${also}`;
+  return until && Date.parse(until) > t
+    ? `If any slices are left after invitations, pre-orders open to everyone ${moment(until)}.${also}`
+    : `Pre-orders are open to everyone now, while slices last.${also}`;
 }
 
 /**
- * "Not this time", to everyone Marina didn't invite. Mentions the general sale only while it can still happen.
- * @param {Outgoing} e @param {Waitlist} w @param {Popup | null} p @param {string} siteUrl @param {Date} now
+ * "Not this time", to everyone Marina didn't invite. Mentions the general sale and the table only while there can be
+ * something to buy, and offers to tell them about the next pop-up unless they have asked already.
+ * @param {Outgoing & { hears: boolean }} e  `hears`: they get the emails about later pop-ups.
+ * @param {Waitlist} w @param {Popup | null} p @param {boolean} soldOut @param {string} siteUrl @param {Date} now
  * @returns {Rendered}
  */
-export function notThisTime(e, w, p, siteUrl, now) {
-  const chance = stillAChance(p, now);
+export function notThisTime(e, w, p, soldOut, siteUrl, now) {
+  const chance = stillAChance(p, soldOut, now);
   return renderEmail({
     siteUrl,
     subject: `Not this time: ${theWaitlist(w.title)}`,
@@ -214,7 +219,13 @@ export function notThisTime(e, w, p, siteUrl, now) {
             { kind: "button", label: "See the pop-up", href: `${siteUrl}/popups/${p.id}` },
           ])
         : []),
-      { kind: "text", text: NEXT_POPUP },
+      { kind: "section", text: "The next one" },
+      ...(e.hears
+        ? /** @type {Block[]} */ ([{ kind: "text", text: "We'll email you when the next pop-up is announced." }])
+        : /** @type {Block[]} */ ([
+            { kind: "text", text: "Want to know when the next pop-up is announced? Tap below and we'll email you." },
+            { kind: chance ? "link" : "button", label: "Email me about the next one", href: newsUrl(siteUrl, e) },
+          ])),
     ],
   });
 }
