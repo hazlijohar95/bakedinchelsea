@@ -4,8 +4,8 @@
 
 import { returnPath, withFlash } from "../admin/shared/ui.js";
 import { PAGE_SIZE, SHOWS } from "../admin/shared/waitlist.js";
-import { getPopup, listPopups } from "../db/popups.js";
-import { emailsAndSales } from "../db/priority.js";
+import { getPopup, listPopups, startRounds, stopRounds } from "../db/popups.js";
+import { emailsAndSales, priorityTold } from "../db/priority.js";
 import {
   closeWaitlistNow,
   countEntries,
@@ -27,13 +27,24 @@ import {
 } from "../db/waitlist.js";
 import { dateTime, todayInMalaysia } from "../domain/dates.js";
 import { earlyFrom, earlyUntil, inviteOnly, mytInstant, mytParts } from "../domain/popup.js";
+import { daytime, KEEP, listTurnEnds, nextDaytime, toOpen } from "../domain/rounds.js";
 import { BEEN, offerOf, opensBeforeWaitlistCloses, SOURCES, waitlistPhase } from "../domain/waitlist.js";
 import { inviteUrl } from "../emails/waitlist.js";
 import { field } from "../http.js";
 import { livePopup } from "../popups/live.js";
 import { broughtOf, insightsOf, referrersOf, salesInsightsOf } from "./insights.js";
 import { runWaitlistSchedules, sendInvitations } from "./notify.js";
-import { emailsFrom, invitable, invitePlan, inviteProblem, nextUp, passState, rank, scheduled } from "./plan.js";
+import {
+  emailsFrom,
+  invitable,
+  invitePlan,
+  inviteProblem,
+  nextUp,
+  passState,
+  rank,
+  roundsProblem,
+  scheduled,
+} from "./plan.js";
 
 /** @typedef {import("../admin/shared/waitlist.js").Show} Show */
 /** @typedef {import("../admin/app.js").AdminCtx} AdminCtx */
@@ -124,6 +135,38 @@ async function chosenWaitlist(c, id) {
 }
 
 /**
+ * Automatic invitations as the page shows them: what starting would do, or how they stand. Null without a pop-up.
+ * @param {AdminCtx} c @param {Live | null} live @param {ReturnType<typeof invitePlan>} plan
+ */
+async function roundsView(c, live, plan) {
+  if (!live) return null;
+  const { rounds } = live.popup;
+  const told = live.popup.listOpen ? [...(await priorityTold(c.env.DB, live.popup.id, c.now)).values()] : [];
+  const keep = rounds?.keep ?? Math.min(KEEP, live.kept);
+  return {
+    on: rounds !== null,
+    problem: roundsProblem(live, c.now),
+    keep,
+    kept: live.kept,
+    /** When the list's turn ends, or would if she started now. */
+    listUntil: rounds?.listUntil ?? listTurnEnds(c.now),
+    openedAt: rounds?.openedAt ?? null,
+    /** How many slices open to the waitlist then. */
+    opens: toOpen(live, keep),
+    answering: plan.answering,
+    expected: plan.expected,
+    inviting: plan.invite.length,
+    /** When invitations go on, if they have stopped for the night. */
+    resting: daytime(c.now) ? null : nextDaytime(c.now).toISOString(),
+    /** On the priority list and told, but without a pass, and those no email has reached. */
+    list: {
+      waiting: told.filter((e) => e.sentAt && !e.bought).length,
+      unreached: told.filter((e) => !e.sentAt && !e.bought).length,
+    },
+  };
+}
+
+/**
  * The waitlist screen: the ranked signups (one page of a filter or search), and the invitation plan.
  * @param {AdminCtx} c @param {{ w?: string, show?: string, q?: string, page?: string }} query
  */
@@ -141,7 +184,8 @@ export async function loadWaitlist(c, query) {
   const pages = Math.max(1, Math.ceil(listed.length / PAGE_SIZE));
   const page = Math.min(pages, Math.max(1, Number.parseInt(query.page ?? "1", 10) || 1));
 
-  const { next, poolLeft, ...plan } = invitePlan(ranked, live, c.now);
+  const planned = invitePlan(ranked, live, c.now);
+  const { next, poolLeft, invite: _, ...plan } = planned;
   const waiting = ranked.filter((e) => scheduled(e, live));
   /** Those whose invitation works now, or will as soon as the email arrives. */
   const open = ranked.filter((e) => e.inviteId && !scheduled(e, live));
@@ -236,6 +280,7 @@ export async function loadWaitlist(c, query) {
           perPersonMax: live.popup.perPersonMax,
         }
       : null,
+    rounds: await roundsView(c, live, planned),
     plan: {
       ...plan,
       left: next.length,
@@ -475,6 +520,41 @@ export async function revoke(c, form) {
 }
 
 /**
+ * Start a pop-up's automatic invitations (worker/domain/rounds.js), keeping `keep` slices for the priority list after
+ * its turn. The form sends the end of the list's turn she was shown, which is what the list is told. A page open for
+ * over an hour is refused, so the list always has about a day.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
+ */
+export async function startAutomatic(c, form) {
+  const w = await waitlistOf(c, form);
+  if (!w) return { to: "/admin/waitlist" };
+  const live = w.popupId ? await livePopup(c.env.DB, w.popupId, c.now) : null;
+  const problem = roundsProblem(live, c.now);
+  if (problem || !live) return { error: problem ?? "Select a linked pop-up first." };
+  const typed = field(form, "keep", 5);
+  const keep = Number(typed);
+  if (!/^\d+$/.test(typed) || keep > live.kept)
+    return { error: `Enter a whole number from 0 to ${live.kept}.`, field: "keep" };
+  const to = `/admin/waitlist?w=${w.id}`;
+  const shown = field(form, "listUntil", 40);
+  const current = [c.now, new Date(c.now.getTime() - 60 * 60_000)].map(listTurnEnds);
+  if (live.kept > keep && !current.includes(shown))
+    return { error: "The times have changed since this page loaded. Reload it and check them before starting." };
+  const listUntil = live.kept > keep ? shown : c.now.toISOString();
+  await startRounds(c.env.DB, live.popup.id, { keep, listUntil }, c.now);
+  c.waitUntil(runWaitlistSchedules(c.env, c.now));
+  return { to: withFlash(to, "rounds_started") };
+}
+
+/** Stop them. Whoever is invited stays invited. @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>} */
+export async function stopAutomatic(c, form) {
+  const w = await waitlistOf(c, form);
+  if (!w?.popupId) return { to: "/admin/waitlist" };
+  await stopRounds(c.env.DB, w.popupId);
+  return { to: withFlash(`/admin/waitlist?w=${w.id}`, "rounds_stopped") };
+}
+
+/**
  * Tell everyone not invited "not this time". Only once the waitlist has closed, so nobody who joins later is missed.
  * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
  */
@@ -483,6 +563,8 @@ export async function declineRest(c, form) {
   if (!w) return { to: "/admin/waitlist" };
   if (waitlistPhase(w, c.now) !== "closed")
     return { error: "“Not selected” emails can only be sent after the waitlist closes." };
+  if (w.popupId && (await getPopup(c.env.DB, w.popupId))?.rounds)
+    return { error: "Stop automatic invitations first. They may still invite anyone on the waitlist." };
   const n = await declineUninvited(c.env.DB, w.id, c.now);
   if (!n) return { error: "All remaining entries have already been notified." };
   c.waitUntil(runWaitlistSchedules(c.env, c.now));

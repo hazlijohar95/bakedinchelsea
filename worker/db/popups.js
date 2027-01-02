@@ -22,14 +22,34 @@ const iconOr = (v, fallback) => {
   return isIcon(icon) ? icon : fallback;
 };
 
+/** What the ledger says of a pop-up's automatic invitations. @param {string} alias @param {string} kind @param {string} value */
+const ROUNDS = (alias, kind, value) =>
+  `(SELECT ${value} FROM notifications n WHERE n.kind = '${kind}' AND n.ref = ${alias}.id ORDER BY n.sent_at LIMIT 1)`;
+
 /**
  * A pop-up's row, and who Marina has let in ahead of early access: the priority list, by starting its emails
  * (startPriorityEmails in db/priority.js), and anyone she invited from the waitlist to order now (inviteEntries in
- * db/waitlist.js). @param {string} alias  The popups table, as the query names it.
+ * db/waitlist.js). Then its automatic invitations (startRounds and openToWaitlist, below).
+ * @param {string} alias  The popups table, as the query names it.
  */
 const POPUP = (alias) => `${alias}.*, EXISTS (SELECT 1 FROM notifications n
   WHERE n.kind = 'priority_start' AND n.ref = ${alias}.id) AS list_open,
-  EXISTS (SELECT 1 FROM priority_list i WHERE i.popup_id = ${alias}.id AND i.opened_at IS NOT NULL) AS invites_open`;
+  EXISTS (SELECT 1 FROM priority_list i WHERE i.popup_id = ${alias}.id AND i.opened_at IS NOT NULL) AS invites_open,
+  ${ROUNDS(alias, "rounds_start", "n.recipient")} AS rounds_start,
+  ${ROUNDS(alias, "rounds_open", "n.recipient")} AS rounds_freed,
+  ${ROUNDS(alias, "rounds_open", "n.sent_at")} AS rounds_opened_at`;
+
+/** As startRounds wrote it, "<slices to keep>~<when the list's turn ends>". @param {Record<string, unknown>} r @returns {Popup["rounds"]} */
+function roundsOf(r) {
+  if (!r.rounds_start) return null;
+  const [keep, listUntil] = text(r.rounds_start).split("~");
+  return {
+    keep: Number(keep),
+    listUntil,
+    openedAt: nullable(r.rounds_opened_at),
+    freed: Number(text(r.rounds_freed) || 0),
+  };
+}
 
 /** @param {Record<string, unknown>} r @param {Record<string, unknown>[]} flavours @returns {Popup} */
 function toPopup(r, flavours) {
@@ -79,6 +99,7 @@ function toPopup(r, flavours) {
     updatedAt: text(r.updated_at),
     listOpen: r.list_open === 1,
     invitesOpen: r.invites_open === 1,
+    rounds: roundsOf(r),
   };
 }
 
@@ -341,6 +362,56 @@ export async function setPreordersEnded(db, id, times, base, now) {
   return meta.changes === 1;
 }
 
+// ---- Automatic invitations ----
+// Two records in the ledger, like the priority list's and the news's: that she started them, with what she chose, and
+// that the list's turn ended. worker/domain/rounds.js has the rules.
+
+/**
+ * Start a pop-up's automatic invitations. Returns false if they are on already, so pressing twice can't move the time
+ * the list has been told.
+ * @param {Database} db @param {string} id @param {{ keep: number, listUntil: string }} how @param {Date} now
+ */
+export async function startRounds(db, id, { keep, listUntil }, now) {
+  const { meta } = await db
+    .prepare(
+      `INSERT INTO notifications (kind, ref, recipient, sent_at) SELECT 'rounds_start', ?1, ?2, ?3
+       WHERE NOT EXISTS (SELECT 1 FROM notifications WHERE kind = 'rounds_start' AND ref = ?1) ON CONFLICT DO NOTHING`,
+    )
+    .bind(id, `${keep}~${listUntil}`, now.toISOString())
+    .run();
+  return meta.changes === 1;
+}
+
+/** Stop them. Invitations already made still work, and slices already opened stay open. @param {Database} db @param {string} id */
+export async function stopRounds(db, id) {
+  await db
+    .prepare("DELETE FROM notifications WHERE kind IN ('rounds_start', 'rounds_open') AND ref = ?")
+    .bind(id)
+    .run();
+}
+
+/**
+ * The priority list's turn is over: keep `keep` more slices for it than it has taken, and open the rest, `freed` of
+ * them, to the waitlist. Once only, and together, so a run that stops halfway neither skips it nor does it twice. Never
+ * keeps more than Marina does. An editor open since before can't put the old number back.
+ * @param {Database} db @param {string} id @param {{ keep: number, freed: number }} how @param {Date} now
+ */
+export async function openToWaitlist(db, id, { keep, freed }, now) {
+  await db
+    .prepare(
+      `WITH opened AS (
+         INSERT INTO notifications (kind, ref, recipient, sent_at) SELECT 'rounds_open', ?2, ?3, ?1
+         WHERE EXISTS (SELECT 1 FROM notifications WHERE kind = 'rounds_start' AND ref = ?2)
+           AND NOT EXISTS (SELECT 1 FROM notifications WHERE kind = 'rounds_open' AND ref = ?2)
+         ON CONFLICT DO NOTHING RETURNING ref)
+       UPDATE popups SET updated_at = ?1, save_token = NULL, list_reserve = LEAST(list_reserve, ?4::int + (
+         SELECT COALESCE(SUM(o.cakes), 0)::int FROM orders o WHERE o.popup_id = ?2 AND ${holding("o")} AND ${onList("o")}))
+       WHERE id IN (SELECT ref FROM opened)`,
+    )
+    .bind(now.toISOString(), id, String(freed), keep)
+    .run();
+}
+
 /**
  * Whether the pop-up's last save came from this open editor, so its next one follows on even when the answer to that
  * save was lost on the way.
@@ -395,7 +466,7 @@ export async function deleteDraft(db, id) {
       .bind(id),
     db
       .prepare(
-        `DELETE FROM notifications WHERE (kind LIKE 'priority_%' OR kind IN ('news_start', 'popup_news', 'popup_news_off')) AND ?1 IN (ref, split_part(ref, '~', 2))
+        `DELETE FROM notifications WHERE (kind LIKE 'priority_%' OR kind IN ('news_start', 'popup_news', 'popup_news_off', 'rounds_start', 'rounds_open')) AND ?1 IN (ref, split_part(ref, '~', 2))
            AND NOT EXISTS (SELECT 1 FROM popups WHERE id = ?1)`,
       )
       .bind(id),

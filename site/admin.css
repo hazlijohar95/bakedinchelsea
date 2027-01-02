@@ -2007,6 +2007,9 @@ form.stack {
 .with-help > h2 {
   margin: 0;
 }
+.with-help > .pill {
+  margin-left: 8px;
+}
 /* A finger's width to press, without pushing its line apart. */
 .help {
   position: relative;
@@ -4188,7 +4191,8 @@ html:has(.save-bar) {
 }
 @media (min-width: 700px) {
   .who-when {
-    grid-template-columns: 1fr 1fr;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
     gap: 0;
   }
   .who-when li {

@@ -18,7 +18,18 @@ import { format, timeRange } from "../../site/js/schedule.js";
 import { shortMoment } from "./dates.js";
 import { MIN_HOLD_MS } from "./order.js";
 
-export { cutoffFollowsDate, defaultCutoff, eveningBefore, ID, mytInstant, mytParts, newPopupId, slugify, windowsOf };
+export {
+  cutoffFollowsDate,
+  defaultCutoff,
+  eveningBefore,
+  ID,
+  MYT_MS,
+  mytInstant,
+  mytParts,
+  newPopupId,
+  slugify,
+  windowsOf,
+};
 // Pop-ups as data: what Marina stores, and everything derived from it and the clock. No I/O. Stored state is only
 // Marina's decisions (draft, published, cancelled) plus stock and passes; the phase and slices left are computed here.
 
@@ -63,9 +74,10 @@ export { cutoffFollowsDate, defaultCutoff, eveningBefore, ID, mytInstant, mytPar
  * @typedef {PopupFields & {
  *   id: string, status: PopupStatus, publishedAt: string | null, cancelledAt: string | null,
  *   changedAt: string | null, revision: number, createdAt: string, updatedAt: string, listOpen: boolean,
- *   invitesOpen: boolean
+ *   invitesOpen: boolean, rounds: import("./rounds.js").Rounds | null
  * }} Popup  `listOpen`: Marina has told the whole priority list, so all of it may pre-order from then on.
  *   `invitesOpen`: she has invited someone from the waitlist to pre-order now, before early access.
+ *   `rounds`: she has started its automatic invitations.
  *
  * @typedef {object} Usage  What passes and the tally already hold, from the store.
  * @property {Map<string, { held: number, tally: number }>} flavours  Per flavour slug.

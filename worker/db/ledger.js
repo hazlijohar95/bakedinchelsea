@@ -7,8 +7,8 @@
  * @typedef {"confirmed" | "new_order" | "ready" | "cancelled" | "refunded" | "thank_you" | "request_received" | "new_request"
  *   | "quote" | "quote_reminder" | "reminder" | "digest" | "paid_after_cancel" | "ops" | "pass" | "popup_reminder"
  *   | "popup_changed" | "popup_cancelled" | "popup_thanks" | "pass_cancelled" | "popup_soldout" | "popup_cutoff" | "popup_late" | "popup_alike" | "order_changed"
- *   | "waitlist_joined" | "waitlist_invite" | "waitlist_nudge" | "waitlist_off" | "waitlist_regret" | "waitlist_full"
- *   | "account_code" | "occasion" | "priority_start" | "priority_open" | "priority_last" | "priority_off"
+ *   | "waitlist_joined" | "waitlist_invite" | "waitlist_again" | "waitlist_turn" | "waitlist_nudge" | "waitlist_off" | "waitlist_regret" | "waitlist_full"
+ *   | "account_code" | "occasion" | "priority_start" | "priority_open" | "priority_turn" | "priority_last" | "priority_off"
  *   | "news_start" | "popup_news" | "popup_news_off"} Kind
  * `ref` starts with the order id for messages about an order (a change notice adds "~revision", a reminder "~<the day it
  * is for>"); retention relies on it.
@@ -17,9 +17,10 @@
  * A sign-in code uses the hash that names it (db/accounts.js), and goes after a day.
  * Priority-list messages use `<entry id>~<pop-up id>`, and go when the entry does.
  * News of a pop-up uses `<the reader's link id>~<pop-up id>`, and goes when the link does (db/news.js).
- * Four more kinds are records rather than messages: "waitlist_failed" (see recordFailure), "signin" (db/sessions.js),
- * and "priority_start" and "news_start", which say Marina has started a pop-up's emails to the priority list, or to
- * everyone who asked to hear (see db/priority.js and db/news.js).
+ * Six more kinds are records rather than messages: "waitlist_failed" (see recordFailure), "signin" (db/sessions.js),
+ * "priority_start" and "news_start", which say Marina has started a pop-up's emails to the priority list, or to
+ * everyone who asked to hear (see db/priority.js and db/news.js), and "rounds_start" and "rounds_open", a pop-up's
+ * automatic invitations (see db/popups.js).
  * @typedef {{ kind: Kind, ref: string, recipient: string }} Delivery
  */
 

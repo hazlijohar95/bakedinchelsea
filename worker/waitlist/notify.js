@@ -11,15 +11,17 @@ import {
   declinesToSend,
   getWaitlist,
   invitesToSend,
-  nudgesToSend,
+  remindersToSend,
   waitlistCounts,
 } from "../db/waitlist.js";
 import { LAST_CALL_AGE_MS, lastHours, leftForOthers, selling } from "../domain/popup.js";
+import { daytime, REMIND_AFTER_MS, TURN_MS, turnEnds } from "../domain/rounds.js";
 import { waitlistFullTelegram } from "../emails/messages.js";
 import * as words from "../emails/waitlist.js";
 import { alert, allowance, FORM_LIMITS, SHARES, settle, waitlistEmail } from "../notify.js";
 import { liveState } from "../popups/live.js";
 import { sendPriorityEmails } from "../popups/notify.js";
+import { runRounds } from "./rounds.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
@@ -108,7 +110,8 @@ export async function sendInvitations(env, now, limit, c = cache(env, now)) {
       "waitlist_invite",
       due.map(async (e) => {
         const [counts, note] = await Promise.all([c.counts(e.waitlistId, who), c.note(p.id)]);
-        await waitlistEmail(env, "waitlist_invite", e, words.invitation(e, p, counts, env.SITE_URL, now, note));
+        const turn = p.rounds && { left: leftForOthers(live), until: turnEnds(now, p) };
+        await waitlistEmail(env, "waitlist_invite", e, words.invitation(e, p, counts, env.SITE_URL, now, note, turn));
       }),
     );
   }
@@ -116,11 +119,55 @@ export async function sendInvitations(env, now, limit, c = cache(env, now)) {
 }
 
 /**
- * The cron's emails to the priority list, then the waitlist. Each has its own allowance.
- * Safe to repeat: every email goes through the ledger.
+ * With automatic invitations on, and by day: tell those invited while every slice was kept for the priority list that
+ * some are open to them now, and remind the others before their turn ends. In the last hours of early access the last
+ * call does that instead. Returns how many it tried.
+ * @param {Env} env @param {Date} now @param {number} limit @param {"waitlist_again" | "waitlist_turn"} kind @param {ReturnType<typeof cache>} c
+ */
+async function sendTurns(env, now, limit, kind, c) {
+  if (!daytime(now)) return 0;
+  let tried = 0;
+  for (const p of await c.current()) {
+    const { rounds } = p;
+    if (!rounds?.openedAt || lastHours(p, now) || tried >= limit) continue;
+    const live = await c.live(p);
+    if (!canChoose(live, live.listPhase)) continue;
+    const left = leftForOthers(live);
+    const ago = (/** @type {number} */ ms) => new Date(now.getTime() - ms);
+    if (kind === "waitlist_again") {
+      if (!rounds.freed) continue;
+      // Whoever is invited as they open hears it in their invitation.
+      const before = new Date(Date.parse(rounds.openedAt) - 1);
+      const due = await remindersToSend(env.DB, kind, p.id, now, { heardBy: before }, limit - tried);
+      tried += due.length;
+      const turn = { left, until: turnEnds(now, p) };
+      await settle(
+        p.id,
+        due.map((e) => waitlistEmail(env, kind, e, words.slicesOpened(e, p, turn, env.SITE_URL))),
+      );
+    } else {
+      const when = { heardBy: ago(REMIND_AFTER_MS), since: ago(TURN_MS) };
+      const due = await remindersToSend(env.DB, kind, p.id, now, when, limit - tried);
+      tried += due.length;
+      await settle(
+        p.id,
+        due.map((e) => {
+          const turn = { left, until: turnEnds(new Date(e.heardAt), p) };
+          return waitlistEmail(env, kind, e, words.turnEnding(e, p, turn, env.SITE_URL));
+        }),
+      );
+    }
+  }
+  return tried;
+}
+
+/**
+ * The cron's moves and emails: automatic invitations first, then the emails to the priority list, then the waitlist's.
+ * Each has its own allowance. Safe to repeat: every email goes through the ledger.
  * @param {Env} env @param {Date} now
  */
 export async function runWaitlistSchedules(env, now) {
+  await runRounds(env, now);
   await sendPriorityEmails(env, now);
   let budget = await allowance(env, SHARES.waitlist, now);
   if (!budget) return;
@@ -147,7 +194,10 @@ export async function runWaitlistSchedules(env, now) {
     }),
   );
 
+  // Those who have waited longest for a slice they could take hear before anyone new.
+  if (budget > 0) budget -= await sendTurns(env, now, budget, "waitlist_again", c);
   if (budget > 0) budget -= await sendInvitations(env, now, budget, c);
+  if (budget > 0) budget -= await sendTurns(env, now, budget, "waitlist_turn", c);
 
   // Early access in its last hours.
   for (const p of await c.current()) {
@@ -155,11 +205,12 @@ export async function runWaitlistSchedules(env, now) {
     const live = await c.live(p);
     if (live.phase !== "early" || !canChoose(live, live.phase)) continue;
     if (!lastHours(p, now)) continue;
-    const due = await nudgesToSend(env.DB, p.id, now, LAST_CALL_AGE_MS, budget);
+    const heardBy = new Date(now.getTime() - LAST_CALL_AGE_MS);
+    const due = await remindersToSend(env.DB, "waitlist_nudge", p.id, now, { heardBy }, budget);
     budget -= due.length;
     await settle(
       p.id,
-      due.map((e) => waitlistEmail(env, "waitlist_nudge", e, words.lastCall(e, p, env.SITE_URL))),
+      due.map((e) => waitlistEmail(env, "waitlist_nudge", e, words.lastCall(e, p, leftForOthers(live), env.SITE_URL))),
     );
   }
 

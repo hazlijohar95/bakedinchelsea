@@ -22,7 +22,15 @@ import { errorName, logEvent } from "./security/log.js";
 const SENDER_NAME = "Baked in Chelsea";
 
 /** @type {Kind[]} */
-const WAITLIST_KINDS = ["waitlist_joined", "waitlist_invite", "waitlist_nudge", "waitlist_off", "waitlist_regret"];
+const WAITLIST_KINDS = [
+  "waitlist_joined",
+  "waitlist_invite",
+  "waitlist_again",
+  "waitlist_turn",
+  "waitlist_nudge",
+  "waitlist_off",
+  "waitlist_regret",
+];
 
 /**
  * Resend sends these, which can come by the thousand in a day, and Cloudflare the rest. Cloudflare takes 1,000 a day
@@ -136,7 +144,11 @@ export const waitlistEmail = (env, kind, to, rendered, limit) =>
  */
 export const SHARES = /** @satisfies {Record<string, Share>} */ ({
   waitlist: { kinds: WAITLIST_KINDS, total: 6000, batch: 80 },
-  list: { kinds: ["priority_open", "priority_last", "priority_off", "occasion"], total: 600, batch: 40 },
+  list: {
+    kinds: ["priority_open", "priority_turn", "priority_last", "priority_off", "occasion"],
+    total: 600,
+    batch: 40,
+  },
 });
 
 /** How many of those may go now: a batch, or what is left of the day's. @param {Env} env @param {Share} share @param {Date} now */

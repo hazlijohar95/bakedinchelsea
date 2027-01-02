@@ -49,7 +49,7 @@ The cost is that code reading orders by collection day must not count passes as 
 
 Slices are cut from whole cakes, so stock is physical and per flavour: 36 Black Forest, 24 Mango. A person's limit is on slices of any flavour, because the point of the limit is fairness, not flavour balance.
 
-**Priority list reserve** (`list_reserve`) is a second number for the whole pop-up. Until pre-orders open to everyone, only passes that use a place on the priority list may take those slices: a waitlist invitation or a passport reward can't. What is still kept is the reserve less what the list already holds (`keptForList()`), checked again inside `insertPassIfRoom()`. The list isn't limited to it, and may take any slice. When pre-orders open to everyone, nothing is kept any more, so what the list leaves is never wasted. By invitation only, it is kept until pre-orders close. With early access off, nothing is kept.
+**Priority list reserve** (`list_reserve`) is a second number for the whole pop-up. Until pre-orders open to everyone, only passes that use a place on the priority list may take those slices: a waitlist invitation or a passport reward can't. What is still kept is the reserve less what the list already holds (`keptForList()`), checked again inside `insertPassIfRoom()`. The list isn't limited to it, and may take any slice. When pre-orders open to everyone, nothing is kept any more, so what the list leaves is never wasted. By invitation only, it is kept until pre-orders close. With early access off, nothing is kept. **Automatic invitations** on the Waitlist page lowers the reserve by itself, once, after giving the list a day's notice ([waitlist.md](waitlist.md), "Automatic invitations").
 
 The walk-in reserve is one number for the whole pop-up. Pre-orders may take at most `total stock − reserve` slices. Walk-ins get whatever is physically left of each flavour.
 
@@ -244,6 +244,7 @@ All go through the existing send-once ledger:
 | Message                                                  | To               | When                                                               | Ledger key                           |
 | -------------------------------------------------------- | ---------------- | ------------------------------------------------------------------ | ------------------------------------ |
 | Your turn is now, with their own link                    | Priority list    | Marina presses Email, or adds or corrects someone after; by cron   | `priority_open`, `entry~pop-up`      |
+| The slices kept for them open to others soon             | Priority list    | Marina starts automatic invitations, 9am to 9pm, by cron           | `priority_turn`, `entry~pop-up`      |
 | Final reminder, before it opens to everyone              | Priority list    | In the last 12 hours, to those told 3+ hours before, by cron       | `priority_last`, `entry~pop-up`      |
 | Cancellation, to those told who hadn't paid              | Priority list    | Marina cancels, by cron                                            | `priority_off`, `entry~pop-up`       |
 | The next pop-up, by Resend                               | Whoever asked    | Marina presses Email on the Emails page, by cron                   | `popup_news`, `link~pop-up`          |

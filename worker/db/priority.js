@@ -233,8 +233,9 @@ const TOLD_A_WHILE_AGO = `EXISTS (SELECT 1 ${SENT("'priority_open'")}
  * The next people to email about a pop-up, in the list's order, once Marina has started its emails. Whoever has
  * pre-ordered, or used their place, isn't told again. "priority_off", the cancellation, goes only to those told before,
  * and "priority_last", the last call, to those told they can pre-order a few hours ago or more.
+ * "priority_turn", that only they can choose until a time, goes to those same people.
  * "priority_soon" said when their turn was, from before telling them opened it to them. The ledger may still have some.
- * @param {Database} db @param {"priority_open" | "priority_last" | "priority_off"} kind @param {string} popupId
+ * @param {Database} db @param {"priority_open" | "priority_turn" | "priority_last" | "priority_off"} kind @param {string} popupId
  * @param {Date} now @param {number} limit @param {string} [only]  Just this entry, if it is due.
  */
 export async function priorityToTell(db, kind, popupId, now, limit, only) {
@@ -244,7 +245,7 @@ export async function priorityToTell(db, kind, popupId, now, limit, only) {
        WHERE e.waitlist_entry_id IS NULL AND e.email <> '' AND (?4::text IS NULL OR e.id = ?4)
          AND ${STARTED("?2")} AND NOT ${BOUGHT} AND NOT ${TOLD(`'${kind}'`)}
          ${kind === "priority_off" ? `AND ${TOLD("'priority_soon', 'priority_open'")}` : ""}
-         ${kind === "priority_last" ? `AND ${TOLD_A_WHILE_AGO}` : ""}
+         ${kind === "priority_last" || kind === "priority_turn" ? `AND ${TOLD_A_WHILE_AGO}` : ""}
          AND ${sendable(kind, "e.id || '~' || ?2")}
        ORDER BY e.position, e.created_at LIMIT ?3`,
     )

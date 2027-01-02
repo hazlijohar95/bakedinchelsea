@@ -11,6 +11,7 @@ import { Icon } from "../../../components/Icon";
 import { broughtText, FriendDots, SAME_NETWORK } from "../../../components/insights";
 import { Matching, Pager, rowId, SearchBox, usePlace } from "../../../components/list";
 import { Page, title } from "../../../components/Page";
+import { AutomaticInvitations } from "../../../components/rounds";
 import { A, Calm, Help, headingOf, Meter } from "../../../components/ui";
 import { InviteButtons, Invitees, InviteNow, Known, recordOf } from "../../../components/waitlist";
 import { actOnTicked, closeWaitlist, declineRest, getWaitlist, invite } from "../../../server/waitlist";
@@ -194,11 +195,13 @@ function Plan({ v }: { v: Ready }) {
           name="count"
           className="narrow"
           hint={
-            plan.spare
-              ? `Enough slices for all ${plan.left} remaining entries.`
-              : plan.suggestion
-                ? `Recommended: ${plan.suggestion} (${count(plan.unclaimed, "slice")} unallocated).`
-                : "Pending invitations cover the remaining slices."
+            v.rounds?.on
+              ? "Automatic invitations are on. Anyone you invite here counts towards them."
+              : plan.spare
+                ? `Enough slices for all ${plan.left} remaining entries.`
+                : plan.suggestion
+                  ? `Recommended: ${plan.suggestion} (${count(plan.unclaimed, "slice")} unallocated).`
+                  : "Pending invitations cover the remaining slices."
           }
           help={
             <>
@@ -429,7 +432,8 @@ function Entries({ v }: { v: Ready }) {
 
 function Decline({ v }: { v: Ready }) {
   const waiting = v.stats.undecided;
-  if (v.phase !== "closed" || !v.stats.invited) return null;
+  // Automatic invitations may still reach any of them.
+  if (v.phase !== "closed" || !v.stats.invited || v.rounds?.on) return null;
   return (
     <section className="card stack" aria-labelledby="decline-h">
       <h2 id="decline-h">Notify remaining entries</h2>
@@ -536,7 +540,9 @@ function Waitlist() {
           ))}
         </nav>
       ) : null}
-      <Standing v={v} />
+      {/* Slices kept for the priority list are what automatic invitations open, so their card says it instead. */}
+      {v.rounds?.on || (v.plan.problem && v.rounds && !v.rounds.problem) ? null : <Standing v={v} />}
+      <AutomaticInvitations v={v} />
       <Scheduled v={v} />
       <Sending v={v} />
       {canInvite(v) ? (

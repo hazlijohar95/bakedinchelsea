@@ -45,6 +45,8 @@ import {
   revoke,
   saveEntryNote,
   saveWaitlist,
+  startAutomatic,
+  stopAutomatic,
   waitlistCsv,
   waitlistRawRoutes,
 } from "../worker/waitlist/admin.js";
@@ -2210,7 +2212,15 @@ test("a pop-up's emails can be read, added to and tested before any goes, and ca
   const v = await loadPopupEmails(signedIn(), "popup-02");
   assert.deepEqual(
     v?.emails.map((e) => e.kind),
-    ["priority_open", "priority_last", "waitlist_invite", "waitlist_nudge", "popup_news"],
+    [
+      "priority_open",
+      "priority_last",
+      "waitlist_invite",
+      "waitlist_again",
+      "waitlist_turn",
+      "waitlist_nudge",
+      "popup_news",
+    ],
   );
   assert.deepEqual(emails, [], "looking sends nothing");
 
@@ -2517,4 +2527,224 @@ test("pre-orders can't open to everyone while the waitlist is open, from the pop
   assert.equal(longer.field, "closesDate");
   const same = { ...fields, closesDate: closes.date, closesTime: closes.time, popupId: "popup-02" };
   assert.ok("to" in (await run(saveWaitlist, { ...same, title: "Renamed" })));
+});
+
+// ---- Automatic invitations ----
+
+/**
+ * 10am in Malaysia the day after tomorrow: by day whenever the tests run, and over a day ahead, so an email the ledger
+ * records in real time isn't taken for one from earlier in the same day.
+ */
+const TEN_AM = (Math.floor((Date.now() + 8 * HOUR) / DAY) + 2) * DAY + 2 * HOUR;
+
+/** Run the cron as if at `t`, with what it sends recorded as sent then: the ledger keeps real time. */
+async function cronAt(/** @type {number} */ t) {
+  const began = new Date().toISOString();
+  emails = [];
+  await runWaitlistSchedules(env, new Date(t));
+  await recordedAt(t, began);
+}
+/** @param {number} t @param {string} since */
+const recordedAt = (t, since) =>
+  sql()
+    .prepare("UPDATE notifications SET sent_at = ?1 WHERE sent_at BETWEEN ?2 AND ?3")
+    .bind(new Date(t).toISOString(), since, new Date().toISOString())
+    .run();
+
+/** Press Start at `t`, as the page would send it. */
+async function startAt(/** @type {number} */ t, fields = {}) {
+  const now = new Date(t);
+  const v = await loadWaitlist(signedIn(now), {});
+  assert.ok("rounds" in v && v.rounds);
+  const began = new Date().toISOString();
+  emails = [];
+  const form = { waitlistId: "waitlist-01", keep: String(v.rounds.keep), listUntil: v.rounds.listUntil, ...fields };
+  const result = await run(startAutomatic, form, now);
+  await recordedAt(t, began);
+  return result;
+}
+async function roundsAt(/** @type {number} */ t) {
+  const v = await loadWaitlist(signedIn(new Date(t)), {});
+  assert.ok("rounds" in v && v.rounds && v.popup);
+  return { ...v.rounds, left: v.popup.poolLeft };
+}
+const sentLike = (/** @type {RegExp} */ subject) => emails.filter((m) => subject.test(m.subject)).map((m) => m.to);
+const signup = (/** @type {number} */ i) => ({
+  name: `Person ${i}`,
+  email: `p${i}@example.com`,
+  phone: `011 2000 ${String(i).padStart(4, "0")}`,
+});
+
+/** One of those signups pre-orders and pays, by their invitation. */
+async function takes(/** @type {string} */ email) {
+  const e = await entryOf(email);
+  const who = { name: e.name, email, phone: e.phone };
+  const bought = await buy({ ...who, ...oneSlice, invite: { w: e.id, k: e.access_key } });
+  if (bought.status === 200) await pay(bought.body.orderId);
+  return bought.status;
+}
+
+/**
+ * How the first pop-up by invitation stood: 12 slices, 8 kept for a priority list of 6 that has taken 2, and 4 of the 6
+ * invited from a waitlist of 30 have taken the rest. The other 2 have links that can't buy anything.
+ */
+async function stuckPopup({ listReserve = 8, told = true } = {}) {
+  await earlyPopup("popup-02", {
+    startsAt: myt(TEN_AM + 20 * DAY),
+    endsAt: myt(TEN_AM + 20 * DAY + 3 * HOUR),
+    invitedOnly: true,
+    opensAt: myt(TEN_AM + 6 * DAY),
+    cutoffAt: myt(TEN_AM + 8 * DAY),
+    earlyHours: 0,
+    perPersonMax: 1,
+    listReserve,
+    flavours: [{ slug: "black-forest", name: "Black Forest", stock: 12 }],
+  });
+  await openWaitlist({ popupId: "popup-02" });
+  const list = [];
+  for (let i = 0; i < 6; i++) {
+    const who = { name: `Listed ${i}`, phone: `+6013000000${i}`, email: `list${i}@example.com` };
+    list.push({ ...who, id: await insertPriorityEntry(env.DB, { ...who, note: "" }, new Date()) });
+  }
+  if (told) await run(emailPriority, { popupId: "popup-02" });
+  for (let i = 0; i < 30; i++) await join(signup(i));
+  const ids = [];
+  for (let i = 0; i < 6; i++) ids.push((await entryOf(`p${i}@example.com`)).id);
+  await run(invite, { waitlistId: "waitlist-01", ids, do: "invite_now" });
+  for (let i = 0; i < 4; i++) assert.equal(await takes(`p${i}@example.com`), 200);
+  if (told)
+    for (const { id, ...who } of list.slice(0, 2)) {
+      const bought = await buy({ ...who, ...oneSlice, invite: { p: id } });
+      assert.equal(bought.status, 200, bought.body.error);
+      await pay(bought.body.orderId);
+    }
+  // All of it over a day before the morning she starts.
+  await sql()
+    .prepare("UPDATE notifications SET sent_at = ?")
+    .bind(new Date(TEN_AM - 30 * HOUR).toISOString())
+    .run();
+  return list;
+}
+
+test("automatic invitations: the list's last turn, then those already invited, then more people until the slices go", async () => {
+  await stuckPopup();
+  assert.equal(await takes("p4@example.com"), 409, "invited, with nothing they can take");
+  const before = await roundsAt(TEN_AM);
+  assert.deepEqual([before.on, before.kept, before.list.waiting, before.left], [false, 6, 4, 0]);
+  await cronAt(TEN_AM);
+  assert.deepEqual(emails, [], "nothing happens until she starts them");
+
+  const started = await startAt(TEN_AM, { keep: "2" });
+  assert.match(started.to ?? "", /m=rounds_started/);
+  assert.deepEqual(
+    sentLike(/^Choose first/).sort(),
+    [2, 3, 4, 5].map((i) => `list${i}@example.com`),
+  );
+  assert.equal(emails.length, 4, "and nobody on the waitlist yet");
+  assert.match(emails[0].text, /only the list can take the 6 slices/);
+  const ben = await entryOf("p4@example.com");
+  const url = new URL(`${ORIGIN}/popups/popup-02?w=${ben.id}&k=${ben.access_key}`);
+  const page = (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
+  assert.match(page, /More open to you from/);
+
+  const turn = TEN_AM + DAY;
+  await cronAt(turn - 10 * MIN);
+  assert.deepEqual(emails, [], "told once, and the slices are still the list's");
+  assert.equal((await roundsAt(turn - 10 * MIN)).kept, 6);
+
+  // Two stay for the list, and 4 open. Of the 6 invited so far 4 bought, so half are expected to: 8 more people are
+  // invited, without counting on the 2 who had their day.
+  await cronAt(turn);
+  assert.deepEqual(sentLike(/^More slices have opened up/).sort(), ["p4@example.com", "p5@example.com"]);
+  assert.equal(sentLike(/^You're invited/).length, 8);
+  assert.equal(emails.length, 10);
+  assert.ok(emails.every((m) => /4 slices are left right now/.test(m.text)));
+  const open = await roundsAt(turn);
+  assert.deepEqual([open.kept, open.left, open.answering, open.expected, open.inviting], [2, 4, 8, 4, 0]);
+  const invited = sentLike(/^You're invited/);
+  await cronAt(turn + 10 * MIN);
+  assert.deepEqual(emails, [], "enough people have a turn");
+
+  // By six in the evening one has bought, and the rest hear how many are left.
+  assert.equal(await takes("p4@example.com"), 200, "the same link works now");
+  await cronAt(turn + 8 * HOUR);
+  const reminded = sentLike(/your turn at Pop-up №2 ends/);
+  assert.deepEqual(reminded.sort(), ["p5@example.com", ...invited].sort());
+  assert.equal(emails.length, 9);
+  assert.ok(emails.every((m) => m.subject.startsWith("3 slices are left")));
+
+  // A day on, their turns are over: more people are invited, by day, and the old links still work.
+  await cronAt(turn + DAY - 10 * MIN);
+  assert.deepEqual(emails, []);
+  await cronAt(turn + DAY);
+  assert.equal(emails.length, sentLike(/^You're invited/).length);
+  assert.equal(emails.length, 8, "5 of 14 bought: 3 slices need 8 more people");
+  assert.ok(!emails.some((m) => invited.includes(m.to)));
+  assert.equal(await takes(invited[0]), 200);
+
+  // Once the slices are gone, nobody else is written to.
+  assert.equal(await takes(invited[1]), 200);
+  assert.equal(await takes(invited[2]), 200);
+  assert.equal(await takes(invited[3]), 409, "the last two are the list's");
+  await cronAt(turn + DAY + 9 * HOUR);
+  await cronAt(turn + 3 * DAY);
+  assert.deepEqual(emails, []);
+});
+
+test("automatic invitations wait for the morning, and stop when she stops them", async () => {
+  await stuckPopup();
+  const night = TEN_AM + 12 * HOUR;
+  assert.ok("to" in (await startAt(night, { keep: "2" })));
+  assert.deepEqual(emails, [], "nobody is emailed at 10pm");
+  const nine = TEN_AM + 23 * HOUR;
+  assert.equal(Date.parse((await roundsAt(night)).listUntil), nine + DAY, "a full day from the morning's email");
+  await cronAt(nine);
+  assert.equal(sentLike(/^Choose first/).length, 4);
+
+  const again = await startAt(nine + HOUR, { keep: "0" });
+  assert.ok("to" in again);
+  assert.deepEqual([(await roundsAt(nine)).keep, emails.length], [2, 0], "pressed twice, the first stands");
+  assert.match((await run(declineRest, { waitlistId: "waitlist-01" })).error ?? "", /waitlist closes/);
+  await sql()
+    .prepare("UPDATE waitlists SET closes_at = ?")
+    .bind(myt(Date.now() - MIN))
+    .run();
+  assert.match((await run(declineRest, { waitlistId: "waitlist-01" })).error ?? "", /Stop automatic invitations first/);
+
+  await run(stopAutomatic, { waitlistId: "waitlist-01" });
+  await cronAt(nine + DAY);
+  assert.deepEqual(emails, []);
+  const stopped = await roundsAt(nine + DAY);
+  assert.deepEqual([stopped.on, stopped.kept], [false, 6], "the slices are still kept for the list");
+});
+
+test("automatic invitations start only once the list has been told, in time, and as the page said", async () => {
+  await stuckPopup({ told: false });
+  assert.match((await startAt(TEN_AM)).error ?? "", /Invite the priority list first/);
+  await run(emailPriority, { popupId: "popup-02" });
+  assert.match((await startAt(TEN_AM + 6 * DAY + MIN)).error ?? "", /Less than two days/);
+  assert.match((await startAt(TEN_AM, { keep: "9" })).error ?? "", /from 0 to 8/);
+  assert.match((await startAt(TEN_AM, { keep: "" })).error ?? "", /whole number/);
+  const old = (await roundsAt(TEN_AM - 3 * HOUR)).listUntil;
+  assert.match((await startAt(TEN_AM + 2 * HOUR, { keep: "2", listUntil: old })).error ?? "", /times have changed/);
+  assert.deepEqual(emails, []);
+  assert.equal((await roundsAt(TEN_AM)).on, false);
+});
+
+test("with nothing kept for the list, automatic invitations begin at once, and Marina isn't asked to invite anyone", async () => {
+  await stuckPopup({ listReserve: 0 });
+  await cronAt(TEN_AM);
+  const shown = await loadWaitlist(signedIn(new Date(TEN_AM)), {});
+  assert.ok("plan" in shown && shown.plan);
+  assert.equal(shown.plan.suggestion, 6, "off, she is told one for each slice");
+  assert.ok("to" in (await startAt(TEN_AM, { keep: "0" })));
+  assert.equal(sentLike(/^You're invited/).length, 12, "on, half of them are expected to buy the 6 left");
+  assert.equal(emails.length, 12, "nobody is told slices opened up, because none did");
+  const { invitesToMake } = await import("../worker/waitlist/plan.js");
+  const { livePopup } = await import("../worker/popups/live.js");
+  const { getWaitlist } = await import("../worker/db/waitlist.js");
+  const now = new Date(TEN_AM + 2 * DAY);
+  const [live, w] = [await livePopup(env.DB, "popup-02", now), await getWaitlist(env.DB, "waitlist-01")];
+  assert.ok(live && w);
+  assert.equal(await invitesToMake(env.DB, { ...w, closesAt: myt(TEN_AM) }, live, now), null);
 });

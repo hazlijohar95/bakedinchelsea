@@ -29,14 +29,14 @@ const AUDIENCES = [
     audience: "list",
     heading: "Priority list",
     words: "Custom message",
-    help: "Shown near the top of the invitation. Not included in the final reminder.",
+    help: "Shown near the top of the invitation. Not included in reminders.",
     sent: { to: "/priority", label: "Priority list" },
   },
   {
     audience: "waitlist",
     heading: "Waitlist invitations",
     words: "Custom message",
-    help: "Shown near the top of the invitation. Not included in the final reminder.",
+    help: "Shown near the top of the invitation. Not included in reminders.",
     sent: { to: "/waitlist", label: "Waitlist" },
   },
   {

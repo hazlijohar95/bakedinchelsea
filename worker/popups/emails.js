@@ -10,11 +10,12 @@ import { getPopup } from "../db/popups.js";
 import { getSettings } from "../db/settings.js";
 import { waitlistCounts, waitlistForPopup } from "../db/waitlist.js";
 import { dateTime } from "../domain/dates.js";
-import { earlyFrom, earlyUntil, ID, LAST_CALL_MS } from "../domain/popup.js";
+import { earlyFrom, earlyUntil, ID, LAST_CALL_MS, leftForOthers } from "../domain/popup.js";
+import { heldForList, KEEP, listsTurn, listTurnEnds, toOpen, turnEnds } from "../domain/rounds.js";
 import { FROM_MARINA } from "../emails/layout.js";
 import { nextPopup } from "../emails/news.js";
-import { lastTurn, yourTurnNow } from "../emails/priority.js";
-import { invitation, lastCall } from "../emails/waitlist.js";
+import { chooseFirst, lastTurn, yourTurnNow } from "../emails/priority.js";
+import { invitation, lastCall, slicesOpened, turnEnding } from "../emails/waitlist.js";
 import { field } from "../http.js";
 import { sendKind } from "../notify.js";
 import { sendWithResend } from "../resend.js";
@@ -77,7 +78,12 @@ async function emailsOf(c, p) {
 async function earlyEmails(c, p, notes) {
   const [from, until] = [earlyFrom(p), earlyUntil(p)];
   if (!from) return [];
-  const waitlist = await waitlistForPopup(c.env.DB, p.id);
+  const [waitlist, live] = await Promise.all([waitlistForPopup(c.env.DB, p.id), liveState(c.env.DB, p, c.now)]);
+  // As automatic invitations would say it if they started now, until they have.
+  const keep = p.rounds?.keep ?? KEEP;
+  const listUntil = p.rounds?.listUntil ?? listTurnEnds(c.now);
+  const left = leftForOthers(live) + (p.rounds?.openedAt ? 0 : toOpen(live, keep));
+  const turn = { left, until: turnEnds(c.now, p) };
   const site = c.env.SITE_URL;
   const list = /** @type {const} */ ("list");
   const invited = /** @type {const} */ ("waitlist");
@@ -88,14 +94,25 @@ async function earlyEmails(c, p, notes) {
       audience: list,
       name: "Invitation",
       when: "Sent from the Priority list page or an individual entry. Enables pre-orders immediately.",
-      mail: yourTurnNow(SAMPLE, p, site, notes.list),
+      mail: yourTurnNow(SAMPLE, p, heldForList(live), site, notes.list),
     },
+    ...(waitlist && (live.kept || listsTurn(p))
+      ? [
+          {
+            kind: /** @type {const} */ ("priority_turn"),
+            audience: list,
+            name: "Turn ending",
+            when: "Sent when you start automatic invitations, to invited customers who haven't pre-ordered.",
+            mail: chooseFirst(SAMPLE, p, { slices: live.kept, keep, until: listUntil }, site),
+          },
+        ]
+      : []),
     {
       kind: "priority_last",
       audience: list,
       name: "Final reminder",
       when: `Sent automatically from ${lastCallFrom} to invited customers who haven't pre-ordered.`,
-      mail: lastTurn(SAMPLE, p, site),
+      mail: lastTurn(SAMPLE, p, live.inv.poolLeft, site),
     },
     ...(waitlist
       ? [
@@ -114,14 +131,29 @@ async function earlyEmails(c, p, notes) {
               site,
               c.now,
               notes.waitlist,
+              p.rounds && turn,
             ),
+          },
+          {
+            kind: /** @type {const} */ ("waitlist_again"),
+            audience: invited,
+            name: "Slices opened up",
+            when: "Sent by automatic invitations when the priority list's turn ends, to people invited before then who haven't pre-ordered.",
+            mail: slicesOpened(SAMPLE, p, turn, site),
+          },
+          {
+            kind: /** @type {const} */ ("waitlist_turn"),
+            audience: invited,
+            name: "Turn ending",
+            when: "Sent by automatic invitations from 8 hours after the invitation, to customers who haven't pre-ordered.",
+            mail: turnEnding(SAMPLE, p, turn, site),
           },
           {
             kind: /** @type {const} */ ("waitlist_nudge"),
             audience: invited,
             name: "Final reminder",
             when: `Sent automatically from ${lastCallFrom} to invited customers who haven't pre-ordered.`,
-            mail: lastCall(SAMPLE, p, site),
+            mail: lastCall(SAMPLE, p, left, site),
           },
         ]
       : []),

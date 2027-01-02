@@ -422,19 +422,19 @@ function invitation(v, invite) {
     <p>Present your pass at collection.</p>
     <p><a class="btn btn--ink" href="${invite.pass}">View pass</a></p>
   </div>`;
-  const when =
-    v.phase === "early" && !invite.onList && onlyListLeft(v)
-      ? html`Remaining slices are reserved for the priority list.${v.inviteOnly ? "" : html` Unsold slices open to everyone <strong>${shortMoment(v.opensAt)}</strong>.`}`
-      : v.phase === "early"
-        ? html`Early access is open until <strong>${shortMoment(v.earlyUntil)}</strong>, while slices last.`
-        : v.phase === "upcoming" && v.earlyFrom
-          ? html`Early access opens <strong>${shortMoment(v.earlyFrom)}</strong>.`
-          : v.phase === "upcoming"
-            ? html`Pre-orders open <strong>${shortMoment(v.opensAt)}</strong>.`
-            : html`Pre-orders are open to everyone, while slices last.`;
+  const keptFromThem = v.phase === "early" && !invite.onList && onlyListLeft(v);
+  const when = keptFromThem
+    ? html`Remaining slices are reserved for the priority list.${v.othersFrom ? html` More open to you from <strong>${shortMoment(v.othersFrom)}</strong>, if it leaves any. We’ll email you.` : v.inviteOnly ? "" : html` Unsold slices open to everyone <strong>${shortMoment(v.opensAt)}</strong>.`}`
+    : v.phase === "early"
+      ? html`Early access is open until <strong>${shortMoment(v.earlyUntil)}</strong>, while slices last.`
+      : v.phase === "upcoming" && v.earlyFrom
+        ? html`Early access opens <strong>${shortMoment(v.earlyFrom)}</strong>.`
+        : v.phase === "upcoming"
+          ? html`Pre-orders open <strong>${shortMoment(v.opensAt)}</strong>.`
+          : html`Pre-orders are open to everyone, while slices last.`;
   return html`<div class="pop-invite" role="note">
     <h2 class="h3">${invite.onList ? "You’re on the priority list" : "You’re invited"}, ${invite.name}</h2>
-    <p>${when} ${v.selling ? "Your details are pre-filled." : "Use this link again when access opens."} Your ${invite.onList ? "place" : "invitation"} is valid for one pre-order.</p>
+    <p>${when} ${v.selling && !(keptFromThem && v.othersFrom) ? "Your details are pre-filled." : "Use this link again when access opens."} Your ${invite.onList ? "place" : "invitation"} is valid for one pre-order.</p>
   </div>`;
 }
 

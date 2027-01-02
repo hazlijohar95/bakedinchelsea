@@ -574,7 +574,7 @@ export async function setNote(db, waitlistId, id, note, now) {
 }
 
 /** The emails about an invitation. Forgotten with it, so a new invitation is a new email. */
-const INVITE_KINDS = "('waitlist_invite', 'waitlist_nudge', 'waitlist_off')";
+const INVITE_KINDS = "('waitlist_invite', 'waitlist_again', 'waitlist_turn', 'waitlist_nudge', 'waitlist_off')";
 
 /**
  * Invite signups to a pop-up: each gets a priority-list place that counts only at that pop-up. A signup already
@@ -737,27 +737,31 @@ export async function invitesToSend(db, popupId, now, limit, { openOnly }) {
 }
 
 /**
- * Invitees to remind before their early access ends: told at least `minAgeMs` ago, with no pass for the pop-up yet.
- * The caller decides whether the pop-up's window is in its last hours.
- * @param {Database} db @param {string} popupId @param {Date} now @param {number} minAgeMs @param {number} limit
+ * Invitees to write to again, once each for every kind: slices have opened up since ("waitlist_again"), their turn is
+ * ending ("waitlist_turn"), or early access is ("waitlist_nudge"). None has a pass for the pop-up yet. They last heard
+ * at `heardBy` or before, and `since` leaves out those who heard before that; `heardAt` says when. The caller decides
+ * whether it is time.
+ * @param {Database} db @param {"waitlist_again" | "waitlist_turn" | "waitlist_nudge"} kind @param {string} popupId @param {Date} now
+ * @param {{ heardBy: Date, since?: Date }} when @param {number} limit
+ * @returns {Promise<(Outgoing & { heardAt: string })[]>}
  */
-export async function nudgesToSend(db, popupId, now, minAgeMs, limit) {
+export async function remindersToSend(db, kind, popupId, now, { heardBy, since = new Date(0) }, limit) {
   const { results } = await db
     .prepare(
-      `SELECT e.id, e.waitlist_id, e.access_key, e.code, e.name, e.email, i.popup_id
+      `SELECT e.id, e.waitlist_id, e.access_key, e.code, e.name, e.email, i.popup_id, heard.at AS heard_at
        FROM priority_list i JOIN waitlist_entries e ON e.id = i.waitlist_entry_id
-       WHERE i.popup_id = ?2 AND e.email <> ''
-         AND EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_invite' AND n.ref = e.id
-           AND instant(n.sent_at) <= instant(?3))
-         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_nudge' AND n.ref = e.id)
+       CROSS JOIN LATERAL (SELECT MAX(n.sent_at) AS at FROM notifications n
+         WHERE n.kind IN ('waitlist_invite', 'waitlist_again', 'waitlist_turn') AND n.ref = e.id) heard
+       WHERE i.popup_id = ?2 AND e.email <> '' AND instant(heard.at) BETWEEN instant(?5) AND instant(?3)
+         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = '${kind}' AND n.ref = e.id)
          AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = ?2
            AND (${holding("o")} OR o.paid_at IS NOT NULL) AND ${OWN_PASS})
-         AND ${sendable("waitlist_nudge", "e.id")}
+         AND ${sendable(kind, "e.id")}
        ORDER BY i.created_at, e.id LIMIT ?4`,
     )
-    .bind(now.toISOString(), popupId, new Date(now.getTime() - minAgeMs).toISOString(), limit)
+    .bind(now.toISOString(), popupId, heardBy.toISOString(), limit, since.toISOString())
     .all();
-  return results.map(toOutgoing);
+  return results.map((r) => ({ ...toOutgoing(r), heardAt: text(r.heard_at) }));
 }
 
 /**

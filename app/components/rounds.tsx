@@ -1,0 +1,172 @@
+// Automatic invitations on the Waitlist page: what starting them would do, with the real numbers and times, and then
+// how they stand. The rules are worker/domain/rounds.js's; this only says them.
+
+import { useState } from "react";
+import { count } from "../../worker/admin/shared/ui.js";
+import { shortMoment } from "../../worker/domain/dates.js";
+import type { getWaitlist } from "../server/waitlist";
+import { startAutomatic, stopAutomatic } from "../server/waitlist";
+import { ActionForm, Field } from "./forms";
+import { A, Help } from "./ui";
+
+type Ready = Extract<Awaited<ReturnType<typeof getWaitlist>>, { phase: string }>;
+type Rounds = NonNullable<Ready["rounds"]>;
+type Props = { v: Ready; rounds: Rounds; popup: NonNullable<Ready["popup"]> };
+
+const people = (n: number) => count(n, "person", "people");
+
+/** What pressing Start does, in order. `keep`: what she has typed. */
+function stepsOf({ v, rounds, popup }: Props, keep: number) {
+  const opens = Math.max(0, rounds.kept - keep);
+  const invited = v.counts.invited;
+  const ends = shortMoment(rounds.listUntil);
+  const open = popup.poolLeft + opens;
+  const first = rounds.resting ? shortMoment(rounds.resting) : "Now";
+  return [
+    ...(opens
+      ? [
+          {
+            when: first,
+            what: `${people(rounds.list.waiting)} on the priority list who ${rounds.list.waiting === 1 ? "hasn't" : "haven't"} ordered ${rounds.list.waiting === 1 ? "is" : "are"} emailed that their turn ends ${ends}.`,
+          },
+          {
+            when: ends,
+            what: `${keep ? `${count(keep, "slice")} stay reserved for the priority list, and ` : ""}${opens} open to the waitlist.${invited ? ` ${people(invited)} already invited ${invited === 1 ? "is" : "are"} emailed first.` : ""}`,
+          },
+        ]
+      : []),
+    {
+      when: opens ? "Right after" : first,
+      what: `More people are invited in ranking order, enough to sell the ${count(open, "slice")} left${invited ? " without waiting for those already invited" : ""}. Each has 24 hours, with one reminder saying how many are left, before the next people are invited.`,
+    },
+  ];
+}
+
+function Start(props: Props) {
+  const { v, rounds, popup } = props;
+  const [typed, setTyped] = useState(String(rounds.keep));
+  const keep = Math.min(rounds.kept, Math.max(0, Math.trunc(Number(typed)) || 0));
+  const steps = stepsOf(props, keep);
+  return (
+    <>
+      <p>Offers unsold slices to the next people, so nobody waits on someone who isn't buying.</p>
+      <ActionForm
+        action={startAutomatic}
+        hidden={{
+          waitlistId: v.waitlist.id,
+          listUntil: rounds.listUntil,
+          ...(rounds.kept ? {} : { keep: "0" }),
+        }}
+        className="stack"
+        guard={false}
+      >
+        {rounds.kept ? (
+          <Field
+            label="Keep for the priority list after its turn"
+            name="keep"
+            className="narrow"
+            hint={`${count(rounds.kept, "slice")} reserved for it now.`}
+          >
+            {(c) => (
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={rounds.kept}
+                required
+                {...c}
+                value={typed}
+                onChange={(event) => setTyped(event.target.value)}
+              />
+            )}
+          </Field>
+        ) : null}
+        <ol className="who-when" aria-label="What happens">
+          {steps.map((s) => (
+            <li key={s.when}>
+              <span className="who-when__who">
+                <strong>{s.when}</strong>
+              </span>
+              <span className="who-when__detail">{s.what}</span>
+            </li>
+          ))}
+        </ol>
+        <div className="row">
+          <button
+            type="submit"
+            className="btn primary"
+            data-confirm={`Start automatic invitations for ${popup.title}?\n\n${steps.map((s) => `${s.when}: ${s.what}`).join("\n\n")}\n\nYou can stop them at any time. Emails already sent can't be undone.`}
+          >
+            Start automatic invitations
+          </button>
+          <A className="tap" href={`/admin/popups/${popup.id}/emails`}>
+            Preview emails
+          </A>
+        </div>
+      </ActionForm>
+    </>
+  );
+}
+
+/** What they are doing now, and what comes next. */
+function standing({ v, rounds, popup }: Props) {
+  if (rounds.problem) return rounds.problem;
+  if (!rounds.openedAt)
+    return `Priority list's turn until ${shortMoment(rounds.listUntil)}. ${people(rounds.list.waiting)} invited ${rounds.list.waiting === 1 ? "hasn't" : "haven't"} ordered. Then ${rounds.keep ? `${count(Math.min(rounds.keep, rounds.kept), "slice")} stay reserved for it and ` : ""}${rounds.opens} open to the waitlist.`;
+  const kept = rounds.kept ? `, and ${rounds.kept} reserved for the priority list` : "";
+  const now = `${count(popup.poolLeft, "slice")} open to the waitlist${kept}. ${people(rounds.answering)} invited in the last day, expected to take about ${Math.min(rounds.expected, popup.poolLeft)}.`;
+  if (!popup.poolLeft) return now;
+  if (rounds.inviting) return `${now} ${count(rounds.inviting, "more invitation")} sent within 10 minutes.`;
+  if (!v.plan.left) return `${now} No entries left to invite.`;
+  return rounds.resting
+    ? `${now} Invitations go on ${shortMoment(rounds.resting)}.`
+    : `${now} More people are invited if they don't.`;
+}
+
+export function AutomaticInvitations({ v }: { v: Ready }) {
+  const { rounds, popup } = v;
+  if (!rounds || !popup || (rounds.problem && !rounds.on)) return null;
+  const { unreached } = rounds.list;
+  return (
+    <section className="card stack" aria-labelledby="auto-h">
+      <div className="with-help">
+        <h2 id="auto-h">Automatic invitations</h2>
+        {rounds.on ? <span className="pill ready">On</span> : null}
+        <Help id="help-auto" about="automatic invitations">
+          Slices go to whoever pays first, so more people are invited than there are slices, going by how many invited
+          people have bought so far. Invitations stay valid after their 24 hours while slices last. Emails are sent from
+          9am to 9pm. Excluded entries are never invited.
+        </Help>
+      </div>
+      {rounds.on ? (
+        <>
+          <p>{standing({ v, rounds, popup })}</p>
+          <div className="row">
+            <ActionForm action={stopAutomatic} hidden={{ waitlistId: v.waitlist.id }}>
+              <button
+                type="submit"
+                className="btn"
+                data-confirm="Stop automatic invitations? Nobody new is invited or reminded. Invitations already sent still work, and reserved slices stay as they are now."
+              >
+                Stop
+              </button>
+            </ActionForm>
+            <A className="tap" href={`/admin/popups/${popup.id}/emails`}>
+              Preview emails
+            </A>
+          </div>
+        </>
+      ) : (
+        <Start v={v} rounds={rounds} popup={popup} key={rounds.kept} />
+      )}
+      {unreached ? (
+        <p className="alert" role="note">
+          <span>
+            {people(unreached)} on the priority list {unreached === 1 ? "hasn't" : "haven't"} been reached by email.{" "}
+            <A href="/admin/priority">Contact them via WhatsApp</A>
+          </span>
+        </p>
+      ) : null}
+    </section>
+  );
+}

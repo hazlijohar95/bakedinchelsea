@@ -117,6 +117,8 @@ export const FLASH = {
   invited_later: "Invitations scheduled. Emails are sent when early access opens.",
   invited_now: "Pre-order access enabled. Invitation emails are sent within a few minutes.",
   invited_already: "Already invited. No new invitations sent.",
+  rounds_started: "Automatic invitations started.",
+  rounds_stopped: "Automatic invitations stopped. Invitations already sent still work.",
   shortlisted: "Added to shortlist.",
   set_aside: "Excluded. No email sent. View under Excluded to restore.",
   invite_revoked: "Invitation revoked.",

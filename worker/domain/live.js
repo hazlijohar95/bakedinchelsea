@@ -18,6 +18,7 @@ import {
   welcomesWalkins,
   windowsOf,
 } from "./popup.js";
+import { listsTurn, toOpen } from "./rounds.js";
 
 /** @typedef {import("./popup.js").Popup} Popup */
 /** @typedef {import("./popup.js").Usage} Usage */
@@ -51,7 +52,8 @@ export function liveWithout(live, passes, now) {
  * Nothing personal, so it can be cached briefly. Its waitlist only shows until pre-orders open to everyone.
  * @param {Live} live @param {PopupWaitlist | null} waitlist
  */
-export function publicView({ popup: p, usage, inv, kept, phase, listPhase }, waitlist) {
+export function publicView(live, waitlist) {
+  const { popup: p, usage, inv, kept, phase, listPhase } = live;
   const forOthers = leftForOthers({ inv, kept });
   return {
     id: p.id,
@@ -87,6 +89,8 @@ export function publicView({ popup: p, usage, inv, kept, phase, listPhase }, wai
     earlyFrom: earlyFrom(p),
     earlyUntil: earlyUntil(p),
     cutoffAt: cutoffAt(p),
+    /** When slices kept for the priority list open to waitlist invitees, if automatic invitations will open some. */
+    othersFrom: p.rounds && listsTurn(p) && toOpen(live, p.rounds.keep) ? p.rounds.listUntil : null,
     /** `forOthers`: what someone off the priority list could take, while slices are kept for the list. */
     flavours: inv.flavours.map((f) => ({
       slug: f.slug,

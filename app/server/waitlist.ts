@@ -14,6 +14,8 @@ import {
   pickEntry as pick,
   revoke as revokeAction,
   saveWaitlist as save,
+  startAutomatic as start,
+  stopAutomatic as stop,
   actOnTicked as ticked,
 } from "../../worker/waitlist/admin.js";
 import { formInput, signedIn } from "./session";
@@ -73,6 +75,20 @@ export const actOnTicked = createServerFn({ method: "POST" })
 export const revokeInvite = createServerFn({ method: "POST" })
   .validator(formInput)
   .handler(({ data, context }) => revokeAction(signedIn(context), data));
+
+export const startAutomatic = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return websiteChanged(c, await start(c, data));
+  });
+
+export const stopAutomatic = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return websiteChanged(c, await stop(c, data));
+  });
 
 export const declineRest = createServerFn({ method: "POST" })
   .validator(formInput)

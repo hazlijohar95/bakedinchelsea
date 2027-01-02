@@ -9,9 +9,10 @@ import { getPopup, listPopups } from "../db/popups.js";
 import { priorityRef, priorityToTell, tellPriorityAgain } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
 import { CONFIRMED, PAID_AFTER_CANCEL } from "../domain/order.js";
-import { emailKey, eventDate, lastHours } from "../domain/popup.js";
+import { earlyUntil, emailKey, eventDate, lastHours } from "../domain/popup.js";
+import { daytime, heldForList, listsTurn, toOpen } from "../domain/rounds.js";
 import * as words from "../emails/popups.js";
-import { lastTurn, turnOff, yourTurnNow } from "../emails/priority.js";
+import { chooseFirst, lastTurn, turnOff, yourTurnNow } from "../emails/priority.js";
 import { getsReminder } from "../emails/schedule.js";
 import {
   alert,
@@ -28,6 +29,7 @@ import { liveState } from "./live.js";
 
 /** @typedef {import("../env.js").Env} Env */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
+/** @typedef {import("../domain/popup.js").Live} Live */
 /** @typedef {import("../db/passes.js").Pass} Pass */
 /** @typedef {Omit<import("../db/orders.js").Order, "events">} Order */
 
@@ -182,34 +184,45 @@ export async function sendCutoffSummary(env, popup, now) {
   await settle(popup.id, [alert(env, "popup_cutoff", popup.id, words.cutoffTelegram(live, env.SITE_URL))]);
 }
 
-/** @typedef {"priority_open" | "priority_last" | "priority_off"} PriorityNews */
+/** @typedef {"priority_open" | "priority_turn" | "priority_last" | "priority_off"} PriorityNews */
 
 /**
  * What the priority list should hear about a pop-up now, if anything: that they can pre-order and, in the last hours
- * before everyone can, a last call; or that the pop-up is off. While it is sold out they wait, in case an unpaid
- * checkout lets its slices go.
- * @param {Env} env @param {Popup} popup @param {Date} now @returns {Promise<PriorityNews[]>}
+ * before everyone can, a last call; or that the pop-up is off. Once automatic invitations start, also that the slices
+ * kept for the list open to the waitlist soon, by day and while that is ahead. While it is sold out they wait, in case
+ * an unpaid checkout lets its slices go.
+ * @param {Live} live @param {Date} now @returns {PriorityNews[]}
  */
-async function priorityNews(env, popup, now) {
+function priorityNews(live, now) {
+  const { popup } = live;
   if (popup.status === "cancelled") return ["priority_off"];
-  if ((await liveState(env.DB, popup, now)).listPhase !== "early") return [];
-  return lastHours(popup, now) ? ["priority_open", "priority_last"] : ["priority_open"];
+  if (live.listPhase !== "early") return [];
+  if (lastHours(popup, now)) return ["priority_open", "priority_last"];
+  const { rounds } = popup;
+  const ending =
+    rounds && listsTurn(popup) && now.getTime() < Date.parse(rounds.listUntil) && toOpen(live, rounds.keep);
+  return ending && daytime(now) ? ["priority_open", "priority_turn"] : ["priority_open"];
 }
 
 /**
  * Send people on the priority list this news of a pop-up. A failure is remembered, for the cron to try again.
- * @param {Env} env @param {Popup} popup @param {PriorityNews} news
+ * @param {Env} env @param {Live} live @param {PriorityNews} news
  * @param {Awaited<ReturnType<typeof priorityToTell>>} due
  */
-async function tellPriority(env, popup, news, due) {
+async function tellPriority(env, live, news, due) {
   if (!due.length) return;
+  const { popup } = live;
+  const held = heldForList(live);
+  const { keep, listUntil } = popup.rounds ?? { keep: 0, listUntil: earlyUntil(popup) };
+  const turn = { slices: live.kept, keep, until: listUntil };
   const note = (await emailNotes(env.DB, popup.id)).list;
   await settle(
     popup.id,
     due.map((e) => {
       const mail = {
-        priority_open: () => yourTurnNow(e, popup, env.SITE_URL, note),
-        priority_last: () => lastTurn(e, popup, env.SITE_URL),
+        priority_open: () => yourTurnNow(e, popup, held, env.SITE_URL, note),
+        priority_turn: () => chooseFirst(e, popup, turn, env.SITE_URL),
+        priority_last: () => lastTurn(e, popup, live.inv.poolLeft, env.SITE_URL),
         priority_off: () => turnOff(popup, env.SITE_URL),
       }[news]();
       return waitlistEmail(env, news, { id: priorityRef(e.id, popup.id), email: e.email }, mail);
@@ -228,10 +241,11 @@ export async function sendPriorityEmails(env, now) {
   let tried = 0;
   for (const popup of popups) {
     if (tried >= most) break;
-    for (const news of await priorityNews(env, popup, now)) {
+    const live = await liveState(env.DB, popup, now);
+    for (const news of priorityNews(live, now)) {
       const due = tried < most ? await priorityToTell(env.DB, news, popup.id, now, most - tried) : [];
       tried += due.length;
-      await tellPriority(env, popup, news, due);
+      await tellPriority(env, live, news, due);
     }
   }
 }
@@ -244,10 +258,11 @@ export async function sendPriorityEmails(env, now) {
  * @param {Env} env @param {Popup} popup @param {string} entryId @param {Date} now @param {string} [again]
  */
 export async function sendPriorityEmail(env, popup, entryId, now, again) {
-  if (!(await priorityNews(env, popup, now)).includes("priority_open")) return false;
+  const live = await liveState(env.DB, popup, now);
+  if (!priorityNews(live, now).includes("priority_open")) return false;
   if (!(await allowance(env, SHARES.list, now))) return false;
   if (again !== undefined) await tellPriorityAgain(env.DB, entryId, popup.id, again);
   const due = await priorityToTell(env.DB, "priority_open", popup.id, now, 1, entryId);
-  await tellPriority(env, popup, "priority_open", due);
+  await tellPriority(env, live, "priority_open", due);
   return due.length > 0;
 }

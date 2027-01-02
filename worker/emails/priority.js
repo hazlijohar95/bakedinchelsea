@@ -1,24 +1,26 @@
 // @ts-check
-// The words sent to the priority list, as pure functions: that they can pre-order, a last call, and that the pop-up is off.
+// The words sent to the priority list, as pure functions: that they can pre-order, that the slices kept for them open to
+// others soon, a last call, and that the pop-up is off.
 // worker/popups/notify.js decides when they go out. The list was written by hand, so each carries a personal link that
 // uses the place whatever details they type.
 
 import { earlyFrom, earlyUntil, inviteOnly, slicesText, sliceWord, whenText } from "../domain/popup.js";
 import { moment, ownWords, renderEmail } from "./layout.js";
-import { ART, afterEarly, popupFacts } from "./waitlist.js";
+import { ART, afterEarly, popupFacts, slicesLeft } from "./waitlist.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("./layout.js").Rendered} Rendered */
 /** @typedef {{ id: string, name: string }} Place */
+/** Slices only the list can take, and until when. See heldForList. @typedef {{ slices: number, until: string }} Held */
 
 /** Their own link: it fills in their details on the pop-up's page and uses their place. @param {string} siteUrl @param {string} placeId @param {string} popupId */
 export const placeUrl = (siteUrl, placeId, popupId) => `${siteUrl}/popups/${popupId}?p=${placeId}`;
 
-/** @param {Popup} p */
-const rules = (p) => [
+/** @param {Popup} p @param {Held | null} held */
+const rules = (p, held) => [
   `Choose your ${sliceWord(p.perPersonMax)} and pay online to reserve ${p.perPersonMax === 1 ? "it" : "them"}.`,
-  p.listReserve > 0
-    ? `We're keeping ${slicesText(p.listReserve)} for the priority list until ${moment(earlyUntil(p))}. Flavours go in the order people pay.`
+  held
+    ? `We're keeping ${slicesText(held.slices)} for the priority list until ${moment(held.until)}. Flavours go in the order people pay.`
     : "Slices go in the order people pay, while they last.",
   "Your place is for one pre-order. Order from the button above, and keep the link to yourself: whoever opens it can use it.",
   "Once you've paid, your pass comes by email. Show it at the table and collect, with no queue to pay.",
@@ -26,9 +28,10 @@ const rules = (p) => [
 
 /**
  * They can pre-order: as soon as Marina tells them, or once early access is open.
- * @param {Place} e @param {Popup} p @param {string} siteUrl @param {string} [note]  Marina's own words. @returns {Rendered}
+ * @param {Place} e @param {Popup} p @param {Held | null} held @param {string} siteUrl
+ * @param {string} [note]  Marina's own words. @returns {Rendered}
  */
-export function yourTurnNow(e, p, siteUrl, note = "") {
+export function yourTurnNow(e, p, held, siteUrl, note = "") {
   const until = moment(earlyUntil(p));
   return renderEmail({
     siteUrl,
@@ -42,16 +45,45 @@ export function yourTurnNow(e, p, siteUrl, note = "") {
       { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: placeUrl(siteUrl, e.id, p.id) },
       { kind: "facts", rows: popupFacts(p) },
       { kind: "section", text: "Good to know" },
-      { kind: "list", items: rules(p) },
+      { kind: "list", items: rules(p, held) },
+    ],
+  });
+}
+
+/**
+ * The slices kept for the list open to the waitlist soon, all but a few: to those told who haven't pre-ordered.
+ * @param {Place} e @param {Popup} p @param {{ slices: number, keep: number, until: string }} turn  What only the list
+ *   can take until then, and how many of those it keeps after.
+ * @param {string} siteUrl @returns {Rendered}
+ */
+export function chooseFirst(e, p, { slices, keep, until }, siteUrl) {
+  const after = keep
+    ? `After that we keep ${slicesText(keep)} for the list and offer the rest to people on our waitlist.`
+    : "After that we offer them to people on our waitlist.";
+  return renderEmail({
+    siteUrl,
+    subject: `Choose first at ${p.title}, until ${moment(until)}`,
+    preheader: after,
+    art: ART,
+    heading: `Still want a slice, ${e.name}?`,
+    lede: `You're on our priority list, and you haven't pre-ordered yet. Until ${moment(until)}, only the list can take the ${slicesText(slices)} we're keeping for it.`,
+    blocks: [
+      { kind: "note", text: `${after} That's sooner than we first planned, because so many people are waiting.` },
+      { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: placeUrl(siteUrl, e.id, p.id) },
+      { kind: "facts", rows: popupFacts(p) },
+      {
+        kind: "text",
+        text: "Your link still works after that, while slices last. Can't make it this time? No need to reply. You keep your place on the list for the next pop-up.",
+      },
     ],
   });
 }
 
 /**
  * A reminder in the last hours before it opens to everyone, to those told who haven't pre-ordered.
- * @param {Place} e @param {Popup} p @param {string} siteUrl @returns {Rendered}
+ * @param {Place} e @param {Popup} p @param {number} left  Slices they could still choose. @param {string} siteUrl @returns {Rendered}
  */
-export function lastTurn(e, p, siteUrl) {
+export function lastTurn(e, p, left, siteUrl) {
   const until = earlyUntil(p);
   return renderEmail({
     siteUrl,
@@ -59,7 +91,7 @@ export function lastTurn(e, p, siteUrl) {
     preheader: afterEarly(p),
     art: ART,
     heading: `Still want a slice, ${e.name}?`,
-    lede: `You're on our priority list, and your turn to choose first ends ${moment(until)}. ${afterEarly(p)}`,
+    lede: `You're on our priority list, and your turn to choose first ends ${moment(until)}. ${slicesLeft(left)} right now. ${afterEarly(p)}`,
     blocks: [
       { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: placeUrl(siteUrl, e.id, p.id) },
       { kind: "facts", rows: popupFacts(p) },

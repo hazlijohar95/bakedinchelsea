@@ -1,9 +1,11 @@
 // @ts-check
 // Who to invite next and how many: the ranking, what stands in the way, and how many people would cover the slices
-// left. The admin's waitlist, Today and Marina's morning digest all read this, so they never suggest different numbers.
+// left. The admin's waitlist, automatic invitations, Today and Marina's morning digest all read this, so they never
+// work from different numbers.
 
 import { entriesOf } from "../db/waitlist.js";
 import { earlyFrom, earlyUntil, inviteOnly, leftForOthers } from "../domain/popup.js";
+import { inviting, TURN_MS, timeForRounds, turnEnds } from "../domain/rounds.js";
 import { byRank, expectedSlices, inviteSuggestion, scoreOf } from "../domain/waitlist.js";
 
 /** @typedef {import("../db/waitlist.js").Entry} Entry */
@@ -11,8 +13,11 @@ import { byRank, expectedSlices, inviteSuggestion, scoreOf } from "../domain/wai
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
 /** @typedef {import("../database.js").Database} Database */
 
-/** How long an invitation holds a place in the plan. They can still use it after that, while slices last. */
-export const ANSWER_MS = 24 * 60 * 60_000;
+/**
+ * How many of those invited are expected to buy, before enough of them have had their turn to tell: 4 in 10, about what
+ * the first pop-up by invitation saw. Never taken as fewer than 1 in 5, so at most five people have a turn for a slice.
+ */
+const EXPECTED = { bought: 4, of: 10, least: 0.2 };
 
 /** @typedef {"bought" | "paying"} PassState */
 
@@ -62,11 +67,10 @@ export function rank(entries) {
 /** @typedef {ReturnType<typeof rank>[number]} Ranked */
 
 /**
- * Whether invitations to this pop-up would mean anything now, and why not. An invitation is early access, so the
- * pop-up must be published, have an early window, and not have opened to everyone or sold out.
- * @param {Live | null} live @param {Date} now @returns {string | null}
+ * What stops anyone having early access to this pop-up now. It must be published, have an early window, and not have
+ * opened to everyone or sold out. @param {Live | null} live @param {Date} now @returns {string | null}
  */
-export function inviteProblem(live, now) {
+function accessProblem(live, now) {
   if (!live) return "No linked pop-up. Select one in the waitlist settings.";
   const p = live.popup;
   if (p.status !== "published") return `Publish ${p.title} before sending invitations.`;
@@ -78,8 +82,31 @@ export function inviteProblem(live, now) {
   if (now.getTime() >= Date.parse(earlyUntil(p))) return `Pre-orders for ${p.title} are already open to everyone.`;
   // For someone let in already, which is the first an invitation could be used.
   if (live.listPhase === "sold_out") return `${p.title} is sold out.`;
-  if (live.kept && !leftForOthers(live))
-    return `The remaining ${live.kept} slices are reserved for the priority list. Add stock or reduce the priority list reserve to send more invitations.`;
+  return null;
+}
+
+/**
+ * Whether invitations to this pop-up would mean anything now, and why not: an invitation is early access, and can't
+ * take a slice kept for the priority list.
+ * @param {Live | null} live @param {Date} now @returns {string | null}
+ */
+export function inviteProblem(live, now) {
+  const problem = accessProblem(live, now);
+  if (problem || !live?.kept || leftForOthers(live)) return problem;
+  return `The remaining ${live.kept} slices are reserved for the priority list. Add stock or reduce the priority list reserve to send more invitations.`;
+}
+
+/**
+ * Why automatic invitations can't start, or can't go on. Slices kept for the priority list don't stop them: opening
+ * those is what they do. The list must have been told first, and have a day's notice.
+ * @param {Live | null} live @param {Date} now @returns {string | null}
+ */
+export function roundsProblem(live, now) {
+  const problem = accessProblem(live, now);
+  if (problem || !live || live.popup.rounds || !live.kept) return problem;
+  if (!live.popup.listOpen) return "Invite the priority list first. Its turn comes before the waitlist's.";
+  if (!timeForRounds(live.popup, now))
+    return "Less than two days until pre-orders close, so there isn't time for the priority list's turn. Reduce its reserve instead, and invite people yourself.";
   return null;
 }
 
@@ -91,46 +118,86 @@ export function inviteProblem(live, now) {
 export const emailsFrom = (live) => (live.phase === "upcoming" ? earlyFrom(live.popup) : null);
 
 /**
- * How many to invite. An invitation emailed over a day ago and not used no longer counts as spoken for, so a second
- * wave can fill what the first leaves.
+ * When someone invited began their turn, or null while their email hasn't gone. Slices opening up since doesn't begin
+ * another: they are told, and may take one, but nearly everyone who buys does within a day of being invited, so the
+ * plan doesn't wait for them twice. With automatic invitations a turn begins when they could first order, whether or
+ * not an email has reached them: an address that fails mustn't hold up the next person.
+ * @param {Entry} e @param {Live | null} live
+ */
+function turnFrom(e, live) {
+  if (e.inviteSentAt) return Date.parse(e.inviteSentAt);
+  if (!live?.popup.rounds) return null;
+  return e.openedAt
+    ? Date.parse(e.openedAt)
+    : Math.max(...[e.invitedAt, earlyFrom(live.popup)].map((t) => (t ? Date.parse(t) : 0)));
+}
+
+/** The share of invited people who buy, going by those who have had a full turn. @param {Entry[]} entries @param {Date} now */
+function buyingRate(entries, now) {
+  const had = entries.filter((e) => e.inviteSentAt && now.getTime() - Date.parse(e.inviteSentAt) >= TURN_MS);
+  const bought = had.filter((e) => passState(e) === "bought").length;
+  return Math.max(EXPECTED.least, (bought + EXPECTED.bought) / (had.length + EXPECTED.of));
+}
+
+/**
+ * How many to invite. An invitation whose turn is over no longer counts as spoken for, so a second wave can fill what
+ * the first leaves. Marina's own waves allow for everyone buying; automatic ones for how many do, so the slices go in
+ * a day or two, not one wave a day.
  * @param {Ranked[]} ranked @param {Live | null} live @param {Date} now
  */
 export function invitePlan(ranked, live, now) {
+  const rounds = live?.popup.rounds ?? null;
+  const rate = rounds ? buyingRate(ranked, now) : 1;
   const perPersonMax = live?.popup.perPersonMax ?? 0;
   const slicesOf = (/** @type {Entry[]} */ people) =>
     people.reduce((n, e) => n + expectedSlices(e.slices, perPersonMax), 0);
-  const answering = ranked.filter(
-    (e) => e.inviteId && !passState(e) && !(e.inviteSentAt && now.getTime() - Date.parse(e.inviteSentAt) >= ANSWER_MS),
-  );
+  /** Invited for when early access opens: automatic invitations let them in first. */
+  const waiting = ranked.filter((e) => rounds && scheduled(e, live) && !passState(e));
+  const answering = ranked.filter((e) => {
+    if (!e.inviteId || passState(e) || (rounds && scheduled(e, live))) return false;
+    const from = turnFrom(e, live);
+    if (from === null) return true;
+    return now.getTime() < (rounds && live ? Date.parse(turnEnds(new Date(from), live.popup)) : from + TURN_MS);
+  });
   // An invitation can't take a slice kept for the priority list.
   const poolLeft = live ? leftForOthers(live) : 0;
-  const unclaimed = Math.max(0, poolLeft - slicesOf(answering));
+  const expected = slicesOf(answering) * rate;
+  const unclaimed = Math.max(0, Math.floor(poolLeft - expected));
   const next = ranked.filter(nextUp);
+  const suggest = (/** @type {Ranked[]} */ people) =>
+    inviteSuggestion(
+      people.map((e) => e.slices),
+      unclaimed / rate,
+      perPersonMax,
+    );
+  const line = [...waiting, ...next];
   return {
     problem: inviteProblem(live, now),
     emailsFrom: live && emailsFrom(live),
     poolLeft,
     unclaimed,
     next,
-    suggestion: inviteSuggestion(
-      next.map((e) => e.slices),
-      unclaimed,
-      perPersonMax,
-    ),
+    suggestion: suggest(next),
     /** Inviting everyone left wouldn't take every slice, so there is nothing to choose between. */
     spare: slicesOf(next) < unclaimed,
+    /** Those whose turn it is now, and how many slices they are expected to take. */
+    answering: answering.length,
+    expected: Math.round(expected),
+    /** Who automatic invitations invite now: nobody before they start, while it's the list's turn, or at night. */
+    invite: live && inviting(live.popup, now) && !inviteProblem(live, now) ? line.slice(0, suggest(line)) : [],
   };
 }
 
 /**
- * Who to invite now: once the waitlist has closed or early access is open, while slices are left that nobody has
- * spoken for. Null when there is nobody to invite, or it's too soon. The signups are read only when it could matter.
+ * Who Marina should invite now: once the waitlist has closed or early access is open, while slices are left that nobody
+ * has spoken for. Null when there is nobody to invite, it's too soon, or automatic invitations do it for her. The
+ * signups are read only when it could matter.
  * @param {Database} db @param {Waitlist} w  The waitlist that invites to this pop-up. @param {Live} live @param {Date} now
  * @returns {Promise<{ slices: number, people: number, until: string, inviteOnly: boolean } | null>}  `until`: the end of early access.
  */
 export async function invitesToMake(db, w, live, now) {
   const tooSoon = live.phase !== "early" && now.getTime() < Date.parse(w.closesAt);
-  if (tooSoon || inviteProblem(live, now)) return null;
+  if (tooSoon || live.popup.rounds || inviteProblem(live, now)) return null;
   const plan = invitePlan(rank(await entriesOf(db, w, now)), live, now);
   if (!plan.suggestion) return null;
   return {

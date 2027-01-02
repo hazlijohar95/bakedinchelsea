@@ -6,7 +6,16 @@
 
 import { mapsUrl } from "../../site/js/maps.js";
 import { rm } from "../domain/money.js";
-import { cutoffAt, earlyUntil, inviteOnly, opensAt, sliceWord, welcomesWalkins, whenText } from "../domain/popup.js";
+import {
+  cutoffAt,
+  earlyUntil,
+  inviteOnly,
+  opensAt,
+  slicesText,
+  sliceWord,
+  welcomesWalkins,
+  whenText,
+} from "../domain/popup.js";
 import { theWaitlist } from "../domain/waitlist.js";
 import { moment, ownWords, renderEmail } from "./layout.js";
 import { NEXT_POPUP } from "./popups.js";
@@ -33,6 +42,9 @@ export const inviteUrl = (siteUrl, e, popupId) => `${siteUrl}/popups/${popupId}?
 
 /** Asking to hear about the next pop-up, without signing in: the email it is in reached them. @param {string} siteUrl @param {Pick<Outgoing, "id" | "accessKey">} e */
 export const newsUrl = (siteUrl, e) => `${siteUrl}/account/news?w=${e.id}&k=${e.accessKey}`;
+
+/** "12 slices are left". @param {number} n */
+export const slicesLeft = (n) => `${slicesText(n)} ${n === 1 ? "is" : "are"} left`;
 
 /** What happens once early access ends. @param {Popup} p */
 export const afterEarly = (p) =>
@@ -104,24 +116,45 @@ export const popupFacts = (p) => [
 ];
 
 /**
+ * Someone's turn to choose, with automatic invitations: the slices open to them as the email goes, and when the next
+ * people are invited if any are left. @typedef {{ left: number, until: string }} Turn
+ */
+
+/** What happens to the slices nobody has taken by the end of a turn. @param {Popup} p @param {string} until */
+const afterTurn = (p, until) =>
+  Date.parse(until) < Date.parse(earlyUntil(p))
+    ? `After ${moment(until)}, we offer any left to the next people on the waitlist.`
+    : `Your early access ends ${moment(until)}. ${afterEarly(p)}`;
+
+/** What a turn means, without promising a slice. @param {Popup} p @param {Turn} turn */
+const turnText = (p, { left, until }) =>
+  `${slicesLeft(left)} right now, and they go to whoever pays first. ${afterTurn(p, until)}`;
+
+/**
  * An invitation, sent only once its link can be used.
  * @param {Outgoing} e @param {Popup} p @param {{ total: number, invited: number }} counts
  * @param {string} siteUrl @param {Date} now @param {string} [note]  Marina's own words.
+ * @param {Turn | null} [turn]  With automatic invitations.
  * @returns {Rendered}
  */
-export function invitation(e, p, counts, siteUrl, now, note = "") {
+export function invitation(e, p, counts, siteUrl, now, note = "", turn = null) {
   const until = earlyUntil(p);
   // The email can go late: a big wave leaves in batches, and she may move the opening. Then it promises no head start.
   const early = now.getTime() < Date.parse(until);
-  const window = early
-    ? `Your early access is open now, until ${moment(until)}.`
-    : `Pre-orders are open to everyone now, so choose your ${sliceWord(p.perPersonMax)} soon.`;
+  const mine = early ? turn : null;
+  const window = mine
+    ? `It's your turn to choose. ${turnText(p, mine)}`
+    : early
+      ? `Your early access is open now, until ${moment(until)}.`
+      : `Pre-orders are open to everyone now, so choose your ${sliceWord(p.perPersonMax)} soon.`;
   return renderEmail({
     siteUrl,
     subject: `You're invited to ${p.title}`,
-    preheader: early
-      ? `Choose your ${sliceWord(p.perPersonMax)} now, ${inviteOnly(p) ? `until ${moment(until)}` : `before pre-orders open to everyone on ${moment(until)}`}.`
-      : `Pre-orders are open now. Choose your ${sliceWord(p.perPersonMax)}.`,
+    preheader: mine
+      ? `${slicesLeft(mine.left)}. Choose yours before ${moment(mine.until)}.`
+      : early
+        ? `Choose your ${sliceWord(p.perPersonMax)} now, ${inviteOnly(p) ? `until ${moment(until)}` : `before pre-orders open to everyone on ${moment(until)}`}.`
+        : `Pre-orders are open now. Choose your ${sliceWord(p.perPersonMax)}.`,
     art: ART,
     heading: `You're invited, ${e.name}.`,
     lede: `We read your answers, and we'd love to see you at ${p.title}.${inviteOnly(p) ? " Pre-orders are by invitation only." : early ? ` You get to choose your ${sliceWord(p.perPersonMax)} before pre-orders open to everyone.` : ""}`,
@@ -147,10 +180,61 @@ export function invitation(e, p, counts, siteUrl, now, note = "") {
 }
 
 /**
- * A reminder in the last hours of early access, to invitees who haven't pre-ordered.
- * @param {Outgoing} e @param {Popup} p @param {string} siteUrl @returns {Rendered}
+ * Slices have opened up, to someone invited while all those left were kept for the priority list.
+ * @param {Outgoing} e @param {Popup} p @param {Turn} turn @param {string} siteUrl @returns {Rendered}
  */
-export function lastCall(e, p, siteUrl) {
+export function slicesOpened(e, p, turn, siteUrl) {
+  return renderEmail({
+    siteUrl,
+    subject: `More slices have opened up for ${p.title}`,
+    preheader: `${slicesLeft(turn.left)}. Choose yours before ${moment(turn.until)}.`,
+    art: ART,
+    heading: `You can choose now, ${e.name}.`,
+    lede: `When we invited you, the last slices were being kept for our priority list, so you may have found nothing to choose. We've opened some of them to you.`,
+    blocks: [
+      {
+        kind: "note",
+        text: `It's your turn to choose. ${turnText(p, turn)} Other people who are waiting can choose now too, so don't leave it too long.`,
+      },
+      { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: inviteUrl(siteUrl, e, p.id) },
+      { kind: "facts", rows: popupFacts(p) },
+      {
+        kind: "text",
+        text: "It's the same link as in your invitation, for one pre-order. Can't make it this time? No need to reply. We'll offer the slice to someone else who's waiting.",
+      },
+    ],
+  });
+}
+
+/**
+ * A reminder before someone's turn ends: with automatic invitations, the next people are invited after it.
+ * @param {Outgoing} e @param {Popup} p @param {Turn} turn @param {string} siteUrl @returns {Rendered}
+ */
+export function turnEnding(e, p, turn, siteUrl) {
+  return renderEmail({
+    siteUrl,
+    subject: `${slicesLeft(turn.left)}: your turn at ${p.title} ends ${moment(turn.until)}`,
+    preheader: afterTurn(p, turn.until),
+    art: ART,
+    heading: `Still want a slice, ${e.name}?`,
+    lede: `You're invited to ${p.title}, and you haven't pre-ordered yet. Your turn ends ${moment(turn.until)}.`,
+    blocks: [
+      { kind: "note", text: turnText(p, turn) },
+      { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: inviteUrl(siteUrl, e, p.id) },
+      { kind: "facts", rows: popupFacts(p) },
+      {
+        kind: "text",
+        text: "Your link still works after that, while slices last. Can't make it this time? No need to reply. We'll offer the slice to someone else who's waiting.",
+      },
+    ],
+  });
+}
+
+/**
+ * A reminder in the last hours of early access, to invitees who haven't pre-ordered.
+ * @param {Outgoing} e @param {Popup} p @param {number} left  Slices they could still choose. @param {string} siteUrl @returns {Rendered}
+ */
+export function lastCall(e, p, left, siteUrl) {
   const until = earlyUntil(p);
   return renderEmail({
     siteUrl,
@@ -158,7 +242,7 @@ export function lastCall(e, p, siteUrl) {
     preheader: afterEarly(p),
     art: ART,
     heading: `Still want a slice, ${e.name}?`,
-    lede: `Your early access ends ${moment(until)}. ${afterEarly(p)}`,
+    lede: `Your early access ends ${moment(until)}. ${slicesLeft(left)} right now. ${afterEarly(p)}`,
     blocks: [
       { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: inviteUrl(siteUrl, e, p.id) },
       { kind: "facts", rows: popupFacts(p) },
