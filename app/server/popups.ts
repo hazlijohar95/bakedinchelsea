@@ -6,6 +6,7 @@ import {
   cancelPass as cancelOnePass,
   createPopup as create,
   duplicatePopup as duplicate,
+  endPreorders as end,
   loadCancelPopup,
   loadNewPopup,
   loadPopup,
@@ -88,6 +89,13 @@ export const unpublishPopup = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const c = signedIn(context);
     return websiteChanged(c, await unpublish(c, data));
+  });
+
+export const endPreorders = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return websiteChanged(c, await end(c, data));
   });
 
 export const cancelPopup = createServerFn({ method: "POST" })

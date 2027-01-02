@@ -5,6 +5,7 @@
 import {
   cutoffAt,
   earlyFrom,
+  earlyUntil,
   inventory,
   inviteOnly,
   keptForList,
@@ -80,8 +81,11 @@ export function publicView({ popup: p, usage, inv, kept, phase, listPhase }, wai
     selling: selling(phase),
     priceSen: p.priceSen,
     perPersonMax: p.perPersonMax,
-    opensAt: opensAt(p),
+    /** When everyone may pre-order, or null when they never may. */
+    opensAt: inviteOnly(p) ? null : opensAt(p),
+    /** When people with early access may, and until when it is only them. */
     earlyFrom: earlyFrom(p),
+    earlyUntil: earlyUntil(p),
     cutoffAt: cutoffAt(p),
     /** `forOthers`: what someone off the priority list could take, while slices are kept for the list. */
     flavours: inv.flavours.map((f) => ({

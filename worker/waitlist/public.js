@@ -37,7 +37,7 @@ import { FORM_LIMITS, hasRoom } from "../notify.js";
 import { logEvent } from "../security/log.js";
 import { hmacHex, sameSecret } from "../security/secrets.js";
 import { shareImage, shell } from "../shop/layout.js";
-import { sendJoined } from "./notify.js";
+import { sendFull, sendJoined } from "./notify.js";
 import { confirmPage, joinedPanel, waitlistPage } from "./pages.js";
 
 /** @typedef {import("../env.js").Env} Env */
@@ -314,6 +314,7 @@ async function join(request, env, ctx, url) {
   const busy = joins >= AT_ONCE_PER_NETWORK || !joinedRoom || codes === "full";
   const joined = await joinWaitlist(env.DB, w.id, parsed.value, clientKey, now, link);
   if (!joined) return refuse("The waitlist is closed.", "", 409);
+  if (joined.filled) ctx.waitUntil(sendFull(env, w));
   const outgoing = {
     id: joined.id,
     waitlistId: w.id,

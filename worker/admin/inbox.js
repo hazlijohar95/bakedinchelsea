@@ -173,7 +173,7 @@ function refundItem(o) {
  * @param {ListedOrder[]} v.uncollected  Past collections still not marked collected.
  * @param {CustomRequest[]} v.requests  The newest requests waiting for a quote; only the first few are listed.
  * @param {number} v.requestCount  How many requests are waiting in all.
- * @param {{ people: number, slices: number, until: string } | null} [v.invite]  Who the waitlist says to invite now.
+ * @param {{ people: number, slices: number, until: string, inviteOnly: boolean } | null} [v.invite]  Who the waitlist says to invite now.
  * @returns {InboxItem[]}
  */
 export function needsYou(v) {
@@ -221,7 +221,7 @@ export function needsYou(v) {
       tone: "todo",
       href: "/admin/waitlist",
       title: `Send ${count(v.invite.people, "waitlist invitation")}`,
-      detail: `${count(v.invite.slices, "slice")} unallocated. Early access ends ${shortMoment(v.invite.until)}.`,
+      detail: `${count(v.invite.slices, "slice")} unallocated. ${v.invite.inviteOnly ? "Pre-orders close" : "Early access ends"} ${shortMoment(v.invite.until)}.`,
     });
   }
   for (const r of v.requests.slice(0, REQUESTS_SHOWN)) {

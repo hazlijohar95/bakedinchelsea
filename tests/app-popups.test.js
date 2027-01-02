@@ -691,6 +691,53 @@ test("duplicate: a new draft with the same details and stock, weeks later on the
   assert.equal((await h.db.prepare("SELECT COUNT(*) AS n FROM orders WHERE popup_id = ?").bind(id).first()).n, 0);
 });
 
+test("duplicate: a pop-up kept by invitation by closing as it opened gets the setting, with the same early access", async () => {
+  const start = hourFrom(Date.now() + 9 * DAY);
+  const opens = start - 2 * DAY;
+  const times = {
+    startsAt: myt(start),
+    endsAt: myt(start + 3 * HOUR),
+    opensAt: myt(opens),
+    cutoffAt: myt(opens + MIN),
+  };
+  await createPopup("workaround", { ...times, earlyHours: 48 });
+  await createPopup("setting", { ...times, cutoffAt: myt(start - DAY), invitedOnly: true });
+  await createPopup("open", { ...times, cutoffAt: myt(start - DAY), earlyHours: 48 });
+  const copyOf = async (/** @type {string} */ id) => {
+    const to = landed(await duplicatePopup(h.ctx(), form({ id })));
+    const copy = await popupOf(to.pathname.split("/").pop() ?? "");
+    return [copy.invitedOnly, copy.opensAt, copy.cutoffAt];
+  };
+  const week = 7 * DAY;
+  assert.deepEqual(await copyOf("workaround"), [true, myt(opens - 2 * DAY + week), myt(opens + MIN + week)]);
+  assert.deepEqual(await copyOf("setting"), [true, myt(opens + week), myt(start - DAY + week)]);
+  assert.deepEqual(await copyOf("open"), [false, myt(opens + week), myt(start - DAY + week)]);
+});
+
+test("editor: a new pop-up is invited only, and opening it to everyone later keeps those invited in", async () => {
+  assert.equal((await loadNewPopup(h.ctx())).draft.access, "invited");
+  const popup = await createPopup("popup-02", { invitedOnly: true, opensAt: myt(hourFrom(Date.now() - 5 * HOUR)) });
+  const { editor } = await page("popup-02");
+  assert.equal(editor?.draft.access, "invited");
+  const parts = (/** @type {number} */ t) => ({ opensDate: myt(t).slice(0, 10), opensTime: myt(t).slice(11, 16) });
+  const kept = form(editForm(popup, { access: "invited", ...parts(Date.parse(popup.opensAt ?? "")) }));
+  landed(await savePopup(h.ctx(), kept));
+  assert.deepEqual(
+    [(await popupOf("popup-02")).invitedOnly, (await popupOf("popup-02")).opensAt],
+    [true, popup.opensAt],
+  );
+
+  const opens = hourFrom(Date.now() + 10 * HOUR);
+  landed(await savePopup(h.ctx(), form(editForm(popup, { access: "everyone", ...parts(opens) }))));
+  const now = await popupOf("popup-02");
+  assert.equal(now.invitedOnly, false);
+  assert.ok(now.earlyHours >= 14, `${now.earlyHours} hours reach back to when invited people could order`);
+  assert.equal((await page("popup-02")).phase, "early", "still open to them, and to nobody else yet");
+
+  await createPopup("old", {}, { publish: false });
+  assert.equal((await page("old")).editor?.draft.access, "everyone", "one from before the setting");
+});
+
 test("the orders search finds a pass by its number, and leads to it in its pop-up", async () => {
   await createPopup("popup-02");
   const id = await pass("popup-02", { name: "Pass Holder" });
@@ -1011,6 +1058,7 @@ const values = (over = {}) => ({
   opensTime: "",
   cutoffDate: "",
   cutoffTime: "",
+  access: "everyone",
   earlyHours: "0",
   windowMinutes: "0",
   windowCapacity: "10",
@@ -1075,6 +1123,40 @@ test("summary: the timeline runs from early access to the start, with the cut-of
   });
   const own = summarise(values({ cutoffDate: "2027-01-09", cutoffTime: "12:00" }), NOW).timeline;
   assert.deepEqual(own[1], { label: "Pre-orders close", text: "Sat 9 Jan, 12pm" });
+});
+
+test("summary: invited only, the timeline never mentions everyone, and the reserve stays until pre-orders close", () => {
+  const typed = { access: "invited", opensDate: "2027-01-05", opensTime: "20:00", earlyHours: "24", listReserve: "6" };
+  const sum = summarise(values(typed), NOW);
+  assert.deepEqual(sum.timeline.slice(0, 2), [
+    { label: "Pre-orders open", text: "Tue 5 Jan, 8pm, by invitation only" },
+    { label: "Pre-orders close", text: "Fri 8 Jan, 8pm" },
+  ]);
+  assert.match(
+    sum.list?.text ?? "",
+    /^6 reserved for the priority list, 10 for .* stay reserved until pre-orders close/,
+  );
+  const draft = summarise(values({ access: "invited", earlyHours: "24" }), NOW);
+  assert.equal(draft.timeline[0].text, "on publishing, by invitation only");
+  assert.equal(draft.early, null, "the hours don't apply");
+
+  const minute = { ...typed, cutoffDate: "2027-01-05", cutoffTime: "20:01" };
+  assert.match(summarise(values(minute), NOW).order ?? "", /at least 5 minutes to order/);
+  const old = summarise(values({ ...minute, access: "everyone" }), NOW);
+  assert.equal(old.order, null);
+  assert.equal(old.timeline[1].text, "never to everyone: by invitation only");
+  assert.doesNotMatch(old.list?.text ?? "", /open to everyone/, "one that closes as it opens");
+
+  const early = { invitedOnly: true, from: "2026-12-01T20:00:00+08:00" };
+  const saved = { startsAt: "2027-01-09T15:00:00+08:00", cutoffAt: null, early };
+  const live = { isNew: false, published: true, saved };
+  const now = summarise(values(live), NOW);
+  assert.deepEqual([now.opensNow, now.timeline[0].text], [true, "to everyone, as soon as you save"]);
+  const later = summarise(values({ ...live, opensDate: "2027-01-05", opensTime: "20:00" }), NOW);
+  assert.equal(later.opensNow, false);
+  assert.deepEqual(later.timeline[0], { label: "Early access", text: "from Tue 1 Dec, 8pm" });
+  assert.equal(summarise(values({ ...live, access: "invited" }), NOW).opensNow, false);
+  assert.equal(summarise(values({ ...live, saved: { ...saved, early: null } }), NOW).opensNow, false);
 });
 
 test("summary: a saved cut-off still at its default moves with a new date, as the save moves it", () => {
@@ -1167,6 +1249,8 @@ test("kept typing: a whole draft comes back, anything else starts afresh", async
   assert.equal(keptDraft(null), null);
   assert.equal(keptDraft("not a draft"), null);
   assert.equal(keptDraft({ ...typed, title: 3 }), null);
+  const { access: _, ...older } = typed;
+  assert.equal(keptDraft(older)?.access, "everyone", "typed before there was a choice");
   assert.equal(keptDraft({ ...typed, notes: [{ icon: "slice" }] }), null);
 });
 
@@ -1267,6 +1351,7 @@ test("before publishing: what must be done is told apart from what's worth a loo
     ["title", "venue", "area", "date"],
   );
   const whole = {
+    access: "everyone",
     title: "T",
     venue: "V",
     area: "A",
@@ -1289,7 +1374,7 @@ test("before publishing: what must be done is told apart from what's worth a loo
     ["cutoff"],
     "as publishing would refuse",
   );
-  const waitlist = { title: "Pop-up №2", closesAt: "2027-01-05T23:59:00+08:00" };
+  const waitlist = { title: "Pop-up №2", phase: /** @type {const} */ ("open"), closesAt: "2027-01-05T23:59:00+08:00" };
   const opening = (/** @type {Partial<import("../app/lib/popup-form.js").PopupDraft>} */ over) => {
     const d = { ...draft, ...whole, cover: "poster_next", ...over };
     const sum = summarise(valuesOfDraft(d, { isNew: false, published: false, saved: null }), NOW);
@@ -1298,6 +1383,16 @@ test("before publishing: what must be done is told apart from what's worth a loo
   assert.deepEqual(opening({}), [["opens", true]], "would open before the waitlist closes");
   assert.deepEqual(opening({ opensDate: "2027-01-07", opensTime: "20:00", earlyHours: "48" }), []);
   assert.deepEqual(opening({ opensDate: "2027-01-07", opensTime: "20:00", earlyHours: "0" }), [["earlyHours", false]]);
+  const invited = { access: "invited", opensDate: "2027-01-04", opensTime: "20:00" };
+  assert.deepEqual(opening(invited), [], "people can be invited while others still join");
+  assert.deepEqual(
+    list({ ...whole, cover: "poster_next", access: "invited" }).map((t) => [t.field, t.must]),
+    [
+      ["access", false],
+      ["opens", false],
+    ],
+    "with no waitlist there may be nobody to invite",
+  );
   assert.equal(movesTheDay({ ...draft, ...whole }, { ...draft, ...whole, title: "New name" }), false);
   assert.equal(movesTheDay({ ...draft, ...whole }, { ...draft, ...whole, venue: "Elsewhere" }), true);
 });

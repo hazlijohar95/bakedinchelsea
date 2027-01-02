@@ -3,7 +3,7 @@
 // worker/popups/notify.js decides when they go out. The list was written by hand, so each carries a personal link that
 // uses the place whatever details they type.
 
-import { earlyFrom, inviteOnly, opensAt, slicesText, sliceWord, whenText } from "../domain/popup.js";
+import { earlyFrom, earlyUntil, inviteOnly, slicesText, sliceWord, whenText } from "../domain/popup.js";
 import { moment, ownWords, renderEmail } from "./layout.js";
 import { ART, afterEarly, popupFacts } from "./waitlist.js";
 
@@ -17,8 +17,8 @@ export const placeUrl = (siteUrl, placeId, popupId) => `${siteUrl}/popups/${popu
 /** @param {Popup} p */
 const rules = (p) => [
   `Choose your ${sliceWord(p.perPersonMax)} and pay online to reserve ${p.perPersonMax === 1 ? "it" : "them"}.`,
-  p.listReserve > 0 && opensAt(p)
-    ? `We're keeping ${slicesText(p.listReserve)} for the priority list until ${moment(opensAt(p) ?? p.startsAt)}. Flavours go in the order people pay.`
+  p.listReserve > 0
+    ? `We're keeping ${slicesText(p.listReserve)} for the priority list until ${moment(earlyUntil(p))}. Flavours go in the order people pay.`
     : "Slices go in the order people pay, while they last.",
   "Your place is for one pre-order. Order from the button above, and keep the link to yourself: whoever opens it can use it.",
   "Once you've paid, your pass comes by email. Show it at the table and collect, with no queue to pay.",
@@ -29,14 +29,14 @@ const rules = (p) => [
  * @param {Place} e @param {Popup} p @param {string} siteUrl @param {string} [note]  Marina's own words. @returns {Rendered}
  */
 export function yourTurnNow(e, p, siteUrl, note = "") {
-  const until = opensAt(p);
+  const until = moment(earlyUntil(p));
   return renderEmail({
     siteUrl,
     subject: `It's your turn: pre-order for ${p.title} now`,
     preheader: "You're on our priority list, so you can choose now.",
     art: ART,
     heading: `It's your turn, ${e.name}.`,
-    lede: `You're on our priority list, so you can pre-order for ${p.title} now.${inviteOnly(p) ? ` Pre-orders close ${moment(until ?? p.startsAt)}.` : until ? ` Pre-orders open to everyone ${moment(until)}, if any slices are left.` : ""}`,
+    lede: `You're on our priority list, so you can pre-order for ${p.title} now.${inviteOnly(p) ? ` Pre-orders close ${until}.` : ` Pre-orders open to everyone ${until}, if any slices are left.`}`,
     blocks: [
       ...ownWords(note),
       { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: placeUrl(siteUrl, e.id, p.id) },
@@ -52,7 +52,7 @@ export function yourTurnNow(e, p, siteUrl, note = "") {
  * @param {Place} e @param {Popup} p @param {string} siteUrl @returns {Rendered}
  */
 export function lastTurn(e, p, siteUrl) {
-  const until = opensAt(p) ?? p.startsAt;
+  const until = earlyUntil(p);
   return renderEmail({
     siteUrl,
     subject: `Your early access to ${p.title} ends ${moment(until)}`,

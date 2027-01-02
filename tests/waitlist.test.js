@@ -32,6 +32,8 @@ import { actOf } from "../worker/result.js";
 import { removePersonalData } from "../worker/retention.js";
 import {
   actOnTicked,
+  closeWaitlist,
+  createWaitlist,
   declineRest,
   invite,
   loadWaitlist,
@@ -63,6 +65,8 @@ console.log = () => {};
 let chip;
 /** @type {{ to: string, subject: string, text: string }[]} */
 let emails;
+/** @type {string[]} */
+let telegrams;
 let env;
 /** @type {Promise<unknown>[]} */
 const pending = [];
@@ -72,10 +76,14 @@ const settled = () => Promise.all(pending.splice(0));
 beforeEach(() => {
   chip = new Map();
   emails = [];
+  telegrams = [];
   let purchases = 0;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
-    if (url.startsWith("https://api.telegram.org/")) return Response.json({ ok: true });
+    if (url.startsWith("https://api.telegram.org/")) {
+      telegrams.push(JSON.parse(String(init?.body)).text);
+      return Response.json({ ok: true });
+    }
     if (url.endsWith("/purchases/") && init?.method === "POST") {
       const id = `purchase-${++purchases}`;
       chip.set(id, "created");
@@ -368,8 +376,11 @@ test("the flavour limit, slices and contact details are checked", () => {
 });
 
 test("the score: the priority list outweighs everything else together; Marina's pick outranks the score", () => {
-  const most = scoreOf({ priority: false, stamps: 9, customer: true, confirmed: true, referrals: 9, whyLength: 300 });
-  assert.equal(most.total, 30 + 10 + 15 + 15 + 10, "stamps and friends are capped");
+  const all = { priority: false, stamps: 9, customer: true, confirmed: true, referrals: 9, whyLength: 300 };
+  const most = scoreOf({ ...all, missed: true });
+  assert.equal(most.total, 30 + 10 + 15 + 15 + 10 + 15, "stamps and friends are capped");
+  assert.equal(scoreOf({ ...all, missed: false }).total, most.total - 15);
+  assert.ok(most.parts.some((p) => p.label === "Missed out before" && p.points === 15));
   assert.ok(
     scoreOf({ priority: true, stamps: 0, customer: false, confirmed: false, referrals: 0, whyLength: 0 }).total >
       most.total,
@@ -1901,6 +1912,191 @@ test("the morning digest carries the waitlist while it's open and a week after, 
     .bind(new Date(Date.now() - 8 * DAY).toISOString())
     .run();
   assert.equal(await waitlistDigest(env.DB, new Date()), null, "a week after closing it drops out");
+});
+
+// ---- Closing it, its limit, and people who missed out before ----
+
+const closesAt = async () =>
+  String((await sql().prepare("SELECT closes_at FROM waitlists WHERE id = 'waitlist-01'").first()).closes_at);
+const someone = (/** @type {number} */ n) => ({
+  email: `p${n}@example.com`,
+  phone: `011 2000 ${String(n).padStart(4, "0")}`,
+  name: `Person ${n}`,
+});
+/** The waitlist's settings, as its page would post them. @param {Record<string, string>} over */
+async function settingsForm(over = {}) {
+  const { waitlist } = await loadWaitlistSettings(signedIn(), "waitlist-01");
+  assert.ok(waitlist);
+  const { title, opens, closes, popupId, flavours, limit } = waitlist;
+  const times = { opensDate: opens.date, opensTime: opens.time, closesDate: closes.date, closesTime: closes.time };
+  return { waitlistId: "waitlist-01", title, ...times, popupId, flavours, limit, ...over };
+}
+
+test("the limit: the last place closes the waitlist, never one over, and Marina hears once", async () => {
+  await openWaitlist();
+  assert.ok("to" in (await run(saveWaitlist, await settingsForm({ limit: "3" }))));
+  assert.match((await get("/waitlist")).text, /id="wl-panel"/);
+  await join(someone(1));
+  assert.equal(
+    (await join({ ...someone(1), why: "Changed my mind" })).status,
+    200,
+    "the same person isn't counted twice",
+  );
+  assert.ok(Date.parse(await closesAt()) > Date.now(), "one on it, so still open");
+
+  const rush = await Promise.all([2, 3, 4, 5].map((n) => join(someone(n))));
+  assert.deepEqual(rush.map((r) => r.status).sort(), [200, 200, 409, 409], "two places left, and four press Join");
+  const { n } = await sql().prepare("SELECT COUNT(*) AS n FROM waitlist_entries").first();
+  assert.equal(n, 3);
+  assert.ok(Date.parse(await closesAt()) <= Date.now());
+  assert.match((await get("/waitlist")).text, /The waitlist is closed/);
+  assert.equal(telegrams.filter((t) => /waitlist is full[\s\S]*3 people have joined/.test(t)).length, 1);
+
+  // Open again only with room for someone.
+  const later = new Date(Date.now() + 3 * DAY).toISOString().slice(0, 10);
+  const full = await run(saveWaitlist, await settingsForm({ closesDate: later }));
+  assert.match(full.error ?? "", /^3 people have joined already\./);
+  assert.ok("to" in (await run(saveWaitlist, await settingsForm({ title: "Renamed" }))), "closed, it can be renamed");
+  assert.ok("to" in (await run(saveWaitlist, await settingsForm({ closesDate: later, limit: "4" }))));
+  assert.equal((await join(someone(6))).status, 200);
+  assert.equal((await join(someone(7))).status, 409);
+  assert.equal(telegrams.length, 2, "once for each limit it reached");
+});
+
+test("the limit is a whole number of people or blank, and a new waitlist can have one", async () => {
+  await openWaitlist();
+  for (const limit of ["0", "-5", "2.5", "lots"])
+    assert.match((await run(saveWaitlist, await settingsForm({ limit }))).error ?? "", /whole number of people/, limit);
+  assert.ok("to" in (await run(saveWaitlist, await settingsForm({ limit: "1,200" }))));
+  assert.equal((await settingsForm()).limit, "1200");
+  assert.ok("to" in (await run(saveWaitlist, await settingsForm({ limit: "" }))));
+  assert.equal((await settingsForm()).limit, "");
+  const made = await run(createWaitlist, await settingsForm({ limit: "800", popupId: "" }));
+  assert.ok("to" in made, JSON.stringify(made));
+  const next = await sql().prepare("SELECT entry_limit FROM waitlists WHERE id <> 'waitlist-01'").first();
+  assert.equal(next.entry_limit, 800);
+});
+
+test("Close waitlist: nobody else can join, everyone on it is kept and can still be invited, and pre-orders go on", async () => {
+  await earlyPopup("popup-02", { invitedOnly: true, opensAt: null });
+  await openWaitlist({ popupId: "popup-02" });
+  await join({ why: "I'd love to bring my mum." });
+  const popup = await sql().prepare("SELECT * FROM popups WHERE id = 'popup-02'").first();
+  const closed = await run(closeWaitlist, { waitlistId: "waitlist-01" });
+  assert.match(closed.to ?? "", /w=waitlist-01&m=waitlist_closed$/);
+  const at = await closesAt();
+  await run(closeWaitlist, { waitlistId: "waitlist-01" }, new Date(Date.now() + HOUR));
+  assert.equal(await closesAt(), at, "pressed again, it keeps the time it closed");
+  assert.equal((await join(someone(1))).status, 409);
+  assert.equal((await entryOf("aisha@example.com")).why, "I'd love to bring my mum.");
+  assert.deepEqual(await sql().prepare("SELECT * FROM popups WHERE id = 'popup-02'").first(), popup);
+
+  assert.ok("to" in (await inviteNext(1)));
+  const [mail] = mailsTo("aisha@example.com", /invit/i);
+  assert.match(mail.text, /by invitation only/);
+  assert.doesNotMatch(mail.text, /to everyone/i);
+  const { id, access_key: k } = await entryOf("aisha@example.com");
+  assert.equal((await buy({ invite: { w: id, k } })).status, 200);
+
+  await openWaitlist({ opensIn: DAY });
+  assert.match((await run(closeWaitlist, { waitlistId: "waitlist-01" })).error ?? "", /hasn't opened yet/);
+});
+
+test("invited only: the waitlist may stay open after people can order, and the digest says when pre-orders close", async () => {
+  await earlyPopup("popup-02", { invitedOnly: true, opensAt: myt(hourFrom(Date.now() + 2 * HOUR)) });
+  await openWaitlist({ popupId: "popup-02" });
+  await setPopupStatus(env.DB, "popup-02", ["published"], "draft", new Date());
+  assert.ok(
+    "to" in (await run(publishPopup, { id: "popup-02" })),
+    "it never opens to everyone, so nobody is beaten to it",
+  );
+  await join();
+  const v = await loadWaitlist(signedIn(), {});
+  assert.ok("plan" in v && v.plan);
+  assert.equal(v.plan.problem, null);
+  assert.deepEqual([v.popup?.inviteOnly, v.popup?.earlyUntil], [true, v.popup?.earlyUntil]);
+  const w = { title: "T", open: false, total: 1, lastDay: 0, invited: 0, bought: 0 };
+  const next = { slices: 4, people: 2, until: myt(Date.now() + DAY) };
+  assert.match(
+    morningDigest([], ORIGIN, { ...w, next: { ...next, inviteOnly: true } }).text,
+    /before pre-orders close/,
+  );
+  assert.match(
+    morningDigest([], ORIGIN, { ...w, next: { ...next, inviteOnly: false } }).text,
+    /before everyone can order/,
+  );
+});
+
+test("someone who missed out on an earlier waitlist ranks higher on the next, once their email is confirmed", async () => {
+  await earlyPopup("popup-02");
+  await openWaitlist({ popupId: "popup-02" });
+  const names = ["missed", "invited", "aside", "bought", "typed"];
+  for (const [i, name] of names.entries()) await join({ ...someone(i + 1), email: `${name}@example.com`, name });
+  await sql().prepare("UPDATE waitlist_entries SET confirmed_at = created_at").run();
+  const idOf = async (/** @type {string} */ name) => (await entryOf(`${name}@example.com`)).id;
+  await run(pickEntry, { waitlistId: "waitlist-01", id: await idOf("aside"), pick: "-1" });
+  for (const name of ["invited", "bought"]) await run(invite, { waitlistId: "waitlist-01", ids: [await idOf(name)] });
+  const before = await loadWaitlist(signedIn(), {});
+  assert.ok("rows" in before && before.rows);
+  assert.ok(
+    before.rows.every((r) => !r.missed),
+    "nobody has on the first one they joined",
+  );
+
+  await sql()
+    .prepare(
+      `INSERT INTO waitlists (id, title, opens_at, closes_at, popup_id, flavours, created_at, updated_at)
+       VALUES ('waitlist-02', 'Pop-up №3', ?1, ?2, NULL, '[]', ?1, ?1)`,
+    )
+    .bind(myt(Date.now() - HOUR), myt(Date.now() + DAY))
+    .run();
+  await sql()
+    .prepare("UPDATE waitlists SET opens_at = ?, closes_at = ? WHERE id = 'waitlist-01'")
+    .bind(myt(Date.now() - 30 * DAY), myt(Date.now() - 20 * DAY))
+    .run();
+  for (const [i, name] of [...names, "new"].entries())
+    await join({ ...someone(i + 1), email: `${name}@example.com`, name });
+  await sql()
+    .prepare(
+      "UPDATE waitlist_entries SET confirmed_at = created_at WHERE waitlist_id = 'waitlist-02' AND name <> 'typed'",
+    )
+    .run();
+  const next = await loadWaitlist(signedIn(), { w: "waitlist-02" });
+  assert.ok("rows" in next && next.rows);
+  assert.deepEqual(
+    next.rows.filter((r) => r.missed).map((r) => r.name),
+    ["missed"],
+    "not whoever was invited or set aside, and not an email nobody has confirmed",
+  );
+  assert.equal(next.rows[0].name, "missed");
+  const old = await loadWaitlist(signedIn(), { w: "waitlist-01" });
+  assert.ok("rows" in old && old.rows);
+  assert.ok(
+    old.rows.every((r) => !r.missed),
+    "a later waitlist says nothing about an earlier one",
+  );
+});
+
+test("searching finds what people wrote: every word, in any order, and shows the whole answer", async () => {
+  await openWaitlist();
+  await join({ ...someone(1), why: "I'm Pregnant and it's my\nbirthday next week." });
+  await join({ ...someone(2), why: "For my mum's birthday." });
+  await join({ ...someone(3), name: "Birthday Girl" });
+  const find = async (/** @type {string} */ q) => {
+    const v = await loadWaitlist(signedIn(), { q });
+    assert.ok("rows" in v && v.rows);
+    return v.rows.map((r) => [r.name, r.whyFound]).sort();
+  };
+  assert.deepEqual(await find("pregnant"), [["Person 1", true]]);
+  assert.deepEqual(await find("BIRTHDAY  pregnant"), [["Person 1", true]]);
+  assert.deepEqual(await find("birthday"), [
+    ["Birthday Girl", false],
+    ["Person 1", true],
+    ["Person 2", true],
+  ]);
+  assert.deepEqual(await find("wedding"), []);
+  const all = await loadWaitlist(signedIn(), {});
+  assert.ok("rows" in all && all.rows?.every((r) => !r.whyFound));
 });
 
 // ---- When plans change after inviting ----

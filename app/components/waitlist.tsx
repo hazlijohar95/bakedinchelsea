@@ -12,6 +12,8 @@ type Known = {
   priority: boolean;
   stamps: number;
   customer: boolean;
+  /** On an earlier waitlist, and not invited from it. */
+  missed: boolean;
   hints: string[];
   confirmed: boolean;
   referrals: number;
@@ -47,6 +49,7 @@ export const recordOf = (e: Known) =>
     e.priority ? "Priority list" : "",
     e.stamps ? (e.stamps === 1 ? "Attended 1 pop-up" : `Attended ${e.stamps} pop-ups`) : "",
     e.customer ? "Cake customer" : "",
+    e.missed ? "Missed out before" : "",
     e.referrals ? count(e.referrals, "referral") : "",
     ...e.hints,
   ].filter(Boolean);

@@ -16,7 +16,7 @@ import {
   updatePriorityEntry,
 } from "../db/priority.js";
 import { liveOf } from "../domain/live.js";
-import { earlyFrom } from "../domain/popup.js";
+import { earlyFrom, earlyUntil, inviteOnly } from "../domain/popup.js";
 import { placeMessage, placeUrl } from "../emails/priority.js";
 import { field, isEmail, normalisePhone } from "../http.js";
 import { errorName, logEvent } from "../security/log.js";
@@ -78,7 +78,7 @@ function typo(f, form) {
  * @param {Popup | null} p @param {Date} now
  */
 const linkable = (p, now) =>
-  p?.status === "published" && earlyFrom(p) && p.opensAt && now.getTime() < Date.parse(p.opensAt) ? p : null;
+  p?.status === "published" && earlyFrom(p) && now.getTime() < Date.parse(earlyUntil(p)) ? p : null;
 
 /**
  * The pop-up the list is for, as it stands: the next one its places would work at, or else the next on the website or
@@ -147,7 +147,8 @@ export async function loadPriorityList(c) {
           title: next.title,
           published: next.status === "published",
           earlyFrom: earlyFrom(next),
-          opensAt: next.opensAt,
+          earlyUntil: earlyUntil(next),
+          inviteOnly: inviteOnly(next),
           listOpen: next.listOpen,
           invitesOpen: next.invitesOpen,
           /** Slices kept for the list until then. */

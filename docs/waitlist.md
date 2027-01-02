@@ -1,14 +1,22 @@
 # The waitlist
 
-People join the waitlist for the next drop at `/waitlist`. After it closes (or while it's open), Marina picks who to invite, and each person she invites gets an email with their own link to pre-order early at that pop-up. Anyone who isn't invited can still buy once pre-orders open to everyone, if slices are left.
+People join the waitlist for the next drop at `/waitlist`. After it closes (or while it's open), Marina picks who to invite, and each person she invites gets an email with their own link to pre-order early at that pop-up. A new pop-up takes pre-orders by invitation only; if Marina opens it to everyone, anyone who isn't invited can buy what is left ([popups.md](popups.md), "Who can order").
 
-The first one, `waitlist-01` "Pop-up №2", opened on 25 December 2026 and was closed early, on 2 January 2027 at 15:46 Malaysia time, with 2,013 people on it. To close a waitlist early, set its closing time to now in **Waitlist → Settings**; a later time opens it again. Nothing is deleted by closing it: everyone stays here and under **Customers → Waitlist** until the date in [Data](#data).
+The first one, `waitlist-01` "Pop-up №2", opened on 25 December 2026 and was closed early, on 2 January 2027 at 15:46 Malaysia time, with 2,013 people on it.
+
+## Closing it
+
+- **At its closing time**, by itself.
+- **Close waitlist**, at the top of the Waitlist page while it's open, closes it now. It asks first. Pre-orders aren't affected: ending those is a button on the pop-up's own page ([popups.md](popups.md), "To end pre-orders early").
+- **At its limit**, if it has one. **Limit** in **Settings** is how many people can join (`entry_limit`); blank means no limit. The one who takes the last place closes the waitlist as they join, in the same transaction, so it never goes one over, and Marina gets a Telegram message. Someone already on it isn't counted twice. The page says it may close sooner, without the number.
+
+However it closes, nothing is deleted: everyone stays here and under **Customers → Waitlist** until the date in [Data](#data), and can still be invited. To open it again, set a later closing time in **Settings**, and a higher limit if it was full.
 
 ## What Marina does
 
-1. **Settings.** Set the name, when it opens and closes, and **Linked pop-up**: the pop-up invitees pre-order at. The cake question offers what that pop-up sells once it's published, and the menu until then. List flavours here only to ask about something else. "Surprise me" is always added.
-2. **The pop-up.** In **Pop-ups**, set **Pre-orders open** and **Early access** hours, then publish. It can go up while the waitlist is open: its page asks people to join, and nobody can order yet ([popups.md](popups.md), "Announcing it first"). Pre-orders have to open after the waitlist closes. An invitation is early access, so the admin refuses to invite until the pop-up is published, has an early window, and hasn't opened to everyone or sold out. Invitations and reminders not yet sent wait while it is sold out. It says which of these is missing.
-3. **Read the list.** **Waitlist** ranks everyone, best first, with each person's answers and the reasons for their rank. Open someone, or tick a few in the list, then tap **Shortlist** to put them first, or **Exclude** to put them last. She keeps her place in the list, and a note says what happened, with **Undo**. Tick several to shortlist them in one go. Tap a name to see the details, add a note, or see who else used the same phone. The arrows at the top of their page go to the next person and the one before, and going back returns to the same spot in the list, with the last person marked. The page number above and below the list opens a list of every page.
+1. **Settings.** Set the name, when it opens and closes, a limit if you want one, and **Linked pop-up**: the pop-up invitees pre-order at. The cake question offers what that pop-up sells once it's published, and the menu until then. List flavours here only to ask about something else. "Surprise me" is always added.
+2. **The pop-up.** In **Pop-ups**, choose **Who can order** and when, then publish. It can go up while the waitlist is open: its page asks people to join, and nobody can order yet ([popups.md](popups.md), "Announcing it first"). Pre-orders can open to everyone only after the waitlist closes. An invitation is early access, so the admin refuses to invite until the pop-up is published, is by invitation only or has early access hours, and hasn't opened to everyone or sold out. Invitations and reminders not yet sent wait while it is sold out. It says which of these is missing.
+3. **Read the list.** **Waitlist** ranks everyone, best first, with each person's answers and the reasons for their rank. The search box looks in names, emails, phone numbers and what people wrote: "pregnant" finds everyone who said so, and shows their whole answer. With several words, an answer needs all of them, in any order. Open someone, or tick a few in the list, then tap **Shortlist** to put them first, or **Exclude** to put them last. She keeps her place in the list, and a note says what happened, with **Undo**. Tick several to shortlist them in one go. Tap a name to see the details, add a note, or see who else used the same phone. The arrows at the top of their page go to the next person and the one before, and going back returns to the same spot in the list, with the last person marked. The page number above and below the list opens a list of every page.
 4. **Invite.** The page is the list of people. **Send invitations** at the top opens the panel for it, and a line there says why when nobody can be invited yet. Three ways: the next N in ranking order, skipping anyone already on the priority list (the box starts at 10 at most, names who they are and says how many haven't confirmed their email; beside it is the number that would cover the slices left, from what each person said they'd want), the shortlist, or the people ticked in the list, who can be shortlisted or excluded together too. Until early access opens, each way has two buttons: **Invite for** that day, and **Invite now** (see "Two kinds of invitation" below). **The email goes only once its link works**: anyone invited for early access gets it when that opens, after the priority list's emails, and until then she can take an invitation back and they never hear of it: their account doesn't mention it either. Anyone invited now gets it at once. Once early access is open there is one button, and the first 40 emails go at once and the 10-minute cron sends the rest, 40 a run. A line at the top says how many emails have gone until they all have, and the **Pre-ordered** tab counts who has paid. Inviting a few more than the slices cover is safe: slices go to whoever pays first, and nobody can buy more than the per-person limit. For a second wave, an invitation emailed over a day ago and not used stops counting as spoken for (`ANSWER_MS`), so the number beside the box covers what the first wave leaves. The invitation still works.
 5. **Send it again by hand.** If someone says the email never came, their page has their link with **Copy link** and **Send on WhatsApp** (a message ready to go). The link is the invitation, so send it only to them: whoever opens it can use it. **Revoke invitation** is there too, unless a pass already used it.
 6. **After it closes,** **Send “not selected” email** emails everyone who wasn't invited and isn't on the priority list. It mentions slices on sale only while some can still be bought, and has **Email me about the next one** for whoever hasn't asked for that yet. The link in it is their own, so one more tap signs them up, without a code ([accounts.md](accounts.md), "Hearing about the next pop-up"). Anyone can still be invited afterwards.
@@ -54,7 +62,7 @@ Why it's built this way:
 - **Without JavaScript** every question shows below the poster, the form posts as one page and works the same; refused answers come back with the values kept.
 - **Bots** fill a hidden box and get the same thank-you with nothing stored. Turnstile runs too, so joining needs JavaScript, and `WAITLIST_LIMITER` allows 30 joins a minute per network.
 
-**Once it has closed** the page asks for nothing. While invitations can still go out it says entries are under review. Once the pop-up's pre-orders are over (`over` in `PageView`) it says so, and offers **Email me next time**.
+**Once it has closed** the page takes no more answers. While invitations can still go out it says entries are under review. For a pop-up by invitation only it also offers **Email me next time** to anyone who hasn't joined, since they can't buy later. Once the pop-up's pre-orders are over (`over` in `PageView`) it says so, and offers everyone the same.
 
 ## Ranking
 
@@ -65,13 +73,16 @@ Order: Marina's pick (shortlisted, none, not this time), then the score, then wh
 | On the hand-written priority list                 | 100              |
 | Collected a pass at a pop-up                      | 15 each, up to 2 |
 | Paid for a whole cake                             | 10               |
+| Missed out on an earlier waitlist                 | 15               |
 | Confirmed their email                             | 15               |
 | A friend who joined with their link and confirmed | 5 each, up to 3  |
 | Answered why: 40+ characters / 120+ characters    | 5 / 10           |
 
-The first three count only once the email is confirmed, and match by that email, because anyone can type someone else's. Until then, and for a match by phone alone, their page in the admin says what it might be, without points.
+The first four count only once the email is confirmed, and match by that email, because anyone can type someone else's. Until then, and for a match by phone alone, their page in the admin says what it might be, without points.
 
-The priority list outweighs everything else together (at most 85), as promised at the last pop-up. The weights are in `WEIGHTS` in `worker/domain/waitlist.js`.
+**Missed out** is someone who was on an earlier waitlist and wasn't invited from it, didn't get a pass for its pop-up, and wasn't excluded by Marina (`MISSED_OUT` in `worker/db/waitlist.js`). It counts once, however many they were on, and shows as **Missed out before**. It lasts as long as the earlier signup is kept ([Data](#data)).
+
+The priority list outweighs everything else together (at most 95), as promised at the last pop-up. The weights are in `WEIGHTS` in `worker/domain/waitlist.js`.
 
 ## Who brought whom
 
@@ -137,7 +148,7 @@ These and the sign-in codes go through [Resend](https://resend.com) (`BY_RESEND`
 
 ## Data
 
-- `waitlists`: one per drop. `waitlist_entries`: one per person per waitlist (unique on the normalised email). Joining again before confirming, with the same email and phone, updates the answers. After that only their account does, so knowing someone's details doesn't let you rewrite their answers.
+- `waitlists`: one per drop, with its closing time and its limit. `waitlist_entries`: one per person per waitlist (unique on the normalised email). Joining again before confirming, with the same email and phone, updates the answers. After that only their account does, so knowing someone's details doesn't let you rewrite their answers.
 - `client_key` is a code made from the network address with a Worker secret, never the address, for spotting many signups from one place (shown on a person's page from 5).
 - Signups and their ledger rows are deleted 12 months after their waitlist closes (`RETENTION.waitlistMonths`). The privacy page says so `[Marina to confirm]`.
 

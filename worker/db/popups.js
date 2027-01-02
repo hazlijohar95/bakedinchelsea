@@ -62,6 +62,7 @@ function toPopup(r, flavours) {
     perPersonMax: num(r.per_person_max),
     walkinReserve: num(r.walkin_reserve),
     listReserve: num(r.list_reserve),
+    invitedOnly: r.invite_only === 1,
     opensAt: nullable(r.opens_at),
     cutoffAt: nullable(r.cutoff_at),
     earlyHours: num(r.early_hours),
@@ -251,10 +252,11 @@ const fieldValues = (f) => [
   f.earlyHours,
   f.windowMinutes,
   f.windowCapacity,
+  f.invitedOnly ? 1 : 0,
 ];
 
 const FIELD_COLUMNS = `title, venue, area, maps_query, starts_at, ends_at, notes, partners, cover, price_sen,
-  per_person_max, walkin_reserve, list_reserve, opens_at, cutoff_at, early_hours, window_minutes, window_capacity`;
+  per_person_max, walkin_reserve, list_reserve, opens_at, cutoff_at, early_hours, window_minutes, window_capacity, invite_only`;
 
 /** A new draft. Returns false if the id is taken. @param {Database} db @param {string} id @param {PopupFields} f @param {Date} now */
 export async function insertPopup(db, id, f, now) {
@@ -264,7 +266,9 @@ export async function insertPopup(db, id, f, now) {
     db
       .prepare(
         `INSERT INTO popups (id, status, ${FIELD_COLUMNS}, created_at, updated_at, save_token)
-         SELECT ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM popups WHERE id = ?)`,
+         SELECT ?, 'draft', ${fieldValues(f)
+           .map(() => "?")
+           .join(", ")}, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM popups WHERE id = ?)`,
       )
       .bind(id, ...fieldValues(f), at, at, token, id),
     ...flavourStatements(db, id, f, token),
@@ -288,28 +292,28 @@ export async function updatePopup(db, id, f, { notify, base = "", editor = "" },
   const [updated] = await db.batch([
     db
       .prepare(
-        `UPDATE popups SET (${FIELD_COLUMNS}) = (?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13::int, ?14::int, ?15, ?16, ?17, ?18::int, ?19::int),
-           updated_at = ?20, save_token = ?25,
-           changed_at = CASE WHEN ?21::int = 1 THEN ?20 ELSE changed_at END,
-           revision = revision + ?21::int
-         WHERE id = ?22 AND (?26 = '' OR updated_at = ?26)
-           AND ?23::int - ?13::int >= (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?22 AND ${holding("o")})
+        `UPDATE popups SET (${FIELD_COLUMNS}) = (?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13::int, ?14::int, ?15, ?16, ?17, ?18::int, ?19::int, ?20::int),
+           updated_at = ?21, save_token = ?26,
+           changed_at = CASE WHEN ?22::int = 1 THEN ?21 ELSE changed_at END,
+           revision = revision + ?22::int
+         WHERE id = ?23 AND (?27 = '' OR updated_at = ?27)
+           AND ?24::int - ?13::int >= (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?23 AND ${holding("o")})
            AND NOT EXISTS (
              SELECT 1 FROM popup_flavours f
-             WHERE f.popup_id = ?22 AND (${HELD_OF_FLAVOUR} + ${TALLY_OF_FLAVOUR}) > 0 AND (
+             WHERE f.popup_id = ?23 AND (${HELD_OF_FLAVOUR} + ${TALLY_OF_FLAVOUR}) > 0 AND (
                (${HELD_OF_FLAVOUR} + ${TALLY_OF_FLAVOUR}) > COALESCE(
-                 (SELECT (j.flavour ->> 'stock')::int FROM jsonb_array_elements(?24::jsonb) AS j (flavour) WHERE j.flavour ->> 'slug' = f.slug LIMIT 1), 0)
+                 (SELECT (j.flavour ->> 'stock')::int FROM jsonb_array_elements(?25::jsonb) AS j (flavour) WHERE j.flavour ->> 'slug' = f.slug LIMIT 1), 0)
                OR f.name <> COALESCE(
-                 (SELECT j.flavour ->> 'name' FROM jsonb_array_elements(?24::jsonb) AS j (flavour) WHERE j.flavour ->> 'slug' = f.slug LIMIT 1), '')
+                 (SELECT j.flavour ->> 'name' FROM jsonb_array_elements(?25::jsonb) AS j (flavour) WHERE j.flavour ->> 'slug' = f.slug LIMIT 1), '')
              )
            )
-           AND (window_minutes = ?18 OR NOT EXISTS (SELECT 1 FROM orders o WHERE o.popup_id = ?22 AND ${holding("o")}))
+           AND (window_minutes = ?18 OR NOT EXISTS (SELECT 1 FROM orders o WHERE o.popup_id = ?23 AND ${holding("o")}))
            AND NOT EXISTS (
              SELECT 1 FROM orders o
-             WHERE o.popup_id = ?22 AND o.pickup_slot <> 'any' AND ${holding("o")} AND (
+             WHERE o.popup_id = ?23 AND o.pickup_slot <> 'any' AND ${holding("o")} AND (
                CASE WHEN o.pickup_slot = 'any' THEN 0 ELSE o.pickup_slot::int END >= round(EXTRACT(EPOCH FROM instant(?7) - instant(?6)) / 60)
                OR (SELECT COUNT(*) FROM orders o2
-                   WHERE o2.popup_id = ?22 AND o2.pickup_slot = o.pickup_slot AND ${holding("o2")}) > ?19
+                   WHERE o2.popup_id = ?23 AND o2.pickup_slot = o.pickup_slot AND ${holding("o2")}) > ?19
              )
            )`,
       )
@@ -317,6 +321,24 @@ export async function updatePopup(db, id, f, { notify, base = "", editor = "" },
     ...flavourStatements(db, id, f, token),
   ]);
   return updated.meta.changes === 1;
+}
+
+/**
+ * End a published pop-up's pre-orders with these times (domain/popup.js's endedNow), if nobody has saved it since they
+ * were worked out from `base`. The record of which editor saved last goes, so one still open can't put the old closing
+ * time back.
+ * @param {Database} db @param {string} id @param {Pick<PopupFields, "invitedOnly" | "opensAt" | "cutoffAt">} times
+ * @param {string} base @param {Date} now
+ */
+export async function setPreordersEnded(db, id, times, base, now) {
+  const { meta } = await db
+    .prepare(
+      `UPDATE popups SET invite_only = ?2, opens_at = ?3, cutoff_at = ?4, updated_at = ?5, save_token = NULL
+       WHERE id = ?1 AND status = 'published' AND updated_at = ?6`,
+    )
+    .bind(id, times.invitedOnly ? 1 : 0, times.opensAt, times.cutoffAt, now.toISOString(), base)
+    .run();
+  return meta.changes === 1;
 }
 
 /**

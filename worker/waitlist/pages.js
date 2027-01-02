@@ -276,7 +276,7 @@ function body(v) {
   if (v.phase === "before")
     return html`<div class="wl-panel">
   <h2 class="h2">The waitlist opens ${shortMoment(v.waitlist.opensAt)}</h2>
-  <p>It closes ${shortMoment(v.waitlist.closesAt)}. Joining early doesn’t affect selection.</p>
+  <p>It closes ${shortMoment(v.waitlist.closesAt)}${v.waitlist.limit ? ", or sooner if it fills up" : ""}. Joining early doesn’t affect selection.</p>
 </div>`;
   const thanks = html`Thank you to everyone who joined${v.count >= SHOW_COUNT_FROM ? html`, all ${v.count.toLocaleString("en-GB")} of you` : ""}.`;
   if (v.phase === "closed" && v.over)

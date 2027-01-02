@@ -3,7 +3,7 @@
 // left. The admin's waitlist, Today and Marina's morning digest all read this, so they never suggest different numbers.
 
 import { entriesOf } from "../db/waitlist.js";
-import { earlyFrom, leftForOthers, opensAt } from "../domain/popup.js";
+import { earlyFrom, earlyUntil, inviteOnly, leftForOthers } from "../domain/popup.js";
 import { byRank, expectedSlices, inviteSuggestion, scoreOf } from "../domain/waitlist.js";
 
 /** @typedef {import("../db/waitlist.js").Entry} Entry */
@@ -52,6 +52,7 @@ export function rank(entries) {
         confirmed: e.confirmedAt !== null,
         referrals: e.referrals,
         whyLength: e.why.length,
+        missed: e.missed,
       });
       return { ...e, score: score.total, parts: score.parts, rank: 0 };
     })
@@ -69,12 +70,12 @@ export function inviteProblem(live, now) {
   if (!live) return "No linked pop-up. Select one in the waitlist settings.";
   const p = live.popup;
   if (p.status !== "published") return `Publish ${p.title} before sending invitations.`;
-  const from = earlyFrom(p);
-  const until = opensAt(p);
-  if (!from || !until)
-    return `Early access isn't configured for ${p.title}. Set the pre-order opening time and early access hours.`;
+  if (!earlyFrom(p))
+    return p.invitedOnly
+      ? `${p.title} has no slices for pre-order. Add some before sending invitations.`
+      : `Early access isn't configured for ${p.title}. Set the pre-order opening time and early access hours.`;
   if (["closed", "live", "done", "cancelled"].includes(live.phase)) return `${p.title} isn't accepting pre-orders.`;
-  if (now.getTime() >= Date.parse(until)) return `Pre-orders for ${p.title} are already open to everyone.`;
+  if (now.getTime() >= Date.parse(earlyUntil(p))) return `Pre-orders for ${p.title} are already open to everyone.`;
   // For someone let in already, which is the first an invitation could be used.
   if (live.listPhase === "sold_out") return `${p.title} is sold out.`;
   if (live.kept && !leftForOthers(live))
@@ -125,12 +126,17 @@ export function invitePlan(ranked, live, now) {
  * Who to invite now: once the waitlist has closed or early access is open, while slices are left that nobody has
  * spoken for. Null when there is nobody to invite, or it's too soon. The signups are read only when it could matter.
  * @param {Database} db @param {Waitlist} w  The waitlist that invites to this pop-up. @param {Live} live @param {Date} now
- * @returns {Promise<{ slices: number, people: number, until: string } | null>}
+ * @returns {Promise<{ slices: number, people: number, until: string, inviteOnly: boolean } | null>}  `until`: the end of early access.
  */
 export async function invitesToMake(db, w, live, now) {
-  const until = opensAt(live.popup);
   const tooSoon = live.phase !== "early" && now.getTime() < Date.parse(w.closesAt);
-  if (!until || tooSoon || inviteProblem(live, now)) return null;
+  if (tooSoon || inviteProblem(live, now)) return null;
   const plan = invitePlan(rank(await entriesOf(db, w, now)), live, now);
-  return plan.suggestion ? { slices: plan.unclaimed, people: plan.suggestion, until } : null;
+  if (!plan.suggestion) return null;
+  return {
+    slices: plan.unclaimed,
+    people: plan.suggestion,
+    until: earlyUntil(live.popup),
+    inviteOnly: inviteOnly(live.popup),
+  };
 }

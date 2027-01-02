@@ -6,7 +6,7 @@
 
 import { mapsUrl } from "../../site/js/maps.js";
 import { rm } from "../domain/money.js";
-import { cutoffAt, inviteOnly, opensAt, sliceWord, welcomesWalkins, whenText } from "../domain/popup.js";
+import { cutoffAt, earlyUntil, inviteOnly, opensAt, sliceWord, welcomesWalkins, whenText } from "../domain/popup.js";
 import { theWaitlist } from "../domain/waitlist.js";
 import { moment, ownWords, renderEmail } from "./layout.js";
 import { NEXT_POPUP } from "./popups.js";
@@ -76,7 +76,7 @@ export function joined(e, w, siteUrl, code) {
       {
         kind: "list",
         items: [
-          `The waitlist closes ${moment(w.closesAt)}. It isn't first come, first served: we read every answer.`,
+          `The waitlist closes ${moment(w.closesAt)}${w.limit ? ", or sooner if it fills up" : ""}. It isn't first come, first served: we read every answer.`,
           "If you're invited, we'll email you a link to order, and it will be in your account.",
           "Use it to choose and pay early, while slices last.",
         ],
@@ -110,7 +110,7 @@ export const popupFacts = (p) => [
  * @returns {Rendered}
  */
 export function invitation(e, p, counts, siteUrl, now, note = "") {
-  const until = opensAt(p) ?? p.startsAt;
+  const until = earlyUntil(p);
   // The email can go late: a big wave leaves in batches, and she may move the opening. Then it promises no head start.
   const early = now.getTime() < Date.parse(until);
   const window = early
@@ -151,7 +151,7 @@ export function invitation(e, p, counts, siteUrl, now, note = "") {
  * @param {Outgoing} e @param {Popup} p @param {string} siteUrl @returns {Rendered}
  */
 export function lastCall(e, p, siteUrl) {
-  const until = opensAt(p) ?? p.startsAt;
+  const until = earlyUntil(p);
   return renderEmail({
     siteUrl,
     subject: `Your early access to ${p.title} ends ${moment(until)}`,

@@ -17,7 +17,7 @@ import {
 import { getPopup, listPopups } from "../db/popups.js";
 import { priorityFor, priorityPlace } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
-import { currentWaitlist, entryKeys, paidPassOf } from "../db/waitlist.js";
+import { currentWaitlist, entryKeys, paidPassOf, waitlistOfPopup } from "../db/waitlist.js";
 import { shortMoment } from "../domain/dates.js";
 import { forList, liveWithout, onlyCollecting, publicView } from "../domain/live.js";
 import { HELD_TOO_LONG, holdEnd, MIN_HOLD_MS, newAccessKey, newOrderId, replacedCheckout } from "../domain/order.js";
@@ -224,7 +224,7 @@ export const HOME_CACHE = "no-cache";
  * @param {Database} d1 @param {string} id @param {Date} now
  */
 async function shown(d1, id, now) {
-  const [live, waitlist] = await Promise.all([livePopup(d1, id, now), currentWaitlist(d1, now)]);
+  const [live, waitlist] = await Promise.all([livePopup(d1, id, now), waitlistOfPopup(d1, id, now)]);
   if (!live || live.popup.status === "draft") return null;
   return { popup: live.popup, view: publicView(live, popupWaitlist(waitlist, id, now)) };
 }

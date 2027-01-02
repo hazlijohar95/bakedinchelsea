@@ -134,7 +134,7 @@ test("the list says when early access starts at the next pop-up, and skips a can
   const opens = myt(Math.ceil((Date.now() + 2 * DAY) / HOUR) * HOUR);
   await nextPopup(h, "popup-02", { opensAt: opens, earlyHours: 24 });
   const { next } = await loadPriorityList(h.ctx());
-  assert.equal(next?.opensAt, opens);
+  assert.deepEqual([next?.earlyUntil, next?.inviteOnly], [opens, false]);
   assert.equal(next?.earlyFrom && Date.parse(opens) - Date.parse(next.earlyFrom), 24 * HOUR);
   await h.db.prepare("UPDATE popups SET status = 'cancelled' WHERE id = 'popup-02'").run();
   assert.equal((await loadPriorityList(h.ctx())).next, null);

@@ -14,7 +14,7 @@ The site is open to the public. To close it while testing in production, set `PR
 {
   "ok": true,
   "db": "ok",
-  "migration": "0012_invited_now.sql",
+  "migration": "0013_who_can_order_and_waitlist_limit.sql",
   "version": { "id": "…", "tag": "4f3f3d2…", "timestamp": "…" }
 }
 ```

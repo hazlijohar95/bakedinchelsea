@@ -14,6 +14,7 @@ import {
 } from "../../site/js/popup-rules.js";
 import { format, shortTime, timeRange } from "../../site/js/schedule.js";
 import { MIN_HOLD_MS } from "../../worker/domain/order.js";
+import { accessKept, tooShort } from "../../worker/domain/popup.js";
 
 // ---- The editor's state ----
 
@@ -32,6 +33,7 @@ export const SCALARS = /** @type {const} */ ([
   "perPersonMax",
   "walkinReserve",
   "listReserve",
+  "access",
   "earlyHours",
   "windowMinutes",
   "windowCapacity",
@@ -156,12 +158,13 @@ function rowsOf(value, keys) {
 }
 
 /**
- * A draft kept on this device, or null when it isn't one: kept by an older version of the editor, say.
+ * A draft kept on this device, or null when it isn't one: kept by an older version of the editor, say. One kept before
+ * there was a choice of who can order was for everyone.
  * @param {unknown} value @returns {PopupDraft | null}
  */
 export function keptDraft(value) {
   if (!isObject(value)) return null;
-  const scalars = stringsOf(value, SCALARS);
+  const scalars = stringsOf({ access: "everyone", ...value }, SCALARS);
   const flavours = rowsOf(value.flavours, /** @type {const} */ (["slug", "name", "stock"]));
   const notes = rowsOf(value.notes, /** @type {const} */ (["icon", "text"]));
   const partners = rowsOf(value.partners, /** @type {const} */ (["icon", "label", "handle", "url"]));
@@ -180,7 +183,8 @@ export const sameDraft = (a, b) => JSON.stringify(keptDraft(a)) === JSON.stringi
  * @property {boolean} isNew  A new pop-up, still to get its address.
  * @property {boolean} published  Already on the website: with no opening time, pre-orders opened when it went up.
  *   Until then an empty cut-off becomes 8pm the evening before, not the start.
- * @property {{ startsAt: string, cutoffAt: string | null } | null} saved  The pop-up as stored, for a cut-off that follows a new date.
+ * @property {{ startsAt: string, cutoffAt: string | null, early?: import("../../worker/domain/popup.js").EarlyNow | null } | null} saved
+ *   The pop-up as stored, for a cut-off that follows a new date, and for who can order already.
  * @property {string} title
  * @property {string} id
  * @property {string} date
@@ -190,6 +194,7 @@ export const sameDraft = (a, b) => JSON.stringify(keptDraft(a)) === JSON.stringi
  * @property {string} opensTime
  * @property {string} cutoffDate
  * @property {string} cutoffTime
+ * @property {string} access  "invited" or "everyone".
  * @property {string} earlyHours
  * @property {string} windowMinutes
  * @property {string} windowCapacity
@@ -210,6 +215,7 @@ export const sameDraft = (a, b) => JSON.stringify(keptDraft(a)) === JSON.stringi
  * @property {{ label: string, text: string }[]} timeline  Ordering, from first to last; empty for walk-in only.
  * @property {string | null} order  Steps out of order that the save will refuse, said while she can still fix them.
  * @property {string | null} late  Pre-orders that would already have closed, which publishing refuses.
+ * @property {boolean} opensNow  Saving opens a pop-up that is by invitation only to everyone, there and then.
  * @property {string | null} early  Why early access is off, when it's asked for but can't apply.
  * @property {{ text: string, warn: boolean } | null} list  How the slices are split until pre-orders open to everyone, when some are kept for the priority list.
  * @property {string | null} windows  How many collection windows and passes, when there are windows.
@@ -237,6 +243,7 @@ export const valuesFrom = (read, readAll, { isNew, published, saved }) => ({
   opensTime: read("opensTime"),
   cutoffDate: read("cutoffDate"),
   cutoffTime: read("cutoffTime"),
+  access: read("access"),
   earlyHours: read("earlyHours"),
   windowMinutes: read("windowMinutes"),
   windowCapacity: read("windowCapacity"),
@@ -306,21 +313,16 @@ export function summarise(v, now) {
             warn: false,
           };
 
-  const kept = whole(v.listReserve);
-  const list =
-    kept === 0 || total === 0 || reserve > total
-      ? null
-      : kept > preorder
-        ? { text: `The priority list reserve (${kept}) exceeds pre-order stock (${preorder}).`, warn: true }
-        : !mytInstant(v.opensDate, v.opensTime) || !whole(v.earlyHours)
-          ? {
-              text: "The priority list reserve is inactive. Set the pre-order opening time and early access hours below.",
-              warn: false,
-            }
-          : {
-              text: `${kept} reserved for the priority list, ${preorder - kept} for waitlist invitees and five-stamp customers. Remaining slices open to everyone ${moment(mytInstant(v.opensDate, v.opensTime) ?? "")}.`,
-              warn: false,
-            };
+  const invitedOnly = v.access === "invited";
+  const typedOpens = mytInstant(v.opensDate, v.opensTime);
+  const { opensAt, earlyHours } = accessKept(
+    v.saved?.early ?? null,
+    { invitedOnly, opensAt: typedOpens, earlyHours: whole(v.earlyHours) },
+    now,
+  );
+  const opensNow = Boolean(
+    v.saved?.early?.invitedOnly && !invitedOnly && (!opensAt || Date.parse(opensAt) <= now.getTime()),
+  );
 
   const start = times ? Date.parse(times.startsAt) : null;
   const moved = !v.saved || (start !== null && start !== Date.parse(v.saved.startsAt));
@@ -329,8 +331,6 @@ export function summarise(v, now) {
       ? `${day(times?.startsAt ?? "")} ${format.year.format(start)} is in the past. Check the date and year.`
       : null;
 
-  const opensAt = mytInstant(v.opensDate, v.opensTime);
-  const earlyHours = whole(v.earlyHours);
   // A saved cut-off still at its default moves with the date, as the save will move it.
   const follows = Boolean(
     v.saved &&
@@ -339,22 +339,48 @@ export function summarise(v, now) {
   const typedCutoff = follows ? null : mytInstant(v.cutoffDate, v.cutoffTime);
   const cutoff =
     typedCutoff ?? ((!v.published || follows) && startsAt ? defaultCutoff({ startsAt, opensAt }, now) : null);
+  const ends = cutoff ?? startsAt;
+  /** By invitation only as it was done before there was a setting: it closes as it would open to everyone. */
+  const never =
+    !invitedOnly && opensAt && earlyHours > 0 && ends && Date.parse(ends) - Date.parse(opensAt) < MIN_HOLD_MS;
+
+  const kept = whole(v.listReserve);
+  const shared = `${kept} reserved for the priority list, ${preorder - kept} for waitlist invitees and five-stamp customers.`;
+  const list =
+    kept === 0 || total === 0 || reserve > total
+      ? null
+      : kept > preorder
+        ? { text: `The priority list reserve (${kept}) exceeds pre-order stock (${preorder}).`, warn: true }
+        : invitedOnly || never
+          ? {
+              text: `${shared} Reserved slices stay reserved until pre-orders close, unless you lower this.`,
+              warn: false,
+            }
+          : !opensAt || !earlyHours
+            ? {
+                text: "The priority list reserve is inactive. Set the pre-order opening time and early access hours below.",
+                warn: false,
+              }
+            : { text: `${shared} Remaining slices open to everyone ${moment(opensAt)}.`, warn: false };
+
   /** @type {{ label: string, text: string }[]} */
   const timeline = [];
   if (preorder > 0) {
-    if (opensAt && earlyHours > 0)
+    if (!invitedOnly && opensAt && earlyHours > 0)
       timeline.push({
         label: "Early access",
         text: `from ${moment(new Date(Date.parse(opensAt) - earlyHours * HOUR).toISOString())}`,
       });
-    const ends = cutoff ?? startsAt;
-    const invited =
-      opensAt && earlyHours > 0 && ends && Date.parse(ends) - Date.parse(opensAt) < MIN_HOLD_MS
-        ? "never to everyone: by invitation only"
-        : null;
+    const opens = opensAt ? moment(opensAt) : v.published ? "since publishing" : "on publishing";
     timeline.push({
       label: "Pre-orders open",
-      text: invited ?? (opensAt ? moment(opensAt) : v.published ? "since publishing" : "on publishing"),
+      text: never
+        ? "never to everyone: by invitation only"
+        : opensNow
+          ? "to everyone, as soon as you save"
+          : invitedOnly
+            ? `${opens}, by invitation only`
+            : opens,
     });
     timeline.push({
       label: "Pre-orders close",
@@ -380,7 +406,9 @@ export function summarise(v, now) {
         : `Pre-orders must close before the pop-up starts (${moment(startsAt)}).`
       : opensAt && closes && Date.parse(opensAt) >= Date.parse(closes)
         ? "Pre-orders must open before they close."
-        : null;
+        : invitedOnly && opensAt && closes
+          ? tooShort(opensAt, closes)
+          : null;
 
   const windowMinutes = whole(v.windowMinutes);
   const windows = times && windowMinutes ? windowsOf({ ...times, windowMinutes }).length : 0;
@@ -403,12 +431,13 @@ export function summarise(v, now) {
     list,
     timeline,
     order,
+    opensNow,
     late:
       preorder > 0 && !passed && cutoff && Date.parse(cutoff) <= now.getTime()
         ? `The pre-order closing time (${moment(cutoff)}) is in the past. Choose a later time.`
         : null,
     early:
-      earlyHours > 0 && !opensAt
+      !invitedOnly && earlyHours > 0 && !opensAt
         ? `Inactive until you set a pre-order opening time. Early access starts ${count(earlyHours, "hour")} before it.`
         : null,
     windows: windows
@@ -421,7 +450,7 @@ export function summarise(v, now) {
  * What stands between a draft and publishing it, in page order, each naming the field to go to. `must` stops it from
  * being published; the rest are worth a look, and fine to leave.
  * @param {PopupDraft} d @param {Summary} sum
- * @param {{ title: string, closesAt: string } | null} [waitlist]  The one whose invitations are for this pop-up, while it's open.
+ * @param {{ title: string, phase: import("../../worker/domain/waitlist.js").WaitlistPhase, closesAt: string } | null} [waitlist]  The one whose invitations are for this pop-up.
  * @returns {{ text: string, field?: string, must: boolean }[]}
  */
 export function beforePublishing(d, sum, waitlist = null) {
@@ -444,10 +473,18 @@ export function beforePublishing(d, sum, waitlist = null) {
   else if (sum.late) must(sum.late, "cutoff");
   else if (sum.timeline.length) {
     const opens = mytInstant(d.opensDate, d.opensTime);
-    if (waitlist && (!opens || Date.parse(opens) < Date.parse(waitlist.closesAt)))
-      must(`Pre-orders must open after the waitlist closes (${moment(waitlist.closesAt)}).`, "opens");
+    const joining = waitlist?.phase === "closed" ? null : waitlist;
+    if (d.access === "invited") {
+      if (!waitlist)
+        look(
+          "No waitlist is linked, so only the priority list and five-stamp customers can order. Link one in the waitlist's settings, or choose Everyone.",
+          "access",
+        );
+      if (!opens) look("Invited customers can order as soon as it's published.", "opens");
+    } else if (joining && (!opens || Date.parse(opens) < Date.parse(joining.closesAt)))
+      must(`Pre-orders must open after the waitlist closes (${moment(joining.closesAt)}).`, "opens");
     else if (!opens) look("Pre-orders will open immediately on publishing.", "opens");
-    else if (waitlist && !(Number(d.earlyHours) > 0))
+    else if (joining && !(Number(d.earlyHours) > 0))
       look("Early access is disabled, so waitlist invitations can't be sent.", "earlyHours");
   }
   return todo;

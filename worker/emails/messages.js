@@ -550,15 +550,23 @@ export const manyRequestsTelegram = (siteUrl) =>
     line`${siteUrl}/admin/requests`,
   ].join("\n");
 
+/** A waitlist reached its limit and closed itself. @param {{ id: string, title: string, limit: number | null }} w @param {string} siteUrl */
+export const waitlistFullTelegram = (w, siteUrl) =>
+  [
+    line`📝 <b>${w.title} waitlist is full</b>`,
+    line`${(w.limit ?? 0).toLocaleString("en-GB")} people have joined, so it has closed itself. To take more, raise its limit and closing time.`,
+    line`${siteUrl}/admin/waitlist/settings?w=${w.id}`,
+  ].join("\n");
+
 /**
  * How the waitlist is going, and who to invite for the slices nobody has spoken for, when there is anyone.
- * @typedef {import("../db/waitlist.js").WaitlistDigest & { next?: { slices: number, people: number, until: string } | null }} WaitlistNews
+ * @typedef {import("../db/waitlist.js").WaitlistDigest & { next?: { slices: number, people: number, until: string, inviteOnly: boolean } | null }} WaitlistNews
  */
 
 /** What to do about the waitlist this morning, for both digests. @param {WaitlistNews} w */
 const inviteLine = ({ next }) =>
   next
-    ? `${count(next.slices, "slice")} not spoken for yet. Invite the next ${next.people === 1 ? "person" : `${next.people} people`} before everyone can order, ${moment(next.until)}.`
+    ? `${count(next.slices, "slice")} not spoken for yet. Invite the next ${next.people === 1 ? "person" : `${next.people} people`} before ${next.inviteOnly ? "pre-orders close" : "everyone can order"}, ${moment(next.until)}.`
     : "";
 
 /** The waitlist in a sentence, for both digests. @param {WaitlistNews} w */

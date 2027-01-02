@@ -52,9 +52,10 @@ export { cutoffFollowsDate, defaultCutoff, eveningBefore, ID, mytInstant, mytPar
  * @property {number} perPersonMax  Slices one person may pre-order across all their passes.
  * @property {number} walkinReserve  Slices pre-orders may never take.
  * @property {number} listReserve  Slices only the priority list may take until pre-orders open to everyone.
- * @property {string | null} opensAt  Pre-orders open; null opens them on publish.
+ * @property {boolean} invitedOnly  Only people Marina lets in may ever pre-order: the priority list, waitlist invitees and passport holders.
+ * @property {string | null} opensAt  Pre-orders open, to everyone or with `invitedOnly` to the people let in; null opens them on publish.
  * @property {string | null} cutoffAt  Pre-orders close; null closes them at the start.
- * @property {number} earlyHours  Waitlist invitees, passport holders and the priority list may pre-order this long before opensAt. 0 turns it off. Someone on the list may from when Marina tells them (see phaseOf).
+ * @property {number} earlyHours  Waitlist invitees, passport holders and the priority list may pre-order this long before opensAt. 0 turns it off. Unused with `invitedOnly`. Someone on the list may from when Marina tells them (see phaseOf).
  * @property {0 | 15 | 20} windowMinutes  0: no collection windows.
  * @property {number} windowCapacity  Passes per window.
  * @property {Flavour[]} flavours
@@ -110,9 +111,10 @@ export const isIcon = (value) => /** @type {readonly string[]} */ (ICONS).includ
 
 /** @param {string} iso */
 const ms = (iso) => Date.parse(iso);
+const HOUR_MS = 60 * 60_000;
 
-/** When pre-orders open for everyone: Marina's time, or the moment she published. @param {Popup} p */
-export const opensAt = (p) => p.opensAt ?? p.publishedAt;
+/** When pre-orders open to everyone: Marina's time, or the moment she published. Null when they never do. @param {Popup} p */
+export const opensAt = (p) => (p.invitedOnly ? null : (p.opensAt ?? p.publishedAt));
 
 /** Whether two pop-ups are on at the same moment. One ending as the other starts doesn't count.
  * @param {Pick<PopupFields, "startsAt" | "endsAt">} a @param {Pick<PopupFields, "startsAt" | "endsAt">} b */
@@ -122,19 +124,84 @@ export const overlaps = (a, b) => ms(a.startsAt) < ms(b.endsAt) && ms(b.startsAt
 export const cutoffAt = (p) =>
   p.cutoffAt && ms(p.cutoffAt) < ms(p.startsAt) ? p.cutoffAt : new Date(ms(p.startsAt)).toISOString();
 
-/** When early access starts, or null when it doesn't apply. @param {Popup} p */
+/** When early access starts, or null when it doesn't apply. By invitation only, that is when pre-orders open. @param {Popup} p */
 export function earlyFrom(p) {
+  if (p.invitedOnly) {
+    const from = p.opensAt ?? p.publishedAt;
+    return from && offersPreorders(p) ? new Date(ms(from)).toISOString() : null;
+  }
   if (!p.opensAt || p.earlyHours <= 0) return null;
-  return new Date(ms(p.opensAt) - p.earlyHours * 60 * 60_000).toISOString();
+  return new Date(ms(p.opensAt) - p.earlyHours * HOUR_MS).toISOString();
 }
 
+/** When early access ends: as pre-orders open to everyone, or when they close if they never do. @param {Popup} p */
+export const earlyUntil = (p) => opensAt(p) ?? cutoffAt(p);
+
 /**
- * Whether only people with early access can ever pre-order: pre-orders close as they would open to everyone, or so soon
- * after that there is no time to pay. Then nothing may promise a sale to everyone.
+ * Whether only people with early access can ever pre-order, so nothing may promise a sale to everyone: Marina said so,
+ * or pre-orders close as they would open to everyone, with no time left to pay. The second is how it was done before
+ * there was a setting.
  * @param {Popup} p
  */
 export const inviteOnly = (p) =>
-  earlyFrom(p) !== null && offersPreorders(p) && ms(cutoffAt(p)) - ms(opensAt(p) ?? p.startsAt) < MIN_HOLD_MS;
+  offersPreorders(p) &&
+  (p.invitedOnly || (earlyFrom(p) !== null && ms(cutoffAt(p)) - ms(opensAt(p) ?? p.startsAt) < MIN_HOLD_MS));
+
+/** Why invited people would have no time to order, or null. A checkout is refused without time left to pay. */
+export const tooShort = (/** @type {string} */ opensAt, /** @type {string} */ closesAt) =>
+  ms(closesAt) - ms(opensAt) < MIN_HOLD_MS
+    ? `Invited customers need at least ${MIN_HOLD_MS / 60_000} minutes to order before pre-orders close.`
+    : null;
+
+/** The longest early access can be, in hours: 60 days. */
+export const EARLY_HOURS_MAX = 60 * 24;
+
+/** Who can order before a pop-up opens to everyone, if it ever does, and from when. @typedef {{ invitedOnly: boolean, from: string }} EarlyNow */
+
+/** The early access a published pop-up has now, for accessKept. @param {Popup} p @returns {EarlyNow | null} */
+export function earlyNow(p) {
+  const from = p.status === "published" ? earlyFrom(p) : null;
+  return from ? { invitedOnly: p.invitedOnly, from } : null;
+}
+
+/**
+ * The ordering times to store when Marina changes who can order. Whoever could order early already still can: opened to
+ * everyone at a later time, early access runs from when it was by invitation until then; made by invitation only, it
+ * stays open rather than waiting for the time it would have opened to everyone.
+ * @param {EarlyNow | null} before @param {Pick<PopupFields, "invitedOnly" | "opensAt" | "earlyHours">} next @param {Date} now
+ * @returns {Pick<PopupFields, "opensAt" | "earlyHours">}
+ */
+export function accessKept(before, { invitedOnly, opensAt, earlyHours }, now) {
+  const t = now.getTime();
+  if (!before || before.invitedOnly === invitedOnly || ms(before.from) > t || !opensAt || ms(opensAt) <= t)
+    return { opensAt, earlyHours };
+  if (invitedOnly) return { opensAt: asMyt(before.from), earlyHours };
+  const since = Math.ceil((ms(opensAt) - ms(before.from)) / HOUR_MS);
+  return { opensAt, earlyHours: Math.min(EARLY_HOURS_MAX, Math.max(earlyHours, since)) };
+}
+
+/**
+ * Whether anyone can order, or could until it sold out, so there are pre-orders to end. Before early access opens, only
+ * people Marina has let in already can.
+ * @param {Pick<Live, "popup" | "phase">} live
+ */
+export const ordering = ({ popup, phase }) =>
+  selling(phase) || phase === "sold_out" || (phase === "upcoming" && (popup.listOpen || popup.invitesOpen));
+
+/**
+ * The ordering times of a pop-up whose pre-orders end now. One that hadn't opened to everyone yet never will: it becomes
+ * by invitation only, so closing later again lets in the people already invited and nobody else.
+ * @param {Popup} p @param {Date} now @returns {Pick<PopupFields, "invitedOnly" | "opensAt" | "cutoffAt">}
+ */
+export function endedNow(p, now) {
+  const end = asMyt(now.toISOString());
+  const opens = opensAt(p);
+  const invitedOnly = opens === null || now.getTime() < ms(opens);
+  const from = invitedOnly && !p.invitedOnly ? earlyFrom(p) : p.opensAt;
+  // A time too close to the end would have the next save of the pop-up refused.
+  const keep = from && (invitedOnly ? !tooShort(from, end) : ms(from) < ms(end));
+  return { invitedOnly, opensAt: keep ? asMyt(from) : null, cutoffAt: end };
+}
 
 /** The Malaysia date the pop-up starts on: its collection day. @param {Pick<Popup, "startsAt">} p */
 export const eventDate = (p) => new Date(ms(p.startsAt) + MYT_MS).toISOString().slice(0, 10);
@@ -172,10 +239,11 @@ export function inventory(p, usage) {
 /**
  * Slices still kept for the priority list, which nobody else may take: the reserve less what the list has. None once
  * pre-orders open to everyone, so what the list leaves is never wasted, and none without early access to use them in.
+ * By invitation only they stay kept until pre-orders close, unless Marina keeps fewer.
  * @param {Popup} p @param {Inventory} inv @param {Usage} usage @param {Date} now
  */
 export function keptForList(p, inv, usage, now) {
-  if (!earlyFrom(p) || now.getTime() >= ms(opensAt(p) ?? p.startsAt)) return 0;
+  if (!earlyFrom(p) || now.getTime() >= ms(earlyUntil(p))) return 0;
   return Math.min(inv.poolLeft, Math.max(0, p.listReserve - usage.listHeld));
 }
 
@@ -233,7 +301,7 @@ export function phaseOf(p, inv, now, { list = false } = {}) {
   if (t >= ms(cutoffAt(p))) return "closed";
   const opens = opensAt(p);
   const early = earlyFrom(p);
-  const waiting = opens && t < ms(opens);
+  const waiting = p.invitedOnly || (opens && t < ms(opens));
   if (waiting && !(early && (t >= ms(early) || list))) return "upcoming";
   // Early access can take every slice, and then nothing is left to open to everyone.
   if (inv.flavours.every((f) => f.preorderable === 0)) return "sold_out";
@@ -260,7 +328,7 @@ export const LAST_CALL_MS = 12 * 60 * 60_000;
 export const LAST_CALL_AGE_MS = 3 * 60 * 60_000;
 
 /** Whether a pop-up's early access is in its last hours. @param {Popup} p @param {Date} now */
-export const lastHours = (p, now) => ms(opensAt(p) ?? p.startsAt) - now.getTime() <= LAST_CALL_MS;
+export const lastHours = (p, now) => ms(earlyUntil(p)) - now.getTime() <= LAST_CALL_MS;
 
 /** Pre-orders are being taken, by anyone or by passport holders. @param {Phase} phase */
 export const selling = (phase) => phase === "open" || phase === "early";
@@ -426,7 +494,10 @@ export function parsePopupForm(read, readAll) {
   const perPersonMax = whole("perPersonMax", 1, 20);
   const walkinReserve = whole("walkinReserve", 0, 2000);
   const listReserve = whole("listReserve", 0, 2000);
-  const earlyHours = whole("earlyHours", 0, 168);
+  const invitedOnly = read("access") === "invited";
+  const earlyHours = whole("earlyHours", 0, EARLY_HOURS_MAX);
+  // By invitation only it is neither used nor shown, so what was left there can't stop a save.
+  if (invitedOnly) delete errors.earlyHours;
   const windowRaw = Number(read("windowMinutes"));
   const windowMinutes = /** @type {0 | 15 | 20} */ (
     /** @type {readonly number[]} */ (WINDOW_LENGTHS).includes(windowRaw) ? windowRaw : 0
@@ -443,6 +514,10 @@ export function parsePopupForm(read, readAll) {
     errors.cutoff = "Pre-orders must close before the pop-up starts.";
   if (opensAt && (cutoffAt ?? startsAt) && ms(opensAt) >= ms(cutoffAt ?? startsAt ?? opensAt))
     errors.opens = "Pre-orders must open before they close.";
+  else if (invitedOnly && opensAt && (cutoffAt ?? startsAt)) {
+    const short = tooShort(opensAt, cutoffAt ?? startsAt ?? opensAt);
+    if (short) errors.opens = short;
+  }
 
   const names = readAll("flavourName");
   const slugs = readAll("flavourSlug");
@@ -514,6 +589,7 @@ export function parsePopupForm(read, readAll) {
       perPersonMax,
       walkinReserve,
       listReserve,
+      invitedOnly,
       opensAt,
       cutoffAt,
       earlyHours,

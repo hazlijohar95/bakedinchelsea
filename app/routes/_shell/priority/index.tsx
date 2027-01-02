@@ -50,7 +50,11 @@ function EarlyNotice({ next, now }: { next: Next; now: string }) {
   if (!next.earlyFrom)
     return (
       <p className="notice is-warning" role="note">
-        Early access isn't configured for {link}. Set the pre-order opening time and early access hours.
+        {next.inviteOnly ? (
+          <>{link} isn't published yet. Once it is, you can let the priority list order.</>
+        ) : (
+          <>Early access isn't configured for {link}. Set the pre-order opening time and early access hours.</>
+        )}
       </p>
     );
   return (
@@ -58,7 +62,8 @@ function EarlyNotice({ next, now }: { next: Next; now: string }) {
       <h2 id="next-h">{link}</h2>
       <WhoWhen
         from={next.earlyFrom}
-        until={next.opensAt}
+        until={next.earlyUntil}
+        inviteOnly={next.inviteOnly}
         kept={next.listReserve}
         listOpen={next.listOpen}
         invitesOpen={next.invitesOpen}

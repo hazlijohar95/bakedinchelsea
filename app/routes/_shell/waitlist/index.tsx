@@ -13,7 +13,7 @@ import { Matching, Pager, rowId, SearchBox, usePlace } from "../../../components
 import { Page, title } from "../../../components/Page";
 import { A, Calm, Help, headingOf, Meter } from "../../../components/ui";
 import { InviteButtons, Invitees, InviteNow, Known, recordOf } from "../../../components/waitlist";
-import { actOnTicked, declineRest, getWaitlist, invite } from "../../../server/waitlist";
+import { actOnTicked, closeWaitlist, declineRest, getWaitlist, invite } from "../../../server/waitlist";
 
 type Search = { w?: string; show?: string; q?: string; page?: string };
 const word = (value: unknown) => (typeof value === "string" && value ? value : undefined);
@@ -52,16 +52,19 @@ function href(v: Ready, change: Partial<Search>) {
 
 function PhaseLine({ v }: { v: Ready }) {
   const w = v.waitlist;
+  const limit = w.limit ? `, or at ${w.limit.toLocaleString("en-GB")} people` : "";
   if (v.phase === "before")
     return (
       <>
         <span className="pill">Scheduled</span> {dateTime(w.opensAt)} to {dateTime(w.closesAt)}
+        {limit}
       </>
     );
   if (v.phase === "open")
     return (
       <>
         <span className="pill ready">Open</span> until {dateTime(w.closesAt)}
+        {limit && `${limit} (${v.stats.joined.toLocaleString("en-GB")} so far)`}
       </>
     );
   return (
@@ -249,7 +252,8 @@ function Plan({ v }: { v: Ready }) {
       ) : null}
       <WhoWhen
         from={popup.earlyFrom}
-        until={popup.opensAt}
+        until={popup.earlyUntil}
+        inviteOnly={popup.inviteOnly}
         kept={popup.kept}
         listOpen={popup.listOpen}
         invitesOpen={popup.invitesOpen}
@@ -328,7 +332,7 @@ function EntryRow({ e, place, last }: { e: Row; place: number; last: boolean }) 
             <Referrer e={e} brought={e.brought} />
           ) : (
             <>
-              {e.why ? <span className="wl-row__why">{e.why}</span> : null}
+              {e.why ? <span className={e.whyFound ? "wl-row__why is-found" : "wl-row__why"}>{e.why}</span> : null}
               <span className="wl-row__meta spaced muted">
                 <span>
                   {e.slices === 4 ? "4 or more slices" : count(e.slices, "slice")}, {e.flavours.join(", ")}
@@ -455,6 +459,26 @@ function Decline({ v }: { v: Ready }) {
   );
 }
 
+/** Stops anyone else joining, and nothing more. */
+function CloseWaitlist({ v }: { v: Ready }) {
+  const { title, id } = v.waitlist;
+  const { joined } = v.stats;
+  const kept = joined
+    ? `${joined === 1 ? "The 1 person" : `All ${joined.toLocaleString("en-GB")} people`} on it and their answers are kept, and you can still invite them. `
+    : "";
+  return (
+    <ActionForm action={closeWaitlist} hidden={{ waitlistId: id }}>
+      <button
+        type="submit"
+        className="btn"
+        data-confirm={`Close the ${title} waitlist now? Nobody else can join.\n\n${kept}Pre-orders aren't affected.\n\nTo open it again, change its closing time in Settings.`}
+      >
+        Close waitlist
+      </button>
+    </ActionForm>
+  );
+}
+
 function Waitlist() {
   const v = Route.useLoaderData();
   // Read so the list re-renders when only the query string changes.
@@ -486,6 +510,7 @@ function Waitlist() {
               {inviting ? "Close" : "Send invitations"}
             </button>
           ) : null}
+          {v.phase === "open" ? <CloseWaitlist v={v} /> : null}
           <Link className="btn" to="/waitlist/settings" search={{ w: v.waitlist.id }}>
             Settings
           </Link>
@@ -534,7 +559,7 @@ function Waitlist() {
               </div>
               <SearchBox
                 label="Search the waitlist"
-                placeholder="Name, email or phone"
+                placeholder="Name, email, phone or answer"
                 query={v.query}
                 href={(q) => href(v, { q: q || undefined, show: "all", page: "1" })}
               />

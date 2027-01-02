@@ -15,8 +15,9 @@ import {
   waitlistCounts,
 } from "../db/waitlist.js";
 import { LAST_CALL_AGE_MS, lastHours, leftForOthers, selling } from "../domain/popup.js";
+import { waitlistFullTelegram } from "../emails/messages.js";
 import * as words from "../emails/waitlist.js";
-import { allowance, FORM_LIMITS, SHARES, settle, waitlistEmail } from "../notify.js";
+import { alert, allowance, FORM_LIMITS, SHARES, settle, waitlistEmail } from "../notify.js";
 import { liveState } from "../popups/live.js";
 import { sendPriorityEmails } from "../popups/notify.js";
 
@@ -39,6 +40,10 @@ export const sendJoined = (env, e, w, { to, code }) =>
     words.joined(e, w, env.SITE_URL, code),
     FORM_LIMITS.joined,
   );
+
+/** Tell Marina a waitlist reached its limit and closed itself: once, unless she raises the limit and it fills again. @param {Env} env @param {Waitlist} w */
+export const sendFull = (env, w) =>
+  settle(w.id, [alert(env, "waitlist_full", `${w.id}~${w.limit}`, waitlistFullTelegram(w, env.SITE_URL))]);
 
 /** Lookups shared across one run, so a batch reads each pop-up and waitlist once. @param {Env} env @param {Date} now */
 function cache(env, now) {

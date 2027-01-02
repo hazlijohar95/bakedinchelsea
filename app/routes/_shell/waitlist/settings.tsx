@@ -24,6 +24,7 @@ type Values = {
   title: string;
   opens: { date: string; time: string };
   closes: { date: string; time: string };
+  limit: string;
   popupId: string;
   flavours: string;
 };
@@ -68,9 +69,17 @@ function WaitlistFields({ v, values, submit }: { v: View; values: Values; submit
         </div>
       </fieldset>
       <Field
+        label="Limit"
+        name="limit"
+        className="narrow"
+        help="The waitlist closes itself once this many people have joined, even before its closing time. Leave blank for no limit."
+      >
+        {(c) => <input type="number" inputMode="numeric" min={1} {...c} defaultValue={values.limit} />}
+      </Field>
+      <Field
         label="Linked pop-up"
         name="popupId"
-        help="Invited customers pre-order from this pop-up during early access. It needs a pre-order opening time and early access hours."
+        help="Invited customers pre-order from this pop-up. Choose who can order, and from when, in its details."
       >
         {(c) => (
           <select {...c} defaultValue={values.popupId}>
@@ -107,6 +116,7 @@ function WaitlistSettings() {
     title: "",
     opens: { date: "", time: "00:00" },
     closes: { date: "", time: "23:59" },
+    limit: "",
     popupId: "",
     flavours: "",
   };

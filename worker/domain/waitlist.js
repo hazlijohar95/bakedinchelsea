@@ -12,7 +12,8 @@ import { emailKey, offersPreorders } from "./popup.js";
  * @property {string} id
  * @property {string} title
  * @property {string} opensAt  ISO instant with the Malaysia offset.
- * @property {string} closesAt
+ * @property {string} closesAt  Moved to the moment it fills up, when that comes first.
+ * @property {number | null} limit  How many people it takes, or null for as many as join while it's open.
  * @property {string | null} popupId  The pop-up invitations are for.
  * @property {string[]} flavours  Choices Marina set; [] offers the pop-up's cakes, or the menu until it is published.
  * @property {string} createdAt
@@ -82,8 +83,8 @@ export const joinUrl = (phase) => (phase === "open" ? "/waitlist#join" : "/waitl
  */
 
 /**
- * The waitlist /waitlist shows, when its invitations are for this pop-up. Null when they're for another, so a pop-up
- * never sends people to the wrong list.
+ * This waitlist as the pop-up's page shows it, when its invitations are for this pop-up. Null when they're for another,
+ * so a pop-up never sends people to the wrong list.
  * @param {Waitlist | null} w @param {string} popupId @param {Date} now @returns {PopupWaitlist | null}
  */
 export function popupWaitlist(w, popupId, now) {
@@ -93,13 +94,14 @@ export function popupWaitlist(w, popupId, now) {
 }
 
 /**
- * Whether anyone could pre-order while the waitlist is still taking names, which would leave an invitation worth
+ * Whether everyone could pre-order while the waitlist is still taking names, which would leave an invitation worth
  * nothing. No opening time means the moment it's published.
- * @param {Pick<import("./popup.js").PopupFields, "opensAt" | "flavours" | "walkinReserve">} p
+ * @param {Pick<import("./popup.js").PopupFields, "invitedOnly" | "opensAt" | "flavours" | "walkinReserve">} p
  * @param {Pick<Waitlist, "closesAt"> | null} w @param {Date} now
  */
 export const opensBeforeWaitlistCloses = (p, w, now) =>
   w !== null &&
+  !p.invitedOnly &&
   offersPreorders(/** @type {import("./popup.js").PopupFields} */ (p)) &&
   now.getTime() < ms(w.closesAt) &&
   (p.opensAt ? ms(p.opensAt) : now.getTime()) < ms(w.closesAt);
@@ -293,6 +295,7 @@ export function parseSignup(read, readAll, rules) {
  * @property {boolean} confirmed  They opened the confirmation email.
  * @property {number} referrals  Confirmed signups who joined with their link.
  * @property {number} whyLength  Characters in their answer.
+ * @property {boolean} missed  They joined an earlier waitlist and weren't invited.
  */
 
 /**
@@ -307,6 +310,7 @@ export const WEIGHTS = /** @type {const} */ ({
   confirmed: 15,
   referral: 5,
   referralsCounted: 3,
+  missed: 15,
   /** [characters, points]: a considered answer gets a little. Marina reads them; this only sorts the pile. */
   why: [
     [120, 10],
@@ -336,6 +340,7 @@ export function scoreOf(s) {
       label: `${s.referrals} referral${s.referrals === 1 ? "" : "s"}`,
       points: referrals * WEIGHTS.referral,
     });
+  if (s.missed) parts.push({ label: "Missed out before", points: WEIGHTS.missed });
   const why = WEIGHTS.why.find(([chars]) => s.whyLength >= chars);
   if (why) parts.push({ label: "Reason given", points: why[1] });
   return { total: parts.reduce((n, p) => n + p.points, 0), parts };

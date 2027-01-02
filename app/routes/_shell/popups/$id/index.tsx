@@ -4,7 +4,7 @@ import type { FormError } from "../../../../../worker/admin/app.js";
 import { count } from "../../../../../worker/admin/shared/ui.js";
 import { dateTime } from "../../../../../worker/domain/dates.js";
 import { rm } from "../../../../../worker/domain/money.js";
-import { earlyFrom, slicesText } from "../../../../../worker/domain/popup.js";
+import { earlyFrom, earlyNow, earlyUntil, inviteOnly, slicesText } from "../../../../../worker/domain/popup.js";
 import type { loadPopup, PassRow } from "../../../../../worker/popups/admin.js";
 import { WhoWhen } from "../../../../components/early";
 import { type Action, ActionForm, FormAlert } from "../../../../components/forms";
@@ -20,6 +20,7 @@ import {
   cancelPass,
   deletePopup,
   duplicatePopup,
+  endPreorders,
   getPopup,
   markPassRefunded,
   publishPopup,
@@ -291,7 +292,8 @@ function Groups({ v }: { v: View }) {
       {v.phase === "upcoming" || v.phase === "early" ? (
         <WhoWhen
           from={earlyFrom(v.popup)}
-          until={v.popup.opensAt}
+          until={earlyUntil(v.popup)}
+          inviteOnly={inviteOnly(v.popup)}
           kept={v.sales?.kept?.list ?? 0}
           listOpen={v.popup.listOpen}
           invitesOpen={v.popup.invitesOpen}
@@ -602,6 +604,25 @@ function Banner({ v, name, children }: { v: View; name: string; children: ReactN
   );
 }
 
+/** What ending pre-orders will do, asked before it does. */
+function endQuestion(title: string, { paid, paying, unused }: NonNullable<View["ending"]>) {
+  return [
+    `End pre-orders for ${title} now? Nobody else can order, including anyone with an invitation.`,
+    [
+      paid ? `${count(paid, "paid pass", "paid passes")} ${paid === 1 ? "isn't" : "aren't"} affected.` : "",
+      paying ? `${count(paying, "person", "people")} paying now can still finish.` : "",
+      unused
+        ? `${count(unused, "invited customer")} who ${unused === 1 ? "hasn't" : "haven't"} paid will miss out.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+    "This doesn't close the waitlist. To take pre-orders again, change “Pre-orders close” in Edit details.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 /** The rarer, riskier buttons, at the foot of the page away from Publish. */
 function OtherActions({ v, onError, guard }: { v: View; onError: OnError; guard: EditorGuard }) {
   const p = v.popup;
@@ -611,6 +632,17 @@ function OtherActions({ v, onError, guard }: { v: View; onError: OnError; guard:
   if (!unpublish && !open && !remove) return null;
   return (
     <div className="card other-actions">
+      {v.ending ? (
+        <Button
+          action={endPreorders}
+          id={p.id}
+          label="End pre-orders"
+          className=""
+          confirm={endQuestion(p.title, v.ending)}
+          onError={onError}
+          guard={guard}
+        />
+      ) : null}
       {unpublish ? (
         <Button
           action={unpublishPopup}
@@ -685,6 +717,7 @@ function PopupPage() {
         publishedAt: p.publishedAt,
         startsAt: p.startsAt,
         cutoffAt: p.cutoffAt,
+        early: earlyNow(p),
       }}
       usage={v.editor.usage}
       waitlist={v.editor.waitlist}

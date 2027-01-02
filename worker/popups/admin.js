@@ -16,6 +16,7 @@ import {
   popupsForList,
   savedBy,
   setPopupStatus,
+  setPreordersEnded,
   tallyCounts,
   updatePopup,
   usageOf,
@@ -24,20 +25,25 @@ import { waysIn } from "../db/priority.js";
 import { waitlistForPopup } from "../db/waitlist.js";
 import { dateTime } from "../domain/dates.js";
 import {
+  accessKept,
   asMyt,
   cutoffAt,
   cutoffFollowsDate,
   DOOR_GRACE_MS,
   defaultCutoff,
+  earlyFrom,
+  earlyNow,
   editProblem,
+  endedNow,
   eventDate,
   ID,
   inventory,
+  inviteOnly,
   leftForOthers,
   mytParts,
   newPopupId,
   offersPreorders,
-  opensAt,
+  ordering,
   overlaps,
   parsePopupForm,
   phaseOf,
@@ -151,6 +157,7 @@ function draftOf(p) {
     perPersonMax: String(p.perPersonMax),
     walkinReserve: String(p.walkinReserve),
     listReserve: String(p.listReserve),
+    access: p.invitedOnly ? "invited" : "everyone",
     earlyHours: String(p.earlyHours),
     windowMinutes: String(p.windowMinutes),
     windowCapacity: String(p.windowCapacity || 10),
@@ -179,6 +186,7 @@ const NEW_DRAFT = {
   perPersonMax: "2",
   walkinReserve: "0",
   listReserve: "0",
+  access: "invited",
   earlyHours: "24",
   windowMinutes: "0",
   windowCapacity: "10",
@@ -240,6 +248,7 @@ const fieldOrder = (d) => [
   "perPersonMax",
   "walkinReserve",
   "listReserve",
+  "access",
   "opens",
   "cutoff",
   "earlyHours",
@@ -342,8 +351,8 @@ function salesOf(l, passes) {
     paidSlices: slicesOf(paid),
     heldSlices: Math.max(0, l.usage.held - slicesOf(paid)),
     preorderStock: Math.max(0, l.inv.stock - p.walkinReserve),
-    /** Slices kept for the priority list now, what others can take, and when the kept ones open to everyone. */
-    kept: l.kept ? { list: l.kept, others: leftForOthers(l), until: opensAt(p) } : null,
+    /** Slices kept for the priority list now, and what others can take. */
+    kept: l.kept ? { list: l.kept, others: leftForOthers(l) } : null,
     takenSen: paid.reduce((n, x) => n + x.totalSen, 0),
     flavours: l.inv.flavours.map((f) => ({
       name: f.name,
@@ -370,6 +379,21 @@ function groupsOf(ways, waitlist) {
     ...(waitlist ? [{ name: "Waitlist", joined: waitlist.total, invited: waitlist.invited, ...ways.waitlist }] : []),
     { name: "General", joined: null, invited: null, ...ways.open },
   ];
+}
+
+/**
+ * What ending pre-orders now would mean, for the question the button asks. Null while there are none to end.
+ * @param {Live} l @param {Pass[]} passes @param {Awaited<ReturnType<typeof waysIn>>} ways
+ * @param {Awaited<ReturnType<typeof waitlistForPopup>>} waitlist
+ */
+function endingOf(l, passes, ways, waitlist) {
+  if (!ordering(l)) return null;
+  return {
+    paid: passes.filter(paidOrCollected).length,
+    paying: passes.filter((x) => x.status === "pending_payment").length,
+    /** Invited, from the waitlist or the priority list, and not paid. */
+    unused: Math.max(0, (waitlist?.invited ?? 0) - ways.waitlist.paid) + Math.max(0, ways.told - ways.list.paid),
+  };
 }
 
 /**
@@ -487,6 +511,7 @@ export async function loadPopup(c, id, { q = "", show = "" } = {}) {
     clashes: clashes.map((o) => ({ id: o.id, title: o.title, draft: o.status === "draft", when: whenText(o) })),
     doorOpen: popup.status === "published" && Date.parse(popup.endsAt) + DOOR_GRACE_MS > c.now.getTime(),
     waitlist,
+    ending: endingOf(l, passes, ways, waitlist),
     holding: holdingAny(passes),
     hasPasses: passes.length > 0,
     dayEnd: dayEndOf(l, passes, tally, c.now),
@@ -622,7 +647,8 @@ async function store(c, popup, form, check) {
   if (!parsed.ok) return { ok: false, refused: editorError(draft, parsed.errors) };
   // A draft treats an empty cut-off as a new pop-up does, so fixing a past date still gets the evening before.
   const unset = popup.status === "draft" && !one(draft, "cutoffDate") && !one(draft, "cutoffTime");
-  const fields = follows || unset ? { ...parsed.value, cutoffAt: defaultCutoff(parsed.value, c.now) } : parsed.value;
+  const typed = follows || unset ? { ...parsed.value, cutoffAt: defaultCutoff(parsed.value, c.now) } : parsed.value;
+  const fields = { ...typed, ...accessKept(earlyNow(popup), typed, c.now) };
   const [usage, passes] = await Promise.all([usageOf(c.env.DB, popup.id, c.now), passesOf(c.env.DB, popup.id, c.now)]);
   const problem = editProblem(popup, fields, usage);
   if (problem) return { ok: false, refused: editorError(draft, problemErrors(draft, problem)) };
@@ -748,6 +774,24 @@ export async function unpublishPopup(c, form) {
 }
 
 /**
+ * End pre-orders now, before their time. Paid passes stay, and so does a checkout being paid: nobody else can order,
+ * invited or not. The cron sends the prep list, as when they close by themselves. Pressed again, it has nothing to do.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
+ */
+export async function endPreorders(c, form) {
+  const id = field(form, "id", 40);
+  const live = ID.test(id) ? await livePopup(c.env.DB, id, c.now) : null;
+  if (!live) return gone(id);
+  const to = withFlash(`/admin/popups/${id}`, "preorders_ended");
+  if (live.phase === "closed") return { to };
+  if (!ordering(live)) return { error: "Nobody can pre-order from this pop-up now, so there is nothing to end." };
+  const { popup } = live;
+  return (await setPreordersEnded(c.env.DB, id, endedNow(popup, c.now), popup.updatedAt, c.now))
+    ? { to }
+    : { error: STALE };
+}
+
+/**
  * Cancel the pop-up and every pass. Unpaid checkouts are cancelled at CHIP so they can't be paid; paid passes are
  * cancelled and their holders emailed. The refund list on the page comes from the same passes. A pop-up that has
  * ended can't be cancelled: its uncollected passes are no-shows, not refunds. Sending it again for a cancelled
@@ -842,13 +886,17 @@ export async function refundPass(c, form) {
 
 /**
  * The same pop-up again as a new draft, a whole number of weeks later so the weekday and times stay: at least a
- * week on, and never in the past. Passes and sales stay with the original.
+ * week on, and never in the past. Passes and sales stay with the original. One made by invitation only by closing as it
+ * opened gets the setting instead, with the same early access.
  * @param {Popup} p @param {Date} now @returns {PopupFields}
  */
 export function duplicateFields(p, now) {
   const week = 7 * 24 * 60 * 60_000;
   const weeks = Math.max(1, Math.ceil((now.getTime() - Date.parse(p.startsAt)) / week));
   const shift = (/** @type {string} */ iso) => asMyt(new Date(Date.parse(iso) + weeks * week).toISOString());
+  const invitedOnly = p.invitedOnly || inviteOnly(p);
+  const opens = invitedOnly && !p.invitedOnly ? earlyFrom(p) : p.opensAt;
+  const opensAt = opens ? shift(opens) : null;
   return {
     title: p.title,
     venue: p.venue,
@@ -863,10 +911,9 @@ export function duplicateFields(p, now) {
     perPersonMax: p.perPersonMax,
     walkinReserve: p.walkinReserve,
     listReserve: p.listReserve,
-    opensAt: p.opensAt ? shift(p.opensAt) : null,
-    cutoffAt: p.cutoffAt
-      ? shift(p.cutoffAt)
-      : defaultCutoff({ startsAt: shift(p.startsAt), opensAt: p.opensAt ? shift(p.opensAt) : null }, now),
+    invitedOnly,
+    opensAt,
+    cutoffAt: p.cutoffAt ? shift(p.cutoffAt) : defaultCutoff({ startsAt: shift(p.startsAt), opensAt }, now),
     earlyHours: p.earlyHours,
     windowMinutes: p.windowMinutes,
     windowCapacity: p.windowCapacity,

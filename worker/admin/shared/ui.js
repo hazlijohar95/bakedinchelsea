@@ -121,6 +121,8 @@ export const FLASH = {
   set_aside: "Excluded. No email sent. View under Excluded to restore.",
   invite_revoked: "Invitation revoked.",
   declines_queued: "“Not selected” emails queued. Sent in batches every 10 minutes.",
+  preorders_ended: "Pre-orders ended. Paid passes aren't affected.",
+  waitlist_closed: "Waitlist closed. Everyone on it has been kept.",
   waitlist_created: "Waitlist created. It opens automatically at the scheduled time.",
   noted: "Note saved.",
   note_cleared: "Note removed.",

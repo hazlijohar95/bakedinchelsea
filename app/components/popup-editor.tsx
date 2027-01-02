@@ -14,7 +14,7 @@ import {
 import { flushSync } from "react-dom";
 import type { FormError } from "../../worker/admin/app.js";
 import { photoLabel } from "../../worker/admin/shared/ui.js";
-import { ICONS, type Icon, mytParts, type Usage } from "../../worker/domain/popup.js";
+import { EARLY_HOURS_MAX, type EarlyNow, ICONS, type Icon, mytParts, type Usage } from "../../worker/domain/popup.js";
 import { POSTERS } from "../../worker/domain/posters.js";
 import type { Listing, PopupWaitlist } from "../../worker/domain/waitlist.js";
 import { ask } from "../lib/ask.js";
@@ -211,6 +211,12 @@ const WINDOW_CHOICES = [
   ["20", "Every 20 minutes"],
 ] as const;
 
+/** Who can order, as Marina picks it. */
+const ACCESS_CHOICES = [
+  ["invited", "Invited only"],
+  ["everyone", "Everyone"],
+] as const;
+
 const keptAt = (id: string | undefined) => `popup-editor:${id ?? "new"}`;
 
 type Errors = Record<string, string>;
@@ -390,8 +396,14 @@ function CoverCard(props: { stem: string; picked: string; onPick: (stem: string,
   );
 }
 
-/** The pop-up an editor works on, as stored. */
-export type Stored = { id: string; updatedAt: string; startsAt: string; cutoffAt: string | null };
+/** The pop-up an editor works on, as stored. `early`: who can order already, once it's published. */
+export type Stored = {
+  id: string;
+  updatedAt: string;
+  startsAt: string;
+  cutoffAt: string | null;
+  early: EarlyNow | null;
+};
 
 export type EditorProps = {
   /** Creates a new pop-up, publishes a draft, or saves a published one. */
@@ -568,7 +580,7 @@ export function PopupEditor(props: EditorProps) {
     valuesOfDraft(d, {
       isNew,
       published,
-      saved: stored && { startsAt: stored.startsAt, cutoffAt: stored.cutoffAt },
+      saved: stored && { startsAt: stored.startsAt, cutoffAt: stored.cutoffAt, early: stored.early },
     }),
     clock,
   );
@@ -692,7 +704,8 @@ export function PopupEditor(props: EditorProps) {
   const listed = new Set(d.flavours.map((f) => f.name.trim().toLowerCase()));
   const toAdd = props.onMenu.filter((name) => !listed.has(name.toLowerCase()));
   const waitlist = props.waitlist ?? null;
-  const todo = isDraft ? beforePublishing(d, sum, waitlist?.phase === "closed" ? null : waitlist) : [];
+  const todo = isDraft ? beforePublishing(d, sum, waitlist) : [];
+  const invitedOnly = d.access === "invited";
   const blocked = todo.find((t) => t.must);
   const tells = published && props.holders && saved ? movesTheDay(props.draft, d) : false;
 
@@ -1032,32 +1045,57 @@ export function PopupEditor(props: EditorProps) {
 
       <fieldset className="card stack">
         <legend className="popup-legend">Ordering</legend>
+        <fieldset className="field" id="f-access" tabIndex={-1}>
+          <legend>Who can order</legend>
+          <div className="choices">
+            {ACCESS_CHOICES.map(([value, label]) => (
+              <label className="choice" key={value}>
+                <input
+                  type="radio"
+                  name="access"
+                  value={value}
+                  checked={d.access === value}
+                  onChange={() => set("access")(value)}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+          <p className="hint">
+            {invitedOnly
+              ? "Waitlist entries you invite, the priority list and five-stamp customers. If slices are left, you can open it to everyone later."
+              : "Anyone can order once pre-orders open. Invited customers can order earlier."}
+          </p>
+        </fieldset>
         <div className="popup-pair">
-          {moment("opens", "Pre-orders open")}
+          {moment("opens", invitedOnly ? "Invited customers can order from" : "Pre-orders open to everyone")}
           {moment("cutoff", "Pre-orders close")}
         </div>
-        <EditorField
-          label="Early access (hours)"
-          name="earlyHours"
-          className="narrow"
-          help="How long before general opening waitlist invitees and five-stamp customers can pre-order. Priority list customers can pre-order as soon as they're invited, and so can waitlist entries you invite now. Enter 0 to disable early access."
-          errors={errors}
-        >
-          {(c) => (
-            <>
-              <input
-                type="number"
-                min={0}
-                max={168}
-                inputMode="numeric"
-                {...c}
-                value={d.earlyHours}
-                onChange={(e) => set("earlyHours")(e.currentTarget.value)}
-              />
-              <Live out="early" text={sum.early} className="popup-live--note" />
-            </>
-          )}
-        </EditorField>
+        {/* By invitation only there is nothing to be earlier than. Hidden, not left out, so its value is kept. */}
+        <div hidden={invitedOnly}>
+          <EditorField
+            label="Early access (hours)"
+            name="earlyHours"
+            className="narrow"
+            help="How long before general opening waitlist invitees and five-stamp customers can pre-order. Priority list customers can pre-order as soon as they're invited, and so can waitlist entries you invite now. Enter 0 to disable early access."
+            errors={errors}
+          >
+            {(c) => (
+              <>
+                <input
+                  type="number"
+                  min={0}
+                  max={EARLY_HOURS_MAX}
+                  inputMode="numeric"
+                  {...c}
+                  value={d.earlyHours}
+                  onChange={(e) => set("earlyHours")(e.currentTarget.value)}
+                />
+                <Live out="early" text={sum.early} className="popup-live--note" />
+              </>
+            )}
+          </EditorField>
+        </div>
         <div className="popup-grid popup-grid--two">
           <EditorField
             label="Collection windows"
@@ -1136,7 +1174,11 @@ export function PopupEditor(props: EditorProps) {
             Publish
           </button>
         ) : (
-          <button type="submit" className="btn primary" data-confirm={isDraft ? publishQuestion(d, sum) : undefined}>
+          <button
+            type="submit"
+            className="btn primary"
+            data-confirm={isDraft ? publishQuestion(d, sum) : sum.opensNow ? OPEN_NOW : undefined}
+          >
             {isNew ? "Create draft" : isDraft ? "Publish" : "Save changes"}
           </button>
         )}
@@ -1162,6 +1204,10 @@ export function PopupEditor(props: EditorProps) {
     </WithPreview>
   );
 }
+
+/** What saving does when it opens a pop-up that was by invitation only. */
+const OPEN_NOW =
+  "Open pre-orders to everyone now? Anyone can order as soon as you save.\n\nTo open later instead, set a time under “Pre-orders open to everyone”.";
 
 /** What publishing will do, asked once before it does. */
 function publishQuestion(d: PopupDraft, sum: ReturnType<typeof summarise>) {

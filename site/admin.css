@@ -3848,6 +3848,10 @@ span.wl-row__tick {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A search found it in the answer, so the whole of it shows. */
+.wl-row__why.is-found {
+  white-space: pre-line;
+}
 .wl-row__meta {
   font-size: var(--text-sm);
   line-height: var(--leading-sm);

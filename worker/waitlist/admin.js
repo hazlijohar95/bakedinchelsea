@@ -7,6 +7,8 @@ import { PAGE_SIZE, SHOWS } from "../admin/shared/waitlist.js";
 import { getPopup, listPopups } from "../db/popups.js";
 import { emailsAndSales } from "../db/priority.js";
 import {
+  closeWaitlistNow,
+  countEntries,
   currentWaitlist,
   declineUninvited,
   entriesOf,
@@ -24,7 +26,7 @@ import {
   waitlistOfEntry,
 } from "../db/waitlist.js";
 import { dateTime, todayInMalaysia } from "../domain/dates.js";
-import { earlyFrom, mytInstant, mytParts, opensAt } from "../domain/popup.js";
+import { earlyFrom, earlyUntil, inviteOnly, mytInstant, mytParts } from "../domain/popup.js";
 import { BEEN, offerOf, opensBeforeWaitlistCloses, SOURCES, waitlistPhase } from "../domain/waitlist.js";
 import { inviteUrl } from "../emails/waitlist.js";
 import { field } from "../http.js";
@@ -46,6 +48,8 @@ const ENTRY_ID = /^[0-9a-f-]{36}$/;
 const WAITLIST_ID = /^waitlist-[0-9]{2,4}$/;
 /** How many of the next to be invited the plan names. */
 const NAMES = 10;
+/** The most people a waitlist's limit can be set to. */
+const LIMIT_MAX = 100_000;
 
 /** @param {string} v @returns {v is Show} */
 const isShow = (v) => Object.hasOwn(SHOWS, v);
@@ -74,6 +78,15 @@ function shows(e, show, live) {
 /** Whether someone invited for early access can be invited to order now instead. @param {Entry} e @param {Live | null} live */
 const canOpen = (e, live) => scheduled(e, live) && !passState(e);
 
+/** Whether someone's written answer has every word searched for, in any order. @param {string} q @param {Entry} e */
+function saysIt(q, e) {
+  const why = e.why.toLowerCase();
+  return q
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => why.includes(word));
+}
+
 /** @param {string} q @param {Entry} e */
 function matches(q, e) {
   const words = q.toLowerCase();
@@ -81,6 +94,7 @@ function matches(q, e) {
   return (
     e.name.toLowerCase().includes(words) ||
     e.email.includes(words) ||
+    saysIt(q, e) ||
     e.code === q.toUpperCase() ||
     (digits.length >= 4 && e.phone.replace(/\D/g, "").includes(digits.replace(/^0/, "")))
   );
@@ -169,11 +183,14 @@ export async function loadWaitlist(c, query) {
       flavours: e.flavours,
       slices: e.slices,
       why: e.why,
+      /** The search found it in their answer, so the list shows the whole of it. */
+      whyFound: q !== "" && saysIt(q, e),
       score: e.score,
       pick: e.pick,
       priority: e.priority,
       stamps: e.stamps,
       customer: e.customer,
+      missed: e.missed,
       hints: e.hints,
       confirmed: e.confirmedAt !== null,
       referrals: e.referrals,
@@ -210,7 +227,8 @@ export async function loadWaitlist(c, query) {
           status: live.popup.status,
           phase: live.phase,
           earlyFrom: earlyFrom(live.popup),
-          opensAt: opensAt(live.popup),
+          earlyUntil: earlyUntil(live.popup),
+          inviteOnly: inviteOnly(live.popup),
           listOpen: live.popup.listOpen,
           invitesOpen: live.popup.invitesOpen,
           poolLeft,
@@ -348,6 +366,7 @@ export async function loadWaitlistSettings(c, id) {
           title: w.title,
           opens: at(w.opensAt),
           closes: at(w.closesAt),
+          limit: w.limit === null ? "" : String(w.limit),
           popupId: w.popupId ?? "",
           flavours: w.flavours.join("\n"),
         }
@@ -484,6 +503,10 @@ export function waitlistFields(form) {
   if (!closesAt) return { ok: false, error: "Select a closing date and time.", field: "closesDate" };
   if (Date.parse(closesAt) <= Date.parse(opensAt))
     return { ok: false, error: "The closing time must be after the opening time.", field: "closesDate" };
+  const typed = field(form, "limit", 10).replace(/[,\s]/g, "");
+  const limit = typed ? Number(typed) : null;
+  if (limit !== null && !(Number.isInteger(limit) && limit >= 1 && limit <= LIMIT_MAX))
+    return { ok: false, error: "Enter a whole number of people, or leave the limit blank.", field: "limit" };
   const popupId = field(form, "popupId", 40) || null;
   const flavours = [
     ...new Set(
@@ -493,7 +516,7 @@ export function waitlistFields(form) {
         .filter(Boolean),
     ),
   ].slice(0, 20);
-  return { ok: true, value: { title, opensAt, closesAt, popupId, flavours } };
+  return { ok: true, value: { title, opensAt, closesAt, limit, popupId, flavours } };
 }
 
 /**
@@ -529,6 +552,15 @@ export async function saveWaitlist(c, form) {
         field: "popupId",
       };
   }
+  const { limit, closesAt } = parsed.value;
+  if (limit !== null && Date.parse(closesAt) > c.now.getTime()) {
+    const joined = await countEntries(c.env.DB, w.id);
+    if (joined >= limit)
+      return {
+        error: `${joined.toLocaleString("en-GB")} people have joined already. Enter a higher limit, or leave it blank.`,
+        field: "limit",
+      };
+  }
   // Only when it's this change that does it, so the name of a waitlist already in that state can still be fixed.
   if (parsed.value.popupId !== w.popupId || parsed.value.closesAt !== w.closesAt) {
     const problem = await opensTooSoon(c, parsed.value);
@@ -536,6 +568,20 @@ export async function saveWaitlist(c, form) {
   }
   await updateWaitlist(c.env.DB, w.id, parsed.value, c.now);
   return { to: withFlash(`/admin/waitlist?w=${w.id}`, "saved") };
+}
+
+/**
+ * Close a waitlist now, before its time. Everyone on it stays, and can still be invited. Pressed again once it has
+ * closed, it has nothing left to do.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
+ */
+export async function closeWaitlist(c, form) {
+  const w = await waitlistOf(c, form);
+  if (!w) return { to: "/admin/waitlist" };
+  if (waitlistPhase(w, c.now) === "before")
+    return { error: "This waitlist hasn't opened yet. Change its dates in Settings." };
+  await closeWaitlistNow(c.env.DB, w.id, c.now);
+  return { to: withFlash(`/admin/waitlist?w=${w.id}`, "waitlist_closed") };
 }
 
 /** Start the next drop's waitlist. @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>} */
@@ -589,6 +635,7 @@ export function waitlistCsv(ranked) {
     "Priority list",
     "Pop-ups attended",
     "Cake customer",
+    "Missed out before",
     "Referrals",
     "Selection",
     "Invited",
@@ -619,6 +666,7 @@ export function waitlistCsv(ranked) {
       e.priority ? "Yes" : "No",
       e.stamps,
       e.customer ? "Yes" : "No",
+      e.missed ? "Yes" : "No",
       e.referrals,
       e.pick === 1 ? "Shortlisted" : e.pick === -1 ? "Excluded" : "",
       e.invitedAt ? mytCell(e.invitedAt) : "",

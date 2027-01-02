@@ -10,7 +10,7 @@ import { getPopup } from "../db/popups.js";
 import { getSettings } from "../db/settings.js";
 import { waitlistCounts, waitlistForPopup } from "../db/waitlist.js";
 import { dateTime } from "../domain/dates.js";
-import { earlyFrom, ID, LAST_CALL_MS, opensAt } from "../domain/popup.js";
+import { earlyFrom, earlyUntil, ID, LAST_CALL_MS } from "../domain/popup.js";
 import { FROM_MARINA } from "../emails/layout.js";
 import { nextPopup } from "../emails/news.js";
 import { lastTurn, yourTurnNow } from "../emails/priority.js";
@@ -75,8 +75,8 @@ async function emailsOf(c, p) {
  * @param {AdminCtx} c @param {Popup} p @param {Record<Audience, string>} notes @returns {Promise<Preview[]>}
  */
 async function earlyEmails(c, p, notes) {
-  const [from, until] = [earlyFrom(p), opensAt(p)];
-  if (!from || !until) return [];
+  const [from, until] = [earlyFrom(p), earlyUntil(p)];
+  if (!from) return [];
   const waitlist = await waitlistForPopup(c.env.DB, p.id);
   const site = c.env.SITE_URL;
   const list = /** @type {const} */ ("list");

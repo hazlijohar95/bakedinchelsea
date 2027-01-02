@@ -100,7 +100,8 @@ const passportCounts = (p) => ({
     WHERE o.kind = 'popup' AND o.status = 'collected' AND o.email_key = ${p.emailKey} AND o.phone = ${p.phone})`,
   used: `(SELECT COUNT(*) FROM orders o JOIN popups early ON early.id = o.popup_id
     WHERE o.email_key = ${p.emailKey} AND o.phone = ${p.phone} AND ${holding("o")} AND ${notReplaced("o", p.replaces)}
-      AND early.opens_at IS NOT NULL AND o.priority_id IS NULL AND instant(o.created_at) < instant(early.opens_at))`,
+      AND o.priority_id IS NULL
+      AND (early.invite_only = 1 OR (early.opens_at IS NOT NULL AND instant(o.created_at) < instant(early.opens_at))))`,
 });
 
 /**
@@ -140,7 +141,8 @@ export async function insertPassIfRoom(db, p, now) {
              + 2 * ?9 <= 2 * ?22::int)
            AND (SELECT COALESCE(SUM(stock), 0) FROM popup_flavours WHERE popup_id = ?13) - p.walkin_reserve
              - (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?13 AND ${others})
-             - CASE WHEN ?20::int = 1 OR p.opens_at IS NULL OR p.early_hours <= 0 OR instant(?1) >= instant(p.opens_at) THEN 0
+             - CASE WHEN ?20::int = 1 OR (p.invite_only = 0
+                   AND (p.opens_at IS NULL OR p.early_hours <= 0 OR instant(?1) >= instant(p.opens_at))) THEN 0
                  ELSE GREATEST(0, p.list_reserve - (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o
                    WHERE o.popup_id = ?13 AND ${onList("o")} AND ${others})) END >= ?9
            AND (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o

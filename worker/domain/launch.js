@@ -20,7 +20,7 @@ export function momentsAhead(popup, waitlist, now) {
   if (offersPreorders(popup)) {
     const closes = cutoffAt(popup);
     moments.push(
-      { what: "Early access opens", at: earlyFrom(popup) },
+      { what: inviteOnly(popup) ? "Pre-orders open by invitation" : "Early access opens", at: earlyFrom(popup) },
       { what: "Pre-orders open to everyone", at: inviteOnly(popup) ? null : popup.opensAt },
       // With no cut-off of its own, pre-orders close as the pop-up starts, which the last line already says.
       { what: "Pre-orders close", at: Date.parse(closes) < Date.parse(popup.startsAt) ? closes : null },

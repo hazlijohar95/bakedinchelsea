@@ -37,6 +37,7 @@ const toWaitlist = (r) => ({
   title: text(r.title),
   opensAt: text(r.opens_at),
   closesAt: text(r.closes_at),
+  limit: typeof r.entry_limit === "number" ? r.entry_limit : null,
   popupId: nullable(r.popup_id),
   flavours: names(r.flavours),
   createdAt: text(r.created_at),
@@ -61,20 +62,33 @@ export async function getWaitlist(db, id) {
   return row ? toWaitlist(row) : null;
 }
 
+/** The waitlist open last by `?1`, or failing that the next to open. @param {"*" | "id"} columns */
+const CURRENT = (columns) => `SELECT ${columns} FROM waitlists
+  ORDER BY instant(opens_at) <= instant(?1) DESC, abs(EXTRACT(EPOCH FROM instant(opens_at) - instant(?1))) LIMIT 1`;
+
 /**
  * The waitlist the public page shows: the latest one that has opened, or failing that the next to open. A waitlist
  * made for the drop after keeps the current one on the page until it opens itself.
  * @param {Database} db @param {Date} now
  */
 export async function currentWaitlist(db, now) {
+  const row = await db.prepare(CURRENT("*")).bind(now.toISOString()).first();
+  return row ? toWaitlist(row) : null;
+}
+
+/**
+ * The waitlist a pop-up's page speaks of: its own, while /waitlist shows it, and once it has closed, even when a later
+ * one has taken that page. Never one still to close that /waitlist doesn't show, since nobody could join it there.
+ * @param {Database} db @param {string} popupId @param {Date} now
+ */
+export async function waitlistOfPopup(db, popupId, now) {
   const row = await db
     .prepare(
-      `SELECT * FROM waitlists
-       ORDER BY instant(opens_at) <= instant(?1) DESC,
-         abs(EXTRACT(EPOCH FROM instant(opens_at) - instant(?1)))
-       LIMIT 1`,
+      `SELECT * FROM waitlists w
+       WHERE w.popup_id = ?2 AND (instant(w.closes_at) <= instant(?1) OR w.id = (${CURRENT("id")}))
+       ORDER BY instant(w.opens_at) DESC LIMIT 1`,
     )
-    .bind(now.toISOString())
+    .bind(now.toISOString(), popupId)
     .first();
   return row ? toWaitlist(row) : null;
 }
@@ -107,7 +121,7 @@ export async function waitlistsForComingPopups(db, now) {
   }));
 }
 
-/** @typedef {{ title: string, opensAt: string, closesAt: string, popupId: string | null, flavours: string[] }} WaitlistFields */
+/** @typedef {{ title: string, opensAt: string, closesAt: string, limit: number | null, popupId: string | null, flavours: string[] }} WaitlistFields */
 
 /**
  * The waitlist whose invitations are for this pop-up, with when it's open, how many are on it and how many are invited.
@@ -140,10 +154,10 @@ export async function insertWaitlist(db, id, f, now) {
   const at = now.toISOString();
   const { meta } = await db
     .prepare(
-      `INSERT INTO waitlists (id, title, opens_at, closes_at, popup_id, flavours, created_at, updated_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 WHERE NOT EXISTS (SELECT 1 FROM waitlists WHERE id = ?1)`,
+      `INSERT INTO waitlists (id, title, opens_at, closes_at, popup_id, flavours, created_at, updated_at, entry_limit)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8 WHERE NOT EXISTS (SELECT 1 FROM waitlists WHERE id = ?1)`,
     )
-    .bind(id, f.title, f.opensAt, f.closesAt, f.popupId, JSON.stringify(f.flavours), at)
+    .bind(id, f.title, f.opensAt, f.closesAt, f.popupId, JSON.stringify(f.flavours), at, f.limit)
     .run();
   return meta.changes === 1;
 }
@@ -152,10 +166,22 @@ export async function insertWaitlist(db, id, f, now) {
 export async function updateWaitlist(db, id, f, now) {
   const { meta } = await db
     .prepare(
-      "UPDATE waitlists SET title = ?2, opens_at = ?3, closes_at = ?4, popup_id = ?5, flavours = ?6, updated_at = ?7 WHERE id = ?1",
+      "UPDATE waitlists SET title = ?2, opens_at = ?3, closes_at = ?4, popup_id = ?5, flavours = ?6, updated_at = ?7, entry_limit = ?8 WHERE id = ?1",
     )
-    .bind(id, f.title, f.opensAt, f.closesAt, f.popupId, JSON.stringify(f.flavours), now.toISOString())
+    .bind(id, f.title, f.opensAt, f.closesAt, f.popupId, JSON.stringify(f.flavours), now.toISOString(), f.limit)
     .run();
+  return meta.changes === 1;
+}
+
+/** Closes waitlist `?1` at `?2`, which is now, if it's open. Everything that asks whether it's open reads that time. */
+const CLOSE = `UPDATE waitlists SET closes_at = ?2, updated_at = ?2
+  WHERE id = ?1 AND instant(opens_at) <= instant(?2) AND instant(?2) < instant(closes_at)`;
+/** People on waitlist `w`. */
+const JOINED = "(SELECT COUNT(*) FROM waitlist_entries c WHERE c.waitlist_id = w.id)";
+
+/** Close a waitlist now. Returns whether this did it. @param {Database} db @param {string} id @param {Date} now */
+export async function closeWaitlistNow(db, id, now) {
+  const { meta } = await db.prepare(CLOSE).bind(id, now.toISOString()).run();
   return meta.changes === 1;
 }
 
@@ -188,6 +214,7 @@ export async function menuCakes(db) {
  * @property {string} phone
  * @property {boolean} created  False when this email had already joined.
  * @property {boolean} confirmed
+ * @property {boolean} filled  This one filled the waitlist, which closed it.
  */
 
 /** Postgres's code for a second row with a value that must be the only one. */
@@ -195,10 +222,11 @@ const UNIQUE_VIOLATION = "23505";
 
 /**
  * Add a signup, only while the waitlist is open: the window is checked inside the statement, so nothing lands after
- * the close. Joining again with the same email changes the answers only with proof: `link`, the signup's id and secret
- * from an email we sent there, which also confirms the address. Until the address is confirmed the same phone will do,
- * so a slip can be put right at once. Anyone else's attempt changes nothing. A share code from the same person, by
- * email or phone, doesn't count as a referral. Returns null when the waitlist isn't open.
+ * the close. The one that reaches the waitlist's limit closes it in the same transaction. Joining again with the same
+ * email changes the answers only with proof: `link`, the signup's id and secret from an email we sent there, which also
+ * confirms the address. Until the address is confirmed the same phone will do, so a slip can be put right at once.
+ * Anyone else's attempt changes nothing. A share code from the same person, by email or phone, doesn't count as a
+ * referral. Returns null when the waitlist isn't open.
  * @param {Database} db @param {string} waitlistId @param {Signup} s @param {string | null} clientKey @param {Date} now
  * @param {{ id: string, key: string }} [link]
  * @returns {Promise<Joined | null>}
@@ -206,7 +234,7 @@ const UNIQUE_VIOLATION = "23505";
 export async function joinWaitlist(db, waitlistId, s, clientKey, now, link = { id: "", key: "" }) {
   const at = now.toISOString();
   const id = crypto.randomUUID();
-  const run = (/** @type {string} */ code) =>
+  const insert = (/** @type {string} */ code) =>
     db
       .prepare(
         `INSERT INTO waitlist_entries (id, waitlist_id, code, access_key, name, email, email_key, phone, been, flavours,
@@ -216,6 +244,8 @@ export async function joinWaitlist(db, waitlistId, s, clientKey, now, link = { i
            ?16, ?17, ?18, ?18
          FROM waitlists w
          WHERE w.id = ?2 AND instant(w.opens_at) <= instant(?18) AND instant(?18) < instant(w.closes_at)
+           AND (w.entry_limit IS NULL OR ${JOINED} < w.entry_limit
+             OR EXISTS (SELECT 1 FROM waitlist_entries c WHERE c.waitlist_id = w.id AND c.email_key = ?7))
          ON CONFLICT (waitlist_id, email_key) DO UPDATE SET name = excluded.name,
            been = CASE WHEN excluded.been = '' THEN waitlist_entries.been ELSE excluded.been END,
            flavours = excluded.flavours, slices = excluded.slices, why = excluded.why, source = excluded.source,
@@ -246,15 +276,16 @@ export async function joinWaitlist(db, waitlistId, s, clientKey, now, link = { i
         at,
         link.id,
         link.key,
-      )
-      .run();
-  try {
-    await run(randomCode(6));
-  } catch (error) {
+      );
+  const closeIfFull = db
+    .prepare(`${CLOSE} AND entry_limit <= (SELECT COUNT(*) FROM waitlist_entries c WHERE c.waitlist_id = ?1)`)
+    .bind(waitlistId, at);
+  const run = () => db.batch([insert(randomCode(6)), closeIfFull]);
+  const [, closed] = await run().catch((error) => {
     // A share code is 6 of 31 characters, so a clash is about one in a billion; one retry with a new code covers it.
     if (record(error).code !== UNIQUE_VIOLATION) throw error;
-    await run(randomCode(6));
-  }
+    return run();
+  });
   const row = await db
     .prepare(
       `SELECT e.id, e.code, e.access_key, e.name, e.email, e.phone, e.confirmed_at FROM waitlist_entries e
@@ -274,6 +305,7 @@ export async function joinWaitlist(db, waitlistId, s, clientKey, now, link = { i
     phone: text(row.phone),
     created: row.id === id,
     confirmed: row.confirmed_at !== null,
+    filled: closed?.meta.changes === 1,
   };
 }
 
@@ -385,6 +417,7 @@ export async function confirmEntry(db, id, now) {
  * @property {boolean} priority  On the hand-written priority list, by the email they confirmed.
  * @property {number} stamps
  * @property {boolean} customer
+ * @property {boolean} missed  On an earlier waitlist, and not invited from it.
  * @property {string[]} hints  What their phone or unconfirmed email suggests. Unproven, so it never adds to the score.
  * @property {number} referrals  Confirmed signups who joined by their link.
  * @property {string | null} invitedAt
@@ -428,6 +461,7 @@ function toEntry(r) {
     ].filter(Boolean),
     stamps: num(r.stamps),
     customer: num(r.customer) > 0,
+    missed: num(r.missed) > 0,
     referrals: num(r.referrals),
     invitedAt: nullable(r.invited_at),
     inviteId: nullable(r.invite_id),
@@ -458,7 +492,19 @@ const LISTED = `p.waitlist_entry_id IS NULL AND p.email_key <> '' AND p.email_ke
 const CAKE_BUYERS = (column) => `(SELECT ${column} FROM orders o WHERE o.kind <> 'popup' AND o.paid_at IS NOT NULL)`;
 
 /**
- * Signups with everything ranking needs. `?1` now, `?2` the pop-up whose passes count as bought (may be null).
+ * Whoever missed out on a waitlist before `?3`: on it, not invited from it, with no pass for its pop-up, and not someone
+ * Marina set aside. Not tied to `e`, for the same reason.
+ */
+const MISSED_OUT = `(SELECT b.email_key FROM waitlist_entries b
+  JOIN waitlists w ON w.id = b.waitlist_id JOIN waitlists this ON this.id = ?3
+  WHERE instant(w.opens_at) < instant(this.opens_at) AND b.pick <> -1
+    AND NOT EXISTS (SELECT 1 FROM priority_list i WHERE i.waitlist_entry_id = b.id)
+    AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = w.popup_id AND ${holding("o")}
+      AND o.email_key = b.email_key))`;
+
+/**
+ * Signups with everything ranking needs. `?1` now, `?2` the pop-up whose passes count as bought (may be null), `?3` the
+ * waitlist.
  * What adds to the score needs the email it is known by to be confirmed: a typed phone or email could be anyone's. The
  * `maybe_` columns are the looser matches, for Marina to judge. An invitation to a pop-up the waitlist
  * no longer invites to (cancelled, so she chose another) doesn't count: they can be invited again.
@@ -470,6 +516,7 @@ const ENTRY_SELECT = `SELECT e.*,
     (SELECT COUNT(DISTINCT o.popup_id) FROM orders o WHERE e.confirmed_at IS NOT NULL
       AND o.kind = 'popup' AND o.status = 'collected' AND o.email_key = e.email_key) AS stamps,
     (e.confirmed_at IS NOT NULL AND e.email IN ${CAKE_BUYERS("lower(o.email)")}) AS customer,
+    (e.confirmed_at IS NOT NULL AND e.email_key IN ${MISSED_OUT}) AS missed,
     (e.email IN ${CAKE_BUYERS("lower(o.email)")} OR e.phone IN ${CAKE_BUYERS("o.phone")}) AS maybe_customer,
     EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = ?2 AND ${holding("o")}
       AND (o.email_key = e.email_key OR o.phone = e.phone)) AS maybe_pass,

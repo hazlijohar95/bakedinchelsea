@@ -436,7 +436,8 @@ if (form) {
     if (kept.size && [...left.values()].every((n) => n === 0) && live.phase === "early" && !saidKept) {
       saidKept = true;
       fail(
-        `Remaining slices are reserved for the priority list. Unsold slices open to everyone ${form.dataset.opens}.`,
+        // By invitation only, they never open to everyone.
+        `Remaining slices are reserved for the priority list.${form.dataset.opens ? ` Unsold slices open to everyone ${form.dataset.opens}.` : ""}`,
       );
     }
     for (const w of counts.windows) {

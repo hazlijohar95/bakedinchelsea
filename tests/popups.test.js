@@ -25,7 +25,7 @@ import * as orders from "../worker/orders/commands.js";
 import { confirmPayment } from "../worker/orders/commands.js";
 import { expireHolds, reconcilePayments, sendMissedConfirmations } from "../worker/orders/jobs.js";
 import { orderApi } from "../worker/orders/routes.js";
-import { cancelPass, cancelPopup, loadPopup, savePopup, unpublishPopup } from "../worker/popups/admin.js";
+import { cancelPass, cancelPopup, endPreorders, loadPopup, savePopup, unpublishPopup } from "../worker/popups/admin.js";
 import { recordBounces } from "../worker/popups/bounces.js";
 import { doorApiRoutes } from "../worker/popups/door.js";
 import {
@@ -828,14 +828,9 @@ test("when pre-orders close as they would open to everyone, nothing promises a s
   const early = await pages();
   for (const text of [...before, ...early]) assert.doesNotMatch(text, /to everyone/i);
   for (const [page] of [before, early]) {
-    assert.match(page, /This pop-up is full<[\s\S]*href="\/account\/news">Email me next time</);
-    assert.doesNotMatch(page, /How to order|Join the waitlist|id="pop-form"/);
+    assert.match(page, /are by invitation<[\s\S]*href="\/account\/news">Email me next time<[\s\S]*How to order/);
+    assert.doesNotMatch(page, /is full|Join the waitlist|id="pop-form"/, "slices are left and no waitlist has closed");
   }
-  assert.match(before[0], /Already invited\? You can order from /);
-  assert.match(
-    early[0],
-    /Open your invitation link or <a href="\/account\?next=popups\/popup-02">sign in to order<\/a> by /,
-  );
   assert.equal(before[2], "Pre-orders are by invitation only.");
   assert.doesNotMatch(early[1], /account\/news|is full/, "someone invited has a slice to choose");
   assert.match(early[1], /id="pop-form"/);
@@ -868,6 +863,26 @@ test("a pop-up by invitation says it is full once its waitlist closes, and still
     .run();
   const closed = await page();
   assert.match(closed, full);
+  assert.match(closed, /or <a href="\/account\?next=popups\/popup-02">sign in to order<\/a> by /);
+  // The next pop-up's waitlist opens, and takes /waitlist.
+  const next = env.DB.prepare(
+    `INSERT INTO waitlists (id, title, opens_at, closes_at, popup_id, flavours, created_at, updated_at)
+     VALUES ('waitlist-02', 'Next', ?1, ?2, NULL, '[]', ?1, ?1)`,
+  );
+  await next.bind(myt(Date.now() - MIN), myt(Date.now() + DAY)).run();
+  assert.equal(await page(), closed, "it changes nothing here");
+  await env.DB.prepare("UPDATE waitlists SET closes_at = ? WHERE id = 'waitlist-01'")
+    .bind(myt(Date.now() + HOUR))
+    .run();
+  assert.doesNotMatch(await page(), /Join the waitlist/, "open, but not the one at /waitlist");
+  await env.DB.prepare("DELETE FROM waitlists WHERE id = 'waitlist-02'").run();
+  await env.DB.prepare("UPDATE waitlists SET closes_at = ?")
+    .bind(myt(Date.now() - MIN))
+    .run();
+
+  await env.DB.prepare("UPDATE popups SET early_hours = 24").run();
+  assert.match(await page(), /Already invited\? You can order from /);
+  await env.DB.prepare("UPDATE popups SET early_hours = 72").run();
   assert.match(closed, /joined the waitlist\. It’s now closed/);
   assert.match(closed, /class="bar join-bar">[\s\S]*<span>waitlist closed</, "a phone says so without scrolling");
 
@@ -888,6 +903,97 @@ test("a pop-up by invitation says it is full once its waitlist closes, and still
   const over = await page();
   assert.match(over, full);
   assert.match(over, /no slices will be on sale on the day[\s\S]*If you have a pass, collect on/);
+});
+
+test("invited only: whoever is let in can buy until pre-orders close, and nothing promises a sale to everyone", async () => {
+  await createPopup("popup-02", { invitedOnly: true, cutoffAt: myt(Date.now() + 2 * DAY), listReserve: 11 });
+  const ben = await insertPriorityEntry(
+    env.DB,
+    { name: "Ben", phone: "+60122222222", email: "", note: "" },
+    new Date(),
+  );
+  const stranger = await buy();
+  assert.equal(stranger.status, 403, JSON.stringify(stranger.body));
+  const pages = [(await visit("/popups/popup-02")).text, await openLink("popup-02", ben)];
+  for (const text of [...pages, String(stranger.body.error)]) assert.doesNotMatch(text, /to everyone/i);
+  assert.match(pages[0], /By invitation only/);
+  assert.match(pages[1], /id="pop-form"[^>]*data-opens=""/, "the page's script has no time to promise either");
+  const api = JSON.parse((await visit("/api/popups/popup-02")).text);
+  assert.deepEqual([api.phase, api.inviteOnly, api.opensAt], ["early", true, null]);
+
+  const bought = await buyByLink(ben, { email: "ben@example.com", phone: "012 222 2222" });
+  assert.equal(bought.status, 200, bought.body.error);
+
+  // Ten are still kept for the list, so a passport gets the one other slice, and its reward is used by it.
+  await fiveStamps("aisha@example.com", "+60123456789");
+  const cookie = await accountCookie(env.DB, "aisha@example.com");
+  const holder = { email: "aisha@example.com", phone: "012 345 6789", cookie };
+  const two = await buy({ ...holder, lines: [{ slug: "black-forest", qty: 2 }] });
+  assert.equal(two.status, 409, "the rest are the priority list's until pre-orders close");
+  assert.equal((await buy(holder)).status, 200);
+  await createPopup("popup-03", { invitedOnly: true });
+  assert.equal((await buy({ ...holder, popupId: "popup-03" })).status, 403, "one reward, one pop-up");
+
+  await env.DB.prepare("UPDATE popups SET invite_only = 0 WHERE id = 'popup-02'").run();
+  assert.equal((await buy({ email: "new@example.com", phone: "0127777777" })).status, 200, "opened to everyone");
+});
+
+test("End pre-orders: nobody else can order, paid passes and checkouts stay, and it can be undone for invitees", async () => {
+  await createPopup("popup-02", { opensAt: myt(hourFrom(Date.now() + DAY)), earlyHours: 48 });
+  const place = (/** @type {string} */ name, /** @type {string} */ phone) =>
+    insertPriorityEntry(env.DB, { name, phone, email: "", note: "" }, new Date());
+  const [ben, cara, dan] = [
+    await place("Ben", "+60122222222"),
+    await place("Cara", "+60123333333"),
+    await place("Dan", "+60124444444"),
+  ];
+  const paid = await buyByLink(ben, { email: "ben@example.com", phone: "012 222 2222" });
+  await pay(paid.body.orderId);
+  const paying = await buyByLink(cara, { email: "cara@example.com", phone: "012 333 3333" });
+  assert.equal(paying.status, 200, paying.body.error);
+  const open = await popupPage("popup-02");
+  assert.deepEqual([open.ending?.paid, open.ending?.paying], [1, 1]);
+  const before = await getPopup(env.DB, "popup-02");
+  assert.ok(before);
+  const opens = { opensDate: before.opensAt?.slice(0, 10) ?? "", opensTime: before.opensAt?.slice(11, 16) ?? "" };
+  const editing = editForm(before, { ...opens, editor: "editor-1", base: before.updatedAt });
+  assert.ok("to" in (await run(savePopup, editing)), "her editor saved last, and is still open");
+
+  telegrams = [];
+  const ended = await run(endPreorders, { id: "popup-02" });
+  assert.match(ended.to ?? "", /popup-02\?m=preorders_ended$/);
+  assert.match((await run(endPreorders, { id: "popup-02" })).to ?? "", /m=preorders_ended/, "pressed twice");
+  const late = await buyByLink(dan, { email: "dan@example.com", phone: "012 444 4444" });
+  assert.equal(late.body.error, "Pre-orders are closed.");
+  assert.match((await visit("/popups/popup-02")).text, /Pre-orders|is full/);
+  assert.doesNotMatch((await visit("/popups/popup-02")).text, /to everyone/i);
+  assert.equal(await statusOf(paid.body.orderId), "paid");
+  await pay(paying.body.orderId);
+  assert.equal(await statusOf(paying.body.orderId), "paid", "someone paying as it ended keeps their slice");
+  assert.equal((await popupPage("popup-02")).ending, null, "the button goes");
+  await runPopupSchedules(env, new Date(Date.now() + MIN));
+  assert.equal(telegrams.filter((t) => t.includes("Pre-orders closed")).length, 1, "the prep list goes");
+
+  const stale = await run(savePopup, { ...editing, title: "Old tab" });
+  assert.match(stale.error ?? "", /updated elsewhere/, "an editor left open can't put the old closing time back");
+
+  // A later closing time lets in the people already invited, and nobody else.
+  await env.DB.prepare("UPDATE popups SET cutoff_at = NULL WHERE id = 'popup-02'").run();
+  const again = await buyByLink(dan, { email: "dan@example.com", phone: "012 444 4444" });
+  assert.equal(again.status, 200, again.body.error);
+  assert.equal((await buy()).status, 403);
+});
+
+test("End pre-orders is refused while there are none to end", async () => {
+  await createPopup("popup-02", { opensAt: myt(Date.now() + 2 * DAY), earlyHours: 0 });
+  assert.equal((await popupPage("popup-02")).ending, null);
+  assert.match((await run(endPreorders, { id: "popup-02" })).error ?? "", /nothing to end/);
+  await createPopup("popup-03", {}, { publish: false });
+  assert.match((await run(endPreorders, { id: "popup-03" })).error ?? "", /nothing to end/);
+  await createPopup("popup-04");
+  assert.ok((await popupPage("popup-04")).ending, "open to everyone");
+  assert.ok("to" in (await run(endPreorders, { id: "popup-04" })));
+  assert.equal((await buy({ popupId: "popup-04" })).body.error, "Pre-orders are closed.");
 });
 
 test("a collection window takes only its capacity", async () => {

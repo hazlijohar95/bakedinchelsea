@@ -1,6 +1,7 @@
 import { notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import {
+  closeWaitlist as close,
   createWaitlist as create,
   declineRest as decline,
   invite as inviteAction,
@@ -82,6 +83,13 @@ export const saveWaitlist = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const c = signedIn(context);
     return websiteChanged(c, await save(c, data));
+  });
+
+export const closeWaitlist = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return websiteChanged(c, await close(c, data));
   });
 
 export const createWaitlist = createServerFn({ method: "POST" })

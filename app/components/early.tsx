@@ -18,26 +18,28 @@ function sentence(parts: string[], between = ", ") {
  * Who can pre-order a pop-up when, as steps on a line with those happening now marked. Whoever Marina has let in before
  * early access opened has a step of their own: the priority list once she has told them (`listOpen`), and anyone she
  * invited from the waitlist to order now (`invitesOpen`). Said the same way wherever it matters: its own page, the
- * waitlist and the priority list. `kept`: slices only the priority list can take until everyone can. Nothing without an
- * early window.
+ * waitlist and the priority list. `kept`: slices only the priority list can take until everyone can. By invitation only
+ * (`inviteOnly`), everyone never can: the line ends as pre-orders close. Nothing without an early window.
  */
 export function WhoWhen({
   from,
   until,
+  inviteOnly,
   kept,
   listOpen,
   invitesOpen,
   now,
 }: {
   from: string | null;
-  until: string | null;
+  until: string;
+  inviteOnly: boolean;
   kept: number;
   listOpen: boolean;
   invitesOpen: boolean;
   /** The server's time, so the page it draws and the browser's agree. */
   now: string;
 }) {
-  if (!from || !until) return null;
+  if (!from) return null;
   const at = Date.parse(now);
   const before = at < Date.parse(from);
   const [listNow, invitesNow] = [before && listOpen, before && invitesOpen];
@@ -56,14 +58,16 @@ export function WhoWhen({
     {
       when: from,
       on: at >= Date.parse(from) && at < Date.parse(until),
-      who: "Early access",
+      who: inviteOnly ? "Invited customers" : "Early access",
       detail: sentence([
         listNow ? "" : list,
         invitesNow ? "other waitlist invitations" : "waitlist invitations",
         "five-stamp customers",
       ]),
     },
-    { when: until, on: at >= Date.parse(until), who: "Everyone", detail: "" },
+    inviteOnly
+      ? { when: until, on: false, who: "Pre-orders close", detail: "Never open to everyone" }
+      : { when: until, on: at >= Date.parse(until), who: "Everyone", detail: "" },
   ];
   return (
     <ol className="who-when" aria-label="Pre-order access schedule">

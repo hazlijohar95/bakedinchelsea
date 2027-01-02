@@ -44,7 +44,7 @@ function salesNote(v, invite) {
     return html`<div class="notice notice--action"><p><strong>Pre-orders are finished.</strong> ${invite ? "Your invitation can no longer be used. " : ""}If you have a pass, collect on ${whenText({ startsAt: v.start, endsAt: v.end })}.</p><a class="btn" href="/account">Find my pass</a></div>`;
   switch (v.phase) {
     case "early":
-      return html`<div class="notice notice--action"><p><strong>${v.inviteOnly ? `By invitation only, until ${shortMoment(v.opensAt)}.` : `Early access until ${shortMoment(v.opensAt)}, then open to everyone.`}</strong> Open your invitation link to order${v.listOnly ? "" : ", or use a phone number with five passport stamps"}. No link? <a href="/account?next=popups/${v.id}">Sign in</a> and order with the same email.</p></div>`;
+      return html`<div class="notice notice--action"><p><strong>${v.inviteOnly ? `By invitation only, until ${shortMoment(v.earlyUntil)}.` : `Early access until ${shortMoment(v.earlyUntil)}, then open to everyone.`}</strong> Open your invitation link to order${v.listOnly ? "" : ", or use a phone number with five passport stamps"}. No link? <a href="/account?next=popups/${v.id}">Sign in</a> and order with the same email.</p></div>`;
     case "open":
       return v.cutoffAt
         ? html`<p class="pop-sale__close">Pre-orders close ${shortMoment(v.cutoffAt)}, or when sold out.</p>`
@@ -232,7 +232,7 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
     steps.push({
       name: invite ? "Your early access" : "Priority list access",
       when: early
-        ? `Until ${shortMoment(v.opensAt)}`
+        ? `Until ${shortMoment(v.earlyUntil)}`
         : listNow
           ? "By invitation link"
           : `From ${shortMoment(v.earlyFrom)}`,
@@ -249,7 +249,7 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
     });
   steps.push(
     v.inviteOnly
-      ? { name: "Pre-orders close", when: `${shortMoment(v.opensAt)}. By invitation only`, now: false }
+      ? { name: "Pre-orders close", when: `${shortMoment(v.earlyUntil)}. By invitation only`, now: false }
       : {
           name: "Open to everyone",
           when: opens ? `From ${shortMoment(opens)}, while slices last` : "After the waitlist, while slices last",
@@ -426,7 +426,7 @@ function invitation(v, invite) {
     v.phase === "early" && !invite.onList && onlyListLeft(v)
       ? html`Remaining slices are reserved for the priority list.${v.inviteOnly ? "" : html` Unsold slices open to everyone <strong>${shortMoment(v.opensAt)}</strong>.`}`
       : v.phase === "early"
-        ? html`Early access is open until <strong>${shortMoment(v.opensAt)}</strong>, while slices last.`
+        ? html`Early access is open until <strong>${shortMoment(v.earlyUntil)}</strong>, while slices last.`
         : v.phase === "upcoming" && v.earlyFrom
           ? html`Early access opens <strong>${shortMoment(v.earlyFrom)}</strong>.`
           : v.phase === "upcoming"
@@ -459,8 +459,8 @@ const joinable = (v, options) =>
   !options.cancelled && !options.invite && waiting(v, options) && v.waitlist !== null && v.waitlist.phase !== "closed";
 
 /**
- * Whether the pop-up is full for this visitor: only invited people may order, the waitlist is closed, and no slices are
- * kept for walk-ins.
+ * Whether the pop-up is full for this visitor: only invited people may order, no slices are kept for walk-ins, and its
+ * waitlist has closed or the slices have gone. Without a waitlist, it is by invitation until then, not full.
  * @param {PublicPopup} v @param {PageOptions} options
  */
 export const isFull = (v, options) =>
@@ -469,7 +469,7 @@ export const isFull = (v, options) =>
   v.inviteOnly &&
   !v.walkins &&
   !joinable(v, options) &&
-  (waiting(v, options) || v.phase === "sold_out" || onlyCollecting(v));
+  ((v.waitlist && waiting(v, options)) || v.phase === "sold_out" || onlyCollecting(v));
 
 /**
  * Whether there is nothing here for this visitor to buy, now or later, so the page offers them the next pop-up instead.
@@ -517,7 +517,7 @@ function fullNote(v, options) {
   const early = v.phase === "early";
   const invited =
     early || v.listOnly
-      ? html`On the priority list${early ? ", invited, or have five passport stamps" : " or invited"}? Open your invitation link or <a href="/account?next=popups/${v.id}">sign in to order</a> by ${shortMoment(v.opensAt)}.`
+      ? html`On the priority list${early ? ", invited, or have five passport stamps" : " or invited"}? Open your invitation link or <a href="/account?next=popups/${v.id}">sign in to order</a> by ${shortMoment(v.earlyUntil)}.`
       : v.phase === "upcoming" && v.earlyFrom
         ? html`Already invited? You can order from ${shortMoment(v.earlyFrom)}.`
         : "";

@@ -249,7 +249,7 @@ function popupCard(v, way, stampsPhone) {
     v.phase === "upcoming"
       ? html`Early access opens <strong>${shortMoment(v.earlyFrom)}</strong>.`
       : v.phase === "early"
-        ? html`Early access is open until <strong>${shortMoment(v.opensAt)}</strong>, while slices last.`
+        ? html`Early access is open until <strong>${shortMoment(v.earlyUntil)}</strong>, while slices last.`
         : v.phase === "open"
           ? html`Pre-order${v.cutoffAt ? html` until <strong>${shortMoment(v.cutoffAt)}</strong>,` : ""} while slices last.`
           : v.phase === "sold_out"

@@ -4,11 +4,19 @@ import { test } from "node:test";
 import { icon as draw } from "../site/js/icons.js";
 import { encodeQr, formatBits, qrSvg, rsRemainder } from "../site/js/qr.js";
 import {
+  accessKept,
   defaultCutoff,
+  earlyFrom,
+  earlyNow,
+  earlyUntil,
   editProblem,
   emailKey,
+  endedNow,
   ICONS,
   inventory,
+  inviteOnly,
+  keptForList,
+  opensAt,
   parsePopupForm,
   parsePreorder,
   passport,
@@ -137,6 +145,23 @@ test("an end time earlier than the start means the next day", () => {
     () => [],
   );
   assert.ok(parsed.ok);
+  assert.equal(parsed.value.invitedOnly, false, "a form from before there was a choice is for everyone");
+  const invited = { ...form, access: "invited", earlyHours: "lots" };
+  const only = parsePopupForm(
+    (k) => invited[k] ?? "",
+    () => [],
+  );
+  assert.ok(only.ok, "early access hours aren't used, so they can't stop a save");
+  assert.equal(only.value.invitedOnly, true);
+  const minute = { opensDate: "2027-01-08", opensTime: "20:00", cutoffDate: "2027-01-08", cutoffTime: "20:01" };
+  const times = (/** @type {string} */ access) =>
+    parsePopupForm(
+      (k) => ({ ...form, ...minute, access })[k] ?? "",
+      () => [],
+    );
+  const short = times("invited");
+  assert.ok(!short.ok && /at least 5 minutes to order/.test(short.errors.opens), "nobody could order in a minute");
+  assert.ok(times("everyone").ok, "how it was done before there was a setting");
   assert.equal(parsed.value.startsAt, "2027-01-09T22:00:00+08:00");
   assert.equal(parsed.value.endsAt, "2027-01-10T01:00:00+08:00");
   assert.equal(parsed.value.flavours.length, 0, "a pop-up can be walk-in only");
@@ -166,6 +191,110 @@ test("the phase follows the clock and the stock", () => {
     "upcoming",
     "a walk-in-only pop-up never opens pre-orders",
   );
+});
+
+test("invited only: people let in can order from the opening time until pre-orders close, and it never opens to everyone", () => {
+  const p = popup({
+    invitedOnly: true,
+    opensAt: "2027-01-05T10:00:00+08:00",
+    cutoffAt: "2027-01-08T20:00:00+08:00",
+    earlyHours: 24,
+    listReserve: 6,
+  });
+  const inv = inventory(p, usage());
+  const at = (/** @type {string} */ iso, list = false) => phaseOf(p, inv, new Date(iso), { list });
+  assert.equal(at("2027-01-05T09:59:00+08:00"), "upcoming", "the hours before opening don't apply");
+  assert.equal(at("2027-01-05T09:59:00+08:00", true), "early", "someone told to order now can");
+  assert.equal(at("2027-01-05T10:00:00+08:00"), "early");
+  assert.equal(at("2027-01-08T19:59:00+08:00"), "early");
+  assert.equal(at("2027-01-08T20:00:00+08:00"), "closed");
+  assert.equal(inviteOnly(p), true);
+  assert.equal(opensAt(p), null);
+  assert.equal(Date.parse(earlyUntil(p)), Date.parse("2027-01-08T20:00:00+08:00"));
+  assert.equal(keptForList(p, inv, usage(), new Date("2027-01-08T19:00:00+08:00")), 6, "kept until they close");
+
+  const published = popup({ invitedOnly: true });
+  assert.equal(Date.parse(earlyFrom(published) ?? ""), Date.parse("2027-01-01T09:00:00+08:00"), "from publishing");
+  assert.equal(phaseOf(published, inv, new Date("2027-01-01T10:00:00+08:00")), "early");
+  const walkIn = popup({ invitedOnly: true, flavours: [] });
+  assert.deepEqual([inviteOnly(walkIn), earlyFrom(walkIn)], [false, null], "a walk-in pop-up takes no pre-orders");
+});
+
+/** By invitation only as it was done before there was a setting: pre-orders close a minute after they open. */
+const CLOSES_AS_IT_OPENS = {
+  opensAt: "2027-01-10T20:00:00+08:00",
+  cutoffAt: "2027-01-10T20:01:00+08:00",
+  earlyHours: 48,
+  startsAt: "2027-02-06T15:00:00+08:00",
+  endsAt: "2027-02-06T18:00:00+08:00",
+};
+
+test("a pop-up that closes as it opens stays by invitation only without the setting, at the same times", () => {
+  const p = popup(CLOSES_AS_IT_OPENS);
+  const inv = inventory(p, usage());
+  assert.equal(inviteOnly(p), true);
+  assert.equal(Date.parse(earlyFrom(p) ?? ""), Date.parse("2027-01-08T20:00:00+08:00"));
+  assert.equal(earlyUntil(p), p.opensAt);
+  const at = (/** @type {string} */ iso, list = false) => phaseOf(p, inv, new Date(iso), { list });
+  assert.equal(at("2027-01-03T12:00:00+08:00"), "upcoming");
+  assert.equal(at("2027-01-03T12:00:00+08:00", true), "early");
+  assert.equal(at("2027-01-08T20:00:00+08:00"), "early");
+  assert.equal(at("2027-01-10T20:01:00+08:00"), "closed");
+  const kept = { invitedOnly: false, opensAt: p.opensAt, earlyHours: 48 };
+  assert.deepEqual(
+    accessKept(earlyNow(p), kept, new Date("2027-01-09T12:00:00+08:00")),
+    { opensAt: p.opensAt, earlyHours: 48 },
+    "saving it again changes nothing",
+  );
+});
+
+test("changing who can order never shuts out someone who can already", () => {
+  const invited = popup({ invitedOnly: true, opensAt: "2027-01-05T10:00:00+08:00" });
+  const now = new Date("2027-01-06T12:00:00+08:00");
+  const to = (/** @type {string | null} */ at, earlyHours = 0) => ({ invitedOnly: false, opensAt: at, earlyHours });
+  const opening = "2027-01-07T20:30:00+08:00";
+  assert.deepEqual(
+    accessKept(earlyNow(invited), to(opening), now),
+    { opensAt: opening, earlyHours: 59 },
+    "opened to everyone later, early access covers the 58 and a half hours since it opened",
+  );
+  assert.equal(accessKept(earlyNow(invited), to(opening, 72), now).earlyHours, 72, "never fewer than she asked for");
+  assert.deepEqual(accessKept(earlyNow(invited), to(null), now), { opensAt: null, earlyHours: 0 }, "open at once");
+  const before = new Date("2027-01-04T12:00:00+08:00");
+  assert.equal(accessKept(earlyNow(invited), to(opening), before).earlyHours, 0, "nobody could order yet");
+  assert.equal(earlyNow({ ...invited, status: "draft" }), null);
+
+  const everyone = popup({ opensAt: opening, earlyHours: 48 });
+  assert.equal(
+    accessKept(earlyNow(everyone), { invitedOnly: true, opensAt: opening, earlyHours: 48 }, now).opensAt,
+    "2027-01-05T20:30:00+08:00",
+    "made invited only during early access, it stays open to those who have it",
+  );
+});
+
+test("ending pre-orders closes them now, and one not open to everyone yet never will be", () => {
+  const now = new Date("2027-01-06T12:00:40+08:00");
+  const end = "2027-01-06T12:00:00+08:00";
+  const everyone = popup({ opensAt: "2027-01-05T10:00:00+08:00", earlyHours: 24 });
+  assert.deepEqual(endedNow(everyone, now), { invitedOnly: false, opensAt: everyone.opensAt, cutoffAt: end });
+  const early = popup({ opensAt: "2027-01-07T20:00:00+08:00", earlyHours: 48 });
+  assert.deepEqual(endedNow(early, now), {
+    invitedOnly: true,
+    opensAt: "2027-01-05T20:00:00+08:00",
+    cutoffAt: end,
+  });
+  const notYet = popup({ opensAt: "2027-01-08T20:00:00+08:00", earlyHours: 24, invitesOpen: true });
+  assert.deepEqual(
+    endedNow(notYet, now),
+    { invitedOnly: true, opensAt: null, cutoffAt: end },
+    "opens before it closes",
+  );
+  const justNow = popup({ invitedOnly: true, opensAt: "2027-01-06T11:58:00+08:00" });
+  assert.equal(endedNow(justNow, now).opensAt, null, "its next save isn't refused as too short");
+  for (const p of [everyone, early, notYet, justNow]) {
+    const ended = { ...p, ...endedNow(p, now) };
+    assert.equal(phaseOf(ended, inventory(ended, usage()), now, { list: true }), "closed");
+  }
 });
 
 test("the walk-in reserve caps what pre-orders can take, never what is physically left", () => {
