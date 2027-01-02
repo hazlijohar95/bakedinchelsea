@@ -155,7 +155,7 @@ async function earlyEmails(c, p, notes) {
             kind: /** @type {const} */ ("waitlist_turn"),
             audience: invited,
             name: "Turn ending",
-            when: "Sent by automatic invitations from 8 hours after the invitation, to customers who haven't pre-ordered.",
+            when: "Sent by automatic invitations from 12 hours after the invitation, to customers who haven't pre-ordered.",
             mail: turnEnding(SAMPLE, p, turn, site),
           },
           {
