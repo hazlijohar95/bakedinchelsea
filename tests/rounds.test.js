@@ -47,26 +47,31 @@ const aisha = { id: "s1", waitlistId: "", accessKey: "k1", code: "", name: "Aish
 
 test("nothing goes at night: it waits for 9am", () => {
   assert.deepEqual(
-    ["02T08:59", "02T09:00", "02T20:59", "02T21:00"].map((t) => daytime(at(t))),
+    ["02T08:59", "02T09:00", "02T22:59", "02T23:00"].map((t) => daytime(at(t))),
     [false, true, true, false],
   );
   assert.equal(nextDaytime(at("02T12:30")).getTime(), at("02T12:30").getTime(), "by day, now");
-  assert.equal(nextDaytime(at("02T21:15")).toISOString(), iso("03T09:00"));
+  assert.equal(nextDaytime(at("02T23:15")).toISOString(), iso("03T09:00"));
   assert.equal(nextDaytime(at("03T00:10")).toISOString(), iso("03T09:00"), "after midnight, the same morning");
 });
 
-test("the list's turn is a full day from when its emails can go, on the hour", () => {
-  assert.equal(listTurnEnds(at("02T21:15")), "2027-01-04T09:00:00+08:00");
-  assert.equal(listTurnEnds(at("03T10:07")), "2027-01-04T11:00:00+08:00");
+test("the list's turn lasts until the same hour the next day, from when its emails can go", () => {
+  assert.equal(
+    listTurnEnds(at("02T22:20")),
+    "2027-01-03T22:00:00+08:00",
+    "started in the evening, it ends in the next",
+  );
+  assert.equal(listTurnEnds(at("02T23:15")), "2027-01-04T09:00:00+08:00");
+  assert.equal(listTurnEnds(at("03T10:07")), "2027-01-04T10:00:00+08:00");
   assert.equal(listTurnEnds(at("03T10:00")), "2027-01-04T10:00:00+08:00");
   assert.equal(timeForRounds(popup, at("08T20:00")), true);
   assert.equal(timeForRounds(popup, at("08T20:01")), false, "less than two days to go");
 });
 
 test("a turn is a day, or what is left of early access when nobody new would be invited after it", () => {
-  assert.equal(turnEnds(at("04T09:10"), popup), iso("05T10:00"));
-  assert.equal(turnEnds(at("09T16:30"), popup), iso("10T17:00"), "three hours are enough for someone else");
-  assert.equal(turnEnds(at("09T17:30"), popup), iso("10T20:00"));
+  assert.equal(turnEnds(at("04T09:10"), popup), iso("05T09:00"));
+  assert.equal(turnEnds(at("09T17:30"), popup), iso("10T17:00"), "three hours are enough for someone else");
+  assert.equal(turnEnds(at("09T18:30"), popup), iso("10T20:00"));
   assert.equal(turnEnds(at("10T12:00"), popup), iso("10T20:00"));
 });
 

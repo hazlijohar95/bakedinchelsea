@@ -30,13 +30,15 @@ export const KEEP = 10;
 export const TURN_MS = 24 * HOUR_MS;
 /** When in a turn its reminder goes. With nothing sent at night, that always leaves at least four hours to choose. */
 export const REMIND_AFTER_MS = 8 * HOUR_MS;
+/** And when it is too late to go: a turn ends on the hour, so it can be this short. */
+export const REMIND_UNTIL_MS = TURN_MS - HOUR_MS;
 /** Nobody is invited with less time than this to choose and pay. */
 const LAST_INVITE_MS = 3 * HOUR_MS;
 /** The list's turn and then the waitlist's. */
 const SHORTEST_MS = 2 * TURN_MS;
 
-/** When these emails may go, in Malaysia. */
-const DAY = { from: 9, until: 21 };
+/** When these emails may go, in Malaysia: into the evening, when people are home to choose. */
+const DAY = { from: 9, until: 23 };
 /** @param {Date} now */
 export const daytime = (now) => hourInMalaysia(now) >= DAY.from && hourInMalaysia(now) < DAY.until;
 
@@ -48,8 +50,11 @@ export function nextDaytime(now) {
   return new Date((local.getTime() < nine ? nine : nine + 24 * HOUR_MS) - MYT_MS);
 }
 
-/** A full day later, on the hour, as the emails say it. @param {Date} from */
-const turnAfter = (from) => Math.ceil((from.getTime() + TURN_MS) / HOUR_MS) * HOUR_MS;
+/**
+ * The same hour the next day, as the emails say it. So a turn that begins when emails may go ends when they may, and
+ * the next people hear at once instead of the morning after. @param {Date} from
+ */
+const turnAfter = (from) => Math.floor((from.getTime() + TURN_MS) / HOUR_MS) * HOUR_MS;
 
 /** When the list's turn ends if it starts now: a day after its emails can go. @param {Date} now */
 export const listTurnEnds = (now) => asMyt(new Date(turnAfter(nextDaytime(now))).toISOString());

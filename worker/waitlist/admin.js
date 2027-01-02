@@ -537,7 +537,12 @@ export async function startAutomatic(c, form) {
     return { error: `Enter a whole number from 0 to ${live.kept}.`, field: "keep" };
   const to = `/admin/waitlist?w=${w.id}`;
   const shown = field(form, "listUntil", 40);
-  const current = [c.now, new Date(c.now.getTime() - 60 * 60_000)].map(listTurnEnds);
+  // A page up to an hour old will do, if the list still gets its day: one from just before the night wouldn't.
+  const hour = 60 * 60_000;
+  const ends = listTurnEnds(c.now);
+  const current = [ends, listTurnEnds(new Date(c.now.getTime() - hour))].filter(
+    (t) => Date.parse(ends) - Date.parse(t) <= hour,
+  );
   if (live.kept > keep && !current.includes(shown))
     return { error: "The times have changed since this page loaded. Reload it and check them before starting." };
   const listUntil = live.kept > keep ? shown : c.now.toISOString();

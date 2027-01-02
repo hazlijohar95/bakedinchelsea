@@ -37,7 +37,7 @@ function stepsOf({ v, rounds, popup }: Props, keep: number) {
       : []),
     {
       when: opens ? "Right after" : first,
-      what: `More people are invited in ranking order, enough to sell the ${count(open, "slice")} left${invited ? " without waiting for those already invited" : ""}. Each has 24 hours, with one reminder saying how many are left, before the next people are invited.`,
+      what: `More people are invited in ranking order, enough to sell the ${count(open, "slice")} left${invited ? " without waiting for those already invited" : ""}. Each has a day, with one reminder saying how many are left, before the next people are invited.`,
     },
   ];
 }
@@ -134,8 +134,8 @@ export function AutomaticInvitations({ v }: { v: Ready }) {
         {rounds.on ? <span className="pill ready">On</span> : null}
         <Help id="help-auto" about="automatic invitations">
           Slices go to whoever pays first, so more people are invited than there are slices, going by how many invited
-          people have bought so far. Invitations stay valid after their 24 hours while slices last. Emails are sent from
-          9am to 9pm. Excluded entries are never invited.
+          people have bought so far. Invitations stay valid after that day while slices last. Emails are sent from 9am
+          to 11pm. Excluded entries are never invited.
         </Help>
       </div>
       {rounds.on ? (

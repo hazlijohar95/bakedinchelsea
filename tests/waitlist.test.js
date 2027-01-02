@@ -2693,9 +2693,9 @@ test("automatic invitations: the list's last turn, then those already invited, t
 
 test("automatic invitations wait for the morning, and stop when she stops them", async () => {
   await stuckPopup();
-  const night = TEN_AM + 12 * HOUR;
+  const night = TEN_AM + 13 * HOUR + 30 * MIN;
   assert.ok("to" in (await startAt(night, { keep: "2" })));
-  assert.deepEqual(emails, [], "nobody is emailed at 10pm");
+  assert.deepEqual(emails, [], "nobody is emailed at 11:30pm");
   const nine = TEN_AM + 23 * HOUR;
   assert.equal(Date.parse((await roundsAt(night)).listUntil), nine + DAY, "a full day from the morning's email");
   await cronAt(nine);
@@ -2727,6 +2727,12 @@ test("automatic invitations start only once the list has been told, in time, and
   assert.match((await startAt(TEN_AM, { keep: "" })).error ?? "", /whole number/);
   const old = (await roundsAt(TEN_AM - 3 * HOUR)).listUntil;
   assert.match((await startAt(TEN_AM + 2 * HOUR, { keep: "2", listUntil: old })).error ?? "", /times have changed/);
+  const evening = (await roundsAt(TEN_AM + 12 * HOUR + 50 * MIN)).listUntil;
+  assert.match(
+    (await startAt(TEN_AM + 13 * HOUR + 5 * MIN, { keep: "2", listUntil: evening })).error ?? "",
+    /times have changed/,
+    "too late to email them tonight, so the list would lose the night",
+  );
   assert.deepEqual(emails, []);
   assert.equal((await roundsAt(TEN_AM)).on, false);
 });

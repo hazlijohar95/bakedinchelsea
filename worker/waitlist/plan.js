@@ -132,9 +132,10 @@ function turnFrom(e, live) {
     : Math.max(...[e.invitedAt, earlyFrom(live.popup)].map((t) => (t ? Date.parse(t) : 0)));
 }
 
-/** The share of invited people who buy, going by those who have had a full turn. @param {Entry[]} entries @param {Date} now */
-function buyingRate(entries, now) {
-  const had = entries.filter((e) => e.inviteSentAt && now.getTime() - Date.parse(e.inviteSentAt) >= TURN_MS);
+/** The share of invited people who buy, going by those whose turn is over. @param {Entry[]} entries @param {Live} live @param {Date} now */
+function buyingRate(entries, live, now) {
+  const over = (/** @type {string} */ from) => now.getTime() >= Date.parse(turnEnds(new Date(from), live.popup));
+  const had = entries.filter((e) => e.inviteSentAt && over(e.inviteSentAt));
   const bought = had.filter((e) => passState(e) === "bought").length;
   return Math.max(EXPECTED.least, (bought + EXPECTED.bought) / (had.length + EXPECTED.of));
 }
@@ -147,7 +148,7 @@ function buyingRate(entries, now) {
  */
 export function invitePlan(ranked, live, now) {
   const rounds = live?.popup.rounds ?? null;
-  const rate = rounds ? buyingRate(ranked, now) : 1;
+  const rate = rounds && live ? buyingRate(ranked, live, now) : 1;
   const perPersonMax = live?.popup.perPersonMax ?? 0;
   const slicesOf = (/** @type {Entry[]} */ people) =>
     people.reduce((n, e) => n + expectedSlices(e.slices, perPersonMax), 0);

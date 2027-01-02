@@ -121,16 +121,16 @@ Until early access opens, Marina chooses for each person:
 
 People who are waiting shouldn't wait on people who aren't buying. **Automatic invitations**, a card on the Waitlist page, offers the slices left to the next people until they are gone. It is off until Marina starts it for a pop-up, and the card says first what will happen, with the real numbers and times:
 
-1. **The priority list's last turn.** If slices are reserved for the list, everyone on it who was told and hasn't ordered is emailed when its turn ends: on the hour, a full day after the email can go. Until then the slices are still the list's.
+1. **The priority list's last turn.** If slices are reserved for the list, everyone on it who was told and hasn't ordered is emailed when its turn ends: the same hour the next day, counted from when the email can go. Until then the slices are still the list's.
 2. **The rest open.** At that time the reserve drops to what the list has taken plus the number she chose to keep (10 unless she changes it), once. The last slices kept stay kept as any reserve does ([popups.md](popups.md), "Who can order").
 3. **Those already invited come first.** Anyone invited before then who hasn't ordered is emailed that slices have opened up. Their link is the same one. Until then their page says from when more may open to them.
-4. **More people straight after,** in ranking order: her shortlist, then the score, so friends brought count. Each has a turn of 24 hours, and one reminder from 8 hours in with the slices left. When a turn ends their link still works, but the next people are invited.
+4. **More people straight after,** in ranking order: her shortlist, then the score, so friends brought count. Each has a turn until the same hour the next day, and one reminder from 8 hours in with the slices left. When a turn ends their link still works, but the next people are invited.
 
 It stops when the slices are gone, three hours before early access ends (too little time to order), or when she presses **Stop**. Stopping takes nothing back.
 
 **How many it invites.** Enough that the slices should sell, not one person a slice. `invitePlan()` takes the slices open to the waitlist, less what the people invited in the last day are expected to take, and divides by the share of invited people who buy: this pop-up's own, from everyone invited over a day ago, starting from 4 in 10 and never under 1 in 5. So more people have a turn than there are slices, and the first to pay gets one. People invited before the slices opened are told and may take one, but it doesn't count on them: nearly everyone who buys does within a day, so waiting for them again would lose another. Every email says that, with the number left as it is sent.
 
-- Emails go from 9am to 9pm, Malaysia time. Invitations wait for the morning too.
+- Emails go from 9am to 11pm, Malaysia time. Invitations wait for the morning too. A turn that begins in those hours ends in them, so the next people never wait for the morning.
 - It can't start before the priority list has been told, or under two days before pre-orders close when slices are reserved: the list gets its day, and the waitlist one after.
 - Invitations it makes are **Invite now** ones. Someone invited for the day early access opens is let in first. People Marina invites herself meanwhile count towards its numbers.
 - It never invites anyone excluded, told "not this time", or on the priority list. “Not selected” can't be sent while it is on.

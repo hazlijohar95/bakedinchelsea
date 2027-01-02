@@ -15,7 +15,7 @@ import {
   waitlistCounts,
 } from "../db/waitlist.js";
 import { LAST_CALL_AGE_MS, lastHours, leftForOthers, selling } from "../domain/popup.js";
-import { daytime, REMIND_AFTER_MS, TURN_MS, turnEnds } from "../domain/rounds.js";
+import { daytime, REMIND_AFTER_MS, REMIND_UNTIL_MS, turnEnds } from "../domain/rounds.js";
 import { waitlistFullTelegram } from "../emails/messages.js";
 import * as words from "../emails/waitlist.js";
 import { alert, allowance, FORM_LIMITS, SHARES, settle, waitlistEmail } from "../notify.js";
@@ -146,7 +146,7 @@ async function sendTurns(env, now, limit, kind, c) {
         due.map((e) => waitlistEmail(env, kind, e, words.slicesOpened(e, p, turn, env.SITE_URL))),
       );
     } else {
-      const when = { heardBy: ago(REMIND_AFTER_MS), since: ago(TURN_MS) };
+      const when = { heardBy: ago(REMIND_AFTER_MS), since: ago(REMIND_UNTIL_MS) };
       const due = await remindersToSend(env.DB, kind, p.id, now, when, limit - tried);
       tried += due.length;
       await settle(

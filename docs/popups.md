@@ -244,7 +244,7 @@ All go through the existing send-once ledger:
 | Message                                                  | To               | When                                                               | Ledger key                           |
 | -------------------------------------------------------- | ---------------- | ------------------------------------------------------------------ | ------------------------------------ |
 | Your turn is now, with their own link                    | Priority list    | Marina presses Email, or adds or corrects someone after; by cron   | `priority_open`, `entry~pop-up`      |
-| The slices kept for them open to others soon             | Priority list    | Marina starts automatic invitations, 9am to 9pm, by cron           | `priority_turn`, `entry~pop-up`      |
+| The slices kept for them open to others soon             | Priority list    | Marina starts automatic invitations, 9am to 11pm, by cron          | `priority_turn`, `entry~pop-up`      |
 | Final reminder, before it opens to everyone              | Priority list    | In the last 12 hours, to those told 3+ hours before, by cron       | `priority_last`, `entry~pop-up`      |
 | Cancellation, to those told who hadn't paid              | Priority list    | Marina cancels, by cron                                            | `priority_off`, `entry~pop-up`       |
 | The next pop-up, by Resend                               | Whoever asked    | Marina presses Email on the Emails page, by cron                   | `popup_news`, `link~pop-up`          |
