@@ -46,7 +46,7 @@ import { buyerOf, checkBuyer, openPayment } from "../orders/checkout.js";
 import { sameSecret } from "../security/secrets.js";
 import { shareImage, shell } from "../shop/layout.js";
 import { livePopup, liveState } from "./live.js";
-import { hasBar, passPage, popupPage } from "./pages.js";
+import { hasBar, isFull, passPage, popupPage } from "./pages.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../env.js").Env} Env */
@@ -158,15 +158,17 @@ function pageOf({ popup, view }, env, url, more) {
   const next =
     options.cancelled || view.phase === "done"
       ? "Follow along for the next one."
-      : onlyCollecting(view)
-        ? "Pre-orders are finished."
-        : view.waitlist?.phase === "open"
-          ? `Join the waitlist for a chance to choose your ${sliceWord(view.perPersonMax)} early.`
-          : view.inviteOnly
-            ? "Pre-orders are by invitation only."
-            : view.preorders
-              ? `Pre-order your ${sliceWord(view.perPersonMax)}, then just collect.`
-              : "Walk in while slices last.";
+      : isFull(view, options)
+        ? "This pop-up is full. Leave your email to hear about the next one."
+        : onlyCollecting(view)
+          ? "Pre-orders are finished."
+          : view.waitlist?.phase === "open"
+            ? `Join the waitlist for a chance to choose your ${sliceWord(view.perPersonMax)} early.`
+            : view.inviteOnly
+              ? "Pre-orders are by invitation only."
+              : view.preorders
+                ? `Pre-order your ${sliceWord(view.perPersonMax)}, then just collect.`
+                : "Walk in while slices last.";
   return shell({
     title: `${popup.title} · Baked in Chelsea`,
     description: `${popup.title} at ${popup.venue}, ${popup.area}. ${next}`,

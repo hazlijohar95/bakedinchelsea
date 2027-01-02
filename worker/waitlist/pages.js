@@ -286,6 +286,14 @@ function body(v) {
   <p><a class="btn btn--ink" href="/account/news">Email me next time</a></p>
   ${v.popup ? html`<p><a href="${v.popup.url}">View ${v.popup.title}</a></p>` : ""}
 </div>`;
+  if (v.phase === "closed" && v.inviteOnly && !v.member)
+    return html`<div class="wl-panel">
+  <h2 class="h2">The waitlist is closed</h2>
+  <p>${thanks} Entries are under review. Invitations are sent by email.</p>
+  <p>Didn’t join in time? Leave your email and you’ll be among the first to hear about the next pop-up.</p>
+  <p><a class="btn btn--ink" href="/account/news">Email me next time</a></p>
+  ${v.popup ? html`<p><a href="${v.popup.url}">View ${v.popup.title}</a></p>` : ""}
+</div>`;
   if (v.phase === "closed")
     return html`<div class="wl-panel">
   <h2 class="h2">The waitlist is closed</h2>

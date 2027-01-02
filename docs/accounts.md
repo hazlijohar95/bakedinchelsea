@@ -28,7 +28,7 @@ An account holds passes, which work for whoever shows them, so typing an email n
 
 ## Hearing about the next pop-up
 
-`/account/news` is for someone with nothing to buy or join now. The pop-up's page, the waitlist's and the account lead there once pre-orders are over, and so does the "not this time" email.
+`/account/news` is for someone with nothing to buy or join now. The pop-up's page and the waitlist's lead there once the pop-up is full or its pre-orders are over, the account does once they are over, and so does the "not this time" email.
 
 - **Signed out,** it asks for an email and sends the usual code. The page says that entering the code signs them up, and it does (`enterCode`).
 - **Signed in, or from the link in their "not this time" email,** it is one button. Opening the page changes nothing, because mail apps open links too.

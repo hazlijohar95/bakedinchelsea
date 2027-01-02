@@ -57,6 +57,8 @@ The walk-in reserve is one number for the whole pop-up. Pre-orders may take at m
 
 **For pre-orders by invitation only,** set **Pre-orders close** to a minute after **Pre-orders open**, with early access on. A checkout needs five minutes to pay, so nobody can buy once it would open to everyone, and early access runs right up to then. The website and emails then say pre-orders are by invitation only, and never promise a sale to everyone (`inviteOnly()` in `worker/domain/popup.js`).
 
+**Once the waitlist of one by invitation closes,** and no slices are kept for walk-ins, its page tells everyone else **This pop-up is full**, thanks them and offers **Email me next time** ([accounts.md](accounts.md), "Hearing about the next pop-up"), in place of **How to order** (`isFull()` in `worker/popups/pages.js`). It says the same when it sells out and after pre-orders close. Anyone invited still orders from their link, and the page tells them to open it or sign in. It offers to tell people early, not a place on the priority list, which reserves slices for the people on it. So press **Email … people** for the next pop-up before announcing it anywhere else.
+
 **To end pre-orders early,** set **Pre-orders close** to now under **Edit details**. If **Pre-orders open** is later than that, move it to before it too. Paid passes stay as they are, unused invitations and places on the priority list stop working, and Marina gets the prep list on Telegram.
 
 For each flavour f:

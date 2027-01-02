@@ -281,6 +281,13 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
   </div>`;
 }
 
+/**
+ * Below a pop-up that is full: the cakes, with no price and no steps to a slice. The hero says the rest (see fullNote).
+ * @param {PublicPopup} v @param {PageOptions} options
+ */
+const onlyCakes = (v, { menu = [], slicesOnly = false }) =>
+  html`<div class="pop-soon">${slicesShown(v, menu, "", slicesOnly ? SLICES_ONLY : "")}</div>`;
+
 const SLICES_ONLY = html`<p class="pop-only"><strong>Slices only for this one.</strong> Whole cakes are coming soon.</p>`;
 
 /**
@@ -452,24 +459,76 @@ const joinable = (v, options) =>
   !options.cancelled && !options.invite && waiting(v, options) && v.waitlist !== null && v.waitlist.phase !== "closed";
 
 /**
+ * Whether the pop-up is full for this visitor: only invited people may order, the waitlist is closed, and no slices are
+ * kept for walk-ins.
+ * @param {PublicPopup} v @param {PageOptions} options
+ */
+export const isFull = (v, options) =>
+  !options.cancelled &&
+  !options.invite &&
+  v.inviteOnly &&
+  !v.walkins &&
+  !joinable(v, options) &&
+  (waiting(v, options) || v.phase === "sold_out" || onlyCollecting(v));
+
+/**
  * Whether there is nothing here for this visitor to buy, now or later, so the page offers them the next pop-up instead.
  * @param {PublicPopup} v @param {PageOptions} options
  */
 const missed = (v, options) =>
   !options.cancelled &&
   !options.invite?.pass &&
-  (onlyCollecting(v) || v.phase === "done" || (v.inviteOnly && !options.invite && waiting(v, options)));
+  (isFull(v, options) ||
+    onlyCollecting(v) ||
+    v.phase === "done" ||
+    (v.inviteOnly && !options.invite && waiting(v, options)));
 
 /** Whether a phone has a bar pinned to the bottom: Pay, Join the waitlist, or the next pop-up. @param {PublicPopup} v @param {PageOptions} options */
 export const hasBar = (v, options) =>
   !options.cancelled &&
   (joinable(v, options) || missed(v, options) || (v.selling && !waiting(v, options) && !finished(v, options.invite)));
 
-/** The way to hear about the next pop-up, in the same place. @param {PublicPopup} v */
-const nextBar = (v) => html`<div class="bar join-bar">
-        <p class="bar__amount"><strong>${v.phase === "done" ? "This pop-up" : "Pre-orders"}</strong><span>${v.phase === "done" ? "has ended" : onlyCollecting(v) ? "are finished" : "are by invitation"}</span></p>
+/** The way to hear about the next pop-up, in the same place. @param {PublicPopup} v @param {PageOptions} options */
+function nextBar(v, options) {
+  const [what, how] = isFull(v, options)
+    ? v.waitlist
+      ? ["We’re full", "waitlist closed"]
+      : ["This pop-up", "is full"]
+    : v.phase === "done"
+      ? ["This pop-up", "has ended"]
+      : ["Pre-orders", onlyCollecting(v) ? "are finished" : "are by invitation"];
+  return html`<div class="bar join-bar">
+        <p class="bar__amount"><strong>${what}</strong><span>${how}</span></p>
         <a class="btn btn--ink" href="/account/news">Email me next time</a>
       </div>`;
+}
+
+/**
+ * Says kindly that the pop-up is full and offers the next one. It never promises a place at it: the priority list is
+ * the people Marina adds, with slices reserved for them. Anyone invited who came without their link still finds the way in.
+ * @param {PublicPopup} v @param {PageOptions} options
+ */
+function fullNote(v, options) {
+  const thanks = v.waitlist
+    ? "Thank you to everyone who joined the waitlist. It’s now closed, and every slice is sold or set aside for invited guests."
+    : onlyCollecting(v)
+      ? "Thank you for all the support. Pre-orders are closed, and no slices will be on sale on the day."
+      : "Thank you for all the support. Every slice is sold or set aside for invited guests.";
+  const early = v.phase === "early";
+  const invited =
+    early || v.listOnly
+      ? html`On the priority list${early ? ", invited, or have five passport stamps" : " or invited"}? Open your invitation link or <a href="/account?next=popups/${v.id}">sign in to order</a> by ${shortMoment(v.opensAt)}.`
+      : v.phase === "upcoming" && v.earlyFrom
+        ? html`Already invited? You can order from ${shortMoment(v.earlyFrom)}.`
+        : "";
+  return html`<div class="pop-full" role="note">
+        <h2 class="h3">This pop-up is full</h2>
+        <p>${thanks}</p>
+        <p>Leave your email and you’ll be among the first to hear about the next one.</p>
+        ${nextBar(v, options)}
+        ${invited && html`<p class="pop-full__invited">${invited}</p>`}
+      </div>`;
+}
 
 /** The way onto the waitlist, beside the details on a wide screen and pinned to the bottom of a phone's. @param {PublicPopup} v */
 function joinBar(v) {
@@ -555,7 +614,7 @@ export function popupPage(v, options) {
         ${v.notes.map((n) => fact(n.icon, "Note", n.text))}
         ${v.partners.map((p) => fact(p.icon, "With", html`${p.label} <a href="${p.url}" ${external}><strong>@${p.handle}</strong></a>`))}
       </ul>
-      ${joinable(v, options) ? joinBar(v) : missed(v, options) ? nextBar(v) : ""}
+      ${joinable(v, options) ? joinBar(v) : isFull(v, options) ? fullNote(v, options) : missed(v, options) ? nextBar(v, options) : ""}
     </div>
   </header>
 
@@ -568,7 +627,7 @@ export function popupPage(v, options) {
           ? html`<section class="pop-sale" aria-labelledby="sale-title">
     <h2 class="visually-hidden" id="sale-title">Pre-order</h2>
     ${invite && (invite.pass || v.selling || v.phase === "upcoming") ? invitation(v, invite) : ""}
-    ${soon ? comingUp(v, options) : html`<div id="pop-note">${invite && v.phase === "early" ? "" : salesNote(v, invite?.pass ? null : invite)}</div>`}
+    ${soon ? (isFull(v, options) ? onlyCakes(v, options) : comingUp(v, options)) : html`<div id="pop-note">${invite && v.phase === "early" ? "" : salesNote(v, invite?.pass ? null : invite)}</div>`}
     ${live && v.walkins ? html`<p class="pop-table" id="pop-table" ${v.atTable > 0 ? "" : raw("hidden")}><span data-at-table>${v.atTable}</span> slices available on-site now.</p>` : ""}
     ${
       onlyCollecting(v)

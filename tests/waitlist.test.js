@@ -1160,7 +1160,10 @@ test("by invitation only: no email or page tells anyone the slices go on sale to
   assert.match(of(/^Not this time/), /next pop-up/i);
   for (const m of emails) assert.doesNotMatch(m.text, /to everyone|may still get/i);
   const page = (await get("/waitlist")).text;
-  assert.match(page, /are by invitation only[\s\S]*href="\/account\/news"/);
+  assert.match(
+    page,
+    /The waitlist is closed<[\s\S]*href="\/account\/news">Email me next time<[\s\S]*are by invitation only/,
+  );
   assert.doesNotMatch(page, /on sale to everyone/);
 });
 

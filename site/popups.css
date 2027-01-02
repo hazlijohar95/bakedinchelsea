@@ -248,6 +248,34 @@
     text-transform: uppercase;
   }
 }
+/* The pop-up is full: a kind word and the next one. On a phone the button is in the pinned bar. */
+.pop-full {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+  padding: 24px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--color-blush);
+}
+.pop-full p {
+  margin: 0;
+}
+.pop-full .pop-full__invited {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+@media (min-width: 900px) {
+  .pop-full {
+    padding: 28px;
+  }
+  .pop-full .join-bar {
+    margin: 8px 0;
+  }
+  /* The heading above the button says it already. */
+  .pop-full .join-bar .bar__amount {
+    display: none;
+  }
+}
 
 .pop-sale {
   display: grid;

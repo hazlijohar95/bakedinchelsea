@@ -827,17 +827,67 @@ test("when pre-orders close as they would open to everyone, nothing promises a s
   await env.DB.prepare("UPDATE popups SET early_hours = 72").run();
   const early = await pages();
   for (const text of [...before, ...early]) assert.doesNotMatch(text, /to everyone/i);
-  for (const [page] of [before, early])
-    assert.match(
-      page,
-      /are by invitation<[\s\S]*href="\/account\/news"[\s\S]*Pre-orders close<[\s\S]*By invitation only/,
-    );
+  for (const [page] of [before, early]) {
+    assert.match(page, /This pop-up is full<[\s\S]*href="\/account\/news">Email me next time</);
+    assert.doesNotMatch(page, /How to order|Join the waitlist|id="pop-form"/);
+  }
+  assert.match(before[0], /Already invited\? You can order from /);
+  assert.match(
+    early[0],
+    /Open your invitation link or <a href="\/account\?next=popups\/popup-02">sign in to order<\/a> by /,
+  );
   assert.equal(before[2], "Pre-orders are by invitation only.");
-  assert.doesNotMatch(early[1], /account\/news/, "someone invited has a slice to choose");
+  assert.doesNotMatch(early[1], /account\/news|is full/, "someone invited has a slice to choose");
   assert.match(early[1], /id="pop-form"/);
 
   await env.DB.prepare("UPDATE popups SET cutoff_at = NULL").run();
   assert.match((await visit("/popups/popup-02")).text, /Open to everyone</);
+});
+
+test("a pop-up by invitation says it is full once its waitlist closes, and still does when sold out or closed", async () => {
+  const opens = hourFrom(Date.now() + 2 * DAY);
+  await createPopup("popup-02", { opensAt: myt(opens), cutoffAt: myt(opens + MIN), earlyHours: 72 });
+  const page = async () => (await visit("/popups/popup-02")).text;
+  const full = /content="[^"]*This pop-up is full\.[\s\S]*>This pop-up is full<[\s\S]*href="\/account\/news"/;
+
+  await env.DB.prepare("UPDATE popups SET walkin_reserve = 1").run();
+  const walkins = await page();
+  assert.doesNotMatch(walkins, /is full/, "slices are kept for whoever walks in");
+  assert.match(walkins, /are by invitation<[\s\S]*How to order/);
+  await env.DB.prepare("UPDATE popups SET walkin_reserve = 0").run();
+
+  await env.DB.prepare("UPDATE waitlists SET popup_id = 'popup-02', opens_at = ?, closes_at = ?")
+    .bind(myt(Date.now() - 2 * DAY), myt(Date.now() + HOUR))
+    .run();
+  const open = await page();
+  assert.match(open, /Join the waitlist<\/a>/);
+  assert.doesNotMatch(open, /is full/);
+
+  await env.DB.prepare("UPDATE waitlists SET closes_at = ?")
+    .bind(myt(Date.now() - MIN))
+    .run();
+  const closed = await page();
+  assert.match(closed, full);
+  assert.match(closed, /joined the waitlist\. It’s now closed/);
+  assert.match(closed, /class="bar join-bar">[\s\S]*<span>waitlist closed</, "a phone says so without scrolling");
+
+  await env.DB.prepare("UPDATE popup_flavours SET stock = CASE slug WHEN 'mango' THEN 1 ELSE 0 END").run();
+  const place = await insertPriorityEntry(
+    env.DB,
+    { name: "Ben", phone: "+60122222222", email: "", note: "" },
+    new Date(),
+  );
+  const ben = await buyByLink(place, { email: "ben@example.com", phone: "012 222 2222" });
+  assert.equal(ben.status, 200, ben.body.error);
+  await pay(ben.body.orderId);
+  assert.match(await page(), full, "sold out");
+
+  await env.DB.prepare("UPDATE popups SET opens_at = ?, cutoff_at = ?")
+    .bind(myt(Date.now() - HOUR), myt(Date.now() - HOUR + MIN))
+    .run();
+  const over = await page();
+  assert.match(over, full);
+  assert.match(over, /no slices will be on sale on the day[\s\S]*If you have a pass, collect on/);
 });
 
 test("a collection window takes only its capacity", async () => {
