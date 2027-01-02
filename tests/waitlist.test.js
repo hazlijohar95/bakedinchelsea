@@ -2637,19 +2637,23 @@ test("automatic invitations: the list's last turn, then those already invited, t
   const started = await startAt(TEN_AM, { keep: "2" });
   assert.match(started.to ?? "", /m=rounds_started/);
   assert.deepEqual(
-    sentLike(/^Choose first/).sort(),
+    sentLike(/^We're holding a slice for you/).sort(),
     [2, 3, 4, 5].map((i) => `list${i}@example.com`),
   );
   assert.equal(emails.length, 4, "and nobody on the waitlist yet");
-  assert.match(emails[0].text, /only the list can take the 6 slices/);
   const ben = await entryOf("p4@example.com");
   const url = new URL(`${ORIGIN}/popups/popup-02?w=${ben.id}&k=${ben.access_key}`);
   const page = (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
   assert.match(page, /More open to you from/);
 
   const turn = TEN_AM + DAY;
+  await cronAt(TEN_AM + 11 * HOUR);
+  assert.deepEqual(emails, []);
+  await cronAt(TEN_AM + 12 * HOUR);
+  assert.equal(sentLike(/^Your slice is still here/).length, 4, "reminded halfway");
+  assert.equal(emails.length, 4);
   await cronAt(turn - 10 * MIN);
-  assert.deepEqual(emails, [], "told once, and the slices are still the list's");
+  assert.deepEqual(emails, [], "once, and the slices are still the list's");
   assert.equal((await roundsAt(turn - 10 * MIN)).kept, 6);
 
   // Two stay for the list, and 4 open. Of the 6 invited so far 4 bought, so half are expected to: 8 more people are
@@ -2658,20 +2662,19 @@ test("automatic invitations: the list's last turn, then those already invited, t
   assert.deepEqual(sentLike(/^More slices have opened up/).sort(), ["p4@example.com", "p5@example.com"]);
   assert.equal(sentLike(/^You're invited/).length, 8);
   assert.equal(emails.length, 10);
-  assert.ok(emails.every((m) => /4 slices are left right now/.test(m.text)));
+  assert.ok(emails.every((m) => /whoever pays first gets it/.test(m.text)));
   const open = await roundsAt(turn);
   assert.deepEqual([open.kept, open.left, open.answering, open.expected, open.inviting], [2, 4, 8, 4, 0]);
   const invited = sentLike(/^You're invited/);
   await cronAt(turn + 10 * MIN);
   assert.deepEqual(emails, [], "enough people have a turn");
 
-  // By six in the evening one has bought, and the rest hear how many are left.
+  // By ten in the evening one has bought, and the rest are reminded.
   assert.equal(await takes("p4@example.com"), 200, "the same link works now");
-  await cronAt(turn + 8 * HOUR);
-  const reminded = sentLike(/your turn at Pop-up №2 ends/);
+  await cronAt(turn + 12 * HOUR);
+  const reminded = sentLike(/^There's still a slice/);
   assert.deepEqual(reminded.sort(), ["p5@example.com", ...invited].sort());
   assert.equal(emails.length, 9);
-  assert.ok(emails.every((m) => m.subject.startsWith("3 slices are left")));
 
   // A day on, their turns are over: more people are invited, by day, and the old links still work.
   await cronAt(turn + DAY - 10 * MIN);
@@ -2699,7 +2702,7 @@ test("automatic invitations wait for the morning, and stop when she stops them",
   const nine = TEN_AM + 23 * HOUR;
   assert.equal(Date.parse((await roundsAt(night)).listUntil), nine + DAY, "a full day from the morning's email");
   await cronAt(nine);
-  assert.equal(sentLike(/^Choose first/).length, 4);
+  assert.equal(sentLike(/^We're holding a slice/).length, 4);
 
   const again = await startAt(nine + HOUR, { keep: "0" });
   assert.ok("to" in again);

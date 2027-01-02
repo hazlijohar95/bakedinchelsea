@@ -244,18 +244,10 @@ const emails = {
     ctx.siteUrl,
     inviteDay,
     "",
-    {
-      left: 45,
-      until: "2027-01-11T09:00:00+08:00",
-    },
+    "2027-01-11T22:00:00+08:00",
   ),
-  "waitlist-slices-opened": wl.slicesOpened(
-    signup,
-    popup,
-    { left: 45, until: "2027-01-11T09:00:00+08:00" },
-    ctx.siteUrl,
-  ),
-  "waitlist-turn-ending": wl.turnEnding(signup, popup, { left: 12, until: "2027-01-11T09:00:00+08:00" }, ctx.siteUrl),
+  "waitlist-slices-opened": wl.slicesOpened(signup, popup, "2027-01-11T22:00:00+08:00", ctx.siteUrl),
+  "waitlist-turn-ending": wl.turnEnding(signup, popup, "2027-01-11T22:00:00+08:00", ctx.siteUrl),
   "waitlist-last-call": wl.lastCall(signup, popup, 6, ctx.siteUrl),
   "waitlist-not-this-time": wl.notThisTime(
     { ...signup, hears: false },
@@ -270,7 +262,19 @@ const emails = {
   "priority-choose-first": pl.chooseFirst(
     signup,
     popup,
-    { slices: 55, keep: 10, until: "2027-01-10T09:00:00+08:00" },
+    { held: true, until: "2027-01-10T22:00:00+08:00" },
+    ctx.siteUrl,
+  ),
+  "priority-choose-first-again": pl.chooseFirst(
+    signup,
+    popup,
+    { held: true, until: "2027-01-10T22:00:00+08:00", again: true },
+    ctx.siteUrl,
+  ),
+  "priority-choose-first-few": pl.chooseFirst(
+    signup,
+    popup,
+    { held: false, until: "2027-01-10T22:00:00+08:00" },
     ctx.siteUrl,
   ),
   "priority-last-call": pl.lastTurn(signup, popup, 10, ctx.siteUrl),

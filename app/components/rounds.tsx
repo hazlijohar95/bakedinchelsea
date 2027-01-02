@@ -27,7 +27,7 @@ function stepsOf({ v, rounds, popup }: Props, keep: number) {
       ? [
           {
             when: first,
-            what: `${people(rounds.list.waiting)} on the priority list who ${rounds.list.waiting === 1 ? "hasn't" : "haven't"} ordered ${rounds.list.waiting === 1 ? "is" : "are"} emailed that their turn ends ${ends}.`,
+            what: `${people(rounds.list.waiting)} on the priority list who ${rounds.list.waiting === 1 ? "hasn't" : "haven't"} ordered ${rounds.list.waiting === 1 ? "is" : "are"} emailed that their turn ends ${ends}, and reminded once after 12 hours.`,
           },
           {
             when: ends,
@@ -37,7 +37,7 @@ function stepsOf({ v, rounds, popup }: Props, keep: number) {
       : []),
     {
       when: opens ? "Right after" : first,
-      what: `More people are invited in ranking order, enough to sell the ${count(open, "slice")} left${invited ? " without waiting for those already invited" : ""}. Each has a day, with one reminder saying how many are left, before the next people are invited.`,
+      what: `More people are invited in ranking order, enough to sell the ${count(open, "slice")} left${invited ? " without waiting for those already invited" : ""}. Each has a day, with one reminder after 12 hours, before the next people are invited.`,
     },
   ];
 }

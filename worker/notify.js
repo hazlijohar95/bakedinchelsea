@@ -145,7 +145,7 @@ export const waitlistEmail = (env, kind, to, rendered, limit) =>
 export const SHARES = /** @satisfies {Record<string, Share>} */ ({
   waitlist: { kinds: WAITLIST_KINDS, total: 6000, batch: 80 },
   list: {
-    kinds: ["priority_open", "priority_turn", "priority_last", "priority_off", "occasion"],
+    kinds: ["priority_open", "priority_turn", "priority_ending", "priority_last", "priority_off", "occasion"],
     total: 600,
     batch: 40,
   },

@@ -7,6 +7,7 @@ import { withFlash } from "../admin/shared/ui.js";
 import { emailNotes, saveEmailNote } from "../db/email-notes.js";
 import { newsCounts, startNews } from "../db/news.js";
 import { getPopup } from "../db/popups.js";
+import { priorityTold } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
 import { waitlistCounts, waitlistForPopup } from "../db/waitlist.js";
 import { dateTime } from "../domain/dates.js";
@@ -22,6 +23,7 @@ import { sendWithResend } from "../resend.js";
 import { errorName, logEvent } from "../security/log.js";
 import { liveState } from "./live.js";
 import { worthTelling } from "./news.js";
+import { oneEach } from "./notify.js";
 
 /** @typedef {import("../admin/app.js").AdminCtx} AdminCtx */
 /** @typedef {import("../admin/app.js").ActionResult} ActionResult */
@@ -83,7 +85,8 @@ async function earlyEmails(c, p, notes) {
   const keep = p.rounds?.keep ?? KEEP;
   const listUntil = p.rounds?.listUntil ?? listTurnEnds(c.now);
   const left = leftForOthers(live) + (p.rounds?.openedAt ? 0 : toOpen(live, keep));
-  const turn = { left, until: turnEnds(c.now, p) };
+  const turn = turnEnds(c.now, p);
+  const held = oneEach(live, await priorityTold(c.env.DB, p.id, c.now));
   const site = c.env.SITE_URL;
   const list = /** @type {const} */ ("list");
   const invited = /** @type {const} */ ("waitlist");
@@ -103,7 +106,14 @@ async function earlyEmails(c, p, notes) {
             audience: list,
             name: "Turn ending",
             when: "Sent when you start automatic invitations, to invited customers who haven't pre-ordered.",
-            mail: chooseFirst(SAMPLE, p, { slices: live.kept, keep, until: listUntil }, site),
+            mail: chooseFirst(SAMPLE, p, { held, until: listUntil }, site),
+          },
+          {
+            kind: /** @type {const} */ ("priority_ending"),
+            audience: list,
+            name: "Turn reminder",
+            when: "Sent 12 hours after that email, to those who still haven't pre-ordered.",
+            mail: chooseFirst(SAMPLE, p, { held, until: listUntil, again: true }, site),
           },
         ]
       : []),

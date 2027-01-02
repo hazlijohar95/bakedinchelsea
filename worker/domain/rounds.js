@@ -28,8 +28,8 @@ export const KEEP = 10;
  * works, while slices last. Of the 105 who paid for the first pop-up by invitation, 101 had within a day.
  */
 export const TURN_MS = 24 * HOUR_MS;
-/** When in a turn its reminder goes. With nothing sent at night, that always leaves at least four hours to choose. */
-export const REMIND_AFTER_MS = 8 * HOUR_MS;
+/** When in a turn its reminder goes: halfway, or in the morning if that is at night. */
+export const REMIND_AFTER_MS = 12 * HOUR_MS;
 /** And when it is too late to go: a turn ends on the hour, so it can be this short. */
 export const REMIND_UNTIL_MS = TURN_MS - HOUR_MS;
 /** Nobody is invited with less time than this to choose and pay. */

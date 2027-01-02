@@ -110,7 +110,7 @@ export async function sendInvitations(env, now, limit, c = cache(env, now)) {
       "waitlist_invite",
       due.map(async (e) => {
         const [counts, note] = await Promise.all([c.counts(e.waitlistId, who), c.note(p.id)]);
-        const turn = p.rounds && { left: leftForOthers(live), until: turnEnds(now, p) };
+        const turn = p.rounds && turnEnds(now, p);
         await waitlistEmail(env, "waitlist_invite", e, words.invitation(e, p, counts, env.SITE_URL, now, note, turn));
       }),
     );
@@ -132,7 +132,6 @@ async function sendTurns(env, now, limit, kind, c) {
     if (!rounds?.openedAt || lastHours(p, now) || tried >= limit) continue;
     const live = await c.live(p);
     if (!canChoose(live, live.listPhase)) continue;
-    const left = leftForOthers(live);
     const ago = (/** @type {number} */ ms) => new Date(now.getTime() - ms);
     if (kind === "waitlist_again") {
       if (!rounds.freed) continue;
@@ -140,10 +139,10 @@ async function sendTurns(env, now, limit, kind, c) {
       const before = new Date(Date.parse(rounds.openedAt) - 1);
       const due = await remindersToSend(env.DB, kind, p.id, now, { heardBy: before }, limit - tried);
       tried += due.length;
-      const turn = { left, until: turnEnds(now, p) };
+      const until = turnEnds(now, p);
       await settle(
         p.id,
-        due.map((e) => waitlistEmail(env, kind, e, words.slicesOpened(e, p, turn, env.SITE_URL))),
+        due.map((e) => waitlistEmail(env, kind, e, words.slicesOpened(e, p, until, env.SITE_URL))),
       );
     } else {
       const when = { heardBy: ago(REMIND_AFTER_MS), since: ago(REMIND_UNTIL_MS) };
@@ -152,8 +151,8 @@ async function sendTurns(env, now, limit, kind, c) {
       await settle(
         p.id,
         due.map((e) => {
-          const turn = { left, until: turnEnds(new Date(e.heardAt), p) };
-          return waitlistEmail(env, kind, e, words.turnEnding(e, p, turn, env.SITE_URL));
+          const until = turnEnds(new Date(e.heardAt), p);
+          return waitlistEmail(env, kind, e, words.turnEnding(e, p, until, env.SITE_URL));
         }),
       );
     }

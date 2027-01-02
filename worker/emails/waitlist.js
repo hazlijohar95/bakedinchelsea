@@ -115,26 +115,21 @@ export const popupFacts = (p) => [
   },
 ];
 
-/**
- * Someone's turn to choose, with automatic invitations: the slices open to them as the email goes, and when the next
- * people are invited if any are left. @typedef {{ left: number, until: string }} Turn
- */
-
-/** What happens to the slices nobody has taken by the end of a turn. @param {Popup} p @param {string} until */
+/** What happens to the slices nobody has taken by the end of a turn, with automatic invitations. @param {Popup} p @param {string} until */
 const afterTurn = (p, until) =>
   Date.parse(until) < Date.parse(earlyUntil(p))
-    ? `After ${moment(until)}, we offer any left to the next people on the waitlist.`
+    ? `After ${moment(until)}, we'll offer any left to the next people waiting.`
     : `Your early access ends ${moment(until)}. ${afterEarly(p)}`;
 
-/** What a turn means, without promising a slice. @param {Popup} p @param {Turn} turn */
-const turnText = (p, { left, until }) =>
-  `${slicesLeft(left)} right now, and they go to whoever pays first. ${afterTurn(p, until)}`;
+/** What a turn means, without promising a slice. @param {Popup} p @param {string} until */
+const turnText = (p, until) =>
+  `It's your turn to choose a slice. We can't hold one for you, so whoever pays first gets it. ${afterTurn(p, until)}`;
 
 /**
  * An invitation, sent only once its link can be used.
  * @param {Outgoing} e @param {Popup} p @param {{ total: number, invited: number }} counts
  * @param {string} siteUrl @param {Date} now @param {string} [note]  Marina's own words.
- * @param {Turn | null} [turn]  With automatic invitations.
+ * @param {string | null} [turn]  When their turn ends, with automatic invitations.
  * @returns {Rendered}
  */
 export function invitation(e, p, counts, siteUrl, now, note = "", turn = null) {
@@ -143,7 +138,7 @@ export function invitation(e, p, counts, siteUrl, now, note = "", turn = null) {
   const early = now.getTime() < Date.parse(until);
   const mine = early ? turn : null;
   const window = mine
-    ? `It's your turn to choose. ${turnText(p, mine)}`
+    ? turnText(p, mine)
     : early
       ? `Your early access is open now, until ${moment(until)}.`
       : `Pre-orders are open to everyone now, so choose your ${sliceWord(p.perPersonMax)} soon.`;
@@ -151,7 +146,7 @@ export function invitation(e, p, counts, siteUrl, now, note = "", turn = null) {
     siteUrl,
     subject: `You're invited to ${p.title}`,
     preheader: mine
-      ? `${slicesLeft(mine.left)}. Choose yours before ${moment(mine.until)}.`
+      ? `Choose yours before ${moment(mine)}. Whoever pays first gets it.`
       : early
         ? `Choose your ${sliceWord(p.perPersonMax)} now, ${inviteOnly(p) ? `until ${moment(until)}` : `before pre-orders open to everyone on ${moment(until)}`}.`
         : `Pre-orders are open now. Choose your ${sliceWord(p.perPersonMax)}.`,
@@ -181,21 +176,18 @@ export function invitation(e, p, counts, siteUrl, now, note = "", turn = null) {
 
 /**
  * Slices have opened up, to someone invited while all those left were kept for the priority list.
- * @param {Outgoing} e @param {Popup} p @param {Turn} turn @param {string} siteUrl @returns {Rendered}
+ * @param {Outgoing} e @param {Popup} p @param {string} until  When their turn ends. @param {string} siteUrl @returns {Rendered}
  */
-export function slicesOpened(e, p, turn, siteUrl) {
+export function slicesOpened(e, p, until, siteUrl) {
   return renderEmail({
     siteUrl,
     subject: `More slices have opened up for ${p.title}`,
-    preheader: `${slicesLeft(turn.left)}. Choose yours before ${moment(turn.until)}.`,
+    preheader: `Choose yours before ${moment(until)}. Whoever pays first gets it.`,
     art: ART,
     heading: `You can choose now, ${e.name}.`,
     lede: `When we invited you, the last slices were being kept for our priority list, so you may have found nothing to choose. We've opened some of them to you.`,
     blocks: [
-      {
-        kind: "note",
-        text: `It's your turn to choose. ${turnText(p, turn)} Other people who are waiting can choose now too, so don't leave it too long.`,
-      },
+      { kind: "note", text: turnText(p, until) },
       { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: inviteUrl(siteUrl, e, p.id) },
       { kind: "facts", rows: popupFacts(p) },
       {
@@ -208,23 +200,26 @@ export function slicesOpened(e, p, turn, siteUrl) {
 
 /**
  * A reminder before someone's turn ends: with automatic invitations, the next people are invited after it.
- * @param {Outgoing} e @param {Popup} p @param {Turn} turn @param {string} siteUrl @returns {Rendered}
+ * @param {Outgoing} e @param {Popup} p @param {string} until  When their turn ends. @param {string} siteUrl @returns {Rendered}
  */
-export function turnEnding(e, p, turn, siteUrl) {
+export function turnEnding(e, p, until, siteUrl) {
+  const after =
+    Date.parse(until) < Date.parse(earlyUntil(p))
+      ? `If you don't take one by ${moment(until)}, we'll offer it to someone else who's waiting.`
+      : afterTurn(p, until);
   return renderEmail({
     siteUrl,
-    subject: `${slicesLeft(turn.left)}: your turn at ${p.title} ends ${moment(turn.until)}`,
-    preheader: afterTurn(p, turn.until),
+    subject: "There's still a slice if you want it",
+    preheader: after,
     art: ART,
     heading: `Still want a slice, ${e.name}?`,
-    lede: `You're invited to ${p.title}, and you haven't pre-ordered yet. Your turn ends ${moment(turn.until)}.`,
+    lede: `You haven't pre-ordered for ${p.title} yet, and there are still slices left. ${after}`,
     blocks: [
-      { kind: "note", text: turnText(p, turn) },
       { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: inviteUrl(siteUrl, e, p.id) },
       { kind: "facts", rows: popupFacts(p) },
       {
         kind: "text",
-        text: "Your link still works after that, while slices last. Can't make it this time? No need to reply. We'll offer the slice to someone else who's waiting.",
+        text: "Whoever pays first gets it. Your link still works after that, while slices last. Can't make it this time? No need to reply.",
       },
     ],
   });

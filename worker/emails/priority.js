@@ -4,7 +4,7 @@
 // worker/popups/notify.js decides when they go out. The list was written by hand, so each carries a personal link that
 // uses the place whatever details they type.
 
-import { earlyFrom, earlyUntil, inviteOnly, slicesText, sliceWord, whenText } from "../domain/popup.js";
+import { earlyFrom, earlyUntil, inviteOnly, sliceWord, whenText } from "../domain/popup.js";
 import { moment, ownWords, renderEmail } from "./layout.js";
 import { ART, afterEarly, popupFacts, slicesLeft } from "./waitlist.js";
 
@@ -20,7 +20,7 @@ export const placeUrl = (siteUrl, placeId, popupId) => `${siteUrl}/popups/${popu
 const rules = (p, held) => [
   `Choose your ${sliceWord(p.perPersonMax)} and pay online to reserve ${p.perPersonMax === 1 ? "it" : "them"}.`,
   held
-    ? `We're keeping ${slicesText(held.slices)} for the priority list until ${moment(held.until)}. Flavours go in the order people pay.`
+    ? `We're keeping slices for the priority list until ${moment(held.until)}. Flavours go in the order people pay.`
     : "Slices go in the order people pay, while they last.",
   "Your place is for one pre-order. Order from the button above, and keep the link to yourself: whoever opens it can use it.",
   "Once you've paid, your pass comes by email. Show it at the table and collect, with no queue to pay.",
@@ -51,24 +51,33 @@ export function yourTurnNow(e, p, held, siteUrl, note = "") {
 }
 
 /**
- * The slices kept for the list open to the waitlist soon, all but a few: to those told who haven't pre-ordered.
- * @param {Place} e @param {Popup} p @param {{ slices: number, keep: number, until: string }} turn  What only the list
- *   can take until then, and how many of those it keeps after.
+ * The slices kept for the list open to the waitlist soon: to those told who haven't pre-ordered, and once more halfway.
+ * It says a slice is held for them only when there is one for everyone on the list still to order.
+ * @param {Place} e @param {Popup} p @param {{ held: boolean, until: string, again?: boolean }} turn  `again`: the reminder.
  * @param {string} siteUrl @returns {Rendered}
  */
-export function chooseFirst(e, p, { slices, keep, until }, siteUrl) {
-  const after = keep
-    ? `After that we keep ${slicesText(keep)} for the list and offer the rest to people on our waitlist.`
-    : "After that we offer them to people on our waitlist.";
+export function chooseFirst(e, p, { held, until, again = false }, siteUrl) {
+  const by = moment(until);
+  const first = held
+    ? {
+        subject: again ? `Your slice is still here until ${by}` : `We're holding a slice for you until ${by}`,
+        preheader: `Pre-order by ${by} and it's yours.`,
+        heading: again ? `Still want your slice, ${e.name}?` : `There's a slice here for you, ${e.name}.`,
+        lede: `${again ? "You haven't pre-ordered yet, and we're still holding a slice for you" : "You're on our priority list, and we still have a slice set aside for you"} at ${p.title}. Pre-order by ${by} and it's yours. After that, we'll offer it to someone on our waitlist.`,
+      }
+    : {
+        subject: again
+          ? `Your turn to choose first at ${p.title} ends ${by}`
+          : `Choose first at ${p.title}, until ${by}`,
+        preheader: `You can choose first until ${by}.`,
+        heading: `Still want a slice, ${e.name}?`,
+        lede: `You're on our priority list, and you haven't pre-ordered yet. You can choose first until ${by}. After that, we'll offer the slices left to people on our waitlist.`,
+      };
   return renderEmail({
     siteUrl,
-    subject: `Choose first at ${p.title}, until ${moment(until)}`,
-    preheader: after,
+    ...first,
     art: ART,
-    heading: `Still want a slice, ${e.name}?`,
-    lede: `You're on our priority list, and you haven't pre-ordered yet. Until ${moment(until)}, only the list can take the ${slicesText(slices)} we're keeping for it.`,
     blocks: [
-      { kind: "note", text: `${after} That's sooner than we first planned, because so many people are waiting.` },
       { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: placeUrl(siteUrl, e.id, p.id) },
       { kind: "facts", rows: popupFacts(p) },
       {

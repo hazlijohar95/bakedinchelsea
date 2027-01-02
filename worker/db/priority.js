@@ -2,6 +2,7 @@
 // The priority list: people Marina lets into a pop-up's pre-orders early.
 
 import { emailKey, LAST_CALL_AGE_MS } from "../domain/popup.js";
+import { REMIND_AFTER_MS, REMIND_UNTIL_MS } from "../domain/rounds.js";
 import { claim, sendable } from "./ledger.js";
 import { CONFIRMED_SQL, holding, num, text } from "./rows.js";
 
@@ -228,14 +229,18 @@ const SENT = (kinds) => `FROM notifications n WHERE n.kind IN (${kinds})
 const TOLD = (kinds) => `EXISTS (SELECT 1 ${SENT(kinds)})`;
 const TOLD_A_WHILE_AGO = `EXISTS (SELECT 1 ${SENT("'priority_open'")}
   AND instant(n.sent_at) <= instant(?1) - interval '${LAST_CALL_AGE_MS / 60_000} minutes')`;
+/** Halfway through the day they were told they have. */
+const TURN_HALF_OVER = `EXISTS (SELECT 1 ${SENT("'priority_turn'")}
+  AND instant(n.sent_at) BETWEEN instant(?1) - interval '${REMIND_UNTIL_MS / 60_000} minutes'
+    AND instant(?1) - interval '${REMIND_AFTER_MS / 60_000} minutes')`;
 
 /**
  * The next people to email about a pop-up, in the list's order, once Marina has started its emails. Whoever has
  * pre-ordered, or used their place, isn't told again. "priority_off", the cancellation, goes only to those told before,
  * and "priority_last", the last call, to those told they can pre-order a few hours ago or more.
- * "priority_turn", that only they can choose until a time, goes to those same people.
+ * "priority_turn", that only they can choose until a time, goes to those same people, and "priority_ending" reminds them.
  * "priority_soon" said when their turn was, from before telling them opened it to them. The ledger may still have some.
- * @param {Database} db @param {"priority_open" | "priority_turn" | "priority_last" | "priority_off"} kind @param {string} popupId
+ * @param {Database} db @param {"priority_open" | "priority_turn" | "priority_ending" | "priority_last" | "priority_off"} kind @param {string} popupId
  * @param {Date} now @param {number} limit @param {string} [only]  Just this entry, if it is due.
  */
 export async function priorityToTell(db, kind, popupId, now, limit, only) {
@@ -246,6 +251,7 @@ export async function priorityToTell(db, kind, popupId, now, limit, only) {
          AND ${STARTED("?2")} AND NOT ${BOUGHT} AND NOT ${TOLD(`'${kind}'`)}
          ${kind === "priority_off" ? `AND ${TOLD("'priority_soon', 'priority_open'")}` : ""}
          ${kind === "priority_last" || kind === "priority_turn" ? `AND ${TOLD_A_WHILE_AGO}` : ""}
+         ${kind === "priority_ending" ? `AND ${TURN_HALF_OVER}` : ""}
          AND ${sendable(kind, "e.id || '~' || ?2")}
        ORDER BY e.position, e.created_at LIMIT ?3`,
     )

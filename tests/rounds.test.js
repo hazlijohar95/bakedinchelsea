@@ -75,34 +75,48 @@ test("a turn is a day, or what is left of early access when nobody new would be 
   assert.equal(turnEnds(at("10T12:00"), popup), iso("10T20:00"));
 });
 
-test("each email says how many slices are left and what happens next, and promises nobody a slice", () => {
-  const turn = { left: 45, until: iso("05T09:00") };
+test("each email to the waitlist says what happens next, and promises nobody a slice", () => {
+  const turn = iso("05T09:00");
   const invited = invitation(aisha, popup, { total: 0, invited: 0 }, "https://x.test", at("04T09:00"), "", turn);
   const again = slicesOpened(aisha, popup, turn, "https://x.test");
-  const ending = turnEnding(aisha, popup, { ...turn, left: 1 }, "https://x.test");
-  for (const mail of [invited, again])
-    assert.match(mail.text, /45 slices are left right now, and they go to whoever pays first/);
+  const ending = turnEnding(aisha, popup, turn, "https://x.test");
+  for (const mail of [invited, again]) {
+    assert.match(mail.text, /We can't hold one for you, so whoever pays first gets it/);
+    assert.match(mail.text, /After Tuesday 5 January, 9am, we'll offer any left to the next people waiting/);
+  }
+  assert.equal(ending.subject, "There's still a slice if you want it");
+  assert.match(ending.text, /If you don't take one by Tuesday 5 January, 9am, we'll offer it to someone else/);
   for (const mail of [invited, again, ending])
-    assert.match(mail.text, /After Tuesday 5 January, 9am, we offer any left to the next people on the waitlist/);
-  assert.equal(ending.subject, "1 slice is left: your turn at The Secret Pop Up ends Tuesday 5 January, 9am");
+    assert.doesNotMatch(mail.subject + mail.text, /\d+ slices? (is|are) left/);
   assert.match(
     lastCall(aisha, popup, 6, "https://x.test").text,
     /6 slices are left right now\. After that, pre-orders close/,
   );
 
-  const last = invitation(aisha, popup, { total: 0, invited: 0 }, "https://x.test", at("10T09:00"), "", {
-    left: 4,
-    until: iso("10T20:00"),
-  });
-  assert.doesNotMatch(last.text, /next people/, "there are none after pre-orders close");
-  assert.match(last.text, /After that, pre-orders close/);
+  const end = iso("10T20:00");
+  const last = [
+    invitation(aisha, popup, { total: 0, invited: 0 }, "https://x.test", at("10T09:00"), "", end),
+    turnEnding(aisha, popup, end, "https://x.test"),
+  ];
+  for (const mail of last) {
+    assert.doesNotMatch(mail.text, /next people|someone else/, "there are none after pre-orders close");
+    assert.match(mail.text, /After that, pre-orders close/);
+  }
+});
 
-  const until = "2027-01-04T09:00:00+08:00";
-  const list = chooseFirst(aisha, popup, { slices: 55, keep: 10, until }, "https://x.test");
-  assert.match(list.text, /Until Monday 4 January, 9am, only the list can take the 55 slices/);
-  assert.match(list.text, /we keep 10 slices for the list and offer the rest to people on our waitlist/);
+test("the list is told a slice is held for them only when there is one for each", () => {
+  const until = iso("03T22:00");
+  const first = chooseFirst(aisha, popup, { held: true, until }, "https://x.test");
+  assert.equal(first.subject, "We're holding a slice for you until Sunday 3 January, 10pm");
   assert.match(
-    chooseFirst(aisha, popup, { slices: 55, keep: 0, until }, "https://x.test").text,
-    /After that we offer them to people on our waitlist/,
+    first.text,
+    /Pre-order by Sunday 3 January, 10pm and it's yours\. After that, we'll offer it to someone/,
   );
+  const again = chooseFirst(aisha, popup, { held: true, until, again: true }, "https://x.test");
+  assert.equal(again.subject, "Your slice is still here until Sunday 3 January, 10pm");
+  for (const again of [false, true]) {
+    const few = chooseFirst(aisha, popup, { held: false, until, again }, "https://x.test");
+    assert.match(few.text, /You can choose first until Sunday 3 January, 10pm/);
+    assert.doesNotMatch(few.subject + few.text, /holding|set aside|yours/);
+  }
 });

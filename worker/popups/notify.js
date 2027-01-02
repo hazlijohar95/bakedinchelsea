@@ -6,7 +6,7 @@ import { emailNotes } from "../db/email-notes.js";
 import { moveOrder } from "../db/orders.js";
 import { getPass, passesOf } from "../db/passes.js";
 import { getPopup, listPopups } from "../db/popups.js";
-import { priorityRef, priorityToTell, tellPriorityAgain } from "../db/priority.js";
+import { priorityRef, priorityTold, priorityToTell, tellPriorityAgain } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
 import { CONFIRMED, PAID_AFTER_CANCEL } from "../domain/order.js";
 import { earlyUntil, emailKey, eventDate, lastHours } from "../domain/popup.js";
@@ -184,7 +184,7 @@ export async function sendCutoffSummary(env, popup, now) {
   await settle(popup.id, [alert(env, "popup_cutoff", popup.id, words.cutoffTelegram(live, env.SITE_URL))]);
 }
 
-/** @typedef {"priority_open" | "priority_turn" | "priority_last" | "priority_off"} PriorityNews */
+/** @typedef {"priority_open" | "priority_turn" | "priority_ending" | "priority_last" | "priority_off"} PriorityNews */
 
 /**
  * What the priority list should hear about a pop-up now, if anything: that they can pre-order and, in the last hours
@@ -201,20 +201,28 @@ function priorityNews(live, now) {
   const { rounds } = popup;
   const ending =
     rounds && listsTurn(popup) && now.getTime() < Date.parse(rounds.listUntil) && toOpen(live, rounds.keep);
-  return ending && daytime(now) ? ["priority_open", "priority_turn"] : ["priority_open"];
+  return ending && daytime(now) ? ["priority_open", "priority_turn", "priority_ending"] : ["priority_open"];
 }
 
 /**
+ * Whether the slices kept for the list cover everyone on it still to order, told or not, as many as they may have. Then
+ * one can be said to be held for each. @param {Live} live @param {Awaited<ReturnType<typeof priorityTold>>} list
+ */
+export const oneEach = (live, list) =>
+  [...list.values()].filter((e) => !e.bought).length * live.popup.perPersonMax <= live.kept;
+
+/**
  * Send people on the priority list this news of a pop-up. A failure is remembered, for the cron to try again.
- * @param {Env} env @param {Live} live @param {PriorityNews} news
+ * @param {Env} env @param {Live} live @param {PriorityNews} news @param {Date} now
  * @param {Awaited<ReturnType<typeof priorityToTell>>} due
  */
-async function tellPriority(env, live, news, due) {
+async function tellPriority(env, live, news, now, due) {
   if (!due.length) return;
   const { popup } = live;
   const held = heldForList(live);
-  const { keep, listUntil } = popup.rounds ?? { keep: 0, listUntil: earlyUntil(popup) };
-  const turn = { slices: live.kept, keep, until: listUntil };
+  const turn = { held: false, until: popup.rounds?.listUntil ?? earlyUntil(popup) };
+  if (news === "priority_turn" || news === "priority_ending")
+    turn.held = oneEach(live, await priorityTold(env.DB, popup.id, now));
   const note = (await emailNotes(env.DB, popup.id)).list;
   await settle(
     popup.id,
@@ -222,6 +230,7 @@ async function tellPriority(env, live, news, due) {
       const mail = {
         priority_open: () => yourTurnNow(e, popup, held, env.SITE_URL, note),
         priority_turn: () => chooseFirst(e, popup, turn, env.SITE_URL),
+        priority_ending: () => chooseFirst(e, popup, { ...turn, again: true }, env.SITE_URL),
         priority_last: () => lastTurn(e, popup, live.inv.poolLeft, env.SITE_URL),
         priority_off: () => turnOff(popup, env.SITE_URL),
       }[news]();
@@ -245,7 +254,7 @@ export async function sendPriorityEmails(env, now) {
     for (const news of priorityNews(live, now)) {
       const due = tried < most ? await priorityToTell(env.DB, news, popup.id, now, most - tried) : [];
       tried += due.length;
-      await tellPriority(env, live, news, due);
+      await tellPriority(env, live, news, now, due);
     }
   }
 }
@@ -263,6 +272,6 @@ export async function sendPriorityEmail(env, popup, entryId, now, again) {
   if (!(await allowance(env, SHARES.list, now))) return false;
   if (again !== undefined) await tellPriorityAgain(env.DB, entryId, popup.id, again);
   const due = await priorityToTell(env.DB, "priority_open", popup.id, now, 1, entryId);
-  await tellPriority(env, live, "priority_open", due);
+  await tellPriority(env, live, "priority_open", now, due);
   return due.length > 0;
 }
