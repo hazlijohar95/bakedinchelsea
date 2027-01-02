@@ -6,7 +6,7 @@ import { CONFIRMED, newAccessKey, randomCode } from "../domain/order.js";
 import { emailKey, mailbox } from "../domain/popup.js";
 import { hearsNews } from "./accounts.js";
 import { sendable } from "./ledger.js";
-import { holding, record } from "./rows.js";
+import { holding, record, releasedTo } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/waitlist.js").Waitlist} Waitlist */
@@ -340,8 +340,9 @@ export async function entryKeys(db, id) {
   const row = await db
     .prepare(
       `SELECT e.id, e.waitlist_id, e.code, e.access_key, e.name, e.email, e.phone, e.confirmed_at,
-         i.popup_id AS invite_popup_id, i.opened_at AS invite_opened_at
-       FROM waitlist_entries e LEFT JOIN priority_list i ON i.waitlist_entry_id = e.id WHERE e.id = ?`,
+         e.pick, w.popup_id, i.popup_id AS invite_popup_id, i.opened_at AS invite_opened_at
+       FROM waitlist_entries e JOIN waitlists w ON w.id = e.waitlist_id
+       LEFT JOIN priority_list i ON i.waitlist_entry_id = e.id WHERE e.id = ?`,
     )
     .bind(id)
     .first();
@@ -355,6 +356,8 @@ export async function entryKeys(db, id) {
     email: text(row.email),
     phone: text(row.phone),
     confirmed: row.confirmed_at !== null,
+    /** The pop-up their waitlist is for, unless Marina has set them aside. */
+    popupId: num(row.pick) === -1 ? null : nullable(row.popup_id),
     invitePopupId: nullable(row.invite_popup_id),
     /** They may order already, without waiting for early access. */
     inviteOpen: row.invite_opened_at !== null,
@@ -475,10 +478,11 @@ function toEntry(r) {
 }
 
 /**
- * A pass (`o`) that is a signup's own (`e`): it carries both their email and phone. Either alone could be typed by
- * someone else, who would then stop their invitation or reminder.
+ * A pass (`o`) that is a signup's own (`e`): it was bought by the link sent to them when slices opened to everyone, or
+ * it carries both their email and phone. Either alone could be typed by someone else, who would then stop their
+ * invitation or reminder.
  */
-const SAME_PERSON = "(o.email_key = e.email_key AND o.phone = e.phone)";
+const SAME_PERSON = `(${releasedTo("o", "e.id")} OR (o.email_key = e.email_key AND o.phone = e.phone))`;
 /** The same, or a pass that used their invitation (`i`). */
 const OWN_PASS = `((i.id IS NOT NULL AND o.priority_id = i.id) OR ${SAME_PERSON})`;
 /** A hand-written place on the priority list (`p`) with their email. */
@@ -762,6 +766,46 @@ export async function remindersToSend(db, kind, popupId, now, { heardBy, since =
     .bind(now.toISOString(), popupId, heardBy.toISOString(), limit, since.toISOString())
     .all();
   return results.map((r) => ({ ...toOutgoing(r), heardAt: text(r.heard_at) }));
+}
+
+/**
+ * Everyone to tell that some of every cake are open to the whole waitlist: who confirmed their email, isn't set aside
+ * and has no pass for the pop-up. It includes those invited already (`invited`), and those on the priority list, whose
+ * own place (`placeId`) is the better way in. In no order that favours anyone. `told`: how many have been told already.
+ * @typedef {Outgoing & { hears: boolean, invited: boolean, placeId: string | null }} ReleaseReader
+ * @param {Database} db @param {string} popupId @param {Date} now @returns {Promise<{ people: ReleaseReader[], told: number }>}
+ */
+export async function releaseToSend(db, popupId, now) {
+  const [due, sent] = await db.batch([
+    db
+      .prepare(
+        `SELECT e.id, e.waitlist_id, e.access_key, e.code, e.name, e.email, w.popup_id, ${hearsNews("e.email_key")} AS hears,
+         i.id IS NOT NULL AS invited,
+         (SELECT p.id FROM priority_list p WHERE ${LISTED} AND (p.popup_id IS NULL OR p.popup_id = ?2) ORDER BY p.position LIMIT 1) AS place_id
+       FROM waitlist_entries e JOIN waitlists w ON w.id = e.waitlist_id
+       LEFT JOIN priority_list i ON i.waitlist_entry_id = e.id AND i.popup_id = ?2
+       WHERE w.popup_id = ?2 AND e.confirmed_at IS NOT NULL AND e.email <> '' AND e.pick <> -1
+         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'waitlist_release' AND n.ref = e.id)
+         AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.kind = 'popup' AND o.popup_id = ?2
+           AND (${holding("o")} OR o.paid_at IS NOT NULL) AND (${OWN_PASS} OR o.email_key = e.email_key))
+         AND ${sendable("waitlist_release", "e.id")}
+       ORDER BY e.id`,
+      )
+      .bind(now.toISOString(), popupId),
+    db
+      .prepare(`SELECT COUNT(*) AS n FROM notifications n JOIN waitlist_entries e ON e.id = n.ref
+       JOIN waitlists w ON w.id = e.waitlist_id WHERE n.kind = 'waitlist_release' AND w.popup_id = ?`)
+      .bind(popupId),
+  ]);
+  return {
+    people: due.results.map((r) => ({
+      ...toOutgoing(r),
+      hears: r.hears === 1,
+      invited: r.invited === 1,
+      placeId: nullable(r.place_id),
+    })),
+    told: num(sent.results[0]?.n),
+  };
 }
 
 /**

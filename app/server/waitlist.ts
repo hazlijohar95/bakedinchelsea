@@ -11,6 +11,7 @@ import {
   loadWaitlistOrder,
   loadWaitlistSettings,
   saveEntryNote as note,
+  openToEveryone as openToAll,
   pickEntry as pick,
   revoke as revokeAction,
   saveWaitlist as save,
@@ -81,6 +82,13 @@ export const startAutomatic = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const c = signedIn(context);
     return websiteChanged(c, await start(c, data));
+  });
+
+export const openToEveryone = createServerFn({ method: "POST" })
+  .validator(formInput)
+  .handler(async ({ data, context }) => {
+    const c = signedIn(context);
+    return websiteChanged(c, await openToAll(c, data));
   });
 
 export const stopAutomatic = createServerFn({ method: "POST" })

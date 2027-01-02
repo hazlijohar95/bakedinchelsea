@@ -10,7 +10,7 @@ import { priorityRef, priorityTold, priorityToTell, tellPriorityAgain } from "..
 import { getSettings } from "../db/settings.js";
 import { CONFIRMED, PAID_AFTER_CANCEL } from "../domain/order.js";
 import { earlyUntil, emailKey, eventDate, lastHours } from "../domain/popup.js";
-import { daytime, heldForList, listsTurn, toOpen } from "../domain/rounds.js";
+import { daytime, heldForList, keepAfter, listsTurn, toOpen } from "../domain/rounds.js";
 import * as words from "../emails/popups.js";
 import { chooseFirst, lastTurn, turnOff, yourTurnNow } from "../emails/priority.js";
 import { getsReminder } from "../emails/schedule.js";
@@ -59,7 +59,7 @@ export async function passPaid(env, order, late) {
   const short = popup.flavours
     .filter((f) => pass.lines.some((l) => l.slug === f.slug))
     .map((f) => {
-      const use = live.usage.flavours.get(f.slug) ?? { held: 0, tally: 0 };
+      const use = live.usage.flavours.get(f.slug) ?? { held: 0, tally: 0, released: 0 };
       return { name: f.name, by: use.held + use.tally - f.stock };
     })
     .filter((s) => s.by > 0);
@@ -200,7 +200,7 @@ function priorityNews(live, now) {
   if (lastHours(popup, now)) return ["priority_open", "priority_last"];
   const { rounds } = popup;
   const ending =
-    rounds && listsTurn(popup) && now.getTime() < Date.parse(rounds.listUntil) && toOpen(live, rounds.keep);
+    rounds && listsTurn(popup) && now.getTime() < Date.parse(rounds.listUntil) && toOpen(live, keepAfter(live, rounds));
   return ending && daytime(now) ? ["priority_open", "priority_turn", "priority_ending"] : ["priority_open"];
 }
 

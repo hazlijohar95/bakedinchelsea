@@ -12,8 +12,7 @@ import { BEARER_NOTE, passStage, sliceWord, walkinsToo, whenText, windowText } f
 import { slotText } from "../domain/settings.js";
 import { waitlistPhase } from "../domain/waitlist.js";
 import { passUrl } from "../emails/popups.js";
-import { placeUrl } from "../emails/priority.js";
-import { answersUrl, inviteUrl, shareOnWhatsApp, shareUrl } from "../emails/waitlist.js";
+import { answersUrl, inviteUrl, placeUrl, shareOnWhatsApp, shareUrl } from "../emails/waitlist.js";
 import { html, raw } from "../http.js";
 import { botCheckWidget } from "../shop/layout.js";
 import { codeForm, passportCard } from "../shop/member.js";

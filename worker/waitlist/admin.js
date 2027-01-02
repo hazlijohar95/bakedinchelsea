@@ -4,7 +4,7 @@
 
 import { returnPath, withFlash } from "../admin/shared/ui.js";
 import { PAGE_SIZE, SHOWS } from "../admin/shared/waitlist.js";
-import { getPopup, listPopups, startRounds, stopRounds } from "../db/popups.js";
+import { getPopup, listPopups, setRelease, startRounds, stopRounds } from "../db/popups.js";
 import { emailsAndSales, priorityTold } from "../db/priority.js";
 import {
   closeWaitlistNow,
@@ -19,6 +19,7 @@ import {
   listWaitlists,
   menuCakes,
   openInvitations,
+  releaseToSend,
   revokeInvite,
   setNote,
   setPick,
@@ -27,7 +28,7 @@ import {
 } from "../db/waitlist.js";
 import { dateTime, todayInMalaysia } from "../domain/dates.js";
 import { earlyFrom, earlyUntil, inviteOnly, mytInstant, mytParts } from "../domain/popup.js";
-import { daytime, KEEP, listTurnEnds, nextDaytime, toOpen } from "../domain/rounds.js";
+import { daytime, EACH, KEEP, keepAfter, listTurnEnds, nextDaytime, toOpen } from "../domain/rounds.js";
 import { BEEN, offerOf, opensBeforeWaitlistCloses, SOURCES, waitlistPhase } from "../domain/waitlist.js";
 import { inviteUrl } from "../emails/waitlist.js";
 import { field } from "../http.js";
@@ -141,8 +142,11 @@ async function chosenWaitlist(c, id) {
 async function roundsView(c, live, plan) {
   if (!live) return null;
   const { rounds } = live.popup;
-  const told = live.popup.listOpen ? [...(await priorityTold(c.env.DB, live.popup.id, c.now)).values()] : [];
-  const keep = rounds?.keep ?? Math.min(KEEP, live.kept);
+  const [told, everyone] = await Promise.all([
+    live.popup.listOpen ? priorityTold(c.env.DB, live.popup.id, c.now).then((m) => [...m.values()]) : [],
+    rounds ? releaseToSend(c.env.DB, live.popup.id, c.now) : null,
+  ]);
+  const keep = rounds ? keepAfter(live, rounds) : Math.min(KEEP, live.kept);
   return {
     on: rounds !== null,
     problem: roundsProblem(live, c.now),
@@ -153,6 +157,17 @@ async function roundsView(c, live, plan) {
     openedAt: rounds?.openedAt ?? null,
     /** How many slices open to the waitlist then. */
     opens: toOpen(live, keep),
+    /** Opening some of every cake to the whole waitlist at once instead: how many, to how many people, and from what. */
+    release: everyone && {
+      each: rounds?.each ?? null,
+      suggested: EACH,
+      people: everyone.people.length,
+      told: everyone.told,
+      stock: {
+        poolLeft: live.inv.poolLeft,
+        flavours: live.inv.flavours.map(({ slug, preorderable, released }) => ({ slug, preorderable, released })),
+      },
+    },
     answering: plan.answering,
     expected: plan.expected,
     inviting: plan.invite.length,
@@ -549,6 +564,26 @@ export async function startAutomatic(c, form) {
   await startRounds(c.env.DB, live.popup.id, { keep, listUntil }, c.now);
   c.waitUntil(runWaitlistSchedules(c.env, c.now));
   return { to: withFlash(to, "rounds_started") };
+}
+
+/**
+ * With automatic invitations on, open `each` slices of every cake to the whole waitlist at once when the list's turn
+ * ends, or now if it has, instead of inviting people in order. Without a number, go back to that. The cron sends the
+ * email: it has the time to reach everyone.
+ * @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>}
+ */
+export async function openToEveryone(c, form) {
+  const w = await waitlistOf(c, form);
+  if (!w) return { to: "/admin/waitlist" };
+  const live = w.popupId ? await livePopup(c.env.DB, w.popupId, c.now) : null;
+  const problem = roundsProblem(live, c.now);
+  if (problem || !live) return { error: problem ?? "Select a linked pop-up first." };
+  if (!live.popup.rounds) return { error: "Start automatic invitations first." };
+  const typed = field(form, "each", 5);
+  if (typed && !/^[1-9]\d*$/.test(typed)) return { error: "Enter a whole number, 1 or more.", field: "each" };
+  if (!(await setRelease(c.env.DB, live.popup.id, Number(typed) || null)))
+    return { error: "Everyone has been emailed already. Stop automatic invitations to close their links." };
+  return { to: withFlash(`/admin/waitlist?w=${w.id}`, typed ? "release_set" : "release_unset") };
 }
 
 /** Stop them. Whoever is invited stays invited. @param {AdminCtx} c @param {FormData} form @returns {Promise<ActionResult>} */

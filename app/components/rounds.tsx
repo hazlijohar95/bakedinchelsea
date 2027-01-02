@@ -4,8 +4,9 @@
 import { useState } from "react";
 import { count } from "../../worker/admin/shared/ui.js";
 import { shortMoment } from "../../worker/domain/dates.js";
+import { releaseSize } from "../../worker/domain/rounds.js";
 import type { getWaitlist } from "../server/waitlist";
-import { startAutomatic, stopAutomatic } from "../server/waitlist";
+import { openToEveryone, startAutomatic, stopAutomatic } from "../server/waitlist";
 import { ActionForm, Field } from "./forms";
 import { A, Help } from "./ui";
 
@@ -108,9 +109,79 @@ function Start(props: Props) {
   );
 }
 
+type Release = NonNullable<Rounds["release"]>;
+
+/** What opening `each` of every cake to everyone at once means, with the real numbers. */
+function everyoneAtOnce({ rounds }: Props, { people: n, stock }: Release, each: number) {
+  const open = releaseSize({ inv: stock }, each);
+  const rest = stock.poolLeft - open;
+  return `${people(n)} on the waitlist without a pass ${n === 1 ? "is" : "are"} emailed at once, including those already invited. Up to ${count(each, "slice")} of every cake, ${open} in all, go to whoever pays first.${rest ? ` The other ${rest} stay for people you invited${rounds.keep ? " and the priority list" : ""}.` : ""}`;
+}
+
+/** Instead of inviting people in order: some of every cake, to everyone, at the same moment. */
+function Everyone(props: Props & { release: Release }) {
+  const { v, rounds, release } = props;
+  const [typed, setTyped] = useState(String(release.each ?? release.suggested));
+  const each = Math.max(1, Math.trunc(Number(typed)) || 1);
+  const when = rounds.openedAt ? "Within 10 minutes" : shortMoment(rounds.listUntil);
+  const what = everyoneAtOnce(props, release, each);
+  return (
+    <>
+      <ActionForm action={openToEveryone} hidden={{ waitlistId: v.waitlist.id }} className="stack" guard={false}>
+        <Field
+          label={release.each ? "Slices of every cake" : "Or email everyone at once: slices of every cake"}
+          name="each"
+          className="narrow"
+          hint={each === release.each ? undefined : `${when}: ${what}`}
+        >
+          {(c) => (
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              required
+              {...c}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+            />
+          )}
+        </Field>
+        <div className="row">
+          <button
+            type="submit"
+            className="btn"
+            data-confirm={`${release.each ? "Change how many slices are open to everyone" : "Email everyone at once"}?\n\n${when}: ${what}${release.each ? "" : "\n\nNobody else is invited in ranking order."}`}
+          >
+            {release.each ? "Save" : "Email everyone at once"}
+          </button>
+        </div>
+      </ActionForm>
+      {release.each && !rounds.openedAt ? (
+        <ActionForm action={openToEveryone} hidden={{ waitlistId: v.waitlist.id, each: "" }}>
+          <button type="submit" className="btn">
+            Invite in ranking order instead
+          </button>
+        </ActionForm>
+      ) : null}
+    </>
+  );
+}
+
+/** How the slices open to everyone stand, before and after they open. */
+function standingForAll(props: Props, release: Release, each: number) {
+  const { rounds } = props;
+  if (!rounds.openedAt)
+    return `Priority list's turn until ${shortMoment(rounds.listUntil)}. Then ${everyoneAtOnce(props, release, each)}`;
+  const taken = release.stock.flavours.reduce((n, f) => n + f.released, 0);
+  const left = releaseSize({ inv: release.stock }, each);
+  return `Open to the whole waitlist. ${people(release.told)} emailed, ${count(taken, "slice")} taken and ${left} left. Another ${release.stock.poolLeft - left} are for people you invited and the priority list.`;
+}
+
 /** What they are doing now, and what comes next. */
-function standing({ v, rounds, popup }: Props) {
+function standing(props: Props) {
+  const { v, rounds, popup } = props;
   if (rounds.problem) return rounds.problem;
+  if (rounds.release?.each) return standingForAll(props, rounds.release, rounds.release.each);
   if (!rounds.openedAt)
     return `Priority list's turn until ${shortMoment(rounds.listUntil)}. ${people(rounds.list.waiting)} invited ${rounds.list.waiting === 1 ? "hasn't" : "haven't"} ordered. Then ${rounds.keep ? `${count(Math.min(rounds.keep, rounds.kept), "slice")} stay reserved for it and ` : ""}${rounds.opens} open to the waitlist.`;
   const kept = rounds.kept ? `, and ${rounds.kept} reserved for the priority list` : "";
@@ -141,12 +212,15 @@ export function AutomaticInvitations({ v }: { v: Ready }) {
       {rounds.on ? (
         <>
           <p>{standing({ v, rounds, popup })}</p>
+          {rounds.release && !rounds.problem ? (
+            <Everyone v={v} rounds={rounds} popup={popup} release={rounds.release} key={rounds.release.each} />
+          ) : null}
           <div className="row">
             <ActionForm action={stopAutomatic} hidden={{ waitlistId: v.waitlist.id }}>
               <button
                 type="submit"
                 className="btn"
-                data-confirm="Stop automatic invitations? Nobody new is invited or reminded. Invitations already sent still work, and reserved slices stay as they are now."
+                data-confirm="Stop automatic invitations? Nobody new is invited or reminded. Invitations already sent still work, and reserved slices stay as they are now. Links emailed to the whole waitlist at once stop working."
               >
                 Stop
               </button>

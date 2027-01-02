@@ -13,6 +13,8 @@ import {
   OPEN_CHECKOUT,
   OWN_CHECKOUT,
   onList,
+  released,
+  releasedTo,
   text,
   withEvent,
 } from "./rows.js";
@@ -43,6 +45,8 @@ import {
  * @property {string | null} clientKey
  * @property {number} unpaidMax  Slices this network may hold unpaid at the pop-up (unpaidSlicesMax).
  * @property {string | null} [priorityId]  The priority-list entry whose early access this pass uses.
+ * @property {{ entryId: string, each: number } | null} [release]  It is one of the slices opened to the whole waitlist at once,
+ *   `each` of every flavour, by this signup's link.
  * @property {boolean} [onList]  That entry is a place on the list, not a waitlist invitation: the list's slices are open to it.
  * @property {boolean} [passport]  It uses a passport reward for early access.
  * @property {string[]} [replaces]  Ids of the buyer's own unpaid checkouts this one takes the place of.
@@ -59,6 +63,9 @@ const personPasses = (p) => `o.popup_id = ${p.popup} AND ${holding("o")} AND ${n
   AND o.email_key = ${p.emailKey} AND o.phone = ${p.phone}
   AND (o.status <> 'pending_payment' OR o.client_key IS NOT DISTINCT FROM ${p.clientKey}::text)`;
 
+/** A pass that came by no link or place of its own: the general sale, or a passport. @param {string} alias */
+const generalSale = (alias) => `${alias}.priority_id IS NULL AND NOT ${released(alias)}`;
+
 /** @param {Date} now */
 const lapsedSince = (now) => new Date(now.getTime() - LAPSED_COUNTS_MS).toISOString();
 
@@ -70,7 +77,7 @@ const lapsedSince = (now) => new Date(now.getTime() - LAPSED_COUNTS_MS).toISOStr
 const heldUnpaid = (
   p,
 ) => `(SELECT COALESCE(SUM(CASE WHEN o.status = 'pending_payment' AND o.hold_until > ?1 THEN 2 ELSE 1 END * o.cakes), 0)
-  FROM orders o WHERE o.client_key = ${p.clientKey} AND o.kind = 'popup' AND o.popup_id = ${p.popup} AND o.priority_id IS NULL
+  FROM orders o WHERE o.client_key = ${p.clientKey} AND o.kind = 'popup' AND o.popup_id = ${p.popup} AND ${generalSale("o")}
     AND o.status IN ('pending_payment', 'expired') AND o.paid_at IS NULL AND o.hold_until > ${p.since}
     AND ${notReplaced("o", p.replaces)})`;
 
@@ -100,7 +107,7 @@ const passportCounts = (p) => ({
     WHERE o.kind = 'popup' AND o.status = 'collected' AND o.email_key = ${p.emailKey} AND o.phone = ${p.phone})`,
   used: `(SELECT COUNT(*) FROM orders o JOIN popups early ON early.id = o.popup_id
     WHERE o.email_key = ${p.emailKey} AND o.phone = ${p.phone} AND ${holding("o")} AND ${notReplaced("o", p.replaces)}
-      AND o.priority_id IS NULL
+      AND ${generalSale("o")}
       AND (early.invite_only = 1 OR (early.opens_at IS NOT NULL AND instant(o.created_at) < instant(early.opens_at))))`,
 });
 
@@ -109,7 +116,8 @@ const passportCounts = (p) => ({
  * left (stock minus passes minus the tally), the pre-order pool has room after the walk-in reserve and, for anyone off
  * the priority list, after what is still kept for the list, the person stays within the limit across their passes, the
  * collection window has room, their network stays within its open checkouts and the slices it may hold on them (a place
- * on the list or an invitation needs no such limit), and the early access it uses, if any, is still there and unused.
+ * on the list, an invitation or the link sent to everyone needs no such limit), and the early access it uses, if any, is
+ * still there and unused. One of the slices opened to the whole waitlist has to be left of every flavour on it, too.
  * The checkouts it replaces don't
  * count: they are cancelled once it can be paid. Writes run one at a time (see worker/database.js), so two buyers can
  * never both take the last slice, nor two checkouts the same early access.
@@ -133,11 +141,17 @@ export async function insertPassIfRoom(db, p, now) {
            AND (?16::text IS NULL OR (
              EXISTS (SELECT 1 FROM priority_list l WHERE l.id = ?16 AND (l.popup_id IS NULL OR l.popup_id = ?13))
              AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.priority_id = ?16 AND ${others})))
+           AND (?24::text IS NULL OR (
+             NOT EXISTS (SELECT 1 FROM orders o WHERE ${releasedTo("o", "?24::text")} AND o.popup_id = ?13 AND ${others})
+             AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(?15::jsonb) AS j (line)
+               WHERE (SELECT COALESCE(SUM(oi.qty), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id
+                 WHERE o.popup_id = ?13 AND ${released("o")} AND oi.slug = j.line ->> 'slug' AND ${others})
+                 + (j.line ->> 'qty')::int > ?25::int)))
            AND (?18::int = 0 OR ${passport.stamps} / ${STAMPS_FOR_REWARD} > ${passport.used})
-           AND (?12::text IS NULL OR ?16::text IS NOT NULL OR (SELECT COUNT(*) FROM orders o
-             WHERE o.client_key = ?12 AND o.kind = 'popup' AND o.status = 'pending_payment' AND o.priority_id IS NULL
+           AND (?12::text IS NULL OR ?16::text IS NOT NULL OR ?24::text IS NOT NULL OR (SELECT COUNT(*) FROM orders o
+             WHERE o.client_key = ?12 AND o.kind = 'popup' AND o.status = 'pending_payment' AND ${generalSale("o")}
                AND ${others}) < ?19::int)
-           AND (?12::text IS NULL OR ?16::text IS NOT NULL OR ${heldUnpaid({ popup: "?13", clientKey: "?12", replaces: "?17", since: "?23" })}
+           AND (?12::text IS NULL OR ?16::text IS NOT NULL OR ?24::text IS NOT NULL OR ${heldUnpaid({ popup: "?13", clientKey: "?12", replaces: "?17", since: "?23" })}
              + 2 * ?9 <= 2 * ?22::int)
            AND (SELECT COALESCE(SUM(stock), 0) FROM popup_flavours WHERE popup_id = ?13) - p.walkin_reserve
              - (SELECT COALESCE(SUM(o.cakes), 0) FROM orders o WHERE o.popup_id = ?13 AND ${others})
@@ -183,6 +197,8 @@ export async function insertPassIfRoom(db, p, now) {
         p.pointsEarn ?? 0,
         p.unpaidMax,
         lapsedSince(now),
+        p.release?.entryId ?? null,
+        p.release?.each ?? 0,
       ),
     ...p.lines.map((l, i) =>
       db
@@ -198,6 +214,16 @@ export async function insertPassIfRoom(db, p, now) {
          SELECT ?1, ${beganAt("?3", "?2")}, 'pending_payment', 'customer' WHERE EXISTS (SELECT 1 FROM orders WHERE id = ?1)`,
       )
       .bind(p.id, at, ids),
+    ...(p.release
+      ? [
+          db
+            .prepare(
+              `INSERT INTO notifications (kind, ref, recipient, sent_at)
+               SELECT 'release_pass', ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM orders WHERE id = ?1)`,
+            )
+            .bind(p.id, p.release.entryId, at),
+        ]
+      : []),
   ]);
   return inserted.meta.changes === 1;
 }
@@ -210,7 +236,9 @@ export async function insertPassIfRoom(db, p, now) {
  */
 export async function openCheckouts(db, { clientKey, replaces }, now) {
   const { results } = await db
-    .prepare(`SELECT ${OWN_CHECKOUT}, popup_id, priority_id FROM orders WHERE ${OPEN_CHECKOUT} AND kind = 'popup'`)
+    .prepare(
+      `SELECT ${OWN_CHECKOUT}, popup_id, priority_id, ${released("orders")} AS released FROM orders WHERE ${OPEN_CHECKOUT} AND kind = 'popup'`,
+    )
     .bind(now.toISOString(), clientKey, replaces.key, replaces.id)
     .all();
   return results.map((r) => ({
@@ -219,8 +247,8 @@ export async function openCheckouts(db, { clientKey, replaces }, now) {
     began: text(r.began),
     popupId: text(r.popup_id),
     paymentId: nullable(r.payment_id),
-    /** It uses a place on the priority list or an invitation. */
-    placed: nullable(r.priority_id) !== null,
+    /** It uses a place on the priority list, an invitation or the link sent to everyone. */
+    placed: nullable(r.priority_id) !== null || num(r.released) > 0,
   }));
 }
 
@@ -264,6 +292,7 @@ export async function slicesHeldBy(db, popupId, { emailKey, phone, clientKey }, 
  * @property {string[]} swappedIn  Flavours handed over in place of damaged slices, one slug per slice.
  * @property {boolean} paidAfterCancel
  * @property {string | null} refundedAt  When Marina recorded refunding it in CHIP.
+ * @property {string | null} releasedTo  The signup whose link bought it, from the slices opened to the whole waitlist at once.
  * @property {boolean} toldCancelled  Its holder was emailed that this pass alone is cancelled.
  */
 
@@ -292,6 +321,7 @@ function toPass(r, items) {
     swappedIn: typeof r.swapped_in === "string" && r.swapped_in ? r.swapped_in.split(",") : [],
     paidAfterCancel: num(r.paid_after_cancel) > 0,
     refundedAt: nullable(r.refunded_at),
+    releasedTo: nullable(r.released_to),
     toldCancelled: num(r.told_cancelled) > 0,
   };
 }
@@ -305,7 +335,8 @@ const PASS_SELECT = `SELECT o.*,
   (SELECT COUNT(*) FROM order_events e WHERE ${SINCE_UNDO}) AS handovers,
   (SELECT string_agg(t.slug, ',' ORDER BY t.at) FROM popup_tally t WHERE t.popup_id = o.popup_id AND t.order_id = o.id AND t.kind = 'replacement') AS swapped_in,
   (SELECT COUNT(*) FROM order_events e WHERE e.order_id = o.id AND e.actor = ?1) AS paid_after_cancel,
-  EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'pass_cancelled' AND n.ref = o.id) AS told_cancelled
+  EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'pass_cancelled' AND n.ref = o.id) AS told_cancelled,
+  (SELECT n.recipient FROM notifications n WHERE n.kind = 'release_pass' AND n.ref = o.id) AS released_to
   FROM orders o`;
 
 /**

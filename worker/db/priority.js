@@ -4,7 +4,7 @@
 import { emailKey, LAST_CALL_AGE_MS } from "../domain/popup.js";
 import { REMIND_AFTER_MS, REMIND_UNTIL_MS } from "../domain/rounds.js";
 import { claim, sendable } from "./ledger.js";
-import { CONFIRMED_SQL, holding, num, text } from "./rows.js";
+import { CONFIRMED_SQL, holding, num, released, text } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/order.js").Status} Status */
@@ -337,7 +337,7 @@ export async function tellPriorityAgain(db, id, popupId, sentAt) {
 
 /**
  * How a pop-up's early access went for the priority list, and which way in each paid pass used: a place on the list, a
- * waitlist invitation, or neither (the general sale, or a passport). A place removed since still counts as the list's.
+ * waitlist invitation or the slices opened to the whole waitlist, or neither (the general sale, or a passport). A place removed since still counts as the list's.
  * @param {Database} db @param {string} popupId
  */
 export async function waysIn(db, popupId) {
@@ -353,7 +353,7 @@ export async function waysIn(db, popupId) {
       .bind(popupId),
     db
       .prepare(
-        `SELECT CASE WHEN o.priority_id IS NULL THEN 'open' WHEN i.waitlist_entry_id IS NULL THEN 'list' ELSE 'waitlist' END AS way,
+        `SELECT CASE WHEN ${released("o")} THEN 'waitlist' WHEN o.priority_id IS NULL THEN 'open' WHEN i.waitlist_entry_id IS NULL THEN 'list' ELSE 'waitlist' END AS way,
            COUNT(*) AS paid, COUNT(*) FILTER (WHERE o.status = 'collected') AS collected
          FROM orders o LEFT JOIN priority_list i ON i.id = o.priority_id
          WHERE o.kind = 'popup' AND o.popup_id = ?1 AND o.status IN (${CONFIRMED_SQL}) GROUP BY 1`,
@@ -401,7 +401,7 @@ export async function emailsAndSales(db, popupId) {
       .bind(popupId),
     db
       .prepare(
-        `SELECT COALESCE(o.paid_at, o.created_at) AS paid_at, o.total_sen, o.cakes, o.priority_id FROM orders o
+        `SELECT COALESCE(o.paid_at, o.created_at) AS paid_at, o.total_sen, o.cakes, o.priority_id, ${released("o")} AS released FROM orders o
          WHERE o.kind = 'popup' AND o.popup_id = ?1 AND o.status IN (${CONFIRMED_SQL}) ORDER BY 1`,
       )
       .bind(popupId),
@@ -422,7 +422,7 @@ export async function emailsAndSales(db, popupId) {
       // A place removed since still counts as the list's.
       ...(r.priority_id
         ? (byId.get(text(r.priority_id)) ?? { way: /** @type {const} */ ("list"), emailedAt: null })
-        : { way: /** @type {const} */ ("open"), emailedAt: null }),
+        : { way: /** @type {"waitlist" | "open"} */ (r.released ? "waitlist" : "open"), emailedAt: null }),
     })),
   };
 }

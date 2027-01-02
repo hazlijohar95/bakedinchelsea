@@ -27,6 +27,7 @@ import {
   emailKey,
   eventDate,
   inviteOnly,
+  OPEN_ALREADY,
   OPEN_PASSES_PER_CLIENT,
   opensAt,
   parsePreorder,
@@ -39,6 +40,7 @@ import {
   welcomesWalkins,
   windowsOf,
 } from "../domain/popup.js";
+import { releasing } from "../domain/rounds.js";
 import { popupWaitlist } from "../domain/waitlist.js";
 import { clientKeyOf } from "../guard.js";
 import { edgeCached, isEmail, json, jsonBody, page, sameOrigin, str } from "../http.js";
@@ -195,10 +197,19 @@ async function popupShow(env, url, id, visitor) {
     getSettings(env.DB),
   ]);
   if (!found) return null;
+  // The link of someone who isn't invited is nobody's invitation once those slices have closed again, or before they open.
+  const invite = visitor.invite?.released && !found.view.released ? null : visitor.invite;
   // Marina has let them in already, or they say they have early access and may be on the priority list. Checkout checks.
-  const told = visitor.invite?.told || (visitor.early && found.view.listOnly);
+  const told = invite?.told || (visitor.early && found.view.listOnly);
   const view = told ? forList(found.view) : found.view;
-  return page(pageOf({ ...found, view }, env, url, { menu, slicesOnly: settings.website === "popup", ...visitor }));
+  return page(
+    pageOf({ ...found, view }, env, url, {
+      menu,
+      slicesOnly: settings.website === "popup",
+      early: visitor.early,
+      invite,
+    }),
+  );
 }
 
 /**
@@ -242,13 +253,14 @@ async function invitation(d1, url, popupId) {
   const who = await invitee(d1, link, popupId, new Date());
   if (!who) return null;
   const pass = await paidPassOf(d1, who, popupId);
-  const { name, email, phone, link: proof, placeId, told } = who;
+  const { name, email, phone, link: proof, placeId, released, told } = who;
   return {
     name,
     email,
     phone,
     link: proof,
     onList: placeId !== null,
+    released,
     told,
     pass: pass ? `/pass/${pass.id}?k=${pass.accessKey}` : null,
   };
@@ -258,7 +270,8 @@ const ID = /^[0-9a-f-]{36}$/;
 
 /**
  * Who a personal link was sent to: the signup its secret proves, when it is an invitation to this pop-up, or the place
- * on the priority list it names.
+ * on the priority list it names. `released`: a signup of this pop-up's waitlist that isn't invited, whose link counts
+ * only while some slices are open to all of it.
  * @param {Database} d1 @param {unknown} link  `{ w, k }` or `{ p }`, as the link and the page's checkout carry them.
  * @param {string} popupId @param {Date} now
  */
@@ -266,13 +279,16 @@ async function invitee(d1, link, popupId, now) {
   const { w, k, p } = link !== null && typeof link === "object" ? /** @type {Record<string, unknown>} */ (link) : {};
   if (typeof p === "string" && ID.test(p)) {
     const place = await priorityPlace(d1, p, popupId, now);
-    return place && { ...place, link: { p }, signupId: null, placeId: place.id };
+    return place && { ...place, link: { p }, signupId: null, placeId: place.id, released: false };
   }
   if (typeof w !== "string" || typeof k !== "string" || !ID.test(w)) return null;
   const entry = await entryKeys(d1, w);
-  if (!entry || entry.invitePopupId !== popupId || !sameSecret(k, entry.accessKey)) return null;
+  if (!entry || !sameSecret(k, entry.accessKey)) return null;
+  const released = entry.invitePopupId !== popupId;
+  if (released && entry.popupId !== popupId) return null;
   const { name, email, phone } = entry;
-  return { name, email, phone, link: { w, k }, signupId: entry.id, placeId: null, told: entry.inviteOpen };
+  const told = released || entry.inviteOpen;
+  return { name, email, phone, link: { w, k }, signupId: entry.id, placeId: null, released, told };
 }
 
 /** Published pop-ups for the home page, oldest first, as the content.js list used to be. @param {Env} env */
@@ -362,26 +378,30 @@ const notEarly = (popup) =>
 
 /**
  * How a buyer may pre-order in an early window: with their waitlist invitation or a place on the priority list, which
- * the pass then uses, or with a passport reward. Null when they may not. They show who they are with their personal
+ * the pass then uses, with the link sent to the whole waitlist while some slices are open to it, or with a passport
+ * reward. Null when they may not. They show who they are with their personal
  * link, or by being signed in with the email the order is for (`account`): an email and a phone anyone could have typed
  * don't count. `except` leaves out the checkouts a new one is about to replace, so replacing an early checkout doesn't
  * spend early access twice. `letInOnly`: early access hasn't opened, so only who Marina has let in already may order:
  * told on the priority list, or invited from the waitlist to order now.
- * @param {Database} d1 @param {string} popupId
+ * @param {Database} d1 @param {Popup} popup
  * @param {{ emailKey: string, phone: string, invite: unknown, account: { emailKey: string } | null, letInOnly: boolean }} who
  * @param {Date} now @param {string[]} except
- * @returns {Promise<{ priorityId: string | null, onList: boolean, passport: boolean } | null>}
+ * @returns {Promise<{ priorityId: string | null, release: { entryId: string, each: number } | null, onList: boolean, passport: boolean } | null>}
  */
-async function earlyAccessOf(d1, popupId, { emailKey, phone, invite, account, letInOnly }, now, except) {
-  const invited = await invitee(d1, invite, popupId, now);
+async function earlyAccessOf(d1, popup, { emailKey, phone, invite, account, letInOnly }, now, except) {
+  const invited = await invitee(d1, invite, popup.id, now);
   const accountKey = account?.emailKey === emailKey ? emailKey : null;
   const [signupId, placeId] = [invited?.signupId ?? null, invited?.placeId ?? null];
   const [place, card] = await Promise.all([
-    priorityFor(d1, { accountKey, signupId, placeId, letInOnly }, popupId, now, except),
+    priorityFor(d1, { accountKey, signupId, placeId, letInOnly }, popup.id, now, except),
     accountKey && !letInOnly ? passportOf(d1, { emailKey, phone }, now, except) : { stamps: 0, used: 0 },
   ]);
-  if (place) return { priorityId: place.id, onList: place.onList, passport: false };
-  return passport(card.stamps, card.used).rewards > 0 ? { priorityId: null, onList: false, passport: true } : null;
+  const way = { priorityId: null, release: null, onList: false, passport: false };
+  if (place) return { ...way, priorityId: place.id, onList: place.onList };
+  const each = releasing(popup) && invited?.released && popup.rounds?.each;
+  if (each && signupId) return { ...way, release: { entryId: signupId, each } };
+  return passport(card.stamps, card.used).rewards > 0 ? { ...way, passport: true } : null;
 }
 
 /**
@@ -405,8 +425,9 @@ async function earlyCheck(request, env) {
   const mine = open.filter((o) => o.own && o.popupId === popup.id).map((o) => o.id);
   const letInOnly = now.getTime() < Date.parse(earlyFrom(popup) ?? "");
   const buyer = { emailKey: key, phone, invite: body.invite, account, letInOnly };
-  const early = await earlyAccessOf(env.DB, popup.id, buyer, now, mine);
-  return json(early ? { early: true, onList: early.onList } : { early: false, message: notEarly(popup) });
+  const early = await earlyAccessOf(env.DB, popup, buyer, now, mine);
+  const share = early?.onList ? "left" : early?.release ? "forAll" : "forOthers";
+  return json(early ? { early: true, share } : { early: false, message: notEarly(popup) });
 }
 
 /** @param {Request} request @param {Env} env */
@@ -458,7 +479,7 @@ async function placePreorder(request, env) {
     const letInOnly = live.phase !== "early";
     early = await earlyAccessOf(
       env.DB,
-      popup.id,
+      popup,
       { emailKey: key, phone, invite: body.invite, account, letInOnly },
       now,
       replaces,
@@ -491,6 +512,7 @@ async function placePreorder(request, env) {
   if (
     clientKey &&
     !early?.priorityId &&
+    !early?.release &&
     (others.length >= OPEN_PASSES_PER_CLIENT || !(await mayHoldUnpaid(env.DB, unpaid, now)))
   )
     return refuse(
@@ -500,13 +522,11 @@ async function placePreorder(request, env) {
 
   const who = { emailKey: key, phone, clientKey };
   const onList = early?.onList ?? false;
-  const before = preorderProblem(
-    popup,
-    live,
-    preorder,
-    await slicesHeldBy(env.DB, popup.id, who, replaces, now),
-    onList,
-  );
+  const release = early?.release ?? null;
+  const way = { onList, each: release?.each ?? null };
+  const before =
+    linkUsed(passes, release, replaces) ??
+    preorderProblem(popup, live, preorder, await slicesHeldBy(env.DB, popup.id, who, replaces, now), way);
   if (before) return refuse(before, 409);
 
   const pass = {
@@ -532,6 +552,7 @@ async function placePreorder(request, env) {
     clientKey,
     unpaidMax,
     priorityId: early?.priorityId ?? null,
+    release,
     onList,
     passport: early?.passport ?? false,
     replaces,
@@ -548,7 +569,8 @@ async function placePreorder(request, env) {
       now,
     );
     return refuse(
-      preorderProblem(popup, left, preorder, slices, onList) ??
+      linkUsed(stillMine, release, replaces) ??
+        preorderProblem(popup, left, preorder, slices, way) ??
         "The selected slices are no longer available. Refresh the page and select again.",
       409,
     );
@@ -562,6 +584,19 @@ async function placePreorder(request, env) {
   const payment = await openPayment(env, pass, products, mine);
   if (!payment.ok) return refuse(payment.error, payment.code === "conflict" ? 409 : 502);
   return json({ url: payment.url, orderId: pass.id, orderKey: pass.accessKey });
+}
+
+/**
+ * Why a link sent to the whole waitlist can't buy again, or null if it can: each makes one pre-order, whoever holds it
+ * and wherever they opened it. insertPassIfRoom decides; this only finds the words.
+ * @param {import("../db/passes.js").Pass[]} passes @param {{ entryId: string } | null} release @param {string[]} replaces
+ */
+function linkUsed(passes, release, replaces) {
+  const pass = passes.find(
+    (p) => release && p.releasedTo === release.entryId && p.status !== "cancelled" && !replaces.includes(p.id),
+  );
+  if (!pass) return null;
+  return pass.status === "pending_payment" ? OPEN_ALREADY : "Your link has already been used for a pre-order.";
 }
 
 /** @param {Popup} popup @param {import("../domain/popup.js").Phase} phase */

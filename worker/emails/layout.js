@@ -34,6 +34,8 @@ import { longMoment } from "../domain/dates.js";
  * @typedef {{ room: "butter" | "blush", cake: string }} Art  Butter for whole cakes, blush for pop-ups; `cake` is a slug.
  * @typedef {{ label: string, value: string, href?: string }} Fact
  * @typedef {{ title: string, detail?: string, amount?: string, art?: Art }} Item  `art` draws the cake beside it.
+ * @typedef {{ name: string, detail: string, photo: string | null, art: string }} Cake  `photo` is a studio photo's name
+ *   (domain/photos.js's inEmails). Without one it is drawn: `art` is a slug.
  * @typedef {{ kind: "text", text: string }
  *   | { kind: "facts", rows: Fact[], label?: string }
  *   | { kind: "items", items: Item[], off?: { label: string, amount: string }, total?: string }
@@ -42,6 +44,7 @@ import { longMoment } from "../domain/dates.js";
  *   | { kind: "note", text: string }
  *   | { kind: "section", text: string }
  *   | { kind: "code", code: string }
+ *   | { kind: "cakes", cakes: Cake[], href: string }
  *   | { kind: "list", items: string[], label?: string }} Block
  * @typedef {{ siteUrl: string, subject: string, preheader: string, art?: Art, heading: string, lede?: string,
  *   blocks: Block[], fromName?: string, list?: List }} Email  `siteUrl` is the origin the pictures and fonts are served from.
@@ -103,6 +106,8 @@ const LOGO = { path: "/assets/brand/logo-email.png", width: 164, height: 39 };
 export const ART = { width: 560, height: 280 };
 /** The cake beside a line of an order, square. */
 export const THUMB = 56;
+/** A photo of a cake, two side by side in the card. tools/email-photos.mjs makes them over twice this. */
+const PHOTO = 232;
 
 /** A cake that isn't drawn yet borrows the first. @param {string} siteUrl @param {Art} art @param {"" | "-small"} [size] */
 const artUrl = (siteUrl, { room, cake }, size = "") =>
@@ -202,6 +207,51 @@ const ItemRow = ({ siteUrl, item }) =>
       ),
   );
 
+/** A cake in its half of the card: its photo, its name and a line about it. @param {{ siteUrl: string, cake: Cake, href: string }} props */
+const CakeCell = ({ siteUrl, cake, href }) =>
+  h(
+    Fragment,
+    null,
+    h(
+      Link,
+      { href },
+      h(Img, {
+        src: cake.photo
+          ? `${siteUrl}/assets/email/${cake.photo}.jpg`
+          : artUrl(siteUrl, { room: "blush", cake: cake.art }),
+        width: PHOTO,
+        alt: cake.name,
+        style: {
+          width: "100%",
+          maxWidth: `${PHOTO}px`,
+          height: "auto",
+          borderRadius: "18px",
+          fontFamily: SANS,
+          color: INK,
+        },
+      }),
+    ),
+    h(
+      Text,
+      {
+        className: "fg",
+        style: { ...S.text, margin: "10px 0 0", fontFamily: SERIF, fontSize: "21px", lineHeight: "25px" },
+      },
+      cake.name,
+    ),
+    h(
+      Text,
+      {
+        className: "muted",
+        style: { ...S.text, margin: "2px 0 0", fontSize: "14px", lineHeight: "20px", color: MUTED },
+      },
+      cake.detail,
+    ),
+  );
+
+/** @template T @param {T[]} items @returns {T[][]} */
+const inPairs = (items) => items.flatMap((_, i) => (i % 2 ? [] : [items.slice(i, i + 2)]));
+
 /** @param {{ siteUrl: string, block: Block }} props */
 function BlockView({ siteUrl, block }) {
   switch (block.kind) {
@@ -244,6 +294,27 @@ function BlockView({ siteUrl, block }) {
             },
           },
           block.code,
+        ),
+      );
+    case "cakes":
+      return h(
+        Section,
+        { style: { margin: "4px 0 12px" } },
+        inPairs(block.cakes).map((pair, i) =>
+          row(
+            { key: i },
+            ...[0, 1].map((side) =>
+              h(
+                Column,
+                {
+                  key: side,
+                  width: "50%",
+                  style: { width: "50%", padding: side ? "0 0 22px 8px" : "0 8px 22px 0", verticalAlign: "top" },
+                },
+                pair[side] && h(CakeCell, { siteUrl, cake: pair[side], href: block.href }),
+              ),
+            ),
+          ),
         ),
       );
     case "list":
@@ -525,6 +596,8 @@ function blockText(block) {
       return `> ${block.text}`;
     case "list":
       return [...(block.label ? [`${block.label}:`] : []), ...block.items.map((i) => `- ${oneLine(i)}`)].join("\n");
+    case "cakes":
+      return block.cakes.map((c) => `- ${oneLine(c.name)}: ${oneLine(c.detail)}`).join("\n");
     case "facts":
       return [
         ...(block.label ? [`${block.label}:`] : []),

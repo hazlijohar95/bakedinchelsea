@@ -18,7 +18,7 @@ import {
   welcomesWalkins,
   windowsOf,
 } from "./popup.js";
-import { listsTurn, toOpen } from "./rounds.js";
+import { keepAfter, listsTurn, releasedLeft, releasing, toOpen } from "./rounds.js";
 
 /** @typedef {import("./popup.js").Popup} Popup */
 /** @typedef {import("./popup.js").Usage} Usage */
@@ -55,6 +55,7 @@ export function liveWithout(live, passes, now) {
 export function publicView(live, waitlist) {
   const { popup: p, usage, inv, kept, phase, listPhase } = live;
   const forOthers = leftForOthers({ inv, kept });
+  const each = (releasing(p) && p.rounds?.each) || 0;
   return {
     id: p.id,
     title: p.title,
@@ -90,13 +91,19 @@ export function publicView(live, waitlist) {
     earlyUntil: earlyUntil(p),
     cutoffAt: cutoffAt(p),
     /** When slices kept for the priority list open to waitlist invitees, if automatic invitations will open some. */
-    othersFrom: p.rounds && listsTurn(p) && toOpen(live, p.rounds.keep) ? p.rounds.listUntil : null,
-    /** `forOthers`: what someone off the priority list could take, while slices are kept for the list. */
+    othersFrom: p.rounds && listsTurn(p) && toOpen(live, keepAfter(live, p.rounds)) ? p.rounds.listUntil : null,
+    /** Some of every cake are open to the whole waitlist, by the link in the email about it. */
+    released: each > 0,
+    /**
+     * `forOthers`: what someone off the priority list could take, while slices are kept for the list. `forAll`: what
+     * anyone on the waitlist could, of the slices opened to all of it at once.
+     */
     flavours: inv.flavours.map((f) => ({
       slug: f.slug,
       name: f.name,
       left: f.preorderable,
       forOthers: Math.min(f.left, forOthers),
+      forAll: Math.min(releasedLeft(f, each), forOthers),
       atTable: f.left,
     })),
     windows: windowsOf(p).map((w) => ({

@@ -41,6 +41,7 @@ import {
   loadWaitlistInsights,
   loadWaitlistOrder,
   loadWaitlistSettings,
+  openToEveryone,
   pickEntry,
   revoke,
   saveEntryNote,
@@ -2216,6 +2217,7 @@ test("a pop-up's emails can be read, added to and tested before any goes, and ca
       "priority_open",
       "priority_last",
       "waitlist_invite",
+      "waitlist_release",
       "waitlist_again",
       "waitlist_turn",
       "waitlist_nudge",
@@ -2756,4 +2758,119 @@ test("with nothing kept for the list, automatic invitations begin at once, and M
   const [live, w] = [await livePopup(env.DB, "popup-02", now), await getWaitlist(env.DB, "waitlist-01")];
   assert.ok(live && w);
   assert.equal(await invitesToMake(env.DB, { ...w, closesAt: myt(TEN_AM) }, live, now), null);
+});
+
+// ---- Everyone at once ----
+
+/** What the page shows at someone's own link, as it stands now. */
+async function pageAt(/** @type {{ id: string, access_key: string }} */ e) {
+  const url = new URL(`${ORIGIN}/popups/popup-02?w=${e.id}&k=${e.access_key}`);
+  return (await (await popupRoutes(new Request(url), env, ctx, url))?.text()) ?? "";
+}
+
+/** stuckPopup, with everyone's email confirmed but p29's, p28 set aside, and someone on the priority list on it too. */
+async function readyForAll() {
+  const list = await stuckPopup();
+  await join({ name: "Listed 5", email: "list5@example.com", phone: "013 000 0005" });
+  await sql().prepare("UPDATE waitlist_entries SET confirmed_at = created_at WHERE email <> 'p29@example.com'").run();
+  await sql().prepare("UPDATE waitlist_entries SET pick = -1 WHERE email = 'p28@example.com'").run();
+  await startAt(TEN_AM, { keep: "2" });
+  return list;
+}
+
+test("everyone at once: so many of every cake go to the whole waitlist, and the rest stay for those invited", async () => {
+  const list = await readyForAll();
+  const forAll = (/** @type {string} */ each) => run(openToEveryone, { waitlistId: "waitlist-01", each });
+  assert.match((await forAll("0")).error ?? "", /1 or more/);
+  assert.match((await forAll("5")).to ?? "", /m=release_set/);
+  assert.match((await forAll("")).to ?? "", /m=release_unset/);
+  assert.equal((await roundsAt(TEN_AM)).release?.each, null, "back to inviting in order");
+  assert.ok("to" in (await forAll("3")));
+  const shown = await roundsAt(TEN_AM);
+  // p4 to p27, and the one on the list as well. 6 are left: 3 for everyone, 2 kept, 1 more for those invited.
+  assert.deepEqual([shown.release?.each, shown.release?.people, shown.listUntil], [3, 25, myt(TEN_AM + DAY)]);
+
+  const turn = TEN_AM + DAY;
+  const early = await entryOf("p10@example.com");
+  assert.doesNotMatch(await pageAt(early), /Ready, set, cake/, "the link is nobody's until they open");
+  assert.equal(await takes("p10@example.com"), 403);
+  await cronAt(turn - 10 * MIN);
+  assert.deepEqual(emails, []);
+
+  await cronAt(turn);
+  const told = sentLike(/^3 slices of every cake\. First come, first served\.$/);
+  const everyone = [...Array.from({ length: 24 }, (_, i) => `p${i + 4}@example.com`), "list5@example.com"];
+  assert.deepEqual(told.sort(), everyone.sort());
+  assert.equal(emails.length, 25, "and no invitations, nor anything else");
+  const mailTo = (/** @type {string} */ to) => emails.find((m) => m.to === to)?.text ?? "";
+  assert.match(mailTo("p10@example.com"), /went to 25 people, for 3 slices/);
+  assert.doesNotMatch(mailTo("p10@example.com"), /personal invitation/);
+  assert.match(mailTo("p4@example.com"), /already have a personal invitation/);
+  assert.ok(
+    mailTo("list5@example.com").includes(`?p=${list[5].id}`),
+    "the list's own link, which can take what is kept",
+  );
+  assert.deepEqual([(await roundsAt(turn)).kept, (await roundsAt(turn)).left], [2, 4]);
+
+  // Five press at the same moment for three slices.
+  assert.match(await pageAt(early), /Ready, set, cake[\s\S]*3 left/);
+  const five = await Promise.all([10, 11, 12, 13, 14].map((i) => takes(`p${i}@example.com`)));
+  assert.deepEqual(five.sort(), [200, 200, 200, 409, 409]);
+  const late = await entryOf("p15@example.com");
+  assert.match(await pageAt(late), /They’ve all gone[\s\S]*All gone/);
+  const refused = await buy({
+    name: late.name,
+    email: late.email,
+    phone: late.phone,
+    ...oneSlice,
+    invite: { w: late.id, k: late.access_key },
+  });
+  assert.match(refused.body.error, /Black Forest has just gone/);
+
+  // The rest is still there for those invited, and then for the list.
+  assert.equal(await takes("p4@example.com"), 200);
+  assert.equal(await takes("p5@example.com"), 409);
+  const kept = await buy({ ...list[5], ...oneSlice, invite: { p: list[5].id } });
+  assert.equal(kept.status, 200, kept.body.error);
+
+  const after = await roundsAt(turn + HOUR);
+  assert.deepEqual([after.release?.told, after.release?.stock.flavours[0].released], [25, 3]);
+  const v = await loadWaitlist(signedIn(new Date(turn + HOUR)), {});
+  assert.ok("counts" in v && v.counts);
+  assert.equal(v.counts.invited, 1, "only p5 still holds an invitation: the email gave out none");
+  for (const later of [10 * MIN, 12 * HOUR, DAY, DAY + 12 * HOUR]) {
+    await cronAt(turn + later);
+    assert.deepEqual(emails, [], "nobody hears twice, and nobody else is invited");
+  }
+  assert.match((await forAll("")).error ?? "", /already/);
+});
+
+test("everyone at once: a link buys one slice, more can be opened, and stopping closes the links", async () => {
+  await readyForAll();
+  await run(openToEveryone, { waitlistId: "waitlist-01", each: "1" });
+  await cronAt(TEN_AM + DAY);
+  const [ten, eleven] = [await entryOf("p10@example.com"), await entryOf("p11@example.com")];
+  const by = (/** @type {{ id: string, access_key: string }} */ e, who = {}) =>
+    buy({ name: "Anyone", ...oneSlice, invite: { w: e.id, k: e.access_key }, ...who });
+  const first = await by(ten, { email: "p10@example.com", phone: ten.phone });
+  assert.equal(first.status, 200, first.body.error);
+  assert.equal(
+    (await by(eleven, { email: "p11@example.com", phone: eleven.phone })).status,
+    409,
+    "held until it is paid for",
+  );
+  await run(openToEveryone, { waitlistId: "waitlist-01", each: "3" });
+  const again = await by(ten, { email: "friend@example.com", phone: "0199998888" });
+  assert.equal(again.status, 409, "the link has been used, whatever details they type");
+  assert.match(again.body.error, /already have an open checkout/, "and not that the cake has gone");
+  await pay(first.body.orderId);
+  const spent = await by(ten, { email: "friend@example.com", phone: "0199998888" });
+  assert.match(spent.body.error, /link has already been used/);
+  assert.match(await pageAt(ten), /Pre-order confirmed/);
+  const aside = await entryOf("p28@example.com");
+  assert.notEqual((await by(aside, { email: "p28@example.com", phone: aside.phone })).status, 200, "set aside");
+
+  await run(stopAutomatic, { waitlistId: "waitlist-01" });
+  assert.equal((await by(eleven, { email: "p11@example.com", phone: eleven.phone })).status, 403);
+  assert.doesNotMatch(await pageAt(eleven), /Ready, set, cake/);
 });

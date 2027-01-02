@@ -3,11 +3,22 @@
 // it is recorded in the sent ledger before sending, and released if the send fails so a later run can retry.
 // A failed notification is logged, never fatal to the order.
 
-import { alertsSent, claim, claimWithin, emailsSent, recordFailure, release, sentAt, wasSent } from "./db/ledger.js";
+import {
+  alertsSent,
+  claim,
+  claimAll,
+  claimWithin,
+  emailsSent,
+  recordFailure,
+  release,
+  releaseAll,
+  sentAt,
+  wasSent,
+} from "./db/ledger.js";
 import { addDays, todayInMalaysia } from "./domain/dates.js";
 import * as messages from "./emails/messages.js";
 import { adminEmails } from "./env.js";
-import { sendWithResend } from "./resend.js";
+import { BATCH, ResendError, sendBatchWithResend, sendWithResend } from "./resend.js";
 import { errorName, logEvent } from "./security/log.js";
 
 /** @typedef {import("./env.js").Env} Env */
@@ -25,6 +36,7 @@ const SENDER_NAME = "Baked in Chelsea";
 const WAITLIST_KINDS = [
   "waitlist_joined",
   "waitlist_invite",
+  "waitlist_release",
   "waitlist_again",
   "waitlist_turn",
   "waitlist_nudge",
@@ -134,6 +146,54 @@ export const waitlistEmail = (env, kind, to, rendered, limit) =>
     await recordFailure(env.DB, kind, to.id, new Date());
     throw error;
   });
+
+/**
+ * The same waitlist email to everyone at once, a hundred to a request, for one that has to reach them all in the same
+ * minute. Each person hears once, like any other. If Resend refuses a hundred because of an address in it, they go one
+ * by one, so the others still hear; if it can't be reached, a later run tries them again.
+ * @template {{ id: string, email: string }} T
+ * @param {Env} env @param {Kind} kind @param {T[]} people @param {(person: T) => Rendered} render
+ */
+export async function waitlistEmailAll(env, kind, people, render) {
+  const oneByOne = (/** @type {T[]} */ some) =>
+    settle(
+      kind,
+      some.map((e) => waitlistEmail(env, kind, e, render(e))),
+    );
+  for (let i = 0; i < people.length; i += BATCH) {
+    const some = people.slice(i, i + BATCH);
+    if (!env.RESEND_API_KEY) {
+      await oneByOne(some);
+      continue;
+    }
+    const claimed = await claimAll(
+      env.DB,
+      kind,
+      some.map((e) => ({ ref: e.id, recipient: e.email })),
+      new Date(),
+    );
+    const mine = some.filter((e) => claimed.has(e.id));
+    if (!mine.length) continue;
+    const refs = mine.map((e) => e.id);
+    try {
+      const mails = mine.map((e) => {
+        const mail = render(e);
+        return { ...mail, to: e.email, from: env.MAIL_FROM, fromName: mail.fromName ?? SENDER_NAME };
+      });
+      await sendBatchWithResend(env, mails, `${kind}/${await digestOf(refs.join())}`);
+    } catch (error) {
+      logEvent("email_failed", { ref: kind, error: errorName(error) });
+      await releaseAll(env.DB, kind, refs);
+      if (error instanceof ResendError && (error.status === 422 || error.status === 400)) await oneByOne(mine);
+    }
+  }
+}
+
+/** @param {string} s */
+async function digestOf(s) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 /** @typedef {{ kinds: Kind[], total: number, batch: number }} Share  Emails in 24 hours of these kinds in all, and in one run. */
 

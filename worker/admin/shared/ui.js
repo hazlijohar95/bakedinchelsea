@@ -118,6 +118,8 @@ export const FLASH = {
   invited_now: "Pre-order access enabled. Invitation emails are sent within a few minutes.",
   invited_already: "Already invited. No new invitations sent.",
   rounds_started: "Automatic invitations started.",
+  release_set: "Everyone on the waitlist will be emailed at once.",
+  release_unset: "People will be invited in ranking order.",
   rounds_stopped: "Automatic invitations stopped. Invitations already sent still work.",
   shortlisted: "Added to shortlist.",
   set_aside: "Excluded. No email sent. View under Excluded to restore.",

@@ -57,9 +57,15 @@ Then list the new files for the admin's photo picker:
 node tools/photo-stems.mjs
 ```
 
-`npm run check` fails until the picker's list matches `site/assets/img/`.
+and make its copy for emails, which some mail apps can't show webp in:
 
-A pop-up's page shows each flavour's cake by the photo that leads it on the menu. A cake that isn't on the menu, like the Vamp, goes in `OFF_MENU` in `worker/popups/pages.js`.
+```bash
+node tools/email-photos.mjs
+```
+
+`npm run check` fails until the picker's list matches `site/assets/img/`, and until every studio photo has its copy.
+
+A pop-up's page shows each flavour's cake by the photo that leads it on the menu. A cake that isn't on the menu, like the Vamp, goes in `OFF_MENU` in `worker/domain/photos.js`.
 
 To put the cake on the home page, swap it for one of the four entries in `CAKES`:
 

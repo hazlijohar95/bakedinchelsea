@@ -2,7 +2,7 @@
 // Pop-ups, their flavours, the stock passes hold, and the door's tally of slices sold without a pass.
 
 import { isIcon } from "../domain/popup.js";
-import { holding, jsonList, nullable, num, onList, record, rowsOf, text } from "./rows.js";
+import { holding, jsonList, nullable, num, onList, record, released, rowsOf, text } from "./rows.js";
 
 /** @typedef {import("../database.js").Database} Database */
 /** @typedef {import("../domain/popup.js").Popup} Popup */
@@ -14,6 +14,9 @@ import { holding, jsonList, nullable, num, onList, record, rowsOf, text } from "
 /** Slices of flavour `f.slug` on holding passes of pop-up `f.popup_id`. */
 export const HELD_OF_FLAVOUR = `COALESCE((SELECT SUM(oi.qty) FROM order_items oi JOIN orders o ON o.id = oi.order_id
   WHERE o.popup_id = f.popup_id AND oi.slug = f.slug AND ${holding("o")}), 0)`;
+/** Those of them from the slices opened to the whole waitlist at once. */
+const RELEASED_OF_FLAVOUR = `COALESCE((SELECT SUM(oi.qty) FROM order_items oi JOIN orders o ON o.id = oi.order_id
+  WHERE o.popup_id = f.popup_id AND oi.slug = f.slug AND ${released("o")} AND ${holding("o")}), 0)`;
 export const TALLY_OF_FLAVOUR = `(SELECT COUNT(*) FROM popup_tally t WHERE t.popup_id = f.popup_id AND t.slug = f.slug)`;
 
 /** @param {unknown} v @param {import("../domain/popup.js").Icon} fallback */
@@ -39,15 +42,16 @@ const POPUP = (alias) => `${alias}.*, EXISTS (SELECT 1 FROM notifications n
   ${ROUNDS(alias, "rounds_open", "n.recipient")} AS rounds_freed,
   ${ROUNDS(alias, "rounds_open", "n.sent_at")} AS rounds_opened_at`;
 
-/** As startRounds wrote it, "<slices to keep>~<when the list's turn ends>". @param {Record<string, unknown>} r @returns {Popup["rounds"]} */
+/** As startRounds and setRelease wrote it, "<slices to keep>~<when the list's turn ends>[~<of every cake, to all>]". @param {Record<string, unknown>} r @returns {Popup["rounds"]} */
 function roundsOf(r) {
   if (!r.rounds_start) return null;
-  const [keep, listUntil] = text(r.rounds_start).split("~");
+  const [keep, listUntil, each] = text(r.rounds_start).split("~");
   return {
     keep: Number(keep),
     listUntil,
     openedAt: nullable(r.rounds_opened_at),
     freed: Number(text(r.rounds_freed) || 0),
+    each: Number(each) || null,
   };
 }
 
@@ -168,7 +172,7 @@ export async function popupsForList(db, now, pastLimit) {
       .bind(now.toISOString()),
     db
       .prepare(
-        `SELECT f.popup_id, f.slug, ${HELD_OF_FLAVOUR} AS held, ${TALLY_OF_FLAVOUR} AS tally
+        `SELECT f.popup_id, f.slug, ${HELD_OF_FLAVOUR} AS held, ${TALLY_OF_FLAVOUR} AS tally, ${RELEASED_OF_FLAVOUR} AS released
          FROM popup_flavours f JOIN popups p ON p.id = f.popup_id WHERE ${CURRENT("p")}`,
       )
       .bind(now.toISOString()),
@@ -189,11 +193,7 @@ export async function popupsForList(db, now, pastLimit) {
       return {
         popup,
         usage: {
-          flavours: new Map(
-            used
-              .filter((u) => u.popup_id === popup.id)
-              .map((u) => [text(u.slug), { held: num(u.held), tally: num(u.tally) }]),
-          ),
+          flavours: perSlug(used.filter((u) => u.popup_id === popup.id)),
           held: num(total.held),
           listHeld: num(total.list_held),
           passes: num(total.passes),
@@ -382,7 +382,28 @@ export async function startRounds(db, id, { keep, listUntil }, now) {
   return meta.changes === 1;
 }
 
-/** Stop them. Invitations already made still work, and slices already opened stay open. @param {Database} db @param {string} id */
+/**
+ * With automatic invitations on, open `each` slices of every cake to the whole waitlist at once instead of inviting
+ * people in order, or null to go back to that. Once the list's turn is over it takes effect straight away, and can't go
+ * back: everyone has the email. Returns whether it was changed.
+ * @param {Database} db @param {string} id @param {number | null} each
+ */
+export async function setRelease(db, id, each) {
+  const { meta } = await db
+    .prepare(
+      `UPDATE notifications SET recipient = split_part(recipient, '~', 1) || '~' || split_part(recipient, '~', 2) || ?2
+       WHERE kind = 'rounds_start' AND ref = ?1
+         AND (?2 <> '' OR NOT EXISTS (SELECT 1 FROM notifications o WHERE o.kind = 'rounds_open' AND o.ref = ?1))`,
+    )
+    .bind(id, each ? `~${each}` : "")
+    .run();
+  return meta.changes === 1;
+}
+
+/**
+ * Stop them. Invitations already made still work, and slices already opened stay open. The links sent to the whole
+ * waitlist at once stop. @param {Database} db @param {string} id
+ */
 export async function stopRounds(db, id) {
   await db
     .prepare("DELETE FROM notifications WHERE kind IN ('rounds_start', 'rounds_open') AND ref = ?")
@@ -474,13 +495,18 @@ export async function deleteDraft(db, id) {
   return popup.meta.changes === 1;
 }
 
+/** @param {Record<string, unknown>[]} rows @returns {Usage["flavours"]} */
+const perSlug = (rows) =>
+  new Map(rows.map((r) => [text(r.slug), { held: num(r.held), tally: num(r.tally), released: num(r.released) }]));
+
 /** What passes and the tally hold right now. @param {Database} db @param {string} popupId @param {Date} now @returns {Promise<Usage>} */
 export async function usageOf(db, popupId, now) {
   const at = now.toISOString();
   const [flavours, totals, windows] = await db.batch([
     db
       .prepare(
-        `SELECT f.slug, ${HELD_OF_FLAVOUR} AS held, ${TALLY_OF_FLAVOUR} AS tally FROM popup_flavours f WHERE f.popup_id = ?2`,
+        `SELECT f.slug, ${HELD_OF_FLAVOUR} AS held, ${TALLY_OF_FLAVOUR} AS tally, ${RELEASED_OF_FLAVOUR} AS released
+         FROM popup_flavours f WHERE f.popup_id = ?2`,
       )
       .bind(at, popupId),
     db
@@ -497,7 +523,7 @@ export async function usageOf(db, popupId, now) {
   ]);
   const total = /** @type {Record<string, unknown>} */ (totals.results[0] ?? {});
   return {
-    flavours: new Map(rowsOf(flavours).map((r) => [text(r.slug), { held: num(r.held), tally: num(r.tally) }])),
+    flavours: perSlug(rowsOf(flavours)),
     held: num(total.held),
     listHeld: num(total.list_held),
     passes: num(total.passes),

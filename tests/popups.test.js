@@ -1478,7 +1478,7 @@ test("five stamps open the next pop-up early, to whoever is signed in with that 
   assert.equal((await askEarly("aisha@example.com", "012 345 6789")).early, false, "typing them proves nothing");
   assert.deepEqual(
     await askEarly("AISHA@example.com", "012 345 6789", { cookie }),
-    { early: true, onList: false },
+    { early: true, share: "forOthers" },
     "asked before choosing slices",
   );
   const no = await askEarly("b@example.com", "0122222222", { cookie });
@@ -2029,11 +2029,11 @@ test("the priority list opens the next pop-up early, once, to whoever is signed 
   assert.equal((await askEarly("cara@example.com", "0188888888", { cookie })).early, false, "nor her own account");
   assert.deepEqual(
     await askEarly("NadiaZ+pop@gmail.com", "0199999999", { cookie }),
-    { early: true, onList: true },
+    { early: true, share: "left" },
     "signed in, whatever phone she uses",
   );
   const cara = await accountCookie(env.DB, "cara@example.com");
-  assert.deepEqual(await askEarly("cara@example.com", "0188888888", { cookie: cara }), { early: true, onList: true });
+  assert.deepEqual(await askEarly("cara@example.com", "0188888888", { cookie: cara }), { early: true, share: "left" });
   const stranger = await askEarly("x@example.com", "0177777777");
   assert.equal(stranger.early, false);
   assert.match(stranger.message, /No early access found/);

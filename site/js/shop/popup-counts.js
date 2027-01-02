@@ -6,10 +6,13 @@
  * @property {string} phase
  * @property {string} listPhase  The phase for someone Marina has let in already.
  * @property {boolean} selling
- * @property {{ slug: string, left: number, forOthers: number, atTable: number }[]} flavours
+ * @property {{ slug: string, left: number, forOthers: number, forAll: number, atTable: number }[]} flavours
  * @property {{ id: string, left: number }[]} windows
  * @property {number} atTable
  * @property {{ phase: string } | null} waitlist
+ *
+ * @typedef {"left" | "forOthers" | "forAll"} Share  Which slices a buyer may choose from, by how they came: any, all but
+ *   those kept for the priority list, or those opened to the whole waitlist at once.
  *
  * @typedef {{ lines: { slug: string, qty: number }[], windowId: string }} Held  What an unpaid checkout holds.
  */
@@ -28,16 +31,16 @@ export const forList = (live) => ({
 
 /**
  * What this buyer could take now. Their own unpaid checkout (`mine`) counts as theirs to choose again, because a new
- * one replaces it. Once pre-orders have closed, the counts are of the slices at the table. `kept`: the slices left are
- * for the priority list, and they aren't on it (`offList`).
- * @param {Pick<Live, "phase" | "selling" | "flavours" | "windows">} live @param {{ offList: boolean, mine: Held | null }} buyer
+ * one replaces it. Once pre-orders have closed, the counts are of the slices at the table. `kept`: there are slices
+ * left, but not of this buyer's `share`.
+ * @param {Pick<Live, "phase" | "selling" | "flavours" | "windows">} live @param {{ share: Share, mine: Held | null }} buyer
  */
-export function countsFor(live, { offList, mine }) {
+export function countsFor(live, { share, mine }) {
   const own = live.selling ? mine : null;
   const table = live.phase === "closed" || live.phase === "live";
   const flavours = live.flavours.map((f) => {
     if (table) return { slug: f.slug, left: f.atTable, kept: false };
-    const left = (offList ? f.forOthers : f.left) + (own?.lines.find((l) => l.slug === f.slug)?.qty ?? 0);
+    const left = f[share] + (own?.lines.find((l) => l.slug === f.slug)?.qty ?? 0);
     return { slug: f.slug, left, kept: f.left > 0 && left === 0 };
   });
   const windows = live.windows.map((w) => ({ id: w.id, left: w.left + (own?.windowId === w.id ? 1 : 0) }));

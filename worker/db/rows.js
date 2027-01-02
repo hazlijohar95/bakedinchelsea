@@ -70,6 +70,14 @@ export const beganAt = (ids, at) => `LEAST(${at}::text, (SELECT MIN(e.at) FROM o
 export const withEvent = (update) => `WITH moved AS (${update} RETURNING id)
   INSERT INTO order_events (order_id, at, status, actor) SELECT id, ?, ?, ? FROM moved`;
 
+/** Each pass bought from the slices opened to the whole waitlist at once, and whose link it was. */
+const RELEASE_PASSES = "FROM notifications rp WHERE rp.kind = 'release_pass'";
+/** Whether a pass is one of those. insertPassIfRoom records it with the pass. @param {string} alias  The orders alias. */
+export const released = (alias) => `${alias}.id IN (SELECT rp.ref ${RELEASE_PASSES})`;
+/** The same, by this signup's link. @param {string} alias @param {string} entry  The SQL for the signup's id. */
+export const releasedTo = (alias, entry) =>
+  `(${alias}.id, ${entry}) IN (SELECT rp.ref, rp.recipient ${RELEASE_PASSES})`;
+
 /**
  * A pass that used a hand-written place on the priority list, not a waitlist invitation. One whose place was removed
  * since still counts as the list's.

@@ -7,7 +7,7 @@
  * @typedef {"confirmed" | "new_order" | "ready" | "cancelled" | "refunded" | "thank_you" | "request_received" | "new_request"
  *   | "quote" | "quote_reminder" | "reminder" | "digest" | "paid_after_cancel" | "ops" | "pass" | "popup_reminder"
  *   | "popup_changed" | "popup_cancelled" | "popup_thanks" | "pass_cancelled" | "popup_soldout" | "popup_cutoff" | "popup_late" | "popup_alike" | "order_changed"
- *   | "waitlist_joined" | "waitlist_invite" | "waitlist_again" | "waitlist_turn" | "waitlist_nudge" | "waitlist_off" | "waitlist_regret" | "waitlist_full"
+ *   | "waitlist_joined" | "waitlist_invite" | "waitlist_release" | "waitlist_again" | "waitlist_turn" | "waitlist_nudge" | "waitlist_off" | "waitlist_regret" | "waitlist_full"
  *   | "account_code" | "occasion" | "priority_start" | "priority_open" | "priority_turn" | "priority_ending" | "priority_last" | "priority_off"
  *   | "news_start" | "popup_news" | "popup_news_off"} Kind
  * `ref` starts with the order id for messages about an order (a change notice adds "~revision", a reminder "~<the day it
@@ -17,10 +17,11 @@
  * A sign-in code uses the hash that names it (db/accounts.js), and goes after a day.
  * Priority-list messages use `<entry id>~<pop-up id>`, and go when the entry does.
  * News of a pop-up uses `<the reader's link id>~<pop-up id>`, and goes when the link does (db/news.js).
- * Six more kinds are records rather than messages: "waitlist_failed" (see recordFailure), "signin" (db/sessions.js),
+ * Seven more kinds are records rather than messages: "waitlist_failed" (see recordFailure), "signin" (db/sessions.js),
  * "priority_start" and "news_start", which say Marina has started a pop-up's emails to the priority list, or to
- * everyone who asked to hear (see db/priority.js and db/news.js), and "rounds_start" and "rounds_open", a pop-up's
- * automatic invitations (see db/popups.js).
+ * everyone who asked to hear (see db/priority.js and db/news.js), "rounds_start" and "rounds_open", a pop-up's
+ * automatic invitations (see db/popups.js), and "release_pass", a pass bought from the slices opened to the whole
+ * waitlist at once, whose recipient is the signup's id (see insertPassIfRoom in db/passes.js).
  * @typedef {{ kind: Kind, ref: string, recipient: string }} Delivery
  */
 
@@ -31,6 +32,32 @@ export async function claim(db, d, now) {
     .bind(d.kind, d.ref, d.recipient, now.toISOString())
     .run();
   return meta.changes === 1;
+}
+
+/**
+ * Record many deliveries of one kind at once. Returns the refs recorded now: the rest had been already, so the caller
+ * must not send those.
+ * @param {Database} db @param {Kind} kind @param {{ ref: string, recipient: string }[]} all @param {Date} now
+ * @returns {Promise<Set<string>>}
+ */
+export async function claimAll(db, kind, all, now) {
+  const { results } = await db
+    .prepare(
+      `INSERT INTO notifications (kind, ref, recipient, sent_at)
+       SELECT ?1, j.d ->> 'ref', j.d ->> 'recipient', ?3 FROM jsonb_array_elements(?2::jsonb) AS j (d)
+       ON CONFLICT DO NOTHING RETURNING ref`,
+    )
+    .bind(kind, JSON.stringify(all), now.toISOString())
+    .all();
+  return new Set(results.map((r) => String(r.ref)));
+}
+
+/** Forget those again, so a later run can send them. @param {Database} db @param {Kind} kind @param {string[]} refs */
+export async function releaseAll(db, kind, refs) {
+  await db
+    .prepare("DELETE FROM notifications WHERE kind = ? AND ref IN (SELECT jsonb_array_elements_text(?::jsonb))")
+    .bind(kind, JSON.stringify(refs))
+    .run();
 }
 
 /** Whether a message about something has gone, or is going now. @param {Database} db @param {Kind} kind @param {string} ref */

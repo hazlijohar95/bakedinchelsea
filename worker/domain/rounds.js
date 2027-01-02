@@ -17,12 +17,16 @@ import { asMyt, earlyUntil, MYT_MS } from "./popup.js";
  * @property {string} listUntil  When the list's turn ends.
  * @property {string | null} openedAt  When the rest opened to the waitlist, or null while it is the list's turn.
  * @property {number} freed  How many opened then.
+ * @property {number | null} each  Instead of inviting people in order, how many slices of every cake open to the whole
+ *   waitlist at once, first come, first served. What is left over stays for the people invited.
  */
 
 const HOUR_MS = 60 * 60_000;
 
 /** How many slices she keeps for the list unless she says otherwise. */
 export const KEEP = 10;
+/** How many of every cake open to the whole waitlist at once unless she says otherwise. */
+export const EACH = 5;
 /**
  * How long someone's turn lasts from their email. Until then the plan allows for them buying; after it their link still
  * works, while slices last. Of the 105 who paid for the first pop-up by invitation, 101 had within a day.
@@ -78,6 +82,29 @@ export const inviting = (p, now) =>
 
 /** How many slices open to the waitlist when the list's turn ends. @param {Pick<Live, "kept">} live @param {number} keep */
 export const toOpen = (live, keep) => Math.max(0, live.kept - keep);
+
+/** Whether some of every cake are open to the whole waitlist now. @param {Pick<Popup, "rounds">} p */
+export const releasing = (p) => Boolean(p.rounds?.each && p.rounds.openedAt);
+
+/** What the whole waitlist could still take of a flavour, when `each` of every one are open to it. @param {{ preorderable: number, released: number }} f @param {number} each */
+export const releasedLeft = (f, each) => Math.max(0, Math.min(f.preorderable, each - f.released));
+
+/**
+ * What that takes from a pop-up's stock. @typedef {{ inv: { poolLeft: number, flavours: { preorderable: number, released: number }[] } }} Stock
+ */
+/** The same of every flavour together. @param {Stock} live @param {number} each */
+export const releaseSize = ({ inv }, each) =>
+  Math.min(
+    inv.poolLeft,
+    inv.flavours.reduce((n, f) => n + releasedLeft(f, each), 0),
+  );
+
+/**
+ * How many slices stay kept for the list once its turn ends: what she chose, or fewer when that would leave less than
+ * the whole waitlist is offered. @param {Stock} live @param {Pick<Rounds, "keep" | "each">} rounds
+ */
+export const keepAfter = (live, { keep, each }) =>
+  each ? Math.min(keep, live.inv.poolLeft - releaseSize(live, each)) : keep;
 
 /** The slices only the priority list can take, and until when; null when there are none. @param {Live} live */
 export const heldForList = ({ popup, kept }) =>

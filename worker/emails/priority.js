@@ -6,15 +6,12 @@
 
 import { earlyFrom, earlyUntil, inviteOnly, sliceWord, whenText } from "../domain/popup.js";
 import { moment, ownWords, renderEmail } from "./layout.js";
-import { ART, afterEarly, popupFacts, slicesLeft } from "./waitlist.js";
+import { ART, afterEarly, placeUrl, popupFacts, slicesLeft } from "./waitlist.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("./layout.js").Rendered} Rendered */
 /** @typedef {{ id: string, name: string }} Place */
 /** Slices only the list can take, and until when. See heldForList. @typedef {{ slices: number, until: string }} Held */
-
-/** Their own link: it fills in their details on the pop-up's page and uses their place. @param {string} siteUrl @param {string} placeId @param {string} popupId */
-export const placeUrl = (siteUrl, placeId, popupId) => `${siteUrl}/popups/${popupId}?p=${placeId}`;
 
 /** @param {Popup} p @param {Held | null} held */
 const rules = (p, held) => [

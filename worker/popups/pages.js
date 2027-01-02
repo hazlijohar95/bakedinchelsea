@@ -10,6 +10,7 @@ import { nutsIn } from "../domain/catalog.js";
 import { clock, dayMonth, shortMoment } from "../domain/dates.js";
 import { onlyCollecting } from "../domain/live.js";
 import { rm } from "../domain/money.js";
+import { photoOf } from "../domain/photos.js";
 import {
   BEARER_NOTE,
   DOOR_GRACE_MS,
@@ -22,7 +23,7 @@ import {
 } from "../domain/popup.js";
 import { isPoster, posterWords } from "../domain/posters.js";
 import { venueLogo } from "../domain/venues.js";
-import { drawingOf, listingOf } from "../domain/waitlist.js";
+import { listingOf } from "../domain/waitlist.js";
 import { html, raw } from "../http.js";
 import { botCheckWidget, photo } from "../shop/layout.js";
 import { passportCard } from "../shop/member.js";
@@ -59,28 +60,32 @@ function salesNote(v, invite) {
   }
 }
 
-/** Whether this visitor came with a waitlist invitation, which can't take the slices kept for the priority list. @param {Invitee | null} [invite] */
-const offList = (invite) => Boolean(invite && !invite.onList);
+/**
+ * Which slices this visitor may choose from, by how they came: any, all but those kept for the priority list, with a
+ * waitlist invitation, or those opened to the whole waitlist at once. site/js/shop/popup-counts.js counts the same way.
+ * @typedef {"left" | "forOthers" | "forAll"} Share
+ * @param {Invitee | null} [invite] @returns {Share}
+ */
+const shareOf = (invite) => (!invite || invite.onList ? "left" : invite.released ? "forAll" : "forOthers");
 
 /**
  * What's left of a flavour for this visitor, in words: to pre-order, or once pre-orders have closed, at the table.
  * site/js/shop/popup-counts.js counts the same way as the page stays open.
- * @param {PublicPopup} v @param {PublicPopup["flavours"][number]} f @param {boolean} off  See offList.
+ * @param {PublicPopup} v @param {PublicPopup["flavours"][number]} f @param {Share} share
  */
-function leftText(v, f, off) {
+function leftText(v, f, share) {
   if (v.phase === "closed" || v.phase === "live") return f.atTable === 0 ? "Sold out" : `${f.atTable} left`;
   return f.left === 0
     ? "Sold out"
-    : off && f.forOthers === 0
-      ? "Currently unavailable"
-      : `${off ? f.forOthers : f.left} left`;
+    : f[share] === 0
+      ? share === "forAll"
+        ? "All gone"
+        : "Currently unavailable"
+      : `${f[share]} left`;
 }
 
 /** Only the slices kept for the priority list are left. @param {PublicPopup} v */
 const onlyListLeft = (v) => v.flavours.some((f) => f.left > 0) && v.flavours.every((f) => f.forOthers === 0);
-
-/** Photos of the cakes sold only by the slice, which the menu has none of, by their drawing. @type {Record<string, string>} */
-const OFF_MENU = { "the-vamp": "the-vamp_studio" };
 
 /**
  * The whole cake a flavour's slices come from: the photo that leads its page on the menu. One we have no photo of stays
@@ -88,7 +93,7 @@ const OFF_MENU = { "the-vamp": "the-vamp_studio" };
  * @param {{ slug: string, name: string }} flavour @param {Listing[]} menu @param {string} sizes
  */
 function flavourPhoto(flavour, menu, sizes) {
-  const cover = listingOf(flavour, menu)?.images[0] ?? OFF_MENU[drawingOf(flavour, menu)];
+  const cover = photoOf(flavour, menu);
   return cover
     ? html`<span class="pop-cake">${photo(cover, "", sizes)}</span>`
     : html`<span class="pop-cake pop-cake--covered"><img src="${COVERED}" width="310" height="326" alt="" loading="lazy" decoding="async"></span>`;
@@ -131,19 +136,19 @@ const aboutSlice = (flavour, menu) =>
 /**
  * The slices to choose from. With one each, the whole row is the button; with more, each has a count. While nobody can
  * pre-order they are only a list, with nothing to press.
- * @param {PublicPopup} v @param {boolean} enabled @param {Listing[]} menu @param {boolean} off  See offList.
+ * @param {PublicPopup} v @param {boolean} enabled @param {Listing[]} menu @param {Share} share
  */
-function flavourRows(v, enabled, menu, off) {
-  const canTake = (/** @type {PublicPopup["flavours"][number]} */ f) => (off ? f.forOthers : f.left) > 0;
+function flavourRows(v, enabled, menu, share) {
+  const canTake = (/** @type {PublicPopup["flavours"][number]} */ f) => f[share] > 0;
   const kept = (/** @type {PublicPopup["flavours"][number]} */ f) =>
-    off && f.left > 0 && f.forOthers === 0 ? raw("data-kept") : "";
+    f.left > 0 && f[share] === 0 ? raw("data-kept") : "";
   if (!enabled)
     return html`<ul class="pop-flavours" id="pop-flavours">
   ${v.flavours.map(
     (f) => html`<li class="pop-flavour" data-slug="${f.slug}">
     ${flavourPhoto(f, menu, "56px")}
     <span class="pop-flavour__name">${f.name}</span>
-    <span class="pop-flavour__left" data-left ${kept(f)}>${leftText(v, f, off)}</span>
+    <span class="pop-flavour__left" data-left ${kept(f)}>${leftText(v, f, share)}</span>
     ${aboutSlice(f, menu)}
   </li>`,
   )}
@@ -155,7 +160,7 @@ function flavourRows(v, enabled, menu, off) {
     <input type="radio" name="slice" id="slice-${f.slug}" value="${f.slug}" aria-describedby="left-${f.slug}" autocomplete="off" ${canTake(f) ? "" : raw("disabled")}>
     ${flavourPhoto(f, menu, "56px")}
     <label class="pop-flavour__name" for="slice-${f.slug}">${f.name}</label>
-    <span class="pop-flavour__left" id="left-${f.slug}" data-left ${kept(f)}>${leftText(v, f, off)}</span>
+    <span class="pop-flavour__left" id="left-${f.slug}" data-left ${kept(f)}>${leftText(v, f, share)}</span>
     ${aboutSlice(f, menu)}
     <span class="pop-flavour__mark" aria-hidden="true">${raw(icon("check"))}</span>
   </li>`,
@@ -166,7 +171,7 @@ function flavourRows(v, enabled, menu, off) {
     (f) => html`<li class="pop-flavour" data-slug="${f.slug}">
     ${flavourPhoto(f, menu, "56px")}
     <span class="pop-flavour__name">${f.name}</span>
-    <span class="pop-flavour__left" data-left ${kept(f)}>${leftText(v, f, off)}</span>
+    <span class="pop-flavour__left" data-left ${kept(f)}>${leftText(v, f, share)}</span>
     ${aboutSlice(f, menu)}
     <div class="stepper stepper--sm" role="group" aria-label="${f.name} slices">
       <button class="stepper__btn" type="button" data-step="-1" aria-label="One fewer ${f.name}" aria-disabled="true">${raw(icon("minus"))}</button>
@@ -344,9 +349,9 @@ function windowPicker(v) {
 
 /**
  * `link`: their personal link's values, which checkout asks for. `onList`: it's a place on the priority list, not a
- * waitlist invitation. `told`: Marina has let them in already, so they may choose before early access. `pass`: their paid pass's link, once
+ * waitlist invitation. `released`: neither, but the link sent to the whole waitlist when slices opened to all of it. `told`: Marina has let them in already, so they may choose before early access. `pass`: their paid pass's link, once
  * they've pre-ordered.
- * @typedef {{ name: string, email: string, phone: string, link: { w: string, k: string } | { p: string }, onList: boolean, told: boolean, pass: string | null }} Invitee
+ * @typedef {{ name: string, email: string, phone: string, link: { w: string, k: string } | { p: string }, onList: boolean, released: boolean, told: boolean, pass: string | null }} Invitee
  */
 
 /**
@@ -365,13 +370,13 @@ const openCheckout = html`<div class="notice notice--action" id="pop-paying" rol
 /** @param {PublicPopup} v @param {PageOptions} options */
 function preorderForm(v, { turnstileSiteKey, invite = null, menu = [] }) {
   const enabled = v.selling;
-  return html`<form class="pop-form" id="pop-form" data-popup="${v.id}" data-price="${v.priceSen}" data-max="${v.perPersonMax}" data-opens="${shortMoment(v.opensAt)}" ${offList(invite) ? raw("data-off-list") : ""} ${invite && !invite.pass ? html`data-invitee="${JSON.stringify({ name: invite.name, email: invite.email, phone: invite.phone, link: invite.link })}"` : ""} novalidate>
+  return html`<form class="pop-form" id="pop-form" data-popup="${v.id}" data-price="${v.priceSen}" data-max="${v.perPersonMax}" data-opens="${shortMoment(v.opensAt)}" data-share="${shareOf(invite)}" ${invite && !invite.pass ? html`data-invitee="${JSON.stringify({ name: invite.name, email: invite.email, phone: invite.phone, link: invite.link })}"` : ""} novalidate>
   <div class="pop-form__head">
     <h2 class="h2">${enabled ? `Choose your ${sliceWord(v.perPersonMax)}` : "The slices"}</h2>
     <p><strong>${rm(v.priceSen)}</strong> a slice</p>
   </div>
   ${enabled ? html`<p class="pop-limit" id="pop-limit">${v.perPersonMax === 1 ? "One slice" : `Up to ${v.perPersonMax} slices`} per person.</p>` : ""}
-  ${flavourRows(v, enabled, menu, offList(invite))}
+  ${flavourRows(v, enabled, menu, shareOf(invite))}
   ${enabled ? windowPicker(v) : ""}
   <div class="pop-details" ${enabled ? "" : raw("hidden")}>
     <p class="saved" id="saved" hidden>Using saved details. <button class="link-btn" type="button" id="forget">Clear saved details</button></p>
@@ -422,6 +427,13 @@ function invitation(v, invite) {
     <p>Present your pass at collection.</p>
     <p><a class="btn btn--ink" href="${invite.pass}">View pass</a></p>
   </div>`;
+  if (invite.released) {
+    const gone = v.selling && v.flavours.every((f) => f.forAll === 0);
+    return html`<div class="pop-invite" role="note">
+    <h2 class="h3">${gone ? "They’ve all gone" : "Ready, set, cake"}, ${invite.name}</h2>
+    <p>${gone ? "Every slice we opened to the waitlist has been taken. Thank you for being here. If someone doesn’t finish paying, their slice comes back, so it’s worth another look in a few minutes." : "These slices are open to everyone on the waitlist, and whoever pays first gets them. Your details are pre-filled. Your link is valid for one pre-order."}</p>
+  </div>`;
+  }
   const keptFromThem = v.phase === "early" && !invite.onList && onlyListLeft(v);
   const when = keptFromThem
     ? html`Remaining slices are reserved for the priority list.${v.othersFrom ? html` More open to you from <strong>${shortMoment(v.othersFrom)}</strong>, if it leaves any. We’ll email you.` : v.inviteOnly ? "" : html` Unsold slices open to everyone <strong>${shortMoment(v.opensAt)}</strong>.`}`

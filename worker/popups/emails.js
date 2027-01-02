@@ -5,18 +5,20 @@
 
 import { withFlash } from "../admin/shared/ui.js";
 import { emailNotes, saveEmailNote } from "../db/email-notes.js";
+import { listProducts } from "../db/menu.js";
 import { newsCounts, startNews } from "../db/news.js";
 import { getPopup } from "../db/popups.js";
 import { priorityTold } from "../db/priority.js";
 import { getSettings } from "../db/settings.js";
-import { waitlistCounts, waitlistForPopup } from "../db/waitlist.js";
+import { releaseToSend, waitlistCounts, waitlistForPopup } from "../db/waitlist.js";
 import { dateTime } from "../domain/dates.js";
 import { earlyFrom, earlyUntil, ID, LAST_CALL_MS, leftForOthers } from "../domain/popup.js";
 import { heldForList, KEEP, listsTurn, listTurnEnds, toOpen, turnEnds } from "../domain/rounds.js";
 import { FROM_MARINA } from "../emails/layout.js";
 import { nextPopup } from "../emails/news.js";
 import { chooseFirst, lastTurn, yourTurnNow } from "../emails/priority.js";
-import { invitation, lastCall, slicesOpened, turnEnding } from "../emails/waitlist.js";
+import { releaseOffer } from "../emails/release.js";
+import { invitation, lastCall, release, slicesOpened, turnEnding } from "../emails/waitlist.js";
 import { field } from "../http.js";
 import { sendKind } from "../notify.js";
 import { sendWithResend } from "../resend.js";
@@ -42,6 +44,9 @@ const SAMPLE = {
   accessKey: "preview",
   code: "",
   popupId: null,
+  hears: false,
+  invited: false,
+  placeId: null,
 };
 
 /**
@@ -80,7 +85,12 @@ async function emailsOf(c, p) {
 async function earlyEmails(c, p, notes) {
   const [from, until] = [earlyFrom(p), earlyUntil(p)];
   if (!from) return [];
-  const [waitlist, live] = await Promise.all([waitlistForPopup(c.env.DB, p.id), liveState(c.env.DB, p, c.now)]);
+  const [waitlist, live, menu, everyone] = await Promise.all([
+    waitlistForPopup(c.env.DB, p.id),
+    liveState(c.env.DB, p, c.now),
+    listProducts(c.env.DB, { includeHidden: true }),
+    releaseToSend(c.env.DB, p.id, c.now),
+  ]);
   // As automatic invitations would say it if they started now, until they have.
   const keep = p.rounds?.keep ?? KEEP;
   const listUntil = p.rounds?.listUntil ?? listTurnEnds(c.now);
@@ -142,6 +152,18 @@ async function earlyEmails(c, p, notes) {
               c.now,
               notes.waitlist,
               p.rounds && turn,
+            ),
+          },
+          {
+            kind: /** @type {const} */ ("waitlist_release"),
+            audience: invited,
+            name: "Open to everyone",
+            when: "Sent once to everyone on the waitlist without a pass, if you choose to email everyone at once on the Waitlist page.",
+            mail: release(
+              SAMPLE,
+              p,
+              { ...releaseOffer(live, menu), people: everyone.told + everyone.people.length },
+              site,
             ),
           },
           {

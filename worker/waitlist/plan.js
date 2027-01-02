@@ -184,8 +184,11 @@ export function invitePlan(ranked, live, now) {
     /** Those whose turn it is now, and how many slices they are expected to take. */
     answering: answering.length,
     expected: Math.round(expected),
-    /** Who automatic invitations invite now: nobody before they start, while it's the list's turn, or at night. */
-    invite: live && inviting(live.popup, now) && !inviteProblem(live, now) ? line.slice(0, suggest(line)) : [],
+    /** Who automatic invitations invite now: nobody before they start, while it's the list's turn, at night, or with slices open to everyone. */
+    invite:
+      live && !rounds?.each && inviting(live.popup, now) && !inviteProblem(live, now)
+        ? line.slice(0, suggest(line))
+        : [],
   };
 }
 

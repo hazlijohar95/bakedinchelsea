@@ -17,7 +17,8 @@ import {
 } from "../db/priority.js";
 import { liveOf } from "../domain/live.js";
 import { earlyFrom, earlyUntil, inviteOnly } from "../domain/popup.js";
-import { placeMessage, placeUrl } from "../emails/priority.js";
+import { placeMessage } from "../emails/priority.js";
+import { placeUrl } from "../emails/waitlist.js";
 import { field, isEmail, normalisePhone } from "../http.js";
 import { errorName, logEvent } from "../security/log.js";
 import { sendPriorityEmail, sendPriorityEmails } from "./notify.js";

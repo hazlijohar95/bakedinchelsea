@@ -137,6 +137,21 @@ It stops when the slices are gone, three hours before early access ends (too lit
 - While it's on, Today and the morning digest don't ask her to invite anyone.
 - People on the priority list no email has reached aren't told any of this. The card counts them, and the Priority list page has a WhatsApp message for each.
 
+### Everyone at once
+
+While automatic invitations are on, the card can do something faster with the rest: **Email everyone at once**. When the list's turn ends, or within 10 minutes if it has, so many slices of every cake (5 unless she changes it) open to the whole waitlist, first come, first served, and everyone on it hears in the same minute.
+
+- **Who hears.** Everyone who confirmed their email, isn't excluded and has no pass, whether or not they were invited or told "not this time". The email pictures each cake with how many are open, and says how many people it went to. Nobody hears twice, and there is no reminder. The Emails page has a preview and a test.
+- **It isn't an invitation.** Their waitlist link lets them in, and checkout stops it at that many of every cake between them all, one pre-order a link (`release` in `insertPassIfRoom()`). They don't count as invited, and a checkout nobody pays for puts its slice back.
+- **The rest stays for the people invited.** An invitation isn't held to that number: it can take any slice not kept for the priority list, as ever. Someone invited, or on the priority list, gets the same email with their own link in it and a line that says so. If too few are left to cover both, fewer stay kept for the list.
+- Nobody is invited in ranking order, or reminded that a turn is ending, while it is on. Before the slices open she can go back to that. After, she can change how many of every cake are open, and **Stop** closes the links.
+
+The emails go a hundred to a request, by Resend's batch endpoint (`waitlistEmailAll()`), outside the 80 a run. If Resend refuses a hundred over one address they go one by one, and if it can't be reached the next run tries again with the same key, so nobody hears twice.
+
+A pass bought that way has a `release_pass` record in the ledger, with the signup's id. How many of every cake is a third part of `rounds_start`.
+
+### How it is kept
+
 It is two records in the `notifications` ledger, read with the pop-up as `popup.rounds`: `rounds_start` (how many to keep, and when the list's turn ends) and `rounds_open` (when the rest opened, and how many did). `worker/domain/rounds.js` has the times, `worker/waitlist/plan.js` who and how many, and `worker/waitlist/rounds.js` is the cron's step, which is safe to repeat.
 
 ## How an invitation works
@@ -156,15 +171,16 @@ An invitation is a `priority_list` row with `popup_id` (it counts only at that p
 
 All go through the `notifications` ledger, so each person gets each one once, whoever triggers it.
 
-| Kind              | When                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| `waitlist_joined` | On joining, with the code and share links. If it failed, the cron sends one with a confirm link, for 2 days. |
-| `account_code`    | Each time a code is asked for, or someone joins again ([accounts.md](accounts.md)).                          |
-| `waitlist_invite` | When invited now, or when early access opens: 80 at once, the rest by the cron.                              |
-| `waitlist_again`  | By automatic invitations, as slices open to people invited while none were.                                  |
-| `waitlist_turn`   | By automatic invitations, from 12 hours into someone's turn. Not in the last 12 hours of early access.       |
-| `waitlist_nudge`  | Once, in the last 12 hours of early access, to invitees who haven't paid, emailed 3+ hours before.           |
-| `waitlist_regret` | When Marina sends "not this time" after the close.                                                           |
+| Kind               | When                                                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `waitlist_joined`  | On joining, with the code and share links. If it failed, the cron sends one with a confirm link, for 2 days. |
+| `account_code`     | Each time a code is asked for, or someone joins again ([accounts.md](accounts.md)).                          |
+| `waitlist_invite`  | When invited now, or when early access opens: 80 at once, the rest by the cron.                              |
+| `waitlist_release` | Once, to everyone without a pass, when some of every cake open to the whole waitlist at once.                |
+| `waitlist_again`   | By automatic invitations, as slices open to people invited while none were.                                  |
+| `waitlist_turn`    | By automatic invitations, from 12 hours into someone's turn. Not in the last 12 hours of early access.       |
+| `waitlist_nudge`   | Once, in the last 12 hours of early access, to invitees who haven't paid, emailed 3+ hours before.           |
+| `waitlist_regret`  | When Marina sends "not this time" after the close.                                                           |
 
 Marina's morning digest (email and Telegram) adds a line while the waitlist is open and for a week after: how many joined, how many since yesterday, invited and pre-ordered. Once the waitlist has closed or early access is open, it also says how many slices nobody has spoken for and how many people to invite for them, the same numbers as the Waitlist page (`invitePlan()`). It goes even on days with no cake orders.
 
@@ -185,6 +201,7 @@ These and the sign-in codes go through [Resend](https://resend.com) (`BY_RESEND`
 | `worker/waitlist/public.js`, `pages.js`                  | `/waitlist`, `/waitlist/confirm`, `/api/waitlist` (the home page's callout) |
 | `worker/waitlist/plan.js`                                | Who to invite next and how many, for the admin and the morning digest       |
 | `worker/domain/rounds.js`, `worker/waitlist/rounds.js`   | Automatic invitations: the times, and the cron's step                       |
+| `worker/emails/release.js`                               | What the email to everyone at once offers, and its photos                   |
 | `app/components/rounds.tsx`                              | Automatic invitations on the Waitlist page                                  |
 | `worker/waitlist/admin.js`                               | The admin's loaders and actions, and the CSV export                         |
 | `worker/waitlist/insights.js`                            | What the signups and sales add up to: over time, answers and referrals      |
@@ -195,4 +212,5 @@ These and the sign-in codes go through [Resend](https://resend.com) (`BY_RESEND`
 | `site/js/shop/waitlist-room.js`                          | The room and the cake as they move                                          |
 | `worker/domain/rooms.js`, `worker/shop/scene.js`         | The rooms by day and after dark, and how each cake is built                 |
 | `site/dark.css`                                          | The colours in dark mode                                                    |
+| `tests/release.test.js`                                  | The email to everyone at once, a hundred to a request                       |
 | `tests/waitlist.test.js`, `tests/rounds.test.js`         | Join to invite to purchase, automatic invitations, emails, retention        |

@@ -4,6 +4,7 @@
 // 10-minute cron, so inviting a thousand people never sends a thousand emails from one request.
 
 import { emailNotes } from "../db/email-notes.js";
+import { listProducts } from "../db/menu.js";
 import { getPopup, listPopups } from "../db/popups.js";
 import {
   cancelledInvites,
@@ -11,14 +12,16 @@ import {
   declinesToSend,
   getWaitlist,
   invitesToSend,
+  releaseToSend,
   remindersToSend,
   waitlistCounts,
 } from "../db/waitlist.js";
 import { LAST_CALL_AGE_MS, lastHours, leftForOthers, selling } from "../domain/popup.js";
-import { daytime, REMIND_AFTER_MS, REMIND_UNTIL_MS, turnEnds } from "../domain/rounds.js";
+import { daytime, inviting, REMIND_AFTER_MS, REMIND_UNTIL_MS, releasing, turnEnds } from "../domain/rounds.js";
 import { waitlistFullTelegram } from "../emails/messages.js";
+import { releaseOffer } from "../emails/release.js";
 import * as words from "../emails/waitlist.js";
-import { alert, allowance, FORM_LIMITS, SHARES, settle, waitlistEmail } from "../notify.js";
+import { alert, allowance, FORM_LIMITS, SHARES, settle, waitlistEmail, waitlistEmailAll } from "../notify.js";
 import { liveState } from "../popups/live.js";
 import { sendPriorityEmails } from "../popups/notify.js";
 import { runRounds } from "./rounds.js";
@@ -110,7 +113,7 @@ export async function sendInvitations(env, now, limit, c = cache(env, now)) {
       "waitlist_invite",
       due.map(async (e) => {
         const [counts, note] = await Promise.all([c.counts(e.waitlistId, who), c.note(p.id)]);
-        const turn = p.rounds && turnEnds(now, p);
+        const turn = p.rounds && !p.rounds.each ? turnEnds(now, p) : null;
         await waitlistEmail(env, "waitlist_invite", e, words.invitation(e, p, counts, env.SITE_URL, now, note, turn));
       }),
     );
@@ -129,7 +132,7 @@ async function sendTurns(env, now, limit, kind, c) {
   let tried = 0;
   for (const p of await c.current()) {
     const { rounds } = p;
-    if (!rounds?.openedAt || lastHours(p, now) || tried >= limit) continue;
+    if (!rounds?.openedAt || rounds.each || lastHours(p, now) || tried >= limit) continue;
     const live = await c.live(p);
     if (!canChoose(live, live.listPhase)) continue;
     const ago = (/** @type {number} */ ms) => new Date(now.getTime() - ms);
@@ -161,12 +164,31 @@ async function sendTurns(env, now, limit, kind, c) {
 }
 
 /**
+ * Some of every cake are open to the whole waitlist: tell everyone on it who has no pass, all in one go and ahead of any
+ * other email, because the first to pay gets them. Nobody is told once they have gone. Whoever confirms their email
+ * after it hears on the next run.
+ * @param {Env} env @param {Date} now
+ */
+export async function sendRelease(env, now) {
+  for (const p of await listPopups(env.DB, { statuses: ["published"], endedAfter: now.toISOString() })) {
+    if (!releasing(p) || !inviting(p, now)) continue;
+    const [live, menu] = await Promise.all([liveState(env.DB, p, now), listProducts(env.DB, { includeHidden: true })]);
+    const offer = releaseOffer(live, menu);
+    if (!selling(live.listPhase) || !offer.slices) continue;
+    const { people, told } = await releaseToSend(env.DB, p.id, now);
+    const what = { ...offer, people: told + people.length };
+    await waitlistEmailAll(env, "waitlist_release", people, (e) => words.release(e, p, what, env.SITE_URL));
+  }
+}
+
+/**
  * The cron's moves and emails: automatic invitations first, then the emails to the priority list, then the waitlist's.
  * Each has its own allowance. Safe to repeat: every email goes through the ledger.
  * @param {Env} env @param {Date} now
  */
 export async function runWaitlistSchedules(env, now) {
   await runRounds(env, now);
+  await sendRelease(env, now);
   await sendPriorityEmails(env, now);
   let budget = await allowance(env, SHARES.waitlist, now);
   if (!budget) return;

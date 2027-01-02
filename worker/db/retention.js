@@ -59,7 +59,8 @@ export async function redactDue(db, cut, batch, now) {
       .bind(PAID_AFTER_CANCEL, cut.unpaid, cut.paid, batch, at),
     db
       .prepare(
-        `DELETE FROM notifications WHERE recipient <> 'telegram' AND substr(ref, 1, 10) IN (SELECT id FROM orders WHERE redacted_at = ?1)`,
+        `DELETE FROM notifications WHERE recipient <> 'telegram' AND kind <> 'release_pass'
+           AND substr(ref, 1, 10) IN (SELECT id FROM orders WHERE redacted_at = ?1)`,
       )
       .bind(at),
     db

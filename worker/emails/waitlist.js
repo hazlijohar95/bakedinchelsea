@@ -40,6 +40,9 @@ export const shareOnWhatsApp = (w, link) =>
 /** The invitation's own link: it fills in their details on the pop-up page and is what lets them order early. @param {string} siteUrl @param {Pick<Outgoing, "id" | "accessKey">} e @param {string} popupId */
 export const inviteUrl = (siteUrl, e, popupId) => `${siteUrl}/popups/${popupId}?w=${e.id}&k=${e.accessKey}`;
 
+/** A place on the priority list's own link: it fills in their details on the pop-up's page and uses their place. @param {string} siteUrl @param {string} placeId @param {string} popupId */
+export const placeUrl = (siteUrl, placeId, popupId) => `${siteUrl}/popups/${popupId}?p=${placeId}`;
+
 /** Asking to hear about the next pop-up, without signing in: the email it is in reached them. @param {string} siteUrl @param {Pick<Outgoing, "id" | "accessKey">} e */
 export const newsUrl = (siteUrl, e) => `${siteUrl}/account/news?w=${e.id}&k=${e.accessKey}`;
 
@@ -170,6 +173,59 @@ export function invitation(e, p, counts, siteUrl, now, note = "", turn = null) {
             : []),
         ],
       },
+    ],
+  });
+}
+
+/** "more than 1,600 people": how many were written to, without a count that is out of date when it is read. @param {number} n */
+const aboutPeople = (n) =>
+  n >= 200 ? `more than ${(Math.floor((n - 1) / 100) * 100).toLocaleString("en-GB")} people` : `${n} people`;
+
+/**
+ * Some slices of every cake, open to the whole waitlist at once. It says how many there are for how many people, so
+ * nobody takes it for a promise. Someone invited already hears that their own invitation still works, because the
+ * slices held back are for them (see Release in domain/rounds.js).
+ * @param {Outgoing & { hears: boolean, invited: boolean, placeId: string | null }} e
+ * @param {Popup} p
+ * @param {{ cakes: import("./layout.js").Cake[], each: number | null, slices: number, people: number }} what
+ *   `each`: how many of every cake, or null when some have fewer. `slices`: all of them.
+ * @param {string} siteUrl @returns {Rendered}
+ */
+export function release(e, p, { cakes, each, slices, people }, siteUrl) {
+  const href = e.placeId ? placeUrl(siteUrl, e.placeId, p.id) : inviteUrl(siteUrl, e, p.id);
+  const open = each ? `${slicesText(each)} of every cake` : slicesText(slices);
+  const label = p.perPersonMax === 1 ? "Get my slice" : "Get my slices";
+  return renderEmail({
+    siteUrl,
+    subject: `${open[0].toUpperCase()}${open.slice(1)}. First come, first served.`,
+    preheader: `${p.title} is open to the whole waitlist, right now. ${p.perPersonMax === 1 ? "One slice each" : `Up to ${p.perPersonMax} slices each`}, while they last.`,
+    heading: `Ready, set, cake, ${e.name}.`,
+    lede: `You've been so patient. So we're opening ${open} to everyone on the waitlist, all at the same moment.`,
+    blocks: [
+      { kind: "button", label, href },
+      { kind: "cakes", cakes, href },
+      {
+        kind: "note",
+        text: `${p.perPersonMax === 1 ? "One slice each" : `Up to ${p.perPersonMax} slices each`}, and whoever pays first gets it. Pick your favourite, and have a second choice ready.`,
+      },
+      ...(e.invited || e.placeId
+        ? /** @type {Block[]} */ ([
+            {
+              kind: "text",
+              text: "You already have a personal invitation, and it still works. This button uses it, so you can also choose from the slices we've set aside for the people we invited, while they last.",
+            },
+          ])
+        : []),
+      { kind: "facts", rows: popupFacts(p).slice(0, 3) },
+      { kind: "button", label, href },
+      { kind: "section", text: "Before you run" },
+      {
+        kind: "text",
+        text: `This email went to ${aboutPeople(people)}, for ${slicesText(slices)}, so not everyone will get one. We'd rather tell you that now. If you miss out, we're sorry, and thank you for wanting a slice. It means a lot to us.`,
+      },
+      ...(e.hears
+        ? /** @type {Block[]} */ ([{ kind: "text", text: "We'll email you when the next pop-up is announced." }])
+        : /** @type {Block[]} */ ([{ kind: "link", label: "Email me about the next one", href: newsUrl(siteUrl, e) }])),
     ],
   });
 }

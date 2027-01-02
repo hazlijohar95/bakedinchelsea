@@ -80,7 +80,8 @@ export {
  *   `rounds`: she has started its automatic invitations.
  *
  * @typedef {object} Usage  What passes and the tally already hold, from the store.
- * @property {Map<string, { held: number, tally: number }>} flavours  Per flavour slug.
+ * @property {Map<string, { held: number, tally: number, released: number }>} flavours  Per flavour slug. `released`:
+ *   those held that came from the slices opened to the whole waitlist at once.
  * @property {number} held  Slices on passes that hold stock.
  * @property {number} listHeld  Those of them on passes that used a place on the priority list.
  * @property {number} passes  Passes that hold stock, paid or within their hold.
@@ -225,6 +226,7 @@ export const eventDate = (p) => new Date(ms(p.startsAt) + MYT_MS).toISOString().
  * @property {number} stock
  * @property {number} held
  * @property {number} tally
+ * @property {number} released  Of those held, from the slices opened to the whole waitlist at once (domain/rounds.js).
  * @property {number} left  Physically uncommitted: stock minus passes minus the tally. Never below 0 by construction.
  * @property {number} preorderable  What a pre-order could take now: left, capped by the pre-order pool.
  *
@@ -240,9 +242,9 @@ export function inventory(p, usage) {
   const stock = p.flavours.reduce((n, f) => n + f.stock, 0);
   const poolLeft = Math.max(0, stock - p.walkinReserve - usage.held);
   const flavours = p.flavours.map((f) => {
-    const use = usage.flavours.get(f.slug) ?? { held: 0, tally: 0 };
+    const use = usage.flavours.get(f.slug) ?? { held: 0, tally: 0, released: 0 };
     const left = Math.max(0, f.stock - use.held - use.tally);
-    return { slug: f.slug, name: f.name, stock: f.stock, held: use.held, tally: use.tally, left, preorderable: 0 };
+    return { slug: f.slug, name: f.name, stock: f.stock, ...use, left, preorderable: 0 };
   });
   for (const f of flavours) f.preorderable = Math.min(f.left, poolLeft);
   return { flavours, stock, poolLeft, left: flavours.reduce((n, f) => n + f.left, 0) };
@@ -265,7 +267,8 @@ export const leftForOthers = ({ inv, kept }) => inv.poolLeft - kept;
 /**
  * What passes and the tally would hold without these passes: a buyer's own unpaid checkout, which a new checkout
  * replaces, so the new one is judged as if the old one had already let go.
- * @param {Usage} usage @param {{ lines: { slug: string, qty: number }[], slices: number, windowId: string }[]} passes
+ * @param {Usage} usage
+ * @param {{ lines: { slug: string, qty: number }[], slices: number, windowId: string, releasedTo: string | null }[]} passes
  * @returns {Usage}
  */
 export function usageWithout(usage, passes) {
@@ -276,7 +279,9 @@ export function usageWithout(usage, passes) {
   for (const pass of passes) {
     for (const line of pass.lines) {
       const use = flavours.get(line.slug);
-      if (use) use.held = Math.max(0, use.held - line.qty);
+      if (!use) continue;
+      use.held = Math.max(0, use.held - line.qty);
+      if (pass.releasedTo) use.released = Math.max(0, use.released - line.qty);
     }
     windows.set(pass.windowId, Math.max(0, (windows.get(pass.windowId) ?? 0) - 1));
     held = Math.max(0, held - pass.slices);
@@ -661,6 +666,10 @@ export const slicesText = (n) => `${n} ${sliceWord(n)}`;
 /** "slice" or "slices", for how many one person may have as well as how many there are. @param {number} n */
 export const sliceWord = (n) => (n === 1 ? "slice" : "slices");
 
+/** What someone hears whose slices are all on a checkout they haven't paid for, which this browser can't replace. */
+export const OPEN_ALREADY =
+  "You already have an open checkout for this pop-up. Complete payment, or wait for it to expire before ordering again.";
+
 /** What someone off the priority list hears once only its slices are left. */
 export const LIST_ONLY = "Remaining slices are reserved for the priority list.";
 
@@ -670,12 +679,13 @@ export const LIST_ONLY = "Remaining slices are reserved for the priority list.";
  * @param {Popup} p @param {Pick<Live, "inv" | "usage" | "kept">} live @param {Preorder} order
  * @param {{ slices: number, unpaid: boolean }} person  Slices already on this person's passes for the pop-up, and
  *   whether a checkout they haven't paid for holds some of them.
- * @param {boolean} onList  The pass would use a place on the priority list, so the slices kept for the list are open to it.
+ * @param {{ onList: boolean, each: number | null }} way  `onList`: the pass would use a place on the priority list, so the
+ *   slices kept for the list are open to it. `each`: it would come from the slices opened to the whole waitlist at once,
+ *   so many of every flavour.
  */
-export function preorderProblem(p, { inv, usage, kept }, order, person, onList) {
+export function preorderProblem(p, { inv, usage, kept }, order, person, { onList, each }) {
   if (person.slices + order.slices > p.perPersonMax) {
-    if (person.unpaid)
-      return `You already have an open checkout for this pop-up. Complete payment, or wait for it to expire before ordering again.`;
+    if (person.unpaid) return OPEN_ALREADY;
     const more = Math.max(0, p.perPersonMax - person.slices);
     return more === 0
       ? `You’ve reached the limit per person for this pop-up (${slicesText(person.slices)}).`
@@ -689,6 +699,10 @@ export function preorderProblem(p, { inv, usage, kept }, order, person, onList) 
       return !f || f.left === 0
         ? `${line.name} is sold out. Select another flavour.`
         : `Only ${slicesText(f.left)} of ${line.name} available. Reduce the quantity.`;
+    if (each !== null && f.released + line.qty > each)
+      return f.released >= each
+        ? `${line.name} has just gone. Select another flavour.`
+        : `Only ${slicesText(each - f.released)} of ${line.name} available. Reduce the quantity.`;
   }
   if (inv.poolLeft < order.slices)
     return inv.poolLeft === 0

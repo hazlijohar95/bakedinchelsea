@@ -9,6 +9,10 @@
 
 const API = "https://api.resend.com/emails";
 const TIMEOUT_MS = 10_000;
+/** For a hundred emails in one request. */
+const BATCH_TIMEOUT_MS = 30_000;
+/** How many emails Resend takes in one request. */
+export const BATCH = 100;
 /** Resend takes 10 a second from the whole account, so ours go a little slower than that. */
 const SPACING_MS = 125;
 /** Tries of one email when Resend says it is getting too many at once. */
@@ -38,9 +42,29 @@ export class ResendError extends Error {
 }
 
 /**
- * @param {Env} env
- * @param {{ from: string, fromName: string, to: string, subject: string, html: string, text: string, stopUrl?: string }} mail
- *   `stopUrl` is the reader's own link, for emails they can stop: mail apps show their own unsubscribe button for it.
+ * An email. `stopUrl` is the reader's own link, for emails they can stop: mail apps show their own unsubscribe button
+ * for it.
+ * @typedef {{ from: string, fromName: string, to: string, subject: string, html: string, text: string, stopUrl?: string }} Mail
+ */
+
+/** As Resend takes it. @param {Env} env @param {Mail} mail */
+const bodyOf = (env, mail) => ({
+  from: `${mail.fromName} <${mail.from}>`,
+  to: [mail.to],
+  reply_to: env.REPLY_TO || undefined,
+  subject: mail.subject,
+  html: mail.html,
+  text: mail.text,
+  ...(mail.stopUrl && {
+    headers: {
+      "List-Unsubscribe": `<${mail.stopUrl}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    },
+  }),
+});
+
+/**
+ * @param {Env} env @param {Mail} mail
  * @param {string} [key]  The same for every try of one email, so one whose answer was lost isn't sent twice.
  */
 export async function sendWithResend(env, mail, key) {
@@ -48,6 +72,36 @@ export async function sendWithResend(env, mail, key) {
     console.log(`\n[email, by Resend] to ${mail.to}: ${mail.subject}\n${mail.text}\n`);
     return;
   }
+  await post(env, API, bodyOf(env, mail), TIMEOUT_MS, key);
+}
+
+/**
+ * Up to BATCH emails in one request, so a thousand people can hear within a minute. Resend takes all of them or, when
+ * one has an address it can't use (422), none.
+ * Docs: https://resend.com/docs/api-reference/emails/send-batch-emails
+ * @param {Env} env @param {Mail[]} mails @param {string} key  The same for every try of these emails. Resend keeps it a day.
+ */
+export async function sendBatchWithResend(env, mails, key) {
+  if (env.DEV === "1") {
+    for (const mail of mails) await sendWithResend(env, mail);
+    return;
+  }
+  try {
+    await post(
+      env,
+      `${API}/batch`,
+      mails.map((m) => bodyOf(env, m)),
+      BATCH_TIMEOUT_MS,
+      key,
+    );
+  } catch (error) {
+    // It has had these already, from a try whose answer was lost. The words had changed since, which is why it says so.
+    if (!(error instanceof ResendError && error.status === 409)) throw error;
+  }
+}
+
+/** @param {Env} env @param {string} url @param {object} body @param {number} timeout @param {string} [key] */
+async function post(env, url, body, timeout, key) {
   const request = {
     method: "POST",
     headers: {
@@ -55,24 +109,11 @@ export async function sendWithResend(env, mail, key) {
       "content-type": "application/json",
       ...(key && { "idempotency-key": key }),
     },
-    body: JSON.stringify({
-      from: `${mail.fromName} <${mail.from}>`,
-      to: [mail.to],
-      reply_to: env.REPLY_TO || undefined,
-      subject: mail.subject,
-      html: mail.html,
-      text: mail.text,
-      ...(mail.stopUrl && {
-        headers: {
-          "List-Unsubscribe": `<${mail.stopUrl}>`,
-          "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-        },
-      }),
-    }),
+    body: JSON.stringify(body),
   };
   for (let tries = 1; ; tries++) {
     await turn();
-    const response = await fetch(API, { ...request, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const response = await fetch(url, { ...request, signal: AbortSignal.timeout(timeout) });
     // Its answer can repeat the address, so only the status is kept.
     await response.body?.cancel();
     if (response.ok) return;

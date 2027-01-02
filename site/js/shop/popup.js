@@ -125,9 +125,9 @@ if (form) {
   );
   let selling = !(/** @type {HTMLElement} */ (pay.closest(".pay-bar")).hidden);
   let submitting = false;
-  /** This buyer's early access isn't a place on the priority list, so the slices kept for the list aren't theirs to take. */
-  let offList = form.hasAttribute("data-off-list");
-  /** Flavours down to the slices kept for the list. @type {Set<string>} */
+  /** Which slices are this buyer's to choose from. */
+  let share = /** @type {import("./popup-counts.js").Share} */ (form.dataset.share ?? "left");
+  /** Flavours with slices left, but none of theirs. @type {Set<string>} */
   const kept = new Set(rows.filter((r) => r.querySelector("[data-kept]")).map((r) => r.dataset.slug ?? ""));
   let saidKept = false;
   const rm = (/** @type {number} */ sen) => `RM${(sen / 100).toFixed(sen % 100 ? 2 : 0)}`;
@@ -220,7 +220,7 @@ if (form) {
           headers: { "content-type": "application/json", accept: "application/json" },
           body: JSON.stringify({ popupId, email, phone, ...proof() }),
         });
-        const data = /** @type {{ early?: boolean, onList?: boolean, message?: string }} */ (await response.json());
+        const data = /** @type {{ early?: boolean, share?: typeof share, message?: string }} */ (await response.json());
         if (early.key !== key) return;
         // An answer that isn't a clear no lets checkout decide, as it always has.
         Object.assign(
@@ -230,8 +230,8 @@ if (form) {
             : { state: "yes", message: "" },
         );
         // Which slices are open to them depends on how they got in, so the counts may change.
-        if (response.ok && data.early && offList !== !data.onList) {
-          offList = !data.onList;
+        if (response.ok && data.early && data.share && share !== data.share) {
+          share = data.share;
           refresh();
         }
       } catch {
@@ -250,7 +250,7 @@ if (form) {
       const q = qty.get(slug) ?? 0;
       const l = left.get(slug) ?? 0;
       /** @type {HTMLElement} */ (row.querySelector("[data-left]")).textContent =
-        l > 0 ? `${l} left` : kept.has(slug) ? "Currently unavailable" : "Sold out";
+        l > 0 ? `${l} left` : kept.has(slug) ? (share === "forAll" ? "All gone" : "Currently unavailable") : "Sold out";
       row.classList.toggle("is-chosen", q > 0);
       row.classList.toggle("is-out", l === 0);
       const pick = /** @type {HTMLInputElement | null} */ (row.querySelector('input[name="slice"]'));
@@ -426,7 +426,7 @@ if (form) {
     selling = live.selling;
     mine = checkout;
     showMine();
-    const counts = countsFor(live, { offList, mine });
+    const counts = countsFor(live, { share, mine });
     kept.clear();
     for (const f of counts.flavours) {
       if (f.kept) kept.add(f.slug);
@@ -437,7 +437,9 @@ if (form) {
       saidKept = true;
       fail(
         // By invitation only, they never open to everyone.
-        `Remaining slices are reserved for the priority list.${form.dataset.opens ? ` Unsold slices open to everyone ${form.dataset.opens}.` : ""}`,
+        share === "forAll"
+          ? "Every slice we opened to the waitlist has been taken. If someone doesn’t finish paying, their slice comes back."
+          : `Remaining slices are reserved for the priority list.${form.dataset.opens ? ` Unsold slices open to everyone ${form.dataset.opens}.` : ""}`,
       );
     }
     for (const w of counts.windows) {

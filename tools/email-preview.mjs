@@ -246,6 +246,20 @@ const emails = {
     "",
     "2027-01-11T22:00:00+08:00",
   ),
+  "waitlist-everyone-at-once": wl.release(
+    { ...signup, hears: false, invited: false, placeId: null },
+    popup,
+    {
+      cakes: [
+        { name: "Black Forest", photo: "08_november17_studio", art: "", detail: "5 slices" },
+        { name: "The Vamp", photo: "the-vamp_studio", art: "", detail: "5 slices" },
+      ],
+      each: 5,
+      slices: 10,
+      people: 640,
+    },
+    ctx.siteUrl,
+  ),
   "waitlist-slices-opened": wl.slicesOpened(signup, popup, "2027-01-11T22:00:00+08:00", ctx.siteUrl),
   "waitlist-turn-ending": wl.turnEnding(signup, popup, "2027-01-11T22:00:00+08:00", ctx.siteUrl),
   "waitlist-last-call": wl.lastCall(signup, popup, 6, ctx.siteUrl),
