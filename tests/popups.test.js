@@ -810,6 +810,36 @@ test("with no slices kept for walk-ins, a pop-up whose pre-orders are over only 
   assert.match((await visit("/popups/popup-02")).text, /has ended<[\s\S]*href="\/account\/news"/);
 });
 
+test("when pre-orders close as they would open to everyone, nothing promises a sale to everyone", async () => {
+  const opens = hourFrom(Date.now() + 2 * DAY);
+  const ben = await insertPriorityEntry(
+    env.DB,
+    { name: "Ben", phone: "", email: "ben@example.com", note: "" },
+    new Date(),
+  );
+  await createPopup("popup-02", { opensAt: myt(opens), cutoffAt: myt(opens + MIN), earlyHours: 24 });
+  const pages = async () => [
+    (await visit("/popups/popup-02")).text,
+    (await visit(`/popups/popup-02?p=${ben}`)).text,
+    String((await buy()).body.error),
+  ];
+  const before = await pages();
+  await env.DB.prepare("UPDATE popups SET early_hours = 72").run();
+  const early = await pages();
+  for (const text of [...before, ...early]) assert.doesNotMatch(text, /to everyone/i);
+  for (const [page] of [before, early])
+    assert.match(
+      page,
+      /are by invitation<[\s\S]*href="\/account\/news"[\s\S]*Pre-orders close<[\s\S]*By invitation only/,
+    );
+  assert.equal(before[2], "Pre-orders are by invitation only.");
+  assert.doesNotMatch(early[1], /account\/news/, "someone invited has a slice to choose");
+  assert.match(early[1], /id="pop-form"/);
+
+  await env.DB.prepare("UPDATE popups SET cutoff_at = NULL").run();
+  assert.match((await visit("/popups/popup-02")).text, /Open to everyone</);
+});
+
 test("a collection window takes only its capacity", async () => {
   await createPopup("popup-02", { windowMinutes: 20, windowCapacity: 1 });
   assert.equal((await buy({ email: "a@example.com", phone: "0121111111", windowId: "20" })).status, 200);

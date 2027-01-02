@@ -13,6 +13,7 @@ import {
   windowsOf,
 } from "../../site/js/popup-rules.js";
 import { format, shortTime, timeRange } from "../../site/js/schedule.js";
+import { MIN_HOLD_MS } from "../../worker/domain/order.js";
 
 // ---- The editor's state ----
 
@@ -346,9 +347,14 @@ export function summarise(v, now) {
         label: "Early access",
         text: `from ${moment(new Date(Date.parse(opensAt) - earlyHours * HOUR).toISOString())}`,
       });
+    const ends = cutoff ?? startsAt;
+    const invited =
+      opensAt && earlyHours > 0 && ends && Date.parse(ends) - Date.parse(opensAt) < MIN_HOLD_MS
+        ? "never to everyone: by invitation only"
+        : null;
     timeline.push({
       label: "Pre-orders open",
-      text: opensAt ? moment(opensAt) : v.published ? "since publishing" : "on publishing",
+      text: invited ?? (opensAt ? moment(opensAt) : v.published ? "since publishing" : "on publishing"),
     });
     timeline.push({
       label: "Pre-orders close",

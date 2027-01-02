@@ -1140,6 +1140,30 @@ test("once it has closed the page asks for nothing, and once pre-orders are over
   assert.doesNotMatch(off, /under review|Invitations are sent/);
 });
 
+test("by invitation only: no email or page tells anyone the slices go on sale to everyone", async () => {
+  const opens = hourFrom(Date.now() + 5 * HOUR);
+  await earlyPopup("popup-02", { opensAt: myt(opens), cutoffAt: myt(opens + MIN), earlyHours: 48 });
+  await openWaitlist({ popupId: "popup-02" });
+  await join({ email: "a@example.com", phone: "0121111111" });
+  await join({ email: "b@example.com", phone: "0122222222" });
+  emails = [];
+  await inviteNext(1);
+  await runWaitlistSchedules(env, new Date(Date.now() + 3 * HOUR + MIN));
+  await sql()
+    .prepare("UPDATE waitlists SET closes_at = ?")
+    .bind(myt(Date.now() - MIN))
+    .run();
+  await run(declineRest, { waitlistId: "waitlist-01" });
+  const of = (/** @type {RegExp} */ subject) => emails.find((m) => subject.test(m.subject))?.text ?? "";
+  assert.match(of(/^You're invited/), /by invitation only[\s\S]*open now, until/);
+  assert.match(of(/^Your early access/), /After that, pre-orders close\./);
+  assert.match(of(/^Not this time/), /next pop-up/i);
+  for (const m of emails) assert.doesNotMatch(m.text, /to everyone|may still get/i);
+  const page = (await get("/waitlist")).text;
+  assert.match(page, /are by invitation only[\s\S]*href="\/account\/news"/);
+  assert.doesNotMatch(page, /on sale to everyone/);
+});
+
 test("“not this time” mentions slices only while some can be bought, and offers the next pop-up", async () => {
   await earlyPopup("popup-02");
   await openWaitlist({ popupId: "popup-02" });

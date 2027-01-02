@@ -26,6 +26,7 @@ import {
   earlyFrom,
   emailKey,
   eventDate,
+  inviteOnly,
   OPEN_PASSES_PER_CLIENT,
   opensAt,
   parsePreorder,
@@ -161,9 +162,11 @@ function pageOf({ popup, view }, env, url, more) {
         ? "Pre-orders are finished."
         : view.waitlist?.phase === "open"
           ? `Join the waitlist for a chance to choose your ${sliceWord(view.perPersonMax)} early.`
-          : view.preorders
-            ? `Pre-order your ${sliceWord(view.perPersonMax)}, then just collect.`
-            : "Walk in while slices last.";
+          : view.inviteOnly
+            ? "Pre-orders are by invitation only."
+            : view.preorders
+              ? `Pre-order your ${sliceWord(view.perPersonMax)}, then just collect.`
+              : "Walk in while slices last.";
   return shell({
     title: `${popup.title} · Baked in Chelsea`,
     description: `${popup.title} at ${popup.venue}, ${popup.area}. ${next}`,
@@ -353,7 +356,7 @@ const refuse = (error, status = 400) => json({ error }, { status });
 
 /** Why a buyer can't pre-order in the early window. @param {Popup} popup */
 const notEarly = (popup) =>
-  `No early access found for these details. Open your invitation link, or sign in and order with the same email. Pre-orders open to everyone ${shortMoment(opensAt(popup))}.`;
+  `No early access found for these details. Open your invitation link, or sign in and order with the same email.${inviteOnly(popup) ? "" : ` Pre-orders open to everyone ${shortMoment(opensAt(popup))}.`}`;
 
 /**
  * How a buyer may pre-order in an early window: with their waitlist invitation or a place on the priority list, which
@@ -561,7 +564,8 @@ async function placePreorder(request, env) {
 
 /** @param {Popup} popup @param {import("../domain/popup.js").Phase} phase */
 export function closedMessage(popup, phase) {
-  if (phase === "upcoming") return `Pre-orders open ${shortMoment(opensAt(popup))}.`;
+  if (phase === "upcoming")
+    return inviteOnly(popup) ? "Pre-orders are by invitation only." : `Pre-orders open ${shortMoment(opensAt(popup))}.`;
   const walkins = walkinsToo(welcomesWalkins(popup));
   if (phase === "sold_out") return `Pre-orders are sold out.${walkins}`;
   if (phase === "closed" || phase === "live") return `Pre-orders are closed.${walkins}`;

@@ -44,7 +44,7 @@ function salesNote(v, invite) {
     return html`<div class="notice notice--action"><p><strong>Pre-orders are finished.</strong> ${invite ? "Your invitation can no longer be used. " : ""}If you have a pass, collect on ${whenText({ startsAt: v.start, endsAt: v.end })}.</p><a class="btn" href="/account">Find my pass</a></div>`;
   switch (v.phase) {
     case "early":
-      return html`<div class="notice notice--action"><p><strong>Early access until ${shortMoment(v.opensAt)}, then open to everyone.</strong> Open your invitation link to order${v.listOnly ? "" : ", or use a phone number with five passport stamps"}. No link? <a href="/account?next=popups/${v.id}">Sign in</a> and order with the same email.</p></div>`;
+      return html`<div class="notice notice--action"><p><strong>${v.inviteOnly ? `By invitation only, until ${shortMoment(v.opensAt)}.` : `Early access until ${shortMoment(v.opensAt)}, then open to everyone.`}</strong> Open your invitation link to order${v.listOnly ? "" : ", or use a phone number with five passport stamps"}. No link? <a href="/account?next=popups/${v.id}">Sign in</a> and order with the same email.</p></div>`;
     case "open":
       return v.cutoffAt
         ? html`<p class="pop-sale__close">Pre-orders close ${shortMoment(v.cutoffAt)}, or when sold out.</p>`
@@ -247,11 +247,15 @@ function comingUp(v, { invite = null, menu = [], slicesOnly = false }) {
       when: "Waitlist invitations, by email",
       now: false,
     });
-  steps.push({
-    name: "Open to everyone",
-    when: opens ? `From ${shortMoment(opens)}, while slices last` : "After the waitlist, while slices last",
-    now: false,
-  });
+  steps.push(
+    v.inviteOnly
+      ? { name: "Pre-orders close", when: `${shortMoment(v.opensAt)}. By invitation only`, now: false }
+      : {
+          name: "Open to everyone",
+          when: opens ? `From ${shortMoment(opens)}, while slices last` : "After the waitlist, while slices last",
+          now: false,
+        },
+  );
   return html`<div class="pop-soon">
     ${
       v.flavours.length
@@ -413,7 +417,7 @@ function invitation(v, invite) {
   </div>`;
   const when =
     v.phase === "early" && !invite.onList && onlyListLeft(v)
-      ? html`Remaining slices are reserved for the priority list. Unsold slices open to everyone <strong>${shortMoment(v.opensAt)}</strong>.`
+      ? html`Remaining slices are reserved for the priority list.${v.inviteOnly ? "" : html` Unsold slices open to everyone <strong>${shortMoment(v.opensAt)}</strong>.`}`
       : v.phase === "early"
         ? html`Early access is open until <strong>${shortMoment(v.opensAt)}</strong>, while slices last.`
         : v.phase === "upcoming" && v.earlyFrom
@@ -451,7 +455,10 @@ const joinable = (v, options) =>
  * Whether there is nothing here for this visitor to buy, now or later, so the page offers them the next pop-up instead.
  * @param {PublicPopup} v @param {PageOptions} options
  */
-const missed = (v, options) => !options.cancelled && !options.invite?.pass && (onlyCollecting(v) || v.phase === "done");
+const missed = (v, options) =>
+  !options.cancelled &&
+  !options.invite?.pass &&
+  (onlyCollecting(v) || v.phase === "done" || (v.inviteOnly && !options.invite && waiting(v, options)));
 
 /** Whether a phone has a bar pinned to the bottom: Pay, Join the waitlist, or the next pop-up. @param {PublicPopup} v @param {PageOptions} options */
 export const hasBar = (v, options) =>
@@ -460,7 +467,7 @@ export const hasBar = (v, options) =>
 
 /** The way to hear about the next pop-up, in the same place. @param {PublicPopup} v */
 const nextBar = (v) => html`<div class="bar join-bar">
-        <p class="bar__amount"><strong>${v.phase === "done" ? "This pop-up" : "Pre-orders"}</strong><span>${v.phase === "done" ? "has ended" : "are finished"}</span></p>
+        <p class="bar__amount"><strong>${v.phase === "done" ? "This pop-up" : "Pre-orders"}</strong><span>${v.phase === "done" ? "has ended" : onlyCollecting(v) ? "are finished" : "are by invitation"}</span></p>
         <a class="btn btn--ink" href="/account/news">Email me next time</a>
       </div>`;
 

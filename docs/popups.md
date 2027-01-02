@@ -55,6 +55,8 @@ The walk-in reserve is one number for the whole pop-up. Pre-orders may take at m
 
 **With a walk-in reserve of 0, nobody is told that walk-ins are welcome** (`welcomesWalkins()` in `worker/domain/popup.js`), because pre-orders may take every slice. The website and emails say slices are by pre-order only. Once pre-orders close, the pop-up's page says they are finished and when to collect, without counts, and offers **Email me next time** (`onlyCollecting()` in `worker/domain/live.js`). Check-in can still sell a slice that is left.
 
+**For pre-orders by invitation only,** set **Pre-orders close** to a minute after **Pre-orders open**, with early access on. A checkout needs five minutes to pay, so nobody can buy once it would open to everyone, and early access runs right up to then. The website and emails then say pre-orders are by invitation only, and never promise a sale to everyone (`inviteOnly()` in `worker/domain/popup.js`).
+
 **To end pre-orders early,** set **Pre-orders close** to now under **Edit details**. If **Pre-orders open** is later than that, move it to before it too. Paid passes stay as they are, unused invitations and places on the priority list stop working, and Marina gets the prep list on Telegram.
 
 For each flavour f:

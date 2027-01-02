@@ -3,9 +3,9 @@
 // worker/popups/notify.js decides when they go out. The list was written by hand, so each carries a personal link that
 // uses the place whatever details they type.
 
-import { earlyFrom, opensAt, slicesText, sliceWord, whenText } from "../domain/popup.js";
+import { earlyFrom, inviteOnly, opensAt, slicesText, sliceWord, whenText } from "../domain/popup.js";
 import { moment, ownWords, renderEmail } from "./layout.js";
-import { ART, popupFacts } from "./waitlist.js";
+import { ART, afterEarly, popupFacts } from "./waitlist.js";
 
 /** @typedef {import("../domain/popup.js").Popup} Popup */
 /** @typedef {import("./layout.js").Rendered} Rendered */
@@ -36,7 +36,7 @@ export function yourTurnNow(e, p, siteUrl, note = "") {
     preheader: "You're on our priority list, so you can choose now.",
     art: ART,
     heading: `It's your turn, ${e.name}.`,
-    lede: `You're on our priority list, so you can pre-order for ${p.title} now.${until ? ` Pre-orders open to everyone ${moment(until)}, if any slices are left.` : ""}`,
+    lede: `You're on our priority list, so you can pre-order for ${p.title} now.${inviteOnly(p) ? ` Pre-orders close ${moment(until ?? p.startsAt)}.` : until ? ` Pre-orders open to everyone ${moment(until)}, if any slices are left.` : ""}`,
     blocks: [
       ...ownWords(note),
       { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: placeUrl(siteUrl, e.id, p.id) },
@@ -56,10 +56,10 @@ export function lastTurn(e, p, siteUrl) {
   return renderEmail({
     siteUrl,
     subject: `Your early access to ${p.title} ends ${moment(until)}`,
-    preheader: "After that, any slices left go on sale to everyone.",
+    preheader: afterEarly(p),
     art: ART,
     heading: `Still want a slice, ${e.name}?`,
-    lede: `You're on our priority list, and your turn to choose first ends ${moment(until)}. After that, any slices left go on sale to everyone.`,
+    lede: `You're on our priority list, and your turn to choose first ends ${moment(until)}. ${afterEarly(p)}`,
     blocks: [
       { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: placeUrl(siteUrl, e.id, p.id) },
       { kind: "facts", rows: popupFacts(p) },

@@ -16,6 +16,7 @@ import {
 } from "../../site/js/popup-rules.js";
 import { format, timeRange } from "../../site/js/schedule.js";
 import { shortMoment } from "./dates.js";
+import { MIN_HOLD_MS } from "./order.js";
 
 export { cutoffFollowsDate, defaultCutoff, eveningBefore, ID, mytInstant, mytParts, newPopupId, slugify, windowsOf };
 // Pop-ups as data: what Marina stores, and everything derived from it and the clock. No I/O. Stored state is only
@@ -126,6 +127,14 @@ export function earlyFrom(p) {
   if (!p.opensAt || p.earlyHours <= 0) return null;
   return new Date(ms(p.opensAt) - p.earlyHours * 60 * 60_000).toISOString();
 }
+
+/**
+ * Whether only people with early access can ever pre-order: pre-orders close as they would open to everyone, or so soon
+ * after that there is no time to pay. Then nothing may promise a sale to everyone.
+ * @param {Popup} p
+ */
+export const inviteOnly = (p) =>
+  earlyFrom(p) !== null && offersPreorders(p) && ms(cutoffAt(p)) - ms(opensAt(p) ?? p.startsAt) < MIN_HOLD_MS;
 
 /** The Malaysia date the pop-up starts on: its collection day. @param {Pick<Popup, "startsAt">} p */
 export const eventDate = (p) => new Date(ms(p.startsAt) + MYT_MS).toISOString().slice(0, 10);
@@ -600,7 +609,7 @@ export function preorderProblem(p, { inv, usage, kept }, order, person, onList) 
   const forOthers = leftForOthers({ inv, kept });
   if (!onList && forOthers < order.slices)
     return forOthers === 0
-      ? `${LIST_ONLY} Unsold slices open to everyone ${shortMoment(opensAt(p) ?? p.startsAt)}.`
+      ? `${LIST_ONLY}${inviteOnly(p) ? "" : ` Unsold slices open to everyone ${shortMoment(opensAt(p) ?? p.startsAt)}.`}`
       : `Only ${slicesText(forOthers)} available. The rest are reserved for the priority list. Reduce the quantity.`;
   return null;
 }

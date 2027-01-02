@@ -6,7 +6,7 @@
 
 import { mapsUrl } from "../../site/js/maps.js";
 import { rm } from "../domain/money.js";
-import { cutoffAt, opensAt, sliceWord, welcomesWalkins, whenText } from "../domain/popup.js";
+import { cutoffAt, inviteOnly, opensAt, sliceWord, welcomesWalkins, whenText } from "../domain/popup.js";
 import { theWaitlist } from "../domain/waitlist.js";
 import { moment, ownWords, renderEmail } from "./layout.js";
 import { NEXT_POPUP } from "./popups.js";
@@ -33,6 +33,10 @@ export const inviteUrl = (siteUrl, e, popupId) => `${siteUrl}/popups/${popupId}?
 
 /** Asking to hear about the next pop-up, without signing in: the email it is in reached them. @param {string} siteUrl @param {Pick<Outgoing, "id" | "accessKey">} e */
 export const newsUrl = (siteUrl, e) => `${siteUrl}/account/news?w=${e.id}&k=${e.accessKey}`;
+
+/** What happens once early access ends. @param {Popup} p */
+export const afterEarly = (p) =>
+  inviteOnly(p) ? "After that, pre-orders close." : "After that, any slices left go on sale to everyone.";
 
 /** The questions again, for the owner of this email: its two values let them change the answers. @param {string} siteUrl @param {Pick<Outgoing, "id" | "accessKey">} e */
 export const answersUrl = (siteUrl, e) => `${siteUrl}/waitlist?w=${e.id}&k=${e.accessKey}`;
@@ -74,7 +78,7 @@ export function joined(e, w, siteUrl, code) {
         items: [
           `The waitlist closes ${moment(w.closesAt)}. It isn't first come, first served: we read every answer.`,
           "If you're invited, we'll email you a link to order, and it will be in your account.",
-          "Use it to choose and pay before pre-orders open to everyone.",
+          "Use it to choose and pay early, while slices last.",
         ],
       },
       { kind: "section", text: "Bring a friend" },
@@ -116,11 +120,11 @@ export function invitation(e, p, counts, siteUrl, now, note = "") {
     siteUrl,
     subject: `You're invited to ${p.title}`,
     preheader: early
-      ? `Choose your ${sliceWord(p.perPersonMax)} now, before pre-orders open to everyone on ${moment(until)}.`
+      ? `Choose your ${sliceWord(p.perPersonMax)} now, ${inviteOnly(p) ? `until ${moment(until)}` : `before pre-orders open to everyone on ${moment(until)}`}.`
       : `Pre-orders are open now. Choose your ${sliceWord(p.perPersonMax)}.`,
     art: ART,
     heading: `You're invited, ${e.name}.`,
-    lede: `We read your answers, and we'd love to see you at ${p.title}.${early ? ` You get to choose your ${sliceWord(p.perPersonMax)} before pre-orders open to everyone.` : ""}`,
+    lede: `We read your answers, and we'd love to see you at ${p.title}.${inviteOnly(p) ? " Pre-orders are by invitation only." : early ? ` You get to choose your ${sliceWord(p.perPersonMax)} before pre-orders open to everyone.` : ""}`,
     blocks: [
       ...ownWords(note),
       { kind: "note", text: window },
@@ -151,10 +155,10 @@ export function lastCall(e, p, siteUrl) {
   return renderEmail({
     siteUrl,
     subject: `Your early access to ${p.title} ends ${moment(until)}`,
-    preheader: "After that, any slices left go on sale to everyone.",
+    preheader: afterEarly(p),
     art: ART,
     heading: `Still want a slice, ${e.name}?`,
-    lede: `Your early access ends ${moment(until)}. After that, any slices left go on sale to everyone.`,
+    lede: `Your early access ends ${moment(until)}. ${afterEarly(p)}`,
     blocks: [
       { kind: "button", label: `Choose my ${sliceWord(p.perPersonMax)}`, href: inviteUrl(siteUrl, e, p.id) },
       { kind: "facts", rows: popupFacts(p) },
@@ -190,6 +194,7 @@ function stillAChance(p, soldOut, now) {
   const walkIns = welcomesWalkins(p) ? "On the day, walk-ins can buy what's left at the table." : "";
   const also = walkIns && ` ${walkIns}`;
   if (soldOut || Date.parse(cutoffAt(p)) <= t) return walkIns && `Pre-orders have closed.${also}`;
+  if (inviteOnly(p)) return walkIns && `Pre-orders are by invitation only.${also}`;
   return until && Date.parse(until) > t
     ? `If any slices are left after invitations, pre-orders open to everyone ${moment(until)}.${also}`
     : `Pre-orders are open to everyone now, while slices last.${also}`;

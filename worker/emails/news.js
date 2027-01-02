@@ -2,7 +2,7 @@
 // The words sent to people who asked to hear about later pop-ups: that one is coming, and that it's off.
 // worker/popups/news.js decides when they go out.
 
-import { offersPreorders, opensAt, sliceWord, whenText } from "../domain/popup.js";
+import { inviteOnly, offersPreorders, opensAt, sliceWord, whenText } from "../domain/popup.js";
 import { FROM_MARINA, moment, ownWords, renderEmail } from "./layout.js";
 import { ART, popupFacts } from "./waitlist.js";
 
@@ -24,6 +24,7 @@ function news(email, readerId, { siteUrl, business }) {
 /** How to get a slice, as it stands when this is sent. @param {Popup} p @param {Date} now */
 function howToBuy(p, now) {
   if (!offersPreorders(p)) return "Slices are sold at the table on the day, while they last.";
+  if (inviteOnly(p)) return "Pre-orders are by invitation only.";
   const opens = opensAt(p);
   return opens && now.getTime() < Date.parse(opens)
     ? `Pre-orders open to everyone ${moment(opens)}.`

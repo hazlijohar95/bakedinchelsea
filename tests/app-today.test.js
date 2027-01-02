@@ -101,7 +101,7 @@ test("once the waitlist closes, inviting is a thing to sort out until it's done 
   const [invite] = invites(closed);
   assert.equal(invite.title, "Send 3 waitlist invitations");
   assert.equal(invite.href, "/admin/waitlist");
-  assert.match(invite.detail, /^8 slices unallocated\. Pre-orders open to everyone Sun,? 10 Jan/);
+  assert.match(invite.detail, /^8 slices unallocated\. Early access ends Sun,? 10 Jan/);
   assert.deepEqual(closed.launch?.figures, [{ n: 3, label: "waitlist signups" }]);
 
   await inviteEntries(h.db, "waitlist-09", ids, "popup-02", new Date("2027-01-08T10:00:00+08:00"));

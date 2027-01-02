@@ -50,6 +50,7 @@ import { COVERED, cakeArt, room, roomStyle, scene } from "../shop/scene.js";
  * @property {string} cake  The cake drawn for this visitor, which they build. Its room is the page's colour.
  * @property {import("../domain/waitlist.js").Offer} offer  The cakes and slices to ask about.
  * @property {{ title: string, url: string } | null} popup  The pop-up it's for, once published.
+ * @property {boolean} inviteOnly  Only people with early access can pre-order for it.
  * @property {boolean} over  That pop-up is cancelled or takes no more pre-orders, so no invitation is still to come.
  * @property {string} turnstileSiteKey
  * @property {Record<string, string>} carry  The share code and utm values the visitor arrived with.
@@ -306,7 +307,7 @@ const steps = (v) => [
   ["Entries are reviewed", "Selected entrants receive an invitation by email."],
   [
     "Early access",
-    `Choose your ${asksSlices(v) ? "slices" : "slice"} and pay before pre-orders open to everyone, while slices last.`,
+    `Choose your ${asksSlices(v) ? "slices" : "slice"} and pay ${v.inviteOnly ? "online" : "before pre-orders open to everyone"}, while slices last.`,
   ],
 ];
 
@@ -324,7 +325,12 @@ const faq = (v) => [
           "Confirm your email with the code we send, then share your referral link. Each friend who joins and confirms their email moves you up (maximum 3).",
         ],
       ])),
-  ["What if I’m not invited?", "Any slices left go on sale to everyone after early access."],
+  [
+    "What if I’m not invited?",
+    v.inviteOnly
+      ? html`Pre-orders for this pop-up are by invitation only. We can <a href="/account/news">email you about the next one</a>.`
+      : "Any slices left go on sale to everyone after early access.",
+  ],
   [
     "I didn’t receive a code",
     html`Your entry is still saved. Check your spam folder or <a href="/account?new">request a new code</a>.`,

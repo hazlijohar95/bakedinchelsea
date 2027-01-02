@@ -221,7 +221,7 @@ export function needsYou(v) {
       tone: "todo",
       href: "/admin/waitlist",
       title: `Send ${count(v.invite.people, "waitlist invitation")}`,
-      detail: `${count(v.invite.slices, "slice")} unallocated. Pre-orders open to everyone ${shortMoment(v.invite.until)}.`,
+      detail: `${count(v.invite.slices, "slice")} unallocated. Early access ends ${shortMoment(v.invite.until)}.`,
     });
   }
   for (const r of v.requests.slice(0, REQUESTS_SHOWN)) {

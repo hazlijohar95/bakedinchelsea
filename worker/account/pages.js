@@ -283,11 +283,12 @@ const missedCard = (v) => html`<section class="acct-card" data-popup="${v.id}" d
 function waitlistCard(s, popup, siteUrl, now) {
   const open = waitlistPhase(s.waitlist, now) === "open";
   const everyone = popup?.opensAt && Date.parse(popup.opensAt) > now.getTime() ? popup.opensAt : null;
+  const sale = !popup || (!popup.inviteOnly && ["upcoming", "early", "open"].includes(popup.phase));
   if (s.declined)
     return html`<section class="acct-card">
   <p class="label">${s.waitlist.title} waitlist</p>
   <h2 class="h2">Not selected</h2>
-  <p>You weren’t selected for an invitation. ${everyone ? html`Remaining slices go on sale to everyone <strong>${shortMoment(everyone)}</strong>.` : "Remaining slices go on sale to everyone."}</p>
+  <p>You weren’t selected for an invitation. ${!sale ? "" : everyone ? html`Remaining slices go on sale to everyone <strong>${shortMoment(everyone)}</strong>.` : "Remaining slices go on sale to everyone."}</p>
   ${popup ? html`<p><a class="btn" href="${popup.url}">View pop-up</a></p>` : ""}
 </section>`;
   // Anyone could have typed this email with a name and phone of their own, so its owner says whether it was them.

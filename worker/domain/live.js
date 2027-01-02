@@ -6,6 +6,7 @@ import {
   cutoffAt,
   earlyFrom,
   inventory,
+  inviteOnly,
   keptForList,
   leftForOthers,
   offersPreorders,
@@ -74,6 +75,8 @@ export function publicView({ popup: p, usage, inv, kept, phase, listPhase }, wai
     preorders: offersPreorders(p),
     /** Whether to say walk-ins are welcome. */
     walkins: welcomesWalkins(p),
+    /** Nobody without early access will be able to pre-order. */
+    inviteOnly: inviteOnly(p),
     selling: selling(phase),
     priceSen: p.priceSen,
     perPersonMax: p.perPersonMax,
